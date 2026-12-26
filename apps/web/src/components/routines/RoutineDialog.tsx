@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { AgentConfig, Chat, Effort, Project, RoutineDraft } from '@manor/contracts'
+import type { BotConfig, Chat, Effort, Project, RoutineDraft } from '@manor/contracts'
 import { SINGLE_CHAT_VOICE, driverForModel, epochToWallClock, isAttendedOnly, readWallClock } from '@manor/contracts'
 import { SINGLE_DRIVERS, defaultSingleRuntime, modelOptionsFor, runtimeOn } from '../../runtimeChoices'
 import { useOffModels } from '../../useOffModels'
@@ -10,7 +10,7 @@ import {
   looksLikeCron,
   MAX_ROUTINE_DESCRIPTION_LENGTH,
   readPreset,
-  reachableAgents,
+  reachableBots,
   routineDmChatId,
   routineDescriptionProblem,
   writeCron,
@@ -73,7 +73,7 @@ const DEFAULT_SHAPE: ScheduleShape = { kind: 'daily', time: '07:00', day: 1, hou
 export interface FixedRoutineTarget {
   kind: 'dm'
   chatId: string
-  agentId: string
+  botId: string
 }
 
 /** A chat-scoped editor may change the routine, never which conversation owns it. */
@@ -87,7 +87,7 @@ export const bindFixedRoutineTarget = (
         ...draft,
         projectId: null,
         chatId: target.chatId,
-        agentId: target.agentId,
+        botId: target.botId,
         model: null,
         effort: null,
       }
@@ -98,7 +98,7 @@ interface RoutineDialogProps {
   /** The rooms a routine's runs can land in; it outlives whichever chat is open. */
   projects: Project[]
   chats: Chat[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Hides and pins destination fields when the editor belongs to one direct message. */
   fixedTarget?: FixedRoutineTarget
   /** The server's answer to this save. An error means nothing changed. */
@@ -121,7 +121,7 @@ export function RoutineDialog({
   initial,
   projects,
   chats,
-  agents,
+  bots,
   fixedTarget,
   notice,
   pending,
@@ -149,7 +149,7 @@ export function RoutineDialog({
 
   const existing = initial.id !== undefined
   const busy = pending !== null
-  const single = draft.agentId === SINGLE_CHAT_VOICE.id
+  const single = draft.botId === SINGLE_CHAT_VOICE.id
   // "No project" is the home room, which works in the memory system.
   const projectOptions = [
     { value: HOME_PROJECT_ID, label: 'No project' },
@@ -157,10 +157,10 @@ export function RoutineDialog({
   ]
   const targetKind = single || draft.projectId !== null ? 'project' : 'dm'
   // Routines run in DMs and run threads, which seat chat personas only.
-  const chatAgents = agents.filter((agent) => agent.placement !== 'session')
-  const projectAgents = reachableAgents(chatAgents, undefined)
-  const reachable = draft.projectId === null ? chatAgents : projectAgents
-  const persona = agents.find((agent) => agent.id === draft.agentId)
+  const chatBots = bots.filter((bot) => bot.placement !== 'session')
+  const projectBots = reachableBots(chatBots, undefined)
+  const reachable = draft.projectId === null ? chatBots : projectBots
+  const persona = bots.find((bot) => bot.id === draft.botId)
   // The models this persona's provider offers, plus whatever she is already pinned to
   // if the roster has moved on since — offered as itself rather than dropped, so
   // opening the form never silently changes what a routine runs on.
@@ -169,7 +169,7 @@ export function RoutineDialog({
     ? SINGLE_DRIVERS.filter((driver) => !isAttendedOnly(driver)).flatMap((driver) => modelOptionsFor(driver, off, current))
     : persona === undefined ? [] : modelOptionsFor(persona.driver, off, current)
   const modelOptions: SelectOption<string>[] = [
-    ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Persona'}'s own` }]),
+    ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Bot'}'s own` }]),
     ...known,
     ...(draft.model !== null && draft.model !== '' && !known.some((model) => model.value === draft.model)
       ? [{ value: draft.model, label: draft.model }]
@@ -178,7 +178,7 @@ export function RoutineDialog({
   const effortLevels =
     single ? effortsFor(driverForModel(draft.model ?? '') ?? 'claude', draft.model ?? undefined) : persona === undefined ? STANDARD_EFFORTS : effortsFor(persona.driver, draft.model ?? persona.model)
   const effortOptions: SelectOption<string>[] = [
-    ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Persona'}'s own` }]),
+    ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Bot'}'s own` }]),
     ...effortLevels,
   ]
 
@@ -190,28 +190,28 @@ export function RoutineDialog({
 
   const editTarget = (kind: string) => {
     if (kind === 'dm') {
-      const agentId = chatAgents.some((agent) => agent.id === draft.agentId)
-        ? draft.agentId
-        : chatAgents[0]?.id ?? ''
+      const botId = chatBots.some((bot) => bot.id === draft.botId)
+        ? draft.botId
+        : chatBots[0]?.id ?? ''
       edit({
         projectId: null,
-        chatId: agentId === '' ? null : routineDmChatId(chats, agentId),
-        agentId,
+        chatId: botId === '' ? null : routineDmChatId(chats, botId),
+        botId,
         model: null,
         effort: null,
       })
       return
     }
-    if (projectAgents.length === 0) {
-      const runtime = runtimeOn(defaultSingleRuntime(agents), off)
-      edit({ projectId: projects[0]?.id ?? HOME_PROJECT_ID, chatId: null, agentId: SINGLE_CHAT_VOICE.id, model: runtime.model, effort: runtime.effort, action: 'run' })
+    if (projectBots.length === 0) {
+      const runtime = runtimeOn(defaultSingleRuntime(bots), off)
+      edit({ projectId: projects[0]?.id ?? HOME_PROJECT_ID, chatId: null, botId: SINGLE_CHAT_VOICE.id, model: runtime.model, effort: runtime.effort, action: 'run' })
       return
     }
-    const agentId = projectAgents.some((agent) => agent.id === draft.agentId)
-      ? draft.agentId
-      : projectAgents[0]?.id ?? ''
+    const botId = projectBots.some((bot) => bot.id === draft.botId)
+      ? draft.botId
+      : projectBots[0]?.id ?? ''
     // A literal reminder is posted in a DM; a project run always runs the persona.
-    edit({ projectId: projects[0]?.id ?? HOME_PROJECT_ID, chatId: null, agentId, action: 'run' })
+    edit({ projectId: projects[0]?.id ?? HOME_PROJECT_ID, chatId: null, botId, action: 'run' })
   }
 
   const editModel = (model: string) => {
@@ -268,8 +268,8 @@ export function RoutineDialog({
     const submitted = bindFixedRoutineTarget(draft, fixedTarget)
     // Rules the server holds too, answered here because a round trip to be told the
     // empty box is empty is a round trip for nothing.
-    if ((submitted.agentId !== SINGLE_CHAT_VOICE.id && (submitted.projectId === null) === (submitted.chatId === null)) || submitted.agentId === '') {
-      setProblem('Pick one destination and a persona to answer.')
+    if ((submitted.botId !== SINGLE_CHAT_VOICE.id && (submitted.projectId === null) === (submitted.chatId === null)) || submitted.botId === '') {
+      setProblem('Pick one destination and a bot to answer.')
       return
     }
     if (submitted.name.trim() === '' || submitted.prompt.trim() === '') {
@@ -360,7 +360,7 @@ export function RoutineDialog({
             className="min-w-0 flex-1"
             hint={
               targetKind === 'dm'
-                ? 'Adds an ordinary turn to this persona’s ongoing direct message.'
+                ? 'Adds an ordinary turn to this bot’s ongoing direct message.'
                 : 'Creates a separate run thread in this project.'
             }
           >
@@ -399,32 +399,32 @@ export function RoutineDialog({
       {fixedTarget === undefined ? (
         <div className="flex gap-3 max-[640px]:flex-col">
           <FormField
-            label="Agent"
+            label="Bot"
             custom
             className="min-w-0 flex-1"
-            hint={single ? 'Runs without a Manor persona, using the model selected below.' : undefined}
+            hint={single ? 'Runs without a Manor bot, using the model selected below.' : undefined}
           >
             <Select
-              label="Agent"
-              value={draft.agentId}
+              label="Bot"
+              value={draft.botId}
               options={[
-                { value: SINGLE_CHAT_VOICE.id, label: 'Single agent' },
-                ...reachable.map((agent) => ({ value: agent.id, label: agent.name })),
+                { value: SINGLE_CHAT_VOICE.id, label: 'Single bot' },
+                ...reachable.map((bot) => ({ value: bot.id, label: bot.name })),
               ]}
-              placeholder="Pick a persona…"
+              placeholder="Pick a bot…"
               // Pins belong to a provider's model catalogue. Carrying one across a
               // persona switch can leave a Claude routine pinned to a Codex model.
-              onChange={(agentId) => {
-                if (agentId === SINGLE_CHAT_VOICE.id) {
-                  const runtime = runtimeOn(defaultSingleRuntime(agents), off)
-                  edit({ agentId, projectId: draft.projectId, chatId: null, model: runtime.model, effort: runtime.effort, action: 'run' })
+              onChange={(botId) => {
+                if (botId === SINGLE_CHAT_VOICE.id) {
+                  const runtime = runtimeOn(defaultSingleRuntime(bots), off)
+                  edit({ botId, projectId: draft.projectId, chatId: null, model: runtime.model, effort: runtime.effort, action: 'run' })
                   return
                 }
                 edit({
-                  agentId,
+                  botId,
                   model: null,
                   effort: null,
-                  ...(draft.projectId === null ? { chatId: routineDmChatId(chats, agentId) } : {}),
+                  ...(draft.projectId === null ? { chatId: routineDmChatId(chats, botId) } : {}),
                 })
               }}
             />
@@ -466,9 +466,9 @@ export function RoutineDialog({
         label="Prompt"
         hint={
           draft.action === 'remind'
-            ? 'The exact reminder. It is posted as this persona’s message, word for word, with no model call.'
+            ? 'The exact reminder. It is posted as this bot’s message, word for word, with no model call.'
             : targetKind === 'dm'
-            ? 'The instruction arrives as an ordinary turn, with everything since this persona last spoke as catch-up.'
+            ? 'The instruction arrives as an ordinary turn, with everything since this bot last spoke as catch-up.'
             : 'The whole instruction. It runs with nobody in the room, so there is no follow-up question to answer.'
         }
       >
@@ -580,7 +580,7 @@ export function RoutineDialog({
               onChange={(remind) => edit({ action: remind ? 'remind' : 'run' })}
             />
             <span>
-              Just remind me. Posts the prompt as the reminder, without running {persona?.name ?? 'the persona'}.
+              Just remind me. Posts the prompt as the reminder, without running {persona?.name ?? 'the bot'}.
               Leave this off when something has to be checked at that time.
             </span>
           </label>

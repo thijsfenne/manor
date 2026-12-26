@@ -4,7 +4,7 @@ import { crossingTargets } from '../src/browserCrossing'
 import type { ChatListRow, Inbox, InboxChat } from '../src/state'
 
 const row = (over: Partial<ChatListRow>): ChatListRow => ({
-  key: 'k', kind: 'dm', chat: null, agentId: null, title: '', agentIds: [], preview: '',
+  key: 'k', kind: 'dm', chat: null, botId: null, title: '', botIds: [], preview: '',
   lastMessageAt: null, selected: false, unread: false, running: false, waiting: false, ...over,
 })
 const chat = (id: string, lastMessageAt: number, title = id) => ({ id, title, lastMessageAt }) as Chat

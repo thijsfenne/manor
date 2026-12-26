@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
 import { sage } from './helpers.js'
+import { asOlderManor } from './olderDatabase.js'
 
 const directories: string[] = []
 const opened: ReturnType<typeof createSqliteStore>[] = []
@@ -16,7 +17,7 @@ async function fixture() {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'manor-canvas-'))
   directories.push(directory)
   const filename = path.join(directory, 'manor.db')
-  const store = createSqliteStore({ filename, seed: true, agents: [sage] })
+  const store = createSqliteStore({ filename, seed: true, bots: [sage] })
   opened.push(store)
   const chat = await store.createChat({ kind: 'dm', memberIds: [sage.id] })
   return { store, filename, chat }
@@ -24,7 +25,7 @@ async function fixture() {
 type Store = Awaited<ReturnType<typeof fixture>>['store']
 
 const design = (id: string, body = '{}') => ({ id, frames: '[]', body })
-const by = (turnId: string) => ({ turnId, agentId: sage.id })
+const by = (turnId: string) => ({ turnId, botId: sage.id })
 const place = (chatId: string | null, folderId: string | null = null, title = 'Design') => ({ chatId, folderId, title })
 const count = (store: Store, sql: string, ...values: string[]) => Number(store.db.prepare(sql).get(...values)?.count)
 const revisions = (store: Store, designId: string) => count(store, 'SELECT COUNT(*) AS count FROM canvas_design_revisions WHERE design_id = ?', designId)
@@ -43,7 +44,7 @@ describe('canvas designs in SQLite', () => {
   it('loads what it saved, replaces within a turn and adds a revision per later turn', async () => {
     const { store, chat } = await fixture()
     await store.saveCanvasDesign(design('d1', 'one'), by('t1'), place(chat.id, null, 'Home'))
-    expect(await store.loadCanvasDesign('d1')).toMatchObject({ id: 'd1', title: 'Home', chatId: chat.id, folderId: null, agentId: sage.id, body: 'one' })
+    expect(await store.loadCanvasDesign('d1')).toMatchObject({ id: 'd1', title: 'Home', chatId: chat.id, folderId: null, botId: sage.id, body: 'one' })
     await store.saveCanvasDesign(design('d1', 'two'), by('t1'))
     expect(revisions(store, 'd1')).toBe(1)
     await store.saveCanvasDesign(design('d1', 'three'), by('t2'))
@@ -193,11 +194,11 @@ describe('the move from frames to designs', () => {
     const { store, filename, chat } = await fixture()
     const { project, thread } = await projectWithThread(store, 'Manor')
     // The tables as migrations 020 and 021 left them, with three frames: one stepped back, one without a chat, one in a project's thread.
+    asOlderManor(store.db, 21)
     store.db.exec(`DROP TABLE canvas_design_revisions; DROP TABLE canvas_designs; DROP TABLE canvas_folders;
       CREATE TABLE canvas_frames (id TEXT PRIMARY KEY, chat_id TEXT, created_at TEXT NOT NULL, removed_at TEXT, head_seq INTEGER);
       CREATE TABLE canvas_revisions (seq INTEGER PRIMARY KEY AUTOINCREMENT, frame_id TEXT NOT NULL, turn_id TEXT NOT NULL, agent_id TEXT NOT NULL,
-        title TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, body TEXT NOT NULL, saved_at TEXT NOT NULL, UNIQUE(frame_id, turn_id));
-      PRAGMA user_version = 21`)
+        title TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, body TEXT NOT NULL, saved_at TEXT NOT NULL, UNIQUE(frame_id, turn_id));`)
     const tree = { roots: ['a'], layers: { a: { id: 'a', kind: 'text', text: 'Hi' } } }
     const frameBody = (word: string) => JSON.stringify({ style: `color: ${word}`, tree })
     store.db.prepare("INSERT INTO canvas_frames VALUES ('f1', ?, '2026-11-01T10:00:00.000Z', NULL, NULL)").run(chat.id)

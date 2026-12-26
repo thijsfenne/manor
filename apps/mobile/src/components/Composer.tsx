@@ -12,7 +12,7 @@ import LeftToRightListBulletIcon from '@hugeicons/core-free-icons/LeftToRightLis
 import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01Icon'
 import PlusSignIcon from '@hugeicons/core-free-icons/PlusSignIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { DocumentUploadSchema, ImageAttachmentSchema, FileAttachmentSchema, MAX_DOCUMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, MAX_TEXT_FILE_BYTES, imageRefSpans, renumberImageRefs, snapRefDeletion, type AgentConfig, type ChatCommandContext, type DriverName, type ImageAttachment, type MessageQuote, type MessageReply, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { DocumentUploadSchema, ImageAttachmentSchema, FileAttachmentSchema, MAX_DOCUMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, MAX_TEXT_FILE_BYTES, imageRefSpans, renumberImageRefs, snapRefDeletion, type BotConfig, type ChatCommandContext, type DriverName, type ImageAttachment, type MessageQuote, type MessageReply, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { activeSessionMention, applySessionTitle, matchSessions, sessionDraftSpans, sessionDraftToWire, type SessionMentionRow } from '@manor/client-runtime/session-mentions'
 import { base64Bytes, describeBytes, documentMime, documentTooLarge, isDocumentUpload, textFileMime, utf8Size, type StagedFile } from '@manor/client-runtime/attachments'
 import { editComposerText, normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
@@ -25,7 +25,7 @@ import {
   applySkill,
   eligibleSkills,
   insertTrigger,
-  matchAgents,
+  matchBots,
   matchesBrowserMention,
   matchesWorkMention,
   matchFiles,
@@ -115,7 +115,7 @@ async function fitImage(uri: string, name: string): Promise<ImageAttachment | un
 type MentionRow =
   | { kind: 'browser' }
   | { kind: 'work' }
-  | { kind: 'agent'; agent: AgentConfig }
+  | { kind: 'bot'; bot: BotConfig }
   | { kind: 'file'; path: string }
   | { kind: 'skill'; skill: SkillConfig }
   | { kind: 'image'; number: number; image: ImageAttachment }
@@ -154,7 +154,7 @@ export interface ComposerProps {
   onSend: (text: string, sessions?: SessionMention[]) => void
   onStop?: () => void
   /** Who a `@` can address. Empty leaves `@` pointing at files alone. */
-  mentionable?: AgentConfig[]
+  mentionable?: BotConfig[]
   /** Work is a DM-only destination. */
   allowWorkDestination?: boolean
   /**
@@ -166,7 +166,7 @@ export interface ComposerProps {
    * room passes an empty one: a DM parses no mentions at all, so its skills come off
    * `fallbackTargets` no matter whose name is typed or picked.
    */
-  roster?: AgentConfig[]
+  roster?: BotConfig[]
   /** Invited ids of a group. Absent in a project chat, which has no membership. */
   memberIds?: readonly string[]
   /**
@@ -177,7 +177,7 @@ export interface ComposerProps {
   files?: string[]
   /** The server's cap cut the file list, which the menu says out loud. */
   filesTruncated?: boolean
-  /** Imported skills. Agent attachment decides which ones the `$` menu offers. */
+  /** Imported skills. Bot attachment decides which ones the `$` menu offers. */
   skills?: SkillConfig[]
   /** A project thread's own Sessions, which its `@` names by title. Absent everywhere else. */
   sessionMentions?: readonly SessionMentionRow[]
@@ -186,14 +186,14 @@ export interface ComposerProps {
    * Who an un-mentioned draft goes to, so the `$` menu offers that persona's skills.
    * Absent means the chief of staff, the server's last fallback.
    */
-  fallbackTargets?: AgentConfig[]
+  fallbackTargets?: BotConfig[]
   /**
    * Who the draft reaches if sent now, restating the server's routing the way the
    * Mac does next to its plus. `'unknown'` while a turn is still running, since an
    * unmarked follow-up cannot name its target yet; empty is a real state, a group
    * nobody in the room answers for. Absent hides the label, as on the new-chat stage.
    */
-  recipients?: AgentConfig[] | 'unknown'
+  recipients?: BotConfig[] | 'unknown'
   /** The finished answer this draft targets, shown above the input until removed or sent. */
   replyTo?: MessageReply
   replyName?: string
@@ -377,16 +377,16 @@ export function Composer({
           return image === undefined ? [] : [{ kind: 'image', number, image }]
         })
       : [
-          ...matchAgents(mentionable, completion.query)
-            .filter((agent) => memberIds === undefined || memberIds.includes(agent.id))
-            .map((agent): MentionRow => ({ kind: 'agent', agent })),
+          ...matchBots(mentionable, completion.query)
+            .filter((bot) => memberIds === undefined || memberIds.includes(bot.id))
+            .map((bot): MentionRow => ({ kind: 'bot', bot })),
           ...sessionRows.map((session): MentionRow => ({ kind: 'session', session })),
           ...(matchesBrowserMention(completion.query) ? [{ kind: 'browser' as const }] : []),
           ...(allowWorkDestination && matchesWorkMention(completion.query) ? [{ kind: 'work' } as const] : []),
           ...fileRows.map((path): MentionRow => ({ kind: 'file', path })),
         ]
   // A `$` menu with no eligible rows still opens. Silence reads as a broken trigger;
-  // the empty state can instead point to the missing import or agent attachment. It
+  // the empty state can instead point to the missing import or bot attachment. It
   // closes the way it opened, on the token: a space ends the trigger and the list.
   const menuOpen = completion !== null && (matches.length > 0 || completion.kind === 'skill')
 
@@ -451,7 +451,7 @@ export function Composer({
       ? applySkill(draft, caret, completion.start, row.skill.id)
       : row.kind === 'image'
       ? applyImageRef(draft, caret, completion.start, row.number)
-      : applyMention(draft, caret, completion.start, row.kind === 'agent' ? row.agent.name : row.kind === 'browser' ? 'browser' : row.kind === 'work' ? 'work' : row.path)
+      : applyMention(draft, caret, completion.start, row.kind === 'bot' ? row.bot.name : row.kind === 'browser' ? 'browser' : row.kind === 'work' ? 'work' : row.path)
     write(next.text, next.caret)
   }
 
@@ -615,11 +615,11 @@ export function Composer({
     setPickError(problems[0] ?? null)
   }
 
-  const canMentionAgents = mentionable.length > 0
-  const mentionLabel = canMentionAgents
+  const canMentionBots = mentionable.length > 0
+  const mentionLabel = canMentionBots
     ? (files.length > 0
-      ? (allowWorkDestination ? 'Mention an agent, file, browser or Sessions' : 'Mention an agent, file or browser')
-      : (allowWorkDestination ? 'Mention an agent, browser or Sessions' : 'Mention an agent or browser'))
+      ? (allowWorkDestination ? 'Mention a bot, file, browser or Sessions' : 'Mention a bot, file or browser')
+      : (allowWorkDestination ? 'Mention a bot, browser or Sessions' : 'Mention a bot or browser'))
     : (files.length > 0
       ? (allowWorkDestination ? 'Reference a file, browser or Sessions' : 'Reference a file or browser')
       : (allowWorkDestination ? 'Use the Manor browser or send to Sessions' : 'Use the Manor browser'))
@@ -680,7 +680,7 @@ export function Composer({
                   {skills.length === 0
                     ? 'No skills imported. Import one under Plugins → Skills.'
                     : availableSkills.length === 0
-                      ? 'No shared skills for the addressed agent. Attach them under Agents.'
+                      ? 'No shared skills for the addressed bot. Attach them under Bots.'
                       : 'No skill matches this search.'}
                 </Text>
               ) : null}
@@ -726,7 +726,7 @@ export function Composer({
                   onPick={() => void pickFiles()}
                 />
               )}
-              <PlusRow icon={canMentionAgents ? BotIcon : files.length > 0 ? File01Icon : Globe02Icon} label={mentionLabel} onPick={() => typeTrigger('@')} />
+              <PlusRow icon={canMentionBots ? BotIcon : files.length > 0 ? File01Icon : Globe02Icon} label={mentionLabel} onPick={() => typeTrigger('@')} />
               {skills.length === 0 ? null : (
                 <PlusRow icon={BoxIcon} label="Run a skill" onPick={() => typeTrigger('$')} />
               )}
@@ -891,7 +891,7 @@ function rowKey(row: MentionRow) {
   if (row.kind === 'image') return `image:${row.number}`
   if (row.kind === 'session') return `session:${row.session.chatId}`
   if (row.kind === 'work') return 'destination:work'
-  return row.kind === 'agent' ? `agent:${row.agent.id}` : row.kind === 'skill' ? `skill:${row.skill.id}` : `file:${row.path}`
+  return row.kind === 'bot' ? `bot:${row.bot.id}` : row.kind === 'skill' ? `skill:${row.skill.id}` : `file:${row.path}`
 }
 
 /**
@@ -912,13 +912,13 @@ function SuggestionRow({ row, onPick }: { row: MentionRow; onPick: () => void })
     )
   }
 
-  if (row.kind === 'agent') {
-    const { agent } = row
+  if (row.kind === 'bot') {
+    const { bot } = row
     return (
-      <Pressable accessibilityLabel={`Mention ${agent.name}`} accessibilityRole="button" onPress={onPick} style={shell}>
-        <View style={styles.rowIcon}><Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} finish={agent.avatarFinish} tone={agent.avatarTone} size={24} src={agent.avatar} /></View>
-        <RowBody description={agent.role} title={agent.name} tint={agent.color} />
-        <Text style={styles.rowKind}>Agent</Text>
+      <Pressable accessibilityLabel={`Mention ${bot.name}`} accessibilityRole="button" onPress={onPick} style={shell}>
+        <View style={styles.rowIcon}><Blobatar color={bot.color} name={bot.name} shape={bot.avatarShape} finish={bot.avatarFinish} tone={bot.avatarTone} size={24} src={bot.avatar} /></View>
+        <RowBody description={bot.role} title={bot.name} tint={bot.color} />
+        <Text style={styles.rowKind}>Bot</Text>
       </Pressable>
     )
   }
@@ -1017,7 +1017,7 @@ function PlusRow({ icon, label, hint, disabled = false, onPick }: PlusRowProps) 
       style={({ pressed }) => [styles.plusRow, disabled && styles.dimmed, pressed && styles.rowPressed]}
     >
       <View style={styles.rowIcon}><HugeiconsIcon color={colors.muted} icon={icon} size={16} strokeWidth={1.7} /></View>
-      {/* Two lines, so the longest wording ("Mention an agent, file, browser or Sessions") is not cut. */}
+      {/* Two lines, so the longest wording ("Mention a bot, file, browser or Sessions") is not cut. */}
       <Text numberOfLines={2} style={styles.plusLabel}>{label}</Text>
       {hint === undefined ? null : <Text style={styles.plusHint}>{hint}</Text>}
     </Pressable>
@@ -1025,13 +1025,13 @@ function PlusRow({ icon, label, hint, disabled = false, onPick }: PlusRowProps) 
 }
 
 /** Where the draft lands, in the row under the field: "to" and the faces it reaches. */
-function Recipients({ recipients }: { recipients: AgentConfig[] | 'unknown' }) {
+function Recipients({ recipients }: { recipients: BotConfig[] | 'unknown' }) {
   const label =
     recipients === 'unknown'
       ? 'Who receives this depends on the turn still in progress.'
       : recipients.length === 0
-        ? 'No one receives this message. @mention an agent to summon one.'
-        : `Sends to ${recipients.map((agent) => agent.name).join(', ')}`
+        ? 'No one receives this message. @mention a bot to summon one.'
+        : `Sends to ${recipients.map((bot) => bot.name).join(', ')}`
   return (
     <View accessibilityLabel={label} style={styles.recipients}>
       <Text style={styles.recipientsTo}>to</Text>
@@ -1040,10 +1040,10 @@ function Recipients({ recipients }: { recipients: AgentConfig[] | 'unknown' }) {
       ) : recipients.length === 0 ? (
         <Text style={styles.recipientsTo}>no one</Text>
       ) : (
-        recipients.map((agent) => (
-          <View key={agent.id} style={styles.recipient}>
-            <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} finish={agent.avatarFinish} tone={agent.avatarTone} size={16} src={agent.avatar} />
-            <Text numberOfLines={1} style={[styles.recipientName, { color: agent.color }]}>{agent.name}</Text>
+        recipients.map((bot) => (
+          <View key={bot.id} style={styles.recipient}>
+            <Blobatar color={bot.color} name={bot.name} shape={bot.avatarShape} finish={bot.avatarFinish} tone={bot.avatarTone} size={16} src={bot.avatar} />
+            <Text numberOfLines={1} style={[styles.recipientName, { color: bot.color }]}>{bot.name}</Text>
           </View>
         ))
       )}

@@ -29,8 +29,8 @@ const atDefaults = (policy: SubagentPolicy) =>
 
 /**
  * What subagents may run, house-wide. Every pick applies the moment it is made, like
- * any other toggle in Settings. Agents choose freely inside this; a request outside it
- * is refused with a reason the agent can read. Per-agent narrowing lives on the agent.
+ * any other toggle in Settings. Bots choose freely inside this; a request outside it
+ * is refused with a reason the bot can read. Per-bot narrowing lives on the bot.
  */
 export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNotice }: {
   /** Null until the server has answered. Nothing is saved over a policy not yet read. */
@@ -101,7 +101,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
     }
     apply({ models: modelsInOrder(next) })
   }
-  // Checked against the persona-free set, which is what every agent without her own
+  // Checked against the persona-free set, which is what every bot without her own
   // narrowing gets; an empty answer means every delegation is refused.
   const usable = subagentChoices({ ...draft, personas: {} }, '', off).length > 0
   // An allowed model turned off in Settings, Models stays in the saved list, hidden, and
@@ -112,7 +112,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
   return (
     <SettingsPage
       title="Subagents"
-      description="An agent’s subagents do work on its own provider, on the models and levels allowed here. Other providers only review or advise."
+      description="A bot’s subagents do work on its own provider, on the models and levels allowed here. Other providers only review or advise."
     >
       <SettingsGroup
         title="Allowed"

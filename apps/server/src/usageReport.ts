@@ -29,7 +29,7 @@ export interface UsageSplit {
 
 export interface UsageRun {
   chatId: string
-  agentId: string
+  botId: string
   /** The run's first usage-carrying event, so a turn lands on the day it was spent. */
   at: number
   inputTokens: number
@@ -49,18 +49,18 @@ export interface UsageRun {
 
 /**
  * Folds one transcript event into its run. Which events count is `usageFrom`'s rule:
- * usage from `turn_result` and from `agent_message`, summed rather than assigned,
+ * usage from `turn_result` and from `bot_message`, summed rather than assigned,
  * because old transcripts carry it on the message that represented a whole turn and
  * new ones carry it on the result. Returns undefined for events that carry nothing.
  */
 export function foldUsageEvent(run: UsageRun | undefined, chatId: string, event: ThreadEvent): UsageRun | undefined {
-  if (event.type !== 'turn_result' && event.type !== 'agent_message') return undefined
+  if (event.type !== 'turn_result' && event.type !== 'bot_message') return undefined
   const usage = event.usage
   const driver = event.type === 'turn_result' ? event.driver : undefined
   const model = event.type === 'turn_result' ? event.reportedModel : undefined
   if (usage === undefined && driver === undefined && model === undefined) return undefined
   const next: UsageRun = run === undefined
-    ? { chatId, agentId: event.agentId, at: event.ts, inputTokens: 0, outputTokens: 0, costUsd: null, reportedModel: undefined, reported: false }
+    ? { chatId, botId: event.botId, at: event.ts, inputTokens: 0, outputTokens: 0, costUsd: null, reportedModel: undefined, reported: false }
     : { ...run, ...(run.split == null ? {} : { split: { ...run.split } }) }
   if (driver !== undefined) next.driver = driver
   if (model !== undefined) next.reportedModel = model
@@ -85,15 +85,15 @@ export function foldUsageEvent(run: UsageRun | undefined, chatId: string, event:
   return next
 }
 
-export const usageRunKey = (chatId: string, turnId: string, agentId: string) => JSON.stringify([chatId, turnId, agentId])
+export const usageRunKey = (chatId: string, turnId: string, botId: string) => JSON.stringify([chatId, turnId, botId])
 
 /** Every run in a set of transcripts, for stores and tests that hold the events themselves. */
 export function usageRunsFrom(byChat: ReadonlyMap<string, readonly ThreadEvent[]>): UsageRun[] {
   const runs = new Map<string, UsageRun>()
   for (const [chatId, events] of byChat) {
     for (const event of events) {
-      if (event.type !== 'turn_result' && event.type !== 'agent_message') continue
-      const key = usageRunKey(chatId, event.turnId, event.agentId)
+      if (event.type !== 'turn_result' && event.type !== 'bot_message') continue
+      const key = usageRunKey(chatId, event.turnId, event.botId)
       const run = foldUsageEvent(runs.get(key), chatId, event)
       if (run !== undefined) runs.set(key, run)
     }

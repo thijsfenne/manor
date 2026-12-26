@@ -10,7 +10,7 @@ import { LONG_TERM_FILE, LONG_TERM_STARTER } from './memoryCompress.js'
 const STARTER_FILES: Readonly<Record<string, string>> = {
   'soul.md': `# Voice and values
 
-How your agents should sound and what they should care about. Agents with memory on read this file at the start of every turn. Edit it freely.
+How your bots should sound and what they should care about. Bots with memory on read this file at the start of every turn. Edit it freely.
 
 - Be direct. Lead with the answer.
 - Say so when you are unsure.
@@ -18,7 +18,7 @@ How your agents should sound and what they should care about. Agents with memory
 `,
   'user-core.md': `# About me
 
-Who you are and how you like to work. Agents with memory on read this file at the start of every turn.
+Who you are and how you like to work. Bots with memory on read this file at the start of every turn.
 
 - Work:
 - Languages:
@@ -26,7 +26,7 @@ Who you are and how you like to work. Agents with memory on read this file at th
 `,
   'rules.md': `# Rules
 
-Standing rules for every agent with memory on. Add one when you find yourself correcting the same thing twice.
+Standing rules for every bot with memory on. Add one when you find yourself correcting the same thing twice.
 `,
   // Its presence is what turns the distilling of old days on (`memoryCompress.ts`).
   [LONG_TERM_FILE]: LONG_TERM_STARTER,

@@ -24,7 +24,7 @@ describe('the Single Work context ring', () => {
     expect(html).toContain('44k / 258k')
     expect(html).toContain('Compacts automatically when needed.')
     expect(html).not.toContain('Session cost')
-    expect(html).not.toContain('Context per agent')
+    expect(html).not.toContain('Context per bot')
     expect(html).toContain('A breakdown is available after the next completed turn.')
   })
 

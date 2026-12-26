@@ -66,7 +66,7 @@ async function seed(store: House): Promise<Map<string, string>> {
   const made = Array.from({ length: SESSIONS }, (_, at): WorkHandoff => ({
     id: idOf(at), sourceChatId: THREADS[at % THREADS.length]!, sourceTurnId: `turn-${at}`, assignmentKey: `key-${at}`,
     workChatId: workChat(at), projectId: 'project', projectName: 'Track', title: `Task ${at}`,
-    leadAgentId: '__single__', leadAgentName: 'Single', supportingAgentIds: [], supportingAgentNames: [],
+    leadBotId: '__single__', leadBotName: 'Single', supportingBotIds: [], supportingBotNames: [],
     state: 'active', result: null, resultAt: null, version: 1, createdAt: NOW - 86_400_000, acceptedAt: NOW - 86_000_000,
     ...SHAPES[Math.floor(at / THREADS.length) % SHAPES.length]!(at),
   }))
@@ -87,10 +87,10 @@ async function seed(store: House): Promise<Map<string, string>> {
     const own = made.filter((handoff) => handoff.sourceChatId === thread)
     // From before rows carried an id: the thread's history says which Session wrote it.
     const legacy = own[0]!
-    event(legacy.workChatId!, { ts: 10, type: 'tool_use', agentId: 'single', turnId: 't', toolCallId: 'c', tool: 'manor__set_session_status' })
+    event(legacy.workChatId!, { ts: 10, type: 'tool_use', botId: 'single', turnId: 't', toolCallId: 'c', tool: 'manor__set_session_status' })
     event(thread, { ts: 15, type: 'system_note', kind: 'info', text: 'Updated notes.md',
       projectFileWrite: { file: 'notes.md', action: 'add', line: `[ ] ${legacy.title}: working`, by: legacy.title } })
-    event(legacy.workChatId!, { ts: 20, type: 'tool_result', agentId: 'single', turnId: 't', toolCallId: 'c', outcome: 'success' })
+    event(legacy.workChatId!, { ts: 20, type: 'tool_result', botId: 'single', turnId: 't', toolCallId: 'c', outcome: 'success' })
     const branch = own.find((handoff) => handoff.goalConfirmedAt !== undefined)!
     notes.set(thread, ['# Notes', '',
       ...own.map((handoff) => sourceNote(`- [ ] ${handoff.title}: ${handoff.version > 1 ? 'uncommitted, awaiting Confirm' : 'proposed'}`, handoff.id, NOW - 1)),

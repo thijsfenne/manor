@@ -1,4 +1,4 @@
-import type { AgentConfig, AttachedMcpServer, McpServerConfig, TurnInput } from '@manor/contracts'
+import type { BotConfig, AttachedMcpServer, McpServerConfig, TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildArgs, buildMcpArgs, liveMcpServers, StreamParser } from '../src/drivers/claudeDriver.js'
 import { interactionMcpAttachment } from '../src/mcp/interactionAttachment.js'
@@ -34,7 +34,7 @@ const attach = (overrides: Partial<McpServerConfig> = {}, disabledTools: string[
   disabledTools,
 })
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -49,8 +49,8 @@ const sage: AgentConfig = {
   character: 'You are Sage.',
 }
 
-const turnInput = (agent: AgentConfig, overrides: Partial<TurnInput> = {}): TurnInput => ({
-  agent,
+const turnInput = (bot: BotConfig, overrides: Partial<TurnInput> = {}): TurnInput => ({
+  bot,
   threadId: 'main',
   cwd: '/tmp/manor-scratch/main',
   catchUp: [],
@@ -212,7 +212,7 @@ describe('claude driver, MCP server status', () => {
 })
 
 describe('codex driver, MCP argv', () => {
-  const codexSage: AgentConfig = { ...sage, driver: 'codex' }
+  const codexSage: BotConfig = { ...sage, driver: 'codex' }
 
   it('passes no override when the persona has no attachments', () => {
     expect(buildCodexMcpArgs([])).toEqual([])

@@ -8,7 +8,7 @@ import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
-import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
+import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type BotConfig, type ChatKind, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
 import { attachTimeReveal } from '../timeReveal'
 import { turnChangedFiles } from '../changedFiles'
 import { useLiveThread } from '../liveThread'
@@ -54,7 +54,7 @@ import { Icon } from './Icon'
 import { Badge } from './ui/Badge'
 import { CardStack } from './CardStack'
 import { SessionList } from './SessionList'
-import { AgentBubble, ClampedMessage, DM_BUBBLE, DM_CORNER, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
+import { BotBubble, ClampedMessage, DM_BUBBLE, DM_CORNER, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
 import { SelectionQuoteBar } from './SelectionQuoteBar'
 import { QUIET_CHROME, TurnStatus } from './TurnStatus'
 import { DmWorkingIndicator } from './DmWorkingIndicator'
@@ -74,7 +74,7 @@ import { TurnActivity, type FoldToggle } from './TurnActivity'
 import { RowArrivalsContext, type RowArrivals } from './rowArrivals'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { INSTANT, POPOVER_CLOSING_SCALE, POPOVER_IN, POPOVER_OUT, POPOVER_PRE_SCALE, prefersReducedMotion } from '../motion'
-import { AgentStack } from './inbox/AgentStack'
+import { BotStack } from './inbox/BotStack'
 import { Avatar } from './Avatar'
 import { accentStyle } from '../accent'
 import { Popover } from './ui/Popover'
@@ -83,7 +83,7 @@ import type { WorkResultActions } from './WorkResultBody'
 import { NotesLine } from './NotesLine'
 import { WorkHandoffCard } from './WorkHandoffCard'
 import { Markdown } from './Markdown'
-import { useAgentMentions } from './mentionMarkdown'
+import { useBotMentions } from './mentionMarkdown'
 import { useStableCallback } from '../useStableCallback'
 import { quoteSourceOf } from '../quoteSelection'
 import { scrollWithin } from './scrollWithin'
@@ -100,8 +100,8 @@ const NO_SUBAGENT_MAP: ReadonlyMap<string, ChatSubagent> = new Map()
 function waitingOnByTurnOf(rows: readonly Row[]): Map<string, string> {
   const waiting = new Map<string, string>()
   for (const row of rows) {
-    if (row.kind !== 'event' || row.event.type !== 'agent_relay') continue
-    if (row.event.phase === 'sent' && row.event.handoff !== true) waiting.set(row.event.turnId, row.event.peerAgentId)
+    if (row.kind !== 'event' || row.event.type !== 'bot_relay') continue
+    if (row.event.phase === 'sent' && row.event.handoff !== true) waiting.set(row.event.turnId, row.event.peerBotId)
     else waiting.delete(row.event.turnId)
   }
   return waiting
@@ -168,7 +168,7 @@ const isUnseenUserRow = (row: Extract<Row, { kind: 'event' }>): boolean =>
   && (row.forwards?.length ?? 0) === 0 && row.event.forwardedFrom === undefined
 
 /** Consultation markers annotate the conversation, so they sit close to what they annotate. */
-const isRelayRow = (row: Row | undefined): boolean => row?.kind === 'event' && row.event.type === 'agent_relay'
+const isRelayRow = (row: Row | undefined): boolean => row?.kind === 'event' && row.event.type === 'bot_relay'
 
 /** Pulls a relay marker toward its neighbours; the column's own gap (32 or 24px) stays for every other pair. */
 function relaySpacing(row: Row, previous: Row | undefined, panel: boolean): string {
@@ -201,9 +201,9 @@ export type TranscriptReveal = { id: number } & ({ eventId: string } | { rowKey:
 
 interface TranscriptProps {
   rows: Row[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Full roster for historical attribution when a Single chat hides personas. */
-  identityAgents?: AgentConfig[]
+  identityBots?: BotConfig[]
   skills: SkillConfig[]
   hasSnapshot: boolean
   /** Every path this chat's project can show, which is what places a changed file. */
@@ -221,8 +221,8 @@ interface TranscriptProps {
   leading?: ReactNode
   /** The row of an isolated Session's first brief, which names the branch above itself. */
   isolation?: { rowKey: string; branch: string }
-  /** In a project thread: the DM agent behind each brief row she wrote, by row key. */
-  briefAgents?: ReadonlyMap<string, AgentConfig>
+  /** In a project thread: the DM bot behind each brief row she wrote, by row key. */
+  briefBots?: ReadonlyMap<string, BotConfig>
   /** The role a helper was given, shown muted at the top of its task card. */
   taskRole?: string
   /**
@@ -237,7 +237,7 @@ interface TranscriptProps {
    * work room is denser than a conversation; DMs and the project thread keep 15.
    */
   denseText?: boolean
-  /** What an empty thread says. The stage's line is about mentioning an agent. */
+  /** What an empty thread says. The stage's line is about mentioning a bot. */
   emptyNote?: ReactNode
   /** Accepts the proposal. The new Session is listed; Accept never opens it. */
   onAcceptWork?: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
@@ -249,7 +249,7 @@ interface TranscriptProps {
   resultActions?: WorkResultActions
   /** Absent outside DMs and groups, where message targeting is not offered. */
   onReply?: (reply: MessageReply) => void
-  /** Sets or takes off the user's reaction on an agent's message. DMs only. */
+  /** Sets or takes off the user's reaction on a bot's message. DMs only. */
   onReact?: (eventId: string, emoji: string | null) => void
   /** Stages selected visible text without changing who the next message reaches. */
   onQuote?: (quote: MessageQuote) => void
@@ -259,11 +259,11 @@ interface TranscriptProps {
   draftActions?: DraftActions
   /**
    * A DM, which reads as a chat: replies are bubbles that appear only once whole, and
-   * one working indicator at the foot stands in for everything the agent is doing.
+   * one working indicator at the foot stands in for everything the bot is doing.
    */
   bubbleReplies?: boolean
   /** The DM's persona, whose face the working indicator wears before any turn exists. */
-  dmAgentId?: string
+  dmBotId?: string
   /** Chats with a turn running, so a DM waits on a colleague only while she is still at it. */
   runningChatIds?: ReadonlySet<string>
   /** A DM fills the user's own bubbles with the colour of the face they are talking to. */
@@ -285,7 +285,7 @@ interface TranscriptProps {
    */
   pinPlan?: boolean
   /** Opens another chat by id: a relay marker's pair thread, an accepted Work card's thread, or a forward's Session. */
-  onOpenAgentRelay?: (chatId: string) => void
+  onOpenRelay?: (chatId: string) => void
   /** Opens a Session at its lead's report, from its result card's Open report. */
   onOpenReport?: (chatId: string) => void
   /** In a Session: the project whose thread sent the user's messages on here, named over them. */
@@ -340,8 +340,8 @@ export function LiveTranscript({ chatId, liveRows, ...props }: Omit<TranscriptPr
 
 export function Transcript({
   rows,
-  agents,
-  identityAgents = agents,
+  bots,
+  identityBots = bots,
   skills,
   hasSnapshot,
   repoFiles,
@@ -350,7 +350,7 @@ export function Transcript({
   held = false,
   leading,
   isolation,
-  briefAgents,
+  briefBots,
   taskRole,
   variant = 'stage',
   denseText = false,
@@ -366,7 +366,7 @@ export function Transcript({
   connected = true,
   draftActions,
   bubbleReplies = false,
-  dmAgentId,
+  dmBotId,
   runningChatIds,
   userBubbleTint,
   otherBubbleTint,
@@ -374,7 +374,7 @@ export function Transcript({
   quoteAuthors = false,
   threadProject,
   pinPlan = false,
-  onOpenAgentRelay,
+  onOpenRelay,
   onOpenReport,
   forwardSource,
   showDates = false,
@@ -403,8 +403,8 @@ export function Transcript({
   }, [held])
   // In a DM, memory writes are reached through the notepad on a reply bubble only.
   const memoryMarks = bubbleReplies ? dmMemoryMarks(rows) : undefined
-  const exchanges = bubbleReplies && onOpenAgentRelay !== undefined ? relayExchanges(rows) : NO_EXCHANGES
-  const consultationMarkers = bubbleReplies && onOpenAgentRelay !== undefined ? stackedConsultationMarkers(rows, exchanges) : NO_CONSULTATION_MARKERS
+  const exchanges = bubbleReplies && onOpenRelay !== undefined ? relayExchanges(rows) : NO_EXCHANGES
+  const consultationMarkers = bubbleReplies && onOpenRelay !== undefined ? stackedConsultationMarkers(rows, exchanges) : NO_CONSULTATION_MARKERS
   // A DM's answer after background work speaks for itself, so the wake that prompted it gets
   // no row. Nor do words to the model alone, so the bubbles around them still join.
   // A project thread draws its feed; `rows` stays whole, so a jump to what the feed leaves out finds its place.
@@ -428,7 +428,7 @@ export function Transcript({
   const prependAnchor = useRef<{ element: Element; top: number } | null>(null)
   // The memoised rows get handlers that keep one identity while the props behind them change.
   const stableOpenFile = useStableCallback((path: string) => onOpenFile?.(path))
-  const stableOpenChat = useStableCallback((chatId: string) => onOpenAgentRelay?.(chatId))
+  const stableOpenChat = useStableCallback((chatId: string) => onOpenRelay?.(chatId))
   const stableOpenSubagents = useStableCallback((toolCallId: string) => onOpenSubagents?.(toolCallId))
   const stableReply = useStableCallback((reply: MessageReply) => onReply?.(reply))
   const stableReact = useStableCallback((eventId: string, emoji: string | null) => onReact?.(eventId, emoji))
@@ -480,7 +480,7 @@ export function Transcript({
   const working = bubbleReplies ? dmWorking(rows, runningChatIds) : undefined
   const workingPersona = working === undefined
     ? undefined
-    : personaOf(agents, working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : dmAgentId ?? 'unknown')
+    : personaOf(bots, working.kind === 'turn' ? working.turn.botId : working.kind === 'consult' ? working.botId : dmBotId ?? 'unknown')
 
   /** Remembers where the first row stands, so rows that go in above it leave it in place. */
   const holdFirstRow = () => {
@@ -747,7 +747,7 @@ export function Transcript({
     const quote = quoteFromText(
       source.dataset.quoteEventId ?? '',
       selection.toString(),
-      source.dataset.quoteAgentId,
+      source.dataset.quoteBotId,
     )
     if (quote === undefined) {
       setQuoteAction(null)
@@ -839,14 +839,14 @@ export function Transcript({
   const renderInlineUser = (row: Extract<Row, { kind: 'event' }>) => (
     <EventRow
       row={row}
-      agents={agents}
+      bots={bots}
       skills={skills}
       {...(threadProject === undefined ? {} : { threadProject })}
       {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
       {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
       dm={bubbleReplies}
       quoteAuthors={quoteAuthors}
-      {...(onOpenAgentRelay === undefined ? {} : { onOpenAgentRelay: stableOpenChat })}
+      {...(onOpenRelay === undefined ? {} : { onOpenRelay: stableOpenChat })}
       {...(forwardSource === undefined ? {} : { forwardSource })}
       onOpenQuoteSource={stableOpenQuoteSource}
     />
@@ -1026,16 +1026,16 @@ export function Transcript({
 
   const renderCard = (row: WorkHandoffRow): ReactNode => (
     <>
-      <FromSessionLine row={row} {...(onOpenAgentRelay === undefined ? {} : { onOpen: onOpenAgentRelay })} />
+      <FromSessionLine row={row} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
       <WorkHandoffCard
         row={row}
-        agents={agents}
-        identityAgents={identityAgents}
+        bots={bots}
+        identityBots={identityBots}
         onReveal={revealRow}
         onAccept={onAcceptWork}
         onReject={onRejectWork}
         {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-        onOpenThread={onOpenAgentRelay}
+        onOpenThread={onOpenRelay}
         {...(onOpenReport === undefined ? {} : { onOpenReport })}
         {...(resultActions === undefined ? {} : { resultActions })}
         {...(inThread ? { inThread } : {})}
@@ -1047,36 +1047,36 @@ export function Transcript({
   const renderRow = (row: Row, joinedBelow = false): ReactNode => {
     const consultationMarker = row.kind === 'event' ? consultationMarkers.get(row.event.id) : undefined
     const exchange = row.kind === 'event' ? exchanges.get(row.event.id) : undefined
-    const briefAgent = briefAgents?.get(row.key)
-    return row.kind === 'event' && row.event.type === 'agent_relay' && exchange != null ? (
+    const briefBot = briefBots?.get(row.key)
+    return row.kind === 'event' && row.event.type === 'bot_relay' && exchange != null ? (
       <RelayMarker
         event={row.event}
         exchange={exchange}
-        agents={agents}
-        onOpen={onOpenAgentRelay}
+        bots={bots}
+        onOpen={onOpenRelay}
       />
-    ) : row.kind === 'event' && row.event.type === 'agent_relay' && consultationMarker !== undefined && onOpenAgentRelay !== undefined ? (
-      <ConsultedAgents
+    ) : row.kind === 'event' && row.event.type === 'bot_relay' && consultationMarker !== undefined && onOpenRelay !== undefined ? (
+      <ConsultedBots
         action={row.event.phase === 'received' ? 'Message from' : 'Messaged'}
         consultations={consultationMarker}
-        agents={agents}
-        onOpen={onOpenAgentRelay}
+        bots={bots}
+        onOpen={onOpenRelay}
       />
     ) : row.kind === 'event' ? (
       <EventRow
         row={row}
-        agents={agents}
+        bots={bots}
         skills={skills}
         {...(threadProject === undefined ? {} : { threadProject })}
         {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
         {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
         dm={bubbleReplies}
         quoteAuthors={quoteAuthors}
-        onOpenAgentRelay={onOpenAgentRelay === undefined ? undefined : stableOpenChat}
+        onOpenRelay={onOpenRelay === undefined ? undefined : stableOpenChat}
         {...(forwardSource === undefined ? {} : { forwardSource })}
         onOpenQuoteSource={stableOpenQuoteSource}
         {...(isolation?.rowKey === row.key ? { isolatedBranch: isolation.branch } : {})}
-        {...(briefAgent === undefined ? {} : { briefAgent })}
+        {...(briefBot === undefined ? {} : { briefBot })}
         joinedBelow={joinedBelow}
         {...(taskRole === undefined ? {} : { taskRole })}
       />
@@ -1094,7 +1094,7 @@ export function Transcript({
     ) : row.kind === 'pending' ? (
       <UserBubble
         text={row.text}
-        agents={agents}
+        bots={bots}
         skills={skills}
         images={row.images}
         files={row.files}
@@ -1103,7 +1103,7 @@ export function Transcript({
         {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })}
         {...(row.quotes === undefined ? {} : { quotes: row.quotes })}
         {...(row.sessions === undefined ? {} : { sessions: row.sessions })}
-        {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
+        {...(onOpenRelay === undefined ? {} : { onOpenSession: onOpenRelay })}
         onOpenQuoteSource={stableOpenQuoteSource}
         quoteAuthors={quoteAuthors}
         dm={bubbleReplies}
@@ -1114,24 +1114,24 @@ export function Transcript({
         row={row}
         open={openLists.has(row.key)}
         onShowAll={() => openList(row.key)}
-        {...(onOpenAgentRelay === undefined ? {} : { onOpenChat: onOpenAgentRelay })}
+        {...(onOpenRelay === undefined ? {} : { onOpenChat: onOpenRelay })}
       />
     ) : (
       <TurnRow
         turn={row}
-        agents={agents}
+        bots={bots}
         showSpeaker={showSpeakers ?? variant === 'stage'}
         {...(threadProject === undefined ? {} : { threadProject })}
         pinPlan={pinPlan}
         repoFiles={repoFiles}
         onOpenFile={onOpenFile === undefined ? undefined : stableOpenFile}
         onOpenSubagents={onOpenSubagents === undefined ? undefined : stableOpenSubagents}
-        onOpenChat={onOpenAgentRelay === undefined ? undefined : stableOpenChat}
+        onOpenChat={onOpenRelay === undefined ? undefined : stableOpenChat}
         renderUser={renderInlineUser}
         onReply={onReply === undefined ? undefined : stableReply}
         onReact={onReact === undefined || !bubbleReplies ? undefined : stableReact}
         connected={connected}
-        waitingOnAgentId={waitingOnByTurn.get(row.turnId)}
+        waitingOnBotId={waitingOnByTurn.get(row.turnId)}
         bubbleReplies={bubbleReplies}
         joinedBelow={joinedBelow}
         {...(openTrace?.key === row.key ? { openTrace: openTrace.id } : {})}
@@ -1203,7 +1203,7 @@ export function Transcript({
                   {switched === undefined ? null : <ProviderSwitchLine {...switched} />}
                   {/* `empty:hidden` drops a row with nothing to draw out of the column's gap. */}
                   <div data-transcript-row={row.key} className={`flex min-w-0 flex-col empty:hidden${bubbleReplies ? ' relative' : ''}${joined[pageIndex] === true ? variant === 'panel' ? ' -mt-[18px]' : ' -mt-[26px]' : spacing}`}>
-                    {/* His own bubble moves aside for the times; an agent's stays where it is. */}
+                    {/* His own bubble moves aside for the times; a bot's stays where it is. */}
                     {bubbleReplies && isUserBubble(row)
                       ? <div className="time-reveal-slide flex min-w-0 flex-col">{renderRow(row, joined[pageIndex + 1] === true)}</div>
                       : renderRow(row, joined[pageIndex + 1] === true)}
@@ -1219,7 +1219,7 @@ export function Transcript({
             </button>
           ) : null}
           {working === undefined || workingPersona === undefined || detached ? null : (
-            <DmWorkingIndicator working={working} persona={workingPersona} agents={agents} />
+            <DmWorkingIndicator working={working} persona={workingPersona} bots={bots} />
           )}
         </div>
       </div>
@@ -1293,13 +1293,13 @@ function JumpToLatest({ shown, panel, onJump }: { shown: boolean; panel: boolean
 /**
  * A Session's brief, or a DM brief handed to the project thread, folded to its opening
  * lines like a long message so the thread starts on the work rather than under a wall of
- * text. An agent wrote it, so it reads as markdown with the personas it names as chips,
+ * text. A bot wrote it, so it reads as markdown with the personas it names as chips,
  * a step below the messages' size so it does not outweigh them. The breadcrumb already
  * names the project. A helper's task card also carries its role above a divider.
  */
-function KickoffCard({ text, agents, images = [], files = [], branch, role, from }: { text: string; agents: AgentConfig[]; images?: EventImage[]; files?: FileAttachment[]; branch?: string; role?: string; from?: AgentConfig }) {
-  const { plugins, components } = useAgentMentions(agents)
-  // A DM agent's brief reads as her message in the DM: her bubble, her face at its foot.
+function KickoffCard({ text, bots, images = [], files = [], branch, role, from }: { text: string; bots: BotConfig[]; images?: EventImage[]; files?: FileAttachment[]; branch?: string; role?: string; from?: BotConfig }) {
+  const { plugins, components } = useBotMentions(bots)
+  // A DM bot's brief reads as her message in the DM: her bubble, her face at its foot.
   const card = from !== undefined ? (
     <div className="flex min-w-0 max-w-bubble items-end gap-2">
       <span className="-ml-1 flex-none">
@@ -1354,23 +1354,23 @@ const ROLE_LINES = 3
 /** Memoised like `TurnRow`: a streamed token re-renders the transcript, never a finished message. */
 const EventRow = memo(function EventRow({
   row,
-  agents,
+  bots,
   skills,
   threadProject,
   userBubbleTint,
   otherBubbleTint,
   dm,
   quoteAuthors,
-  onOpenAgentRelay,
+  onOpenRelay,
   forwardSource,
   onOpenQuoteSource,
   isolatedBranch,
-  briefAgent,
+  briefBot,
   taskRole,
   joinedBelow = false,
 }: {
   row: Extract<Row, { kind: 'event' }>
-  agents: AgentConfig[]
+  bots: BotConfig[]
   threadProject?: Project
   skills: SkillConfig[]
   userBubbleTint?: BubbleTint
@@ -1378,13 +1378,13 @@ const EventRow = memo(function EventRow({
   otherBubbleTint?: BubbleTint
   dm: boolean
   quoteAuthors: boolean
-  onOpenAgentRelay?: (chatId: string) => void
+  onOpenRelay?: (chatId: string) => void
   forwardSource?: string
   onOpenQuoteSource?: (eventId: string) => void
   /** An isolated Session's first brief: the branch shown above it. */
   isolatedBranch?: string
-  /** In a project thread: the DM agent who wrote this brief, so it reads as her bubble. */
-  briefAgent?: AgentConfig
+  /** In a project thread: the DM bot who wrote this brief, so it reads as her bubble. */
+  briefBot?: BotConfig
   /** A helper's role, which its task card carries above the task. */
   taskRole?: string
   /** The next bubble is the same person's, so it carries the name for both. */
@@ -1402,7 +1402,7 @@ const EventRow = memo(function EventRow({
       const forwards = row.forwards?.map((link) => (
         <span key={link.sessionChatId} className="mt-1 flex max-w-[78%] items-center gap-1.5 self-end text-[12px] text-dim">
           <span className="shrink-0">Sent to</span>
-          <SessionChip link={link} {...(onOpenAgentRelay === undefined ? {} : { onOpen: onOpenAgentRelay })} />
+          <SessionChip link={link} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
         </span>
       ))
       // In the Session: the same message, saying which thread sent it here.
@@ -1420,18 +1420,18 @@ const EventRow = memo(function EventRow({
       ) : event.source === 'background_wake' ? (
         <WakeNotices items={event.wakeItems ?? []} ts={event.ts} />
       ) : brief !== '' ? (
-        <KickoffCard text={brief} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(briefAgent === undefined ? {} : { from: briefAgent })} />
+        <KickoffCard text={brief} bots={bots} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(briefBot === undefined ? {} : { from: briefBot })} />
       ) : event.source === 'project_thread' ? (
         // Manor's wake of the thread: `projectThreadFeed` drops it, and it never reads as the user's bubble.
         null
       ) : event.source === 'work_handoff' ? (
-        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(isolatedBranch === undefined ? {} : { branch: isolatedBranch })} />
+        <KickoffCard text={messageBrief(event)} bots={bots} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(isolatedBranch === undefined ? {} : { branch: isolatedBranch })} />
       ) : event.source === 'subagent_task' ? (
         // A helper's view opens on its task as a handoff card, like a Session's brief.
         // The facts above it already say who started it and on what.
-        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(taskRole === undefined ? {} : { role: taskRole })} />
-      ) : event.source === 'agent_relay' ? (
-        <RelayedAgentMessage event={event} agents={agents} />
+        <KickoffCard text={messageBrief(event)} bots={bots} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(taskRole === undefined ? {} : { role: taskRole })} />
+      ) : event.source === 'bot_relay' ? (
+        <RelayedBotMessage event={event} bots={bots} />
       ) : row.confirmTasks !== undefined ? (
         // Confirm's commit request is addressed to the lead; the user reads it as its steps.
         <TodoList todos={row.confirmTasks} label="Confirm" {...(row.confirmTitle === undefined ? {} : { title: row.confirmTitle })} foldKey={`confirm:${row.key}`} />
@@ -1441,7 +1441,7 @@ const EventRow = memo(function EventRow({
       ) : (
         <UserBubble
           text={event.text}
-          agents={agents}
+          bots={bots}
           skills={skills}
           images={event.images ?? NO_IMAGES}
           files={event.files ?? []}
@@ -1453,14 +1453,14 @@ const EventRow = memo(function EventRow({
           {...(event.quotes === undefined ? {} : { quotes: event.quotes })}
           {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })}
           {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
-          {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
+          {...(onOpenRelay === undefined ? {} : { onOpenSession: onOpenRelay })}
           {...(tint === undefined ? {} : { tint })}
           {...(event.sender === undefined || joinedBelow || hints !== null ? {} : { sender: event.sender.name })}
           dm={dm}
           quoteAuthors={quoteAuthors}
           sourceEventId={event.id}
-          {...(dm && event.reaction?.agentId !== undefined ? {
-            badge: <ReactionBadge reaction={event.reaction} color={personaOf(agents, event.reaction.agentId).color} />,
+          {...(dm && event.reaction?.botId !== undefined ? {
+            badge: <ReactionBadge reaction={event.reaction} color={personaOf(bots, event.reaction.botId).color} />,
           } : {})}
         />
       )
@@ -1473,8 +1473,8 @@ const EventRow = memo(function EventRow({
       if (dm && isLostConnectionNote(event.text)) return null
       if (event.projectFileWrite !== undefined) return <ProjectFileWriteCard write={event.projectFileWrite} projectName={threadProject?.name} />
       return <SystemLine kind={event.kind} text={event.text} />
-    case 'agent_relay':
-      return <RelayMarker event={event} agents={agents} onOpen={onOpenAgentRelay} />
+    case 'bot_relay':
+      return <RelayMarker event={event} bots={bots} onOpen={onOpenRelay} />
   }
 })
 
@@ -1509,16 +1509,16 @@ function SessionChip({ link, onOpen }: { link: SessionLink; onOpen?: (chatId: st
 function RelayMarker({
   event,
   exchange,
-  agents,
+  bots,
   onOpen,
 }: {
-  event: Extract<Extract<Row, { kind: 'event' }>['event'], { type: 'agent_relay' }>
-  /** Set when this marker stands for the agent's whole exchange: "N messages with". */
+  event: Extract<Extract<Row, { kind: 'event' }>['event'], { type: 'bot_relay' }>
+  /** Set when this marker stands for the bot's whole exchange: "N messages with". */
   exchange?: RelayExchange
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onOpen?: (chatId: string) => Promise<void> | void
 }) {
-  const peer = personaOf(agents, event.peerAgentId)
+  const peer = personaOf(bots, event.peerBotId)
   const action = relayMarkerAction(event.phase, exchange)
   const label = event.phase === 'failed' && exchange === undefined ? `Message from ${peer.name} failed` : `${action} ${peer.name}`
   return (
@@ -1540,14 +1540,14 @@ function RelayMarker({
   )
 }
 
-function RelayedAgentMessage({
+function RelayedBotMessage({
   event,
-  agents,
+  bots,
 }: {
   event: Extract<Extract<Row, { kind: 'event' }>['event'], { type: 'user_message' }>
-  agents: AgentConfig[]
+  bots: BotConfig[]
 }) {
-  const persona = personaOf(agents, event.authorAgentId ?? 'unknown')
+  const persona = personaOf(bots, event.authorBotId ?? 'unknown')
   return (
     <div className="group/turn flex flex-col gap-1.5">
       <TurnHeader
@@ -1558,7 +1558,7 @@ function RelayedAgentMessage({
         avatarTone={persona.avatarTone}
         avatarFinish={persona.avatarFinish}
       />
-      <AgentBubble color={persona.color} text={event.text} agents={agents} images={event.images ?? NO_IMAGES} />
+      <BotBubble color={persona.color} text={event.text} bots={bots} images={event.images ?? NO_IMAGES} />
     </div>
   )
 }
@@ -1568,7 +1568,7 @@ const NO_IMAGES: EventImage[] = []
 
 interface TurnRowProps {
   turn: TurnRowState
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Opens the turn's folded work each time it changes: Open report's reveal. */
   openTrace?: number
   /** False in the side chat, whose model voice is deliberately anonymous. */
@@ -1585,7 +1585,7 @@ interface TurnRowProps {
   onReact?: ((eventId: string, emoji: string | null) => void) | undefined
   connected?: boolean
   draftActions?: DraftActions
-  waitingOnAgentId?: string
+  waitingOnBotId?: string
   bubbleReplies: boolean
   /** In a DM: the memory writes this turn's last reply bubble shows, its own or carried to it. */
   memoryChanges?: TurnRowState['memoryChanges']
@@ -1603,10 +1603,10 @@ interface TurnRowProps {
 const HUNG_BELOW = '[@media(hover:hover)]:absolute [@media(hover:hover)]:inset-x-0 [@media(hover:hover)]:top-full'
 
 const TurnRow = memo(function TurnRow({
-  turn, agents, showSpeaker, repoFiles, onOpenFile, onOpenSubagents, onOpenChat, renderUser, onReply, onReact, connected = true, draftActions, waitingOnAgentId,
+  turn, bots, showSpeaker, repoFiles, onOpenFile, onOpenSubagents, onOpenChat, renderUser, onReply, onReact, connected = true, draftActions, waitingOnBotId,
   bubbleReplies, memoryChanges: dmMemory, threadProject, openTrace, pinPlan = false, joinedBelow = false,
 }: TurnRowProps) {
-  const persona = personaOf(agents, turn.agentId)
+  const persona = personaOf(bots, turn.botId)
   // Deltas still arriving have no durable event yet, so they are not a segment;
   // they are always the newest thing the turn has said and go last.
   const streaming = streamedMessages(turn.live)
@@ -1619,7 +1619,7 @@ const TurnRow = memo(function TurnRow({
   const showActivity = turn.live !== undefined || turn.segments.length > 0 || hasFold(turn)
   const silent = finishedSilent(turn)
   const running = turn.live?.state === 'running'
-  const face = useFaceState(turnFace(turn, waitingOnAgentId !== undefined), endFace(turn), running)
+  const face = useFaceState(turnFace(turn, waitingOnBotId !== undefined), endFace(turn), running)
   // Work keeps the live stream open so the task surface shows what is happening.
   // A DM never shows it live: the bubble is the conversation, the trace is evidence
   // asked for afterwards. Both fold shut again when the turn settles.
@@ -1679,9 +1679,9 @@ const TurnRow = memo(function TurnRow({
       standalone={!showSpeaker || bubbleReplies || threadProject !== undefined}
       dm={bubbleReplies}
       thread={threadProject !== undefined}
-      {...(waitingOnAgentId === undefined
+      {...(waitingOnBotId === undefined
         ? {}
-        : { runningLabel: `${persona.name} is waiting on ${personaOf(agents, waitingOnAgentId).name}` })}
+        : { runningLabel: `${persona.name} is waiting on ${personaOf(bots, waitingOnBotId).name}` })}
     />
   )
   // In a DM nothing would carry the stop or the break; in a Session the header still says Stopped.
@@ -1736,14 +1736,14 @@ const TurnRow = memo(function TurnRow({
         <TurnActivity
           turn={traced}
           persona={persona}
-          agents={agents}
+          bots={bots}
           open={open}
           {...(foldToggle === undefined ? {} : { foldToggle })}
           rootRef={activityRoot}
           connected={connected}
           {...(draftActions === undefined ? {} : { draftActions })}
           {...(onOpenSubagents === undefined ? {} : { onOpenSubagents })}
-          waitingOnAgent={waitingOnAgentId !== undefined}
+          waitingOnBot={waitingOnBotId !== undefined}
           bubble={bubbleReplies}
           {...(renderUser === undefined ? {} : { renderUser })}
         />
@@ -1759,8 +1759,8 @@ const TurnRow = memo(function TurnRow({
           segment={segment}
           badgeRoom={!endsOnBadge || index < standing.length - 1}
           color={persona.color}
-          agentId={turn.agentId}
-          agents={agents}
+          botId={turn.botId}
+          bots={bots}
           bubble={bubbleReplies}
           connected={connected}
           renderUser={renderUser}
@@ -1769,7 +1769,7 @@ const TurnRow = memo(function TurnRow({
           {...(memoryChanges === undefined || segment !== lastReply ? {} : { memoryChanges })}
           {...(stepsInMenu && showActivity && hasStatus(traced) && hasFold(traced) && segment === lastReply ? { onShowSteps: toggleOpen } : {})}
           {...(onReply === undefined ? {} : {
-            onReply: (text: string) => onReply({ turnId: turn.turnId, agentId: turn.agentId, text }),
+            onReply: (text: string) => onReply({ turnId: turn.turnId, botId: turn.botId, text }),
           })}
           {...(onReact === undefined ? {} : { onReact })}
           {...(draftActions === undefined ? {} : { draftActions })}
@@ -1778,11 +1778,11 @@ const TurnRow = memo(function TurnRow({
       {/* A DM holds a reply back until it is whole; its indicator says she is writing. */}
       {bubbleReplies || inlineUsers ? null : streaming.map((message) =>
         message.text.length === 0 ? null : (
-          <AgentBubble
+          <BotBubble
             key={`live:${message.messageId}`}
             color={persona.color}
             text={message.text}
-            agents={agents}
+            bots={bots}
             bubble={bubbleReplies}
             // Only while it is actually still arriving. A turn that was stopped or
             // failed keeps its partial here for good, and that one is finished
@@ -1792,7 +1792,7 @@ const TurnRow = memo(function TurnRow({
         ),
       )}
       {delivered === undefined || delivered.pictures.length === 0 ? null : (
-        <AgentBubble bubble={bubbleReplies} color={persona.color} text="" agents={agents} images={delivered.pictures} />
+        <BotBubble bubble={bubbleReplies} color={persona.color} text="" bots={bots} images={delivered.pictures} />
       )}
       {delivered === undefined ? null : <DeliveredFiles files={delivered.rows} />}
       {turn.connects === undefined ? null : <ConnectCards cards={turn.connects} bubble={bubbleReplies} />}
@@ -1805,7 +1805,7 @@ const TurnRow = memo(function TurnRow({
         </div>
       )}
       {turn.fileWrites === undefined ? null : <FileWriteFootnote writes={turn.fileWrites} />}
-      {running ? null : <NotesLine agentId={turn.agentId} update={turn.notesUpdate} offer={turn.instructionsOffer} />}
+      {running ? null : <NotesLine botId={turn.botId} update={turn.notesUpdate} offer={turn.instructionsOffer} />}
       {/* Last in the turn, so sticking above the composer while it runs and settling
           when it ends are the same place: nothing moves when the turn finishes. */}
       {pinPlan && turn.todos !== undefined && turn.todos.length > 0 ? (
@@ -1832,7 +1832,7 @@ const TurnRow = memo(function TurnRow({
           {...(turn.memoryChanges === undefined ? {} : { memoryChanges: turn.memoryChanges })}
           {...(onReply === undefined || answerText.length === 0
             ? {}
-            : { onReply: () => onReply({ turnId: turn.turnId, agentId: turn.agentId, text: answerText }) })}
+            : { onReply: () => onReply({ turnId: turn.turnId, botId: turn.botId, text: answerText }) })}
         />
         </div>
       )}
@@ -1842,15 +1842,15 @@ const TurnRow = memo(function TurnRow({
 })
 
 /** The compact entrance from a DM into the standing pairs a stacked marker names. */
-function ConsultedAgents({
+function ConsultedBots({
   action,
   consultations,
-  agents,
+  bots,
   onOpen,
 }: {
   action: 'Messaged' | 'Message from'
   consultations: readonly TurnConsultation[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onOpen: (chatId: string) => void
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -1865,8 +1865,8 @@ function ConsultedAgents({
     escape: true,
     windowBlur: true,
   })
-  const agentIds = consultations.map((consultation) => consultation.agentId)
-  const names = agentIds.map((agentId) => personaOf(agents, agentId).name)
+  const botIds = consultations.map((consultation) => consultation.botId)
+  const names = botIds.map((botId) => personaOf(bots, botId).name)
   const count = consultations.length
 
   useLayoutEffect(() => {
@@ -1900,8 +1900,8 @@ function ConsultedAgents({
         onClick={toggle}
       >
         <span>{action}</span>
-        <AgentStack agentIds={agentIds} agents={agents} size={14} />
-        <span>{count} {count === 1 ? 'agent' : 'agents'}</span>
+        <BotStack botIds={botIds} bots={bots} size={14} />
+        <span>{count} {count === 1 ? 'bot' : 'bots'}</span>
       </button>
       {!mounted || typeof document === 'undefined'
         ? null
@@ -1921,12 +1921,12 @@ function ConsultedAgents({
               contentClassName="m-0 list-none"
               element="ul"
               role="menu"
-              aria-label={action === 'Messaged' ? 'Consulted agents' : 'Messages from'}
+              aria-label={action === 'Messaged' ? 'Consulted bots' : 'Messages from'}
             >
               {consultations.map((consultation) => {
-                const persona = personaOf(agents, consultation.agentId)
+                const persona = personaOf(bots, consultation.botId)
                 return (
-                  <li key={consultation.agentId}>
+                  <li key={consultation.botId}>
                     <button
                       type="button"
                       role="menuitem"
@@ -2004,8 +2004,8 @@ function StandingSegment({
   segment,
   badgeRoom,
   color,
-  agentId,
-  agents,
+  botId,
+  bots,
   bubble,
   connected = true,
   draftActions,
@@ -2019,8 +2019,8 @@ function StandingSegment({
   segment: TurnStanding
   badgeRoom: boolean
   color: string
-  agentId: string
-  agents: AgentConfig[]
+  botId: string
+  bots: BotConfig[]
   bubble: boolean
   connected?: boolean
   draftActions?: DraftActions
@@ -2033,19 +2033,19 @@ function StandingSegment({
 }) {
   if (segment.kind === 'user') return renderUser?.(segment.row) ?? null
   if (segment.kind === 'reply') {
-    if (!bubble) return <AgentBubble color={color} text={segment.text} agents={agents} images={segment.images} quoteAgentId={agentId} quoteSources={segment.quoteSources} />
+    if (!bubble) return <BotBubble color={color} text={segment.text} bots={bots} images={segment.images} quoteBotId={botId} quoteSources={segment.quoteSources} />
     const target = onReact === undefined ? undefined : reactionTargetOf(segment)
     const react = target === undefined ? undefined : (emoji: string | null) => onReact?.(target, emoji)
     const reaction = segment.reaction
     return (
       <div className="group/beat relative flex min-w-0 items-end gap-1">
-        <AgentBubble
+        <BotBubble
           bubble
           color={color}
           text={segment.text}
-          agents={agents}
+          bots={bots}
           images={segment.images}
-          quoteAgentId={agentId}
+          quoteBotId={botId}
           quoteSources={segment.quoteSources}
           {...(reaction === undefined ? {} : {
             badge: <ReactionBadge reaction={reaction} {...(react === undefined ? {} : { onRemove: () => react(null) })} />,
@@ -2077,7 +2077,7 @@ function StandingSegment({
       />
     )
   }
-  if (segment.kind === 'files') return <DeliveredBlock files={segment.files} color={color} agents={agents} bubble={bubble} />
+  if (segment.kind === 'files') return <DeliveredBlock files={segment.files} color={color} bots={bots} bubble={bubble} />
   return (
     <div className={bubble ? 'min-w-0 max-w-bubble' : 'min-w-0'}>
       <AskAnswers

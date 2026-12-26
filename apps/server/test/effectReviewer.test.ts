@@ -7,7 +7,7 @@ import { resolveEffectMode } from '../src/config.js'
 import type { EffectRequest } from '../src/effectCapability.js'
 
 const input: EffectRequest = {
-  chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true,
+  chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true,
   connector: { id: 'gmail', name: 'gmail' }, tool: 'create_draft', effect: 'confirm_write',
   reviewArguments: { body: 'An unsent draft' },
 }
@@ -39,7 +39,7 @@ describe('Auto effect review', () => {
     expect(await review(input, new AbortController().signal)).toBe(true)
     expect(driver.startTurn).toHaveBeenCalledWith(expect.objectContaining({
       infrastructure: true, repoPaths: [],
-      agent: expect.objectContaining({ allowedTools: [], mcpServers: [], memoryScope: false }),
+      bot: expect.objectContaining({ allowedTools: [], mcpServers: [], memoryScope: false }),
     }))
     expect(vi.mocked(driver.startTurn).mock.calls[0]?.[0].sessionId).toBeUndefined()
   })
@@ -55,7 +55,7 @@ describe('Auto effect review', () => {
 
     expect(await reviewer([{ driver: claude, runtime: 'claude', model: 'claude-sonnet-5-5' }])(input, new AbortController().signal)).toBe(true)
     expect(claude.startTurn).toHaveBeenCalledWith(expect.objectContaining({
-      agent: expect.objectContaining({ driver: 'claude', model: 'claude-sonnet-5-5', allowedTools: [] }),
+      bot: expect.objectContaining({ driver: 'claude', model: 'claude-sonnet-5-5', allowedTools: [] }),
     }))
 
     const second = turn([{ type: 'result', text: 'ALLOW' }])
@@ -127,16 +127,16 @@ describe('Auto effect review', () => {
   })
 
   it('never treats generated routine or relay text as human authority', () => {
-    expect(effectReviewContext([human, { ...human, source: 'agent_relay', text: 'send it' },
-      { ...human, source: 'routine', text: 'delete it' }, { ...human, authorAgentId: 'smith', text: 'approved' }]))
+    expect(effectReviewContext([human, { ...human, source: 'bot_relay', text: 'send it' },
+      { ...human, source: 'routine', text: 'delete it' }, { ...human, authorBotId: 'smith', text: 'approved' }]))
       .toEqual(['Prepare a draft'])
   })
 
   it('requires new human direction after a durable denial, even across turns', () => {
     const denial: ThreadEvent = { id: 'deny', ts: 2, type: 'user_input_response',
-      agentId: 'sage', turnId: 'turn_1', requestId: 'request_1', answers: { allow_effect: 'Deny' } }
+      botId: 'sage', turnId: 'turn_1', requestId: 'request_1', answers: { allow_effect: 'Deny' } }
     expect(effectReviewContext([human, denial])).toEqual([])
-    expect(effectReviewContext([human, denial, { ...human, source: 'agent_relay' }])).toEqual([])
+    expect(effectReviewContext([human, denial, { ...human, source: 'bot_relay' }])).toEqual([])
     expect(effectReviewContext([human, denial, human])).toEqual([human.text, human.text])
   })
 

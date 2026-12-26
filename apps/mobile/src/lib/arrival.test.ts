@@ -11,7 +11,7 @@ const turn = (key: string): Row => ({ kind: 'turn', key, tail: [] } as unknown a
 const replies = (...keys: string[]) => rowsOf({
   ...emptyThread, hasSnapshot: true,
   events: keys.map((id, ts) => ({
-    type: 'agent_message' as const, id, ts, turnId: 't', agentId: 'agent', messageId: id, text: id,
+    type: 'bot_message' as const, id, ts, turnId: 't', botId: 'bot', messageId: id, text: id,
     ...(id === 'cut' ? { interrupted: true as const } : {}),
   })),
 }, 'dm')

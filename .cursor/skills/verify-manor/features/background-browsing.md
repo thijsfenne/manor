@@ -1,6 +1,6 @@
 # Background browsing
 
-An agent's browser tools never open or focus the Browser panel. The turn shows `Browsing <site> · Show` (`Browsed` once the turn ends) as the first activity row, for the site of the agent's last browser call that named an address; helpers' calls do not count. `Show` opens the chat's Browser panel and selects that site's tab: the active tab when it already shows the site, else the newest tab on it.
+A bot's browser tools never open or focus the Browser panel. The turn shows `Browsing <site> · Show` (`Browsed` once the turn ends) as the first activity row, for the site of the bot's last browser call that named an address; helpers' calls do not count. `Show` opens the chat's Browser panel and selects that site's tab: the active tab when it already shows the site, else the newest tab on it.
 
 ## Sub-features
 
@@ -22,4 +22,4 @@ Preconditions: spike launched as `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/v
 ## Gotchas
 
 - The spike has no native page; the stub only names the tab. A real page filled while hidden is in `pnpm --filter @manor/desktop smoke:browser-passwords` (`signInCardTwoStepHidden`).
-- A real key press that reaches the smoke window during an agent click aborts the smoke with `interrupted by human input`; rerun it without typing.
+- A real key press that reaches the smoke window during a bot click aborts the smoke with `interrupted by human input`; rerun it without typing.

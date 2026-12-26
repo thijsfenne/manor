@@ -4,7 +4,7 @@ import {
   SINGLE_CHAT_VOICE,
   driverForModel,
   isAttendedOnly,
-  type AgentConfig,
+  type BotConfig,
   type ChatOverride,
   type DriverName,
   type Effort,
@@ -22,11 +22,11 @@ interface RuntimeDefaults {
 }
 
 /** The provider a model belongs to, falling back the way the server's own resolve does. */
-const driverOf = (model: string, defaults: RuntimeDefaults): AgentConfig['driver'] =>
+const driverOf = (model: string, defaults: RuntimeDefaults): BotConfig['driver'] =>
   driverForModel(model) ?? driverForModel(defaults.model) ?? 'claude'
 
 /** A persona-less voice on the defaults, which is what the shared picker marks as Default. */
-const voiceOn = (defaults: RuntimeDefaults): AgentConfig => ({
+const voiceOn = (defaults: RuntimeDefaults): BotConfig => ({
   ...SINGLE_CHAT_VOICE,
   color: '',
   character: '',
@@ -89,7 +89,7 @@ export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_
 
   return (
     <RuntimeMenu
-      agent={voice}
+      bot={voice}
       override={override}
       disabled={disabled}
       compact

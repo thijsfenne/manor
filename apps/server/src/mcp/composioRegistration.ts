@@ -302,7 +302,7 @@ export function composioSessionId(
 
 /**
  * A fresh single-use sign-in link for one app under one alias. Never without an alias:
- * an unaliased account is one no agent can address, so Manor refuses before Composio sees it.
+ * an unaliased account is one no bot can address, so Manor refuses before Composio sees it.
  */
 export async function createComposioConnectLink(
   apiKey: string,
@@ -615,7 +615,7 @@ export type ComposioExecution =
  */
 const COMPOSIO_REFUSED_BEFORE_RUN = new Set([401, 403, 404, 422])
 
-/** One Composio tool on one connected account, outside any agent session. */
+/** One Composio tool on one connected account, outside any bot session. */
 export async function executeComposioTool(
   apiKey: string,
   toolSlug: string,

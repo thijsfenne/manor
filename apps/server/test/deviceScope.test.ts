@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '@manor/contracts'
 import { SCOPE_REFUSAL, guestMessage, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
 
-const scoped = (): ScopedSocket => ({ agentId: 'agent-1', chatId: 'dm-1', personName: 'Guest', turns: new Set() })
+const scoped = (): ScopedSocket => ({ botId: 'bot-1', chatId: 'dm-1', personName: 'Guest', turns: new Set() })
 
 describe('a limited device', () => {
   it('may stop only a turn it saw running in its DM', () => {
     const scope = scoped()
     expect(scopeRefusal(scope, { type: 'stop', turnId: 'turn-1' })).toBe(SCOPE_REFUSAL)
-    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-2', turnId: 'turn-2', agentId: 'agent-2', state: 'running' }, false)
+    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-2', turnId: 'turn-2', botId: 'bot-2', state: 'running' }, false)
     expect(scopeRefusal(scope, { type: 'stop', turnId: 'turn-2' })).toBe(SCOPE_REFUSAL)
-    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-1', turnId: 'turn-1', agentId: 'agent-1', state: 'running' }, false)
+    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-1', turnId: 'turn-1', botId: 'bot-1', state: 'running' }, false)
     expect(scopeRefusal(scope, { type: 'stop', turnId: 'turn-1' })).toBeUndefined()
-    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-1', turnId: 'turn-1', agentId: 'agent-1', state: 'done' }, false)
+    scopeOutbound(scope, { type: 'turn_state', chatId: 'dm-1', turnId: 'turn-1', botId: 'bot-1', state: 'done' }, false)
     expect(scopeRefusal(scope, { type: 'stop', turnId: 'turn-1' })).toBe(SCOPE_REFUSAL)
   })
 
@@ -45,23 +45,23 @@ describe('a limited device', () => {
     expect(scopeOutbound(scope, { type: 'profile', profile: { name: 'Owner' } } as never, false)).toBeUndefined()
   })
 
-  it('sees its DM with the breadcrumbs of its agent asking another agent, but not who or what', () => {
+  it('sees its DM with the breadcrumbs of its bot asking another bot, but not who or what', () => {
     const scope = scoped()
-    const said = { id: 'e1', ts: 1, type: 'agent_message', agentId: 'agent-1', text: 'Hello' }
-    const relay = { id: 'e2', ts: 2, type: 'agent_relay', agentId: 'agent-1', peerAgentId: 'agent-2', pairChatId: 'pair-1', turnId: 't', relayId: 'r', phase: 'sent', preview: 'Private question' }
+    const said = { id: 'e1', ts: 1, type: 'bot_message', botId: 'bot-1', text: 'Hello' }
+    const relay = { id: 'e2', ts: 2, type: 'bot_relay', botId: 'bot-1', peerBotId: 'bot-2', pairChatId: 'pair-1', turnId: 't', relayId: 'r', phase: 'sent', preview: 'Private question' }
     const { preview: _preview, ...unnamed } = relay
-    const blank = { ...unnamed, peerAgentId: '', pairChatId: '' }
+    const blank = { ...unnamed, peerBotId: '', pairChatId: '' }
     const snapshot = scopeOutbound(scope, { type: 'snapshot', chatId: 'dm-1', events: [said, relay], replaced: [relay], usage: {} } as never, false)
     // Same count as the transcript, so a reconnect resumes where it was.
     expect(snapshot).toMatchObject({ events: [said, blank], replaced: [blank] })
-    expect(JSON.stringify(snapshot)).not.toMatch(/agent-2|pair-1|Private question/)
-    expect(JSON.stringify(scopeOutbound(scope, { type: 'event', chatId: 'dm-1', event: relay } as never, false))).not.toMatch(/agent-2|pair-1|Private question/)
+    expect(JSON.stringify(snapshot)).not.toMatch(/bot-2|pair-1|Private question/)
+    expect(JSON.stringify(scopeOutbound(scope, { type: 'event', chatId: 'dm-1', event: relay } as never, false))).not.toMatch(/bot-2|pair-1|Private question/)
     expect(scopeOutbound(scope, { type: 'event', chatId: 'dm-2', event: said } as never, false)).toBeUndefined()
   })
 
-  it('hears what its own agent is doing, and nothing of another chat', () => {
+  it('hears what its own bot is doing, and nothing of another chat', () => {
     const scope = scoped()
-    const status = (chatId: string): ServerMessage => ({ type: 'turn_status', chatId, turnId: 'turn', agentId: 'agent', status: { text: 'Comparing flights', at: 1 } })
+    const status = (chatId: string): ServerMessage => ({ type: 'turn_status', chatId, turnId: 'turn', botId: 'bot', status: { text: 'Comparing flights', at: 1 } })
     expect(scopeOutbound(scope, status('dm-1'), false)).toEqual(status('dm-1'))
     expect(scopeOutbound(scope, status('dm-2'), false)).toBeUndefined()
   })

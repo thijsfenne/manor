@@ -9,14 +9,14 @@ import { ProjectMark } from './ProjectMark'
 import type { FaceState } from '@manor/client-runtime/face-activity'
 import type { DmStatus } from '@manor/client-runtime/turn-trace'
 import { markLetters } from '@manor/client-runtime/project-icons'
-import { isHomeRoom, knownAgentIds, type SessionsDot } from '@manor/client-runtime/state'
+import { isHomeRoom, knownBotIds, type SessionsDot } from '@manor/client-runtime/state'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig, DriverName, Project } from '@manor/contracts'
+import type { BotConfig, DriverName, Project } from '@manor/contracts'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { AgentStack } from '@/components/AgentStack'
+import { BotStack } from '@/components/BotStack'
 import { AiBotHeadLookingIcon } from '@/components/customIcons'
 import { Blobatar } from '@/components/Blobatar'
 import { DM_BUTTON_TOP, DM_HEADER_HEIGHT, DmIdentity } from '@/components/DmIdentity'
@@ -50,14 +50,14 @@ interface ChatHeaderProps {
   /** The provider behind the line under the title, as its mark: a Single Session's, or nothing. */
   driver?: DriverName
   /** Who has a seat in the chat, most recent first. Empty until someone has spoken. */
-  agentIds: readonly string[]
-  agents: AgentConfig[]
+  botIds: readonly string[]
+  bots: BotConfig[]
   /** A view-only pair thread's two speakers, each face beside its own name in the title. */
-  pair?: readonly AgentConfig[]
+  pair?: readonly BotConfig[]
   /** Absent on a phone limited to one DM: there is nowhere to go back to. */
   onBack?: () => void
   /** Absent in a view-only pair thread, where the faces identify speakers but expose no controls. */
-  onAgents?: () => void
+  onBots?: () => void
   /** A Session's subagents; absent until there is one, which drops the button with it. DMs and project threads never pass it. */
   onSubagents?: () => void
   /** How many of them are working, as the dot on that button. */
@@ -76,7 +76,7 @@ interface ChatHeaderProps {
    * sit on the right. Title, subtitle, role and driver are not drawn then.
    */
   dm?: {
-    agent: AgentConfig
+    bot: BotConfig
     open: boolean
     progress: SharedValue<number>
     /** Absent on a phone limited to her DM: the overview edits her, which only the owner does. */
@@ -108,9 +108,9 @@ function sessionsLabel(dot: SessionsDot | null): string {
  * everyone in the room. The scrim behind it is what lets the transcript slide under
  * without going unread.
  */
-export function ChatHeader({ title, subtitle, project, projectThread = false, driver, agentIds: participants, agents, pair, onBack, onAgents, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, project, projectThread = false, driver, botIds: participants, bots, pair, onBack, onBots, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
   // Only personas who still exist get a face; a room of deleted ones shows the bot mark.
-  const agentIds = knownAgentIds(agents, participants)
+  const botIds = knownBotIds(bots, participants)
   const threadMark = projectThread && project !== undefined ? project : undefined
   const insets = useSafeAreaInsets()
   const subagents = onSubagents === undefined ? null : (
@@ -164,13 +164,13 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
   // on the face. The face opens her overview, which slides up under it, so while that
   // shows the face stays and back closes the overview. The model stays on the composer's chip.
   if (dm !== undefined) {
-    const { agent } = dm
+    const { bot } = dm
     return (
       <View pointerEvents="box-none" style={styles.host}>
         {/* Half the reach: the pill has its own backing against what passes behind the name, so the fade only has to quiet the line beside it. */}
         <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + SCRIM_REACH / 2} />
         <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
-          <DmIdentity agent={agent} face={dm.face} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} status={dm.status} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
+          <DmIdentity bot={bot} face={dm.face} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} status={dm.status} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
           <View pointerEvents="box-none" style={styles.dmButtons}>
             {dm.open
               ? <GlassIconButton accessibilityLabel="Close overview" icon={Cancel01Icon} onPress={dm.onCloseOverview} />
@@ -208,25 +208,25 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
         </View>
 
         <GlassGroup spacing={8} style={styles.cluster}>
-          {pair !== undefined || (onAgents === undefined && agentIds.length === 0) ? null : onAgents === undefined ? (
+          {pair !== undefined || (onBots === undefined && botIds.length === 0) ? null : onBots === undefined ? (
             <View style={styles.pairFaces}>
-              <AgentStack agentIds={agentIds} agents={agents} size={30} />
+              <BotStack botIds={botIds} bots={bots} size={30} />
             </View>
           ) : (
             <GlassPressable
-              accessibilityLabel="Agents in this chat"
+              accessibilityLabel="Bots in this chat"
               fallbackStyle={styles.floatingFallback}
-              fill={agentIds.length === 0}
+              fill={botIds.length === 0}
               hitSlop={6}
-              onPress={onAgents}
+              onPress={onBots}
               radius={22}
-              style={agentIds.length === 0 ? styles.round : styles.pill}
+              style={botIds.length === 0 ? styles.round : styles.pill}
             >
               <View style={styles.pillInner}>
-                {agentIds.length === 0 ? (
+                {botIds.length === 0 ? (
                   <HugeiconsIcon color={colors.text} icon={AiBotHeadLookingIcon} size={21} strokeWidth={1.7} />
                 ) : (
-                  <AgentStack agentIds={agentIds} agents={agents} size={30} />
+                  <BotStack botIds={botIds} bots={bots} size={30} />
                 )}
               </View>
             </GlassPressable>

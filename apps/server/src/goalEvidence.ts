@@ -29,7 +29,7 @@ import { isProse } from './goalReview.js'
  * The gate catches a forgotten proof, not a forged one: a check followed by a pipe or `;`,
  * as in `pnpm test | tail` or `pnpm build; pkill vite`, counts as run whatever it printed,
  * since the call's exit code is the last command's. Refusing those refused 3 of the last
- * 20 Done reports whose agents had read a passing check. A screenshot's file time stands
+ * 20 Done reports whose bots had read a passing check. A screenshot's file time stands
  * for when it was taken.
  */
 
@@ -85,7 +85,7 @@ function checkStep(words: readonly string[]): boolean {
     return false
   }
   // A script file, or a heredoc piped to the interpreter (`node --input-type=module <<'JS'`). Inline code
-  // after `-`, `-c`, `-e` or `-i` is how agents edit files, and `--version` runs nothing, so neither is a check.
+  // after `-`, `-c`, `-e` or `-i` is how bots edit files, and `--version` runs nothing, so neither is a check.
   if (INTERPRETERS.has(name)) {
     const args = commandArguments(rest.slice(1)).filter((_, index, all) => name !== 'node' || !NODE_VALUE_FLAGS.has(all[index - 1] ?? ''))
     const script = args.find((word) => !word.startsWith('-'))
@@ -353,7 +353,7 @@ export function goalEvidenceBlock(input: {
   checksAt: readonly number[]
   /** When the user agreed to a report without proof, see `waiverTimes`. */
   waivedAt: readonly number[]
-  /** The project's verify skills, as the agent should read their names; empty when it has none. */
+  /** The project's verify skills, as the bot should read their names; empty when it has none. */
   screenshotRoutes: readonly string[]
   /** Folders where only a visible change needs a screenshot, see `visibleOnlyFolders`. */
   visibleOnly?: readonly string[]

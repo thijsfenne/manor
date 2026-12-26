@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { SmartPhone01Icon } from '@hugeicons/core-free-icons'
 import { encode } from 'uqr'
-import { appPairingLink, parsePairingLink, type AgentConfig, type PairedDevice, type PairingLink, type PhoneAccess, type TailscaleStatus } from '@manor/contracts'
+import { appPairingLink, parsePairingLink, type BotConfig, type PairedDevice, type PairingLink, type PhoneAccess, type TailscaleStatus } from '@manor/contracts'
 import { copyText } from '../../clipboard'
 import { relativeTime } from '../../relativeTime'
 import type { Notice } from '../../state'
@@ -119,7 +119,7 @@ function PairingPanel({ link, pairedName, onDone }: { link: PairingLink; pairedN
   )
 }
 
-function deviceLine(device: PairedDevice, agents: readonly AgentConfig[]): string {
+function deviceLine(device: PairedDevice, bots: readonly BotConfig[]): string {
   const paired = `Paired ${new Date(device.pairedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
   const seen = (() => {
     if (device.connected) return `${paired}, connected now`
@@ -127,9 +127,9 @@ function deviceLine(device: PairedDevice, agents: readonly AgentConfig[]): strin
     const ago = relativeTime(device.lastSeenAt)
     return `${paired}, last seen ${ago === 'now' ? 'just now' : `${ago} ago`}`
   })()
-  if (device.agentId === undefined) return seen
-  const agent = agents.find((candidate) => candidate.id === device.agentId)?.name ?? 'a removed agent'
-  return `${seen}. ${device.personName === undefined ? 'Only' : `${device.personName}, only`} with ${agent}`
+  if (device.botId === undefined) return seen
+  const bot = bots.find((candidate) => candidate.id === device.botId)?.name ?? 'a removed bot'
+  return `${seen}. ${device.personName === undefined ? 'Only' : `${device.personName}, only`} with ${bot}`
 }
 
 /** A paired browser's way out. Only there: the local desktop app has nobody to sign out. */
@@ -148,10 +148,10 @@ function ForgetGroup({ onForget }: { onForget: () => void }) {
  * link with its QR code, the devices that paired, each with Revoke, and in a paired
  * browser the way to forget this Mac.
  */
-export function PhonePage({ access, pairingLink, agents, account, notice, requestEvents, onRequest, onSetServing, onCreateLink, onRevoke, onDismissNotice }: {
+export function PhonePage({ access, pairingLink, bots, account, notice, requestEvents, onRequest, onSetServing, onCreateLink, onRevoke, onDismissNotice }: {
   access: PhoneAccess | null
-  /** The agents a device can be limited to: those with a DM. */
-  agents: readonly AgentConfig[]
+  /** The bots a device can be limited to: those with a DM. */
+  bots: readonly BotConfig[]
   /** Present only where sign-in is on; the local desktop app has nobody to sign out. */
   account?: { onForget: () => void }
   pairingLink: PairingLink | null
@@ -159,7 +159,7 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
   requestEvents: RequestEvents
   onRequest: () => void
   onSetServing: (on: boolean, requestId: string) => boolean
-  onCreateLink: (requestId: string, limit?: { agentId: string; personName?: string }) => boolean
+  onCreateLink: (requestId: string, limit?: { botId: string; personName?: string }) => boolean
   onRevoke: (deviceId: string, requestId: string) => boolean
   onDismissNotice: () => void
 }) {
@@ -206,7 +206,7 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
     onDismissNotice()
     const before = new Set(devices.map((device) => device.id))
     const person = personName.trim().slice(0, 40)
-    const limit = limitTo === WHOLE_HOUSE ? undefined : { agentId: limitTo, ...(person === '' ? {} : { personName: person }) }
+    const limit = limitTo === WHOLE_HOUSE ? undefined : { botId: limitTo, ...(person === '' ? {} : { personName: person }) }
     if (!pairing.start((requestId) => onCreateLink(requestId, limit), { ...inPlace, onAck: () => setShown({ before, usedBy: null }) })) failed(OFFLINE)
   }
   const revoke = (deviceId: string) => {
@@ -220,10 +220,10 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
     }
   }
 
-  // Only an agent with a DM: a Session persona has none to be limited to.
+  // Only a bot with a DM: a Session persona has none to be limited to.
   const limitOptions = [
     { value: WHOLE_HOUSE, label: 'All of Manor' },
-    ...agents.filter((agent) => agent.placement !== 'session').map((agent) => ({ value: agent.id, label: agent.name })),
+    ...bots.filter((bot) => bot.placement !== 'session').map((bot) => ({ value: bot.id, label: bot.name })),
   ]
   const newDevice = shown === null || shown.usedBy !== null ? undefined : devices.find((device) => !shown.before.has(device.id))
   if (shown !== null && newDevice !== undefined) setShown({ ...shown, usedBy: newDevice.name })
@@ -243,13 +243,13 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
       </SettingsGroup>
 
       <SettingsGroup title="Pair">
-        <SettingsRow label="Limit to" description="A limited phone only talks to this agent, in your DM with it, and sees nothing else of Manor.">
+        <SettingsRow label="Limit to" description="A limited phone only talks to this bot, in your DM with it, and sees nothing else of Manor.">
           <div className="w-[200px]">
             <Select label="Limit to" value={limitTo} options={limitOptions} onChange={setLimitTo} />
           </div>
         </SettingsRow>
         {limitTo === WHOLE_HOUSE ? null : (
-          <SettingsRow label="Who uses it" description="The agent hears this name with every message from that phone, so it does not take them for you.">
+          <SettingsRow label="Who uses it" description="The bot hears this name with every message from that phone, so it does not take them for you.">
             <input aria-label="Who uses it" className={formInputClass.replace('w-full', 'w-[200px]')} maxLength={40} placeholder="Name" value={personName} onChange={(event) => setPersonName(event.target.value)} />
           </SettingsRow>
         )}
@@ -265,7 +265,7 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
         {devices.length === 0 ? (
           <EmptyState compact icon={SmartPhone01Icon} title="No devices yet" className="px-0 py-3" />
         ) : devices.map((device) => (
-          <SettingsRow key={device.id} label={device.name} description={deviceLine(device, agents)}>
+          <SettingsRow key={device.id} label={device.name} description={deviceLine(device, bots)}>
             <Button size="small" disabled={revokingId !== null} onClick={() => revoke(device.id)}>
               {revokingId === device.id ? 'Revoking…' : 'Revoke'}
             </Button>

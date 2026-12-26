@@ -1,4 +1,4 @@
-import type { AgentConfig, AttachedMcpServer, McpServerConfig } from '@manor/contracts'
+import type { BotConfig, AttachedMcpServer, McpServerConfig } from '@manor/contracts'
 import { mcpHttpUrl } from '@manor/contracts'
 import { accessTokenFor, mcpBearerEnvKey } from './oauth.js'
 
@@ -16,11 +16,11 @@ import { accessTokenFor, mcpBearerEnvKey } from './oauth.js'
  * order shuffles between turns would invalidate the cached conversation prefix.
  */
 export function resolveAttachments(
-  agent: AgentConfig,
+  bot: BotConfig,
   registry: readonly McpServerConfig[],
 ): AttachedMcpServer[] {
-  if (agent.mcpServers.length === 0) return []
-  const wanted = new Map(agent.mcpServers.map((attachment) => [attachment.serverId, attachment]))
+  if (bot.mcpServers.length === 0) return []
+  const wanted = new Map(bot.mcpServers.map((attachment) => [attachment.serverId, attachment]))
   const resolved: AttachedMcpServer[] = []
   for (const server of registry) {
     const attachment = wanted.get(server.id)
@@ -36,7 +36,7 @@ export function resolveAttachments(
  */
 export async function withMcpOAuth(
   attached: readonly AttachedMcpServer[],
-  driver: AgentConfig['driver'],
+  driver: BotConfig['driver'],
 ): Promise<AttachedMcpServer[]> {
   if (driver === 'grok') return [...attached]
   return Promise.all(attached.map(async (item) => {

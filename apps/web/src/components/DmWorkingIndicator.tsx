@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { turnFace } from '@manor/client-runtime/face-activity'
 import { personaOf, type Persona } from '../state'
 import { dmStatus, dmStatusLabel, heldStatus, type DmWorking, type HeldStatus } from '../turnTrace'
@@ -15,14 +15,14 @@ import { useFaceState } from '../useFaceState'
  * carry no face; this is the only place it appears. It leaves with the turn, whether
  * the reply landed whole or a stop or a break ended it, without a word about why.
  */
-export function DmWorkingIndicator({ working, persona, agents }: {
+export function DmWorkingIndicator({ working, persona, bots }: {
   working: DmWorking
   persona: Persona
-  agents: AgentConfig[]
+  bots: BotConfig[]
 }) {
   const reduce = useReducedMotion() ?? false
   const now = useNowSecond()
-  const shown = useHeldLabel(dmStatusLabel(dmStatus(working, (agentId) => personaOf(agents, agentId).name), now))
+  const shown = useHeldLabel(dmStatusLabel(dmStatus(working, (botId) => personaOf(bots, botId).name), now))
   // The face says what the words say: waiting on a colleague, thinking before a turn has
   // drawn anything, and otherwise whatever her turn is doing.
   const face = useFaceState(working.kind === 'consult' ? 'waiting' : working.kind === 'turn' ? turnFace(working.turn) : 'thinking', undefined, true)

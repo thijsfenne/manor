@@ -1,7 +1,7 @@
 import {
   ROUTINE_LATE_AFTER_MS,
   ROUTINE_LEASE_MS,
-  type AgentConfig,
+  type BotConfig,
   type Chat,
   type Routine,
   type RoutineDraft,
@@ -370,11 +370,11 @@ export function routineStatus(routine: Routine, now: number = Date.now()): Routi
 }
 
 /** A draft for a routine that does not exist yet, seeded with the house's defaults. */
-export function emptyRoutineDraft(projectId: string | null, agentId: string, chatId: string | null = null): RoutineDraft {
+export function emptyRoutineDraft(projectId: string | null, botId: string, chatId: string | null = null): RoutineDraft {
   return {
     projectId,
     chatId,
-    agentId,
+    botId,
     name: '',
     description: '',
     prompt: '',
@@ -397,7 +397,7 @@ export function draftOfRoutine(routine: Routine): RoutineDraft {
     id: routine.id,
     projectId: routine.projectId,
     chatId: routine.chatId,
-    agentId: routine.agentId,
+    botId: routine.botId,
     name: routine.name,
     description: routine.description,
     prompt: routine.prompt,
@@ -420,13 +420,13 @@ export function draftOfRoutine(routine: Routine): RoutineDraft {
  * target outside a dm's or a group's membership and writes an error note instead, so
  * a form that offered the whole household would build routines that never run.
  */
-export function reachableAgents(agents: AgentConfig[], chat: Chat | undefined): AgentConfig[] {
-  return chatRoster(agents, chat ?? null, [])
+export function reachableBots(bots: BotConfig[], chat: Chat | undefined): BotConfig[] {
+  return chatRoster(bots, chat ?? null, [])
 }
 
 /** The real singleton DM when it exists, otherwise the wire request to make it. */
-export function routineDmChatId(chats: readonly Chat[], agentId: string): string {
-  return chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)?.id ?? routineDmTarget(agentId)
+export function routineDmChatId(chats: readonly Chat[], botId: string): string {
+  return chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)?.id ?? routineDmTarget(botId)
 }
 
 function clockFields(time: string): { hour: number; minute: number } | null {

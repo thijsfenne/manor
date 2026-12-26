@@ -11,7 +11,7 @@ const run = promisify(execFile)
 /** Folders a package manager or toolchain writes again on demand. */
 const REBUILDABLE = new Set(['node_modules', '.venv', 'venv', '__pycache__', 'Pods', 'DerivedData'])
 
-/** Left behind beside kept files. An agent that comes back to the Session reads it; the sweep skips the folder on it. */
+/** Left behind beside kept files. A bot that comes back to the Session reads it; the sweep skips the folder on it. */
 const MARKER = '.manor-cleaned'
 
 /** What the transcripts still say about one chat's work folder. */

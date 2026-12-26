@@ -1,8 +1,8 @@
-import { isOpenRoom, type AgentConfig, type Chat } from '@manor/contracts'
-import { roomAgents } from '@manor/client-runtime/mentions'
+import { isOpenRoom, type BotConfig, type Chat } from '@manor/contracts'
+import { roomBots } from '@manor/client-runtime/mentions'
 
 /**
- * Who the agents panel lists for one chat, in the order it lists them.
+ * Who the bots panel lists for one chat, in the order it lists them.
  *
  * A dm or a group carries an invited membership and the orchestrator drops every
  * target outside it, so the rest of the visible household would be rows for personas who
@@ -17,15 +17,15 @@ import { roomAgents } from '@manor/client-runtime/mentions'
  * while the server went on applying it the moment she was first mentioned.
  */
 export function chatRoster(
-  agents: AgentConfig[],
-  chat: (Pick<Chat, 'kind' | 'memberIds'> & Partial<Pick<Chat, 'mode' | 'legacySessionAgentIds'>>) | null,
+  bots: BotConfig[],
+  chat: (Pick<Chat, 'kind' | 'memberIds'> & Partial<Pick<Chat, 'mode' | 'legacySessionBotIds'>>) | null,
   spoke: readonly string[],
-): AgentConfig[] {
+): BotConfig[] {
   // Placement first: a Session lists only Session personas, a DM or group only chat ones.
-  const seats = roomAgents(agents, chat)
+  const seats = roomBots(bots, chat)
   if (chat !== null && !isOpenRoom(chat)) {
     const members = new Set(chat.memberIds)
-    return seats.filter((agent) => members.has(agent.id))
+    return seats.filter((bot) => members.has(bot.id))
   }
 
   const household = seats
@@ -35,7 +35,7 @@ export function chatRoster(
   // no defined answer.
   const rank = new Map(spoke.map((id, index) => [id, index] as const))
   const seated = household
-    .filter((agent) => rank.has(agent.id))
+    .filter((bot) => rank.has(bot.id))
     .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
-  return [...seated, ...household.filter((agent) => !rank.has(agent.id))]
+  return [...seated, ...household.filter((bot) => !rank.has(bot.id))]
 }

@@ -7,12 +7,12 @@ import { IconButton } from './ui/IconButton'
 import { Menu, useMenu } from './ui/Menu'
 
 /**
- * The emoji on a DM bubble's bottom outer edge: left under an agent's message, right under
- * the user's. The user's own takes itself off on a press where it may; the agent's wears its accent ring.
+ * The emoji on a DM bubble's bottom outer edge: left under a bot's message, right under
+ * the user's. The user's own takes itself off on a press where it may; the bot's wears its accent ring.
  */
 export function ReactionBadge({ reaction, color, onRemove }: {
   reaction: MessageReaction
-  /** The reacting agent's accent; absent on the user's own reaction. */
+  /** The reacting bot's accent; absent on the user's own reaction. */
   color?: string
   onRemove?: () => void
 }) {

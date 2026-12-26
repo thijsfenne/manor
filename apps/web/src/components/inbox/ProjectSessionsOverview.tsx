@@ -5,7 +5,7 @@ import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSession
 import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
 import { AlertCircleIcon, Archive02Icon, CellsIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type AgentConfig, type Project } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type BotConfig, type Project } from '@manor/contracts'
 import { isArchiveExpired, type SessionOverview, type SessionOverviewRow } from '../../state'
 import { FOLD_TRAVEL, INSTANT } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
@@ -25,7 +25,7 @@ interface ProjectSessionsOverviewProps {
   threadId: string
   overview: SessionOverview
   /** Resolves a Multiple session's faces, the way the sidebar card does. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Opens the session beside the thread, or on the stage where no split fits. */
   onOpen: (chatId: string) => void
   /** Brings a proposal's card into view in the thread, where its Accept is. */
@@ -87,7 +87,7 @@ export function ProjectSessionsOverview(props: ProjectSessionsOverviewProps) {
   return <Overview key={`${props.threadId}:${(props.query ?? '').trim() === '' ? 'folds' : 'search'}`} {...props} />
 }
 
-function Overview({ threadId, overview, agents, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete, query = '', selectedId }: ProjectSessionsOverviewProps) {
+function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete, query = '', selectedId }: ProjectSessionsOverviewProps) {
   const read = () => readSessionOverviewUI(threadId)
   const { open, visibleSettled, visibleArchived } = useSyncExternalStore(subscribeSessionOverviewUI, read, read)
   const now = useMinuteClock()
@@ -153,7 +153,7 @@ function Overview({ threadId, overview, agents, onOpen, onRevealProposal, openLa
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pt-1.5">
                   {shown.map((row) => row.chat === null
                     ? <ProposalRow key={row.key} row={row} now={now} onReveal={onRevealProposal} />
-                    : <SessionRow key={row.key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} {...{ agents, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />)}
+                    : <SessionRow key={row.key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} {...{ bots, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />)}
                   {searching || (id !== 'settled' && id !== 'archived') ? null : (
                     <ShowMoreRow
                       mode={id}
@@ -244,11 +244,11 @@ const noHold = () => undefined
  * A Waiting row's detail is what it waits on (`SessionOverviewRow.line`). The full-screen
  * sidebar's timeline draws the same rows.
  */
-export function SessionRow({ row, group, selected = false, agents, now, project, onOpen, onSetSettled, onSetArchived, openLabel, onAskDelete }: {
+export function SessionRow({ row, group, selected = false, bots, now, project, onOpen, onSetSettled, onSetArchived, openLabel, onAskDelete }: {
   row: SessionOverviewRow & { chat: NonNullable<SessionOverviewRow['chat']> }
   group: SessionOverviewSection
   selected?: boolean
-  agents: AgentConfig[]
+  bots: BotConfig[]
   now: number
   project: ProjectSessionsOverviewProps['project']
   onOpen: (chatId: string) => void
@@ -264,7 +264,7 @@ export function SessionRow({ row, group, selected = false, agents, now, project,
     ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }), ...projectLettersField(project), projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
   }
   const shared = {
-    entry, agents, selected, now, onArm: () => onAskDelete({ id: chat.id, title: chat.title }), onOpen,
+    entry, bots, selected, now, onArm: () => onAskDelete({ id: chat.id, title: chat.title }), onOpen,
     onSetSettled, onSetArchived, openLabel,
   }
   return group === 'archived' || group === 'settled'
@@ -332,7 +332,7 @@ const ROW_OVERLAY = '[data-hover-card], [role="menu"]'
 export function SessionsOverviewDoor({
   threadId,
   overview,
-  agents,
+  bots,
   onOpen,
   onRevealProposal,
   onSetSettled,
@@ -343,7 +343,7 @@ export function SessionsOverviewDoor({
 }: {
   threadId: string
   overview: SessionOverview
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onOpen: (chatId: string) => void
   onRevealProposal: (rowKey: string) => void
   onSetSettled: (chatId: string, settled: boolean) => boolean
@@ -441,7 +441,7 @@ export function SessionsOverviewDoor({
           <ProjectSessionsOverview
             threadId={threadId}
             overview={overview}
-            agents={agents}
+            bots={bots}
             compact
             openLabel={(title) => `Open ${title}`}
             onSetSettled={onSetSettled}

@@ -48,7 +48,7 @@ export const startsTurn = (event: ThreadEvent): boolean =>
 function turnTrigger(events: readonly ThreadEvent[], turnId: string): ThreadEvent | undefined {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
-    if (event?.type === 'agent_message' && event.turnId !== turnId) return undefined
+    if (event?.type === 'bot_message' && event.turnId !== turnId) return undefined
     if (event !== undefined && startsTurn(event)) return event
   }
   return undefined

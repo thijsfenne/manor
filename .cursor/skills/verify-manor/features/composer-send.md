@@ -7,12 +7,12 @@ The composer is a Lexical editor at the foot of every chat. Send (or Enter) deli
 - `composer-empty` keeps `Send` disabled while the editor is empty.
 - `composer-send` delivers the draft with the `Send` button.
 - `composer-enter` delivers with Enter; Shift+Enter adds a line; Enter picks the highlighted row when the @ or $ menu is open.
-- `composer-dm` sends to one agent in its DM.
+- `composer-dm` sends to one bot in its DM.
 - `composer-single` sends in a new Single Session, which also creates the Session row.
 
 ## How to get to it (user POV)
 
-- DM: click an agent in `Agents navigation` (e.g. `Marlow Chief of staff`). Placeholder `Message Marlow`
+- DM: click a bot in `Bots navigation` (e.g. `Marlow Chief of staff`). Placeholder `Message Marlow`
 - Session: Sessions door, `New session`. Placeholder `Ask anything…` (Multiple too; a project thread says `Reply…`).
 
 ## Driving it with control-manor
@@ -31,4 +31,4 @@ Preconditions: spike healthy, start from `home` (lands on the Marlow DM stage).
 - The editor has no accessible name and its placeholder is a separate node, so `--placeholder` and `--name` do not find it. Use `--composer` (it targets `[data-composer-editor]`). `--role textbox` is unsafe: after the first message the composer sits in `contentinfo`, which also holds open draft fields.
 - `Send` becomes `Stop` only while a turn runs with an empty draft; a non-empty draft always shows `Send`. Ordinary additions steer the running answer. Explicit addressing and runtime safety guards can still make a message wait.
 - Pass `--exact` on `Send` so it does not match other buttons containing the word.
-- The mock reply names the agent: `Assistant` in Single, the persona name in a DM or Multiple. A reply without that prefix means you are not on the mock driver.
+- The mock reply names the bot: `Assistant` in Single, the persona name in a DM or Multiple. A reply without that prefix means you are not on the mock driver.

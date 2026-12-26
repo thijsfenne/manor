@@ -4,7 +4,7 @@ import { createDirectoryChannel, leanHandoff } from '../src/directoryChannel.js'
 
 const chat = (id: string, title = id): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
 })
 const listing = (chats: Chat[]): DirectoryMessage => ({ type: 'directory', projects: [], chats, workHandoffs: [] })
@@ -101,7 +101,7 @@ describe('directory channel', () => {
     const channel = createDirectoryChannel()
     const socket = {}
     channel.connect(socket, PATCHING)
-    const child = { id: 'child', parentChatId: 'a', title: 'Check', agentId: 'sage', turnId: 't', toolCallId: 'call',
+    const child = { id: 'child', parentChatId: 'a', title: 'Check', botId: 'sage', turnId: 't', toolCallId: 'call',
       driver: 'claude' as const, model: 'm', effort: 'high' as const, state: 'running' as const, startedAt: 1, depth: 1 }
     const none = JSON.parse(channel.payload(socket, listing([chat('a')])))
     const some = applyDirectoryPatch(none, JSON.parse(channel.payload(socket, { ...listing([chat('a')]), subagents: [child] })))
@@ -136,8 +136,8 @@ describe('lean settled Sessions', () => {
   }
   const settled: WorkHandoff = {
     id: 'handoff_1', sourceChatId: 'dm_1', sourceTurnId: 'turn_1', workChatId: 'work_1', projectId: 'project_1',
-    projectName: 'Manor', title: 'Ship it', leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [],
-    supportingAgentNames: [], state: 'settled', result: null, resultAt: null, version: 4, createdAt: 1, acceptedAt: 2,
+    projectName: 'Manor', title: 'Ship it', leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [],
+    supportingBotNames: [], state: 'settled', result: null, resultAt: null, version: 4, createdAt: 1, acceptedAt: 2,
     task: 'A long brief', kickoff: 'The kickoff', goalReachedAt: 3, goalConfirmedAt: 4, goalChangedFiles: ['src/a.ts', 'src/b.ts'],
     goalReport: {
       result: 'Shipped.', points: ['One line'], evidence: [{ id: 'shot', name: 'shot.png' }],

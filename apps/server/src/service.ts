@@ -22,7 +22,7 @@ import {
   type SubagentPolicy,
   type SystemInfo,
   type UserProfile,
-  type AgentConfig,
+  type BotConfig,
   type WorkflowSuggestion,
   type AttachedMcpServer,
   type Chat,
@@ -41,9 +41,9 @@ import {
   type ProjectRepoIcon,
   MAIL_FILTER_WRITE_FILE,
 } from '@manor/contracts'
-import { AgentModule } from './agentModule.js'
-import { AgentNotesWriter, type AgentNotesInput } from './agentNotes.js'
-import { interviewInstruction } from './agentInterview.js'
+import { BotModule } from './botModule.js'
+import { BotNotesWriter, type BotNotesInput } from './botNotes.js'
+import { interviewInstruction } from './botInterview.js'
 import { ChatModule } from './chatModule.js'
 import type { GuestMessage } from './deviceScope.js'
 import type { ReplyPredictions } from './replyPredictions.js'
@@ -92,7 +92,7 @@ import { RemindersModule } from './remindersModule.js'
 import { MailModule } from './mailModule.js'
 import { MAIL_WATCH_ROUTINE_ID, MailWatch } from './mailWatch.js'
 import { MailFilterWriter } from './mailFilterTool.js'
-import type { MailAgentRuntime } from './mailDraft.js'
+import type { MailBotRuntime } from './mailDraft.js'
 import type { MailSource } from './mailSource.js'
 import type { MailToolHost } from './mailTriage.js'
 import type { OutboundSendPort } from './outboundSend.js'
@@ -103,7 +103,7 @@ import type { GenerateWorkOutcome } from './workOutcome.js'
 import { SessionModule } from './sessionModule.js'
 import type { WriteCommitMessage } from './commitMessage.js'
 import type { WorkToolContext, WorkToolInput } from './workTool.js'
-import type { RelayTurnContext } from './agentRelay.js'
+import type { RelayTurnContext } from './botRelay.js'
 import type { Subagents } from './subagents.js'
 import type { SubagentToolCatalog } from './mcp/interactionServer.js'
 import type { UserInputContext } from './interactionCapability.js'
@@ -122,17 +122,17 @@ export interface ManorServiceOptions {
    * personas are edited while the server runs: the orchestrator and the drivers
    * read this same cell, so a saved persona is live on the next turn.
    */
-  agents: () => readonly AgentConfig[]
-  /** True while a phone limited to this agent is paired, so someone else writes in its DM too. */
-  sharesDm?: (agentId: string) => boolean
-  /** Installs a reloaded roster into that cell. Called after every agent write. */
-  setAgents: (agents: readonly AgentConfig[]) => void
+  bots: () => readonly BotConfig[]
+  /** True while a phone limited to this bot is paired, so someone else writes in its DM too. */
+  sharesDm?: (botId: string) => boolean
+  /** Installs a reloaded roster into that cell. Called after every bot write. */
+  setBots: (bots: readonly BotConfig[]) => void
   /** The MCP registry as it stands right now; same live-cell pattern as the roster. */
   mcpServers: () => readonly McpServerConfig[]
   /** Server-owned MCP capability attached per chat, outside the editable registry. */
   builtInMcp?: (
     chatId: string,
-    agent: AgentConfig,
+    bot: BotConfig,
     turnId: string,
     canApprove: boolean,
     /** The broker session the tools drive; the chat id except in a browser session. */
@@ -141,10 +141,10 @@ export interface ManorServiceOptions {
     canFillLogin: boolean,
   ) => AttachedMcpServer
   /** Live context for an explicit @browser target, through the existing desktop broker. */
-  browserTargetContext?: (chatId: string, agent: AgentConfig) => Promise<string>
+  browserTargetContext?: (chatId: string, bot: BotConfig) => Promise<string>
   computerTargetReady?: (turnId: string) => void
   /** Tab titles and URLs for an ordinary browser session turn; never throws. */
-  browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
+  browserTabsNote?: (sessionId: string, bot: BotConfig) => Promise<string>
   /** The Ledger's latest limit readings, for a project thread's turn. */
   providerUsage?: () => readonly ProviderUsage[]
   /** See `OrchestratorOptions.usageLimitResetAt`: set where unattended work runs. */
@@ -154,17 +154,17 @@ export interface ManorServiceOptions {
   /** Wraps registry connectors in the server-owned pre-effect gate for this turn. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
-    context: { chatId: string; agentId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
+    context: { chatId: string; botId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
   ) => AttachedMcpServer[]
   /** Server-owned ask-user tool, scoped to the active turn. */
   interactionMcp?: (
     chatId: string,
-    agent: AgentConfig,
+    bot: BotConfig,
     turnId: string,
     allowAsk: boolean,
     permissions?: {
-      /** The provider this turn runs on; a chat pin can set it apart from `agent.driver`. */
-      driver: AgentConfig['driver']
+      /** The provider this turn runs on; a chat pin can set it apart from `bot.driver`. */
+      driver: BotConfig['driver']
       allowDraft: boolean
       allowRelay: boolean
       allowSubagents: boolean
@@ -189,7 +189,7 @@ export interface ManorServiceOptions {
       mayForward?: boolean
       allowProjectReport?: boolean
       allowSessionStatus?: boolean
-      /** A new agent's interview turn: `write_instructions`. */
+      /** A new bot's interview turn: `write_instructions`. */
       allowInstructions?: boolean
       /** A memory-off persona's attended turn: `offer_instructions_line`. */
       allowInstructionsOffer?: boolean
@@ -198,17 +198,17 @@ export interface ManorServiceOptions {
     },
   ) => AttachedMcpServer
   /** Manor's tools for a child's turn: `ask_user`, and subagent tools if it may delegate. */
-  subagentMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
+  subagentMcp?: (chatId: string, bot: BotConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   /** Server-owned routine writer, scoped to an ordinary turn in that persona's DM. */
-  routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  routineMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** Server-owned canvas tools, scoped to an attended turn in a Session or a direct message. */
-  canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  canvasMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** Draws a frame in an open web window for `view_frame`; without it the tool says no window is open. */
   canvasPicture?: CanvasPictureOf
   /** Server-owned Chat → Work handoff, scoped to one turn. */
-  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
   /** Server-owned read-only mymind tools, scoped to the active turn. */
-  artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  artifactMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** See `OrchestratorOptions.openQuestions`. */
   openQuestions?: OpenQuestions
   /** Resolves one blocked ask-user MCP call after its answer is durable. */
@@ -243,7 +243,7 @@ export interface ManorServiceOptions {
   /** Manor-owned local cache for complete skill bundles. */
   skillCacheDir?: string
   /** Best-effort host telemetry after a provider turn with selected skills starts. */
-  onSkillsUsed?: (skillIds: readonly string[], driver: AgentConfig['driver']) => void
+  onSkillsUsed?: (skillIds: readonly string[], driver: BotConfig['driver']) => void
   /**
    * Starts a server once and reports its tools, so a registry row can never describe
    * something that does not run here. Injected rather than imported so tests do not
@@ -354,7 +354,7 @@ export interface ManorServiceOptions {
   /** Serves the mail triage run's one tool; absent leaves the run unavailable. */
   mailToolHost?: MailToolHost
   /** The user's calendar as text for a reply draft; absent drafts without one. */
-  mailCalendar?: MailAgentRuntime['calendar']
+  mailCalendar?: MailBotRuntime['calendar']
   /** What Settings shows about this Mac, and the log files `reveal_log` may open. */
   systemInfo?: () => Promise<SystemInfo>
   /** Model list prices for the Usage view. Absent, only provider-reported cost is counted. */
@@ -385,7 +385,7 @@ export class ManorService {
   private readonly mailWatch: MailWatch | undefined
   private readonly connectionModule: ConnectionModule
   private readonly projectModule: ProjectModule
-  private readonly agentModule: AgentModule
+  private readonly botModule: BotModule
   private readonly hostModule: HostModule
   private readonly searchModule: SearchModule
   private readonly chatModule: ChatModule
@@ -393,9 +393,9 @@ export class ManorService {
   private readonly sessionModule: SessionModule
   /** The project thread: its files, its sessions' questions and the briefs it turns into sessions. */
   readonly projectThreads: ProjectThreads
-  /** `update_notes`: an agent's own notes, one line at a time. */
-  readonly agentNotes: AgentNotesWriter
-  /** `update_mail_filter`: the mail filter's description, for the agent that reports new mail. */
+  /** `update_notes`: a bot's own notes, one line at a time. */
+  readonly botNotes: BotNotesWriter
+  /** `update_mail_filter`: the mail filter's description, for the bot that reports new mail. */
   readonly mailFilter: MailFilterWriter
   /** Undo requests in flight by write id, so a second click cannot apply the same reverse twice. */
   private readonly undoingWrites = new Set<string>()
@@ -445,7 +445,7 @@ export class ManorService {
       userName: () => this.knownUserName(),
       ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics }),
       ...(options.openQuestions === undefined ? {} : { openQuestions: options.openQuestions }),
-      agents: options.agents,
+      bots: options.bots,
       mcpServers: options.mcpServers,
       ...(options.builtInMcp === undefined ? {} : { builtInMcp: options.builtInMcp }),
       ...(options.browserTargetContext === undefined ? {} : { browserTargetContext: options.browserTargetContext }),
@@ -456,8 +456,8 @@ export class ManorService {
       ...(options.unavailableProviders === undefined ? {} : { unavailableProviders: options.unavailableProviders }),
       ...(options.guardMcp === undefined ? {} : { guardMcp: options.guardMcp }),
       ...(options.interactionMcp === undefined ? {} : { interactionMcp: options.interactionMcp }),
-      interviewKickoff: (agentId, messageId) => this.agentModule.interviews.isKickoff(agentId, messageId),
-      takeNotesWrites: (turnId) => this.agentNotes.takeTurnWrites(turnId),
+      interviewKickoff: (botId, messageId) => this.botModule.interviews.isKickoff(botId, messageId),
+      takeNotesWrites: (turnId) => this.botNotes.takeTurnWrites(turnId),
       takeInstructionsOffer: (turnId) => {
         const line = this.instructionsOffers.get(turnId)
         this.instructionsOffers.delete(turnId)
@@ -518,12 +518,12 @@ export class ManorService {
     })
     this.chatModule = new ChatModule({
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       orchestrator: this.orchestrator,
       broadcast: options.broadcast,
       broadcastDirectory: () => this.projectModule.broadcast(),
-      ownerSender: (agentId) => {
-        if (options.sharesDm?.(agentId) !== true) return undefined
+      ownerSender: (botId) => {
+        if (options.sharesDm?.(botId) !== true) return undefined
         // A first name is all a bubble has room for.
         const name = this.knownUserName()?.trim().split(/\s+/)[0]
         return name === undefined || name === '' ? undefined : { name }
@@ -541,7 +541,7 @@ export class ManorService {
     })
     this.workModule = new WorkModule({
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       orchestrator: this.orchestrator,
       broadcast: options.broadcast,
       prepareCheckout: (chatId, checkout, accept) => this.projectModule.prepareWorkCheckout(chatId, checkout, accept),
@@ -565,9 +565,9 @@ export class ManorService {
       store: options.store,
       offModels: () => this.settings.disabledModels,
       structuredRoot: options.structuredMemoryRoot,
-      agentName: (agentId) => agentId === SINGLE_CHAT_VOICE.id
+      botName: (botId) => botId === SINGLE_CHAT_VOICE.id
         ? PROJECT_THREAD_WRITER
-        : options.agents().find((agent) => agent.id === agentId)?.name ?? agentId,
+        : options.bots().find((bot) => bot.id === botId)?.name ?? botId,
       emit: options.broadcast,
       broadcastDirectory: () => this.projectModule.broadcast(),
       wake: (chatId, origin, compose) => {
@@ -581,7 +581,7 @@ export class ManorService {
       },
       answerQuestion: (chatId, requestId, answers, fromPreference) => options.answerUserInput?.(chatId, requestId, answers, fromPreference) ?? Promise.resolve(false),
       awaitingInput: () => options.awaitingInput?.() ?? {},
-      isActiveTurn: (chatId, agentId, turnId) => this.orchestrator.isActiveTurn(chatId, agentId, turnId),
+      isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
       acceptHandoff: (handoffId, accept) => this.workModule.accept(handoffId, accept),
       acceptInSession: async (sessionChatId, message) => {
         const startedAt = Date.now()
@@ -598,12 +598,12 @@ export class ManorService {
         return reopened
       },
     })
-    this.agentNotes = new AgentNotesWriter({
+    this.botNotes = new BotNotesWriter({
       store: options.store,
       memoryTarget: options.memoryTarget,
-      agents: options.agents,
+      bots: options.bots,
       emit: options.broadcast,
-      isActiveTurn: (chatId, agentId, turnId) => this.orchestrator.isActiveTurn(chatId, agentId, turnId),
+      isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
     })
     this.mailFilter = new MailFilterWriter({
       store: options.store,
@@ -612,9 +612,9 @@ export class ManorService {
         this.settings = settings
         this.options.broadcast(this.houseSettings())
       },
-      agents: options.agents,
+      bots: options.bots,
       emit: options.broadcast,
-      isActiveTurn: (chatId, agentId, turnId) => this.orchestrator.isActiveTurn(chatId, agentId, turnId),
+      isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
     })
     this.sessionModule = new SessionModule({
       store: options.store,
@@ -629,7 +629,7 @@ export class ManorService {
       ...(options.externalFiles === undefined ? {} : { externalFiles: options.externalFiles }),
       ...(options.structuredMemoryRoot === undefined ? {} : { structuredMemoryRoot: options.structuredMemoryRoot }),
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       orchestrator: this.orchestrator,
       ...(options.worktreesRoot === undefined ? {} : { worktreesRoot: options.worktreesRoot }),
       broadcast: options.broadcast,
@@ -648,7 +648,7 @@ export class ManorService {
     })
     this.routineModule = new RoutineModule({
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       orchestrator: this.orchestrator,
       knownChats: () => this.projectModule.knownChatSnapshot(),
       broadcast: options.broadcast,
@@ -674,7 +674,7 @@ export class ManorService {
       projectIds: async () => (await options.store.listProjects()).map((project) => project.id),
       broadcast: options.broadcast,
       runtime: {
-        agents: options.agents,
+        bots: options.bots,
         resolveDriver: options.resolveDriver,
         ensureScratchDir: options.ensureScratchDir,
         ...(options.mailCalendar === undefined ? {} : { calendar: options.mailCalendar }),
@@ -692,7 +692,7 @@ export class ManorService {
       source: options.mailSource,
       mail: this.mailModule,
       settings: () => this.settings.mailWatch,
-      report: (agentId, text) => this.reportMail(agentId, text),
+      report: (botId, text) => this.reportMail(botId, text),
     })
     this.hostModule = new HostModule({
       reminders: options.reminders !== undefined,
@@ -712,21 +712,21 @@ export class ManorService {
       store: options.store,
       ...(options.vault === undefined ? {} : { vault: options.vault }),
     })
-    this.agentModule = new AgentModule({
+    this.botModule = new BotModule({
       store: options.store,
-      agents: options.agents,
-      setAgents: options.setAgents,
+      bots: options.bots,
+      setBots: options.setBots,
       ...(options.skills === undefined ? {} : { skills: options.skills }),
       broadcast: options.broadcast,
-      discardRoutineWork: (agentId) => this.routineModule.discardAgentWork(agentId),
+      discardRoutineWork: (botId) => this.routineModule.discardBotWork(botId),
       broadcastRoutines: () => this.routineModule.broadcast(),
       broadcastDirectory: () => this.projectModule.broadcast(),
-      startInterview: (agent) => this.startInterview(agent),
+      startInterview: (bot) => this.startInterview(bot),
       ...(options.onChatsDeleted === undefined ? {} : { onChatsDeleted: options.onChatsDeleted }),
     })
     this.connectionModule = new ConnectionModule({
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       mcpServers: options.mcpServers,
       setMcpServers: options.setMcpServers,
       ...(options.skills === undefined ? {} : { skills: options.skills }),
@@ -784,35 +784,35 @@ export class ManorService {
 
   recordUserInputRequest(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     requestId: string,
     questions: UserInputQuestion[],
   ): Promise<boolean> {
-    return this.orchestrator.recordUserInputRequest(chatId, agentId, turnId, requestId, questions).then((recorded) => {
+    return this.orchestrator.recordUserInputRequest(chatId, botId, turnId, requestId, questions).then((recorded) => {
       // A session the project thread started asks there instead (2026-10-10).
-      if (recorded) void this.projectThreads.forwardQuestion(chatId, agentId, requestId, questions).catch(() => undefined)
+      if (recorded) void this.projectThreads.forwardQuestion(chatId, botId, requestId, questions).catch(() => undefined)
       return recorded
     })
   }
 
   recordUserInputResponse(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     requestId: string,
     answers: UserInputAnswers,
     fromPreference?: PreferenceSource,
   ): Promise<boolean> {
-    return this.orchestrator.recordUserInputResponse(chatId, agentId, turnId, requestId, answers, fromPreference).then((recorded) => {
+    return this.orchestrator.recordUserInputResponse(chatId, botId, turnId, requestId, answers, fromPreference).then((recorded) => {
       if (recorded) void this.projectThreads.recordAnswer(chatId, requestId, answers, fromPreference).catch(() => undefined)
       return recorded
     })
   }
 
   /** Turn-scoped interaction tool entry; identity and origin come from its capability. */
-  messageAgent(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
-    return this.orchestrator.messageAgent(context, to, text, post)
+  messageBot(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
+    return this.orchestrator.messageBot(context, to, text, post)
   }
 
   recordConnectRequest(...args: Parameters<Orchestrator['recordConnectRequest']>): Promise<boolean> {
@@ -833,8 +833,8 @@ export class ManorService {
       return this.projectThreads.writeFile(context, { ...input, file: input.file })
     }
     if (input.action === 'create') throw new Error('Your notes take add, replace or remove.')
-    const notes: AgentNotesInput = { action: input.action, ...(input.line === undefined ? {} : { line: input.line }), ...(input.old === undefined ? {} : { old: input.old }) }
-    return this.agentNotes.write(context, notes)
+    const notes: BotNotesInput = { action: input.action, ...(input.line === undefined ? {} : { line: input.line }), ...(input.old === undefined ? {} : { old: input.old }) }
+    return this.botNotes.write(context, notes)
   }
 
   /**
@@ -854,9 +854,9 @@ export class ManorService {
       }
       const refusal = write.file === MAIL_FILTER_WRITE_FILE
         ? await this.mailFilter.undoWrite(write)
-        : write.agentId === undefined
+        : write.botId === undefined
           ? await this.projectThreads.undoWrite(message.chatId, write)
-          : await this.agentNotes.undoWrite(write)
+          : await this.botNotes.undoWrite(write)
       if (refusal !== undefined) {
         reply({ type: 'notice', kind: 'info', text: refusal })
         return
@@ -872,7 +872,7 @@ export class ManorService {
 
   /** The `react` tool's broker call; a `ReactionRefusal` goes back to the model. */
   react(context: UserInputContext, emoji: string): Promise<void> {
-    return this.orchestrator.recordAgentReaction(context, emoji)
+    return this.orchestrator.recordBotReaction(context, emoji)
   }
 
   /** Checks and stores a file from `deliver_file`; the returned note goes back to the persona. */
@@ -904,22 +904,22 @@ export class ManorService {
   }
 
   /**
-   * Opens a new agent's DM on its interview: a model-only kickoff, run on the ordinary
+   * Opens a new bot's DM on its interview: a model-only kickoff, run on the ordinary
    * stored-message queue. The write path stays open until that turn ends.
    */
-  private async startInterview(agent: AgentConfig): Promise<void> {
+  private async startInterview(bot: BotConfig): Promise<void> {
     const { store } = this.options
-    const chat = await store.createChat({ kind: 'dm', memberIds: [agent.id] })
+    const chat = await store.createChat({ kind: 'dm', memberIds: [bot.id] })
     const event = await store.appendEvent(chat.id, {
-      type: 'user_message', text: '', instruction: interviewInstruction(agent, this.knownUserName()), mentions: [], dispatchState: 'pending',
+      type: 'user_message', text: '', instruction: interviewInstruction(bot, this.knownUserName()), mentions: [], dispatchState: 'pending',
     })
     if (event.type !== 'user_message') throw new Error('Could not store the interview kickoff.')
-    const { interviews } = this.agentModule
-    interviews.begin(agent.id, event.id)
+    const { interviews } = this.botModule
+    interviews.begin(bot.id, event.id)
     await this.projectModule.broadcast()
     void this.orchestrator.runStoredUserMessage(chat.id, event)
       .catch((error: unknown) => console.warn('[manor] the interview turn failed', error))
-      .finally(() => interviews.end(agent.id, event.id))
+      .finally(() => interviews.end(bot.id, event.id))
   }
 
   /** The name from the user's profile, undefined while it is still the placeholder. */
@@ -934,7 +934,7 @@ export class ManorService {
 
   /** The interview's `write_instructions`; refused once written or outside that turn. */
   writeInstructions(context: UserInputContext, instructions: string): Promise<void> {
-    return this.agentModule.writeInstructions(context.agentId, instructions)
+    return this.botModule.writeInstructions(context.botId, instructions)
   }
 
   /** A persona's live session reported something between its turns. */
@@ -948,11 +948,11 @@ export class ManorService {
   }
 
   /** What one persona may delegate to right now, as the tool schema states it. `lead` is the provider its turn runs on. */
-  subagentCatalog(agentId: string, lead: DriverName): SubagentToolCatalog {
+  subagentCatalog(botId: string, lead: DriverName): SubagentToolCatalog {
     const policy = this.subagentPolicy
     const cap = subagentConcurrentCap(policy)
     return {
-      models: subagentChoices(policy, agentId, this.settings.disabledModels).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts })),
+      models: subagentChoices(policy, botId, this.settings.disabledModels).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts })),
       ...(cap === undefined ? {} : { maxConcurrent: cap }),
       lead,
     }
@@ -982,18 +982,18 @@ export class ManorService {
     await this.workModule.resettleQuietSessions()
   }
 
-  closeAgentRelayTurn(turnId: string): void {
-    this.orchestrator.closeAgentRelayTurn(turnId)
+  closeBotRelayTurn(turnId: string): void {
+    this.orchestrator.closeBotRelayTurn(turnId)
   }
 
   /**
    * The household: sent on connect beside the directory, and re-sent after every
-   * agent change. Deliberately not part of `snapshot`, because Manor has one roster
+   * bot change. Deliberately not part of `snapshot`, because Manor has one roster
    * shared by every chat and two copies of one list is how a stale label reaches the
    * screen.
    */
   roster(): ServerMessage {
-    return this.agentModule.document()
+    return this.botModule.document()
   }
 
   /** How the app shows the user: sent on connect beside the roster and broadcast after a save. */
@@ -1084,21 +1084,21 @@ export class ManorService {
   }
 
   /**
-   * The mail watch's report: one unattended turn of the picked agent in its own DM,
+   * The mail watch's report: one unattended turn of the picked bot in its own DM,
    * through the routine seam, so it runs with a DM routine's limits (no questions, no
-   * approvals, a one-way hand-off to another agent) and a push once it has spoken.
+   * approvals, a one-way hand-off to another bot) and a push once it has spoken.
    */
-  private async reportMail(agentId: string, text: string): Promise<void> {
-    const agent = this.options.agents().find((candidate) => candidate.id === agentId)
-    if (agent === undefined) throw new Error('The agent picked to report new mail no longer exists.')
-    const dm = await this.options.store.createChat({ kind: 'dm', memberIds: [agent.id], title: agent.name })
+  private async reportMail(botId: string, text: string): Promise<void> {
+    const bot = this.options.bots().find((candidate) => candidate.id === botId)
+    if (bot === undefined) throw new Error('The bot picked to report new mail no longer exists.')
+    const dm = await this.options.store.createChat({ kind: 'dm', memberIds: [bot.id], title: bot.name })
     await this.broadcastDirectory()
     const startedAt = Date.now()
     await this.orchestrator.submitUserMessage(dm.id, text, [], {
       source: 'routine',
       routineId: MAIL_WATCH_ROUTINE_ID,
       routineName: 'New mail',
-      targetAgentId: agent.id,
+      targetBotId: bot.id,
       previousRunAt: null,
       notice: 'alert',
       readOnly: true,
@@ -1129,8 +1129,8 @@ export class ManorService {
    * already refreshed these documents, so an unchanged snapshot is a no-op.
    */
   async refreshHousehold(change: HouseholdChange): Promise<void> {
-    if (change.resource === 'agents') {
-      await this.agentModule.refresh()
+    if (change.resource === 'bots') {
+      await this.botModule.refresh()
       return
     }
     await this.routineModule.refresh(change)
@@ -1140,7 +1140,7 @@ export class ManorService {
    * The one write seam behind the DM's built-in routine tools.
    *
    * Destination and persona are capability facts, never model input. Updating is
-   * partial so "make it hourly" preserves the instruction the agent wrote one turn
+   * partial so "make it hourly" preserves the instruction the bot wrote one turn
    * earlier; creating still requires the three fields that make a routine concrete.
    */
   async useRoutineTool(
@@ -1467,7 +1467,7 @@ export class ManorService {
         }
         return
       case 'get_chat_summary':
-      case 'get_agent_notes':
+      case 'get_bot_notes':
       case 'get_dm_files':
       case 'send_message':
       case 'stop':
@@ -1706,8 +1706,8 @@ export class ManorService {
         await this.workModule.reviseGoal(message.handoffId, message.version, message.text, message.images ?? [])
         ack()
         return
-      case 'save_agent':
-        await this.agentModule.handle(message, reply, ack)
+      case 'save_bot':
+        await this.botModule.handle(message, reply, ack)
         return
       case 'verify_mymind':
         await this.myMindModule.handle(message, reply)
@@ -1757,8 +1757,8 @@ export class ManorService {
       case 'delete_skill':
         await this.connectionModule.handle(message, reply, ack)
         return
-      case 'delete_agent':
-        await this.agentModule.handle(message, reply, ack)
+      case 'delete_bot':
+        await this.botModule.handle(message, reply, ack)
         return
       case 'save_routine':
       case 'delete_routine':
@@ -1772,12 +1772,12 @@ export class ManorService {
   }
 
   /**
-   * Re-reads the household after an agent write and pushes it to every client. The
+   * Re-reads the household after a bot write and pushes it to every client. The
    * store is the source rather than the draft that was just saved: it is what settles
    * a derived id, and the chief-of-staff flag the same write cleared on somebody else.
    */
   private async reloadRoster(): Promise<void> {
-    await this.agentModule.reload()
+    await this.botModule.reload()
   }
 
   /** The memory folder the context files live in; null where the service was given none. */

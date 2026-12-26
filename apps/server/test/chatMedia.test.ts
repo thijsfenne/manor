@@ -23,7 +23,7 @@ const dataUrl = (mime: string, bytes: Buffer) => `data:${mime};base64,${bytes.to
 const picture = dataUrl('image/png', png(640, 480))
 const events: ThreadEvent[] = [
   { id: 'evt_000001', ts: 1, type: 'user_message', text: 'look', mentions: [], images: [{ name: 'shot.png', dataUrl: picture }] },
-  { id: 'evt_000002', ts: 2, type: 'agent_message', agentId: 'smith', turnId: 't1', text: 'seen' },
+  { id: 'evt_000002', ts: 2, type: 'bot_message', botId: 'smith', turnId: 't1', text: 'seen' },
 ]
 
 const servers: Server[] = []
@@ -108,7 +108,7 @@ describe('chat media', () => {
 
   it('answers a delivered PDF\'s preview with a picture of its first page, drawn once', async () => {
     const delivered = (id: string, name: string, mime: string): ThreadEvent => ({
-      id, ts: 4, type: 'file_delivery', agentId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },
+      id, ts: 4, type: 'file_delivery', botId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },
     })
     const stored = [delivered('evt_4', 'plan.pdf', 'application/pdf'), delivered('evt_5', 'notes.md', 'text/markdown'), delivered('evt_6', 'gone.pdf', 'application/pdf')]
     const originals = new Map([['file-evt_4', Buffer.from('%PDF-1.4 one page')], ['file-evt_5', Buffer.from('# Notes')]])
@@ -149,7 +149,7 @@ describe('chat media', () => {
 
   it('serves a delivered file to open or save, never as a page, and says when it is gone', async () => {
     const delivered = (id: string, name: string, mime: string): ThreadEvent => ({
-      id, ts: 4, type: 'file_delivery', agentId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },
+      id, ts: 4, type: 'file_delivery', botId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },
     })
     const stored = [
       delivered('evt_4', 'Q3 report.pdf', 'application/pdf'),
@@ -220,18 +220,18 @@ describe('chat media', () => {
     const attachments = path.join(root, 'attachments')
     mkdirSync(attachments)
     const own = path.join(attachments, 'evt_000001-0.png')
-    // The agent's own picture lands in the same folder; it belongs to no user message.
-    const agents = path.join(attachments, 'evt_000002-0.png')
+    // The bot's own picture lands in the same folder; it belongs to no user message.
+    const bots = path.join(attachments, 'evt_000002-0.png')
     const shot = path.join(root, 'shot.png')
     const notPicture = path.join(root, 'fake.png')
-    for (const file of [own, agents, shot]) writeFileSync(file, png(8, 8))
+    for (const file of [own, bots, shot]) writeFileSync(file, png(8, 8))
     writeFileSync(notPicture, 'not a picture')
     const read = (id: string, targets: string[]): ThreadEvent =>
-      ({ id, ts: 3, type: 'tool_use', agentId: 'smith', turnId: 't1', tool: 'Read', targets })
+      ({ id, ts: 3, type: 'tool_use', botId: 'smith', turnId: 't1', tool: 'Read', targets })
     const transcript = [
       ...events,
       read('evt_000003', [own]),
-      read('evt_000004', [agents, shot, path.join(root, 'notes.md'), 'relative.png', notPicture, path.join(root, 'gone.png')]),
+      read('evt_000004', [bots, shot, path.join(root, 'notes.md'), 'relative.png', notPicture, path.join(root, 'gone.png')]),
     ]
     const media = createChatMedia({ loadEvents: async () => transcript, loadDocument: async () => undefined })
     const snapshot = media.forClient({ type: 'snapshot', chatId: 'chat 1', events: transcript, usage: {} } as ServerMessage)
@@ -241,7 +241,7 @@ describe('chat media', () => {
       return event?.type === 'tool_use' ? event.images : undefined
     }
     expect(images(2)).toBeUndefined()
-    expect(images(3)?.map((image) => image.target)).toEqual([agents, shot, notPicture, path.join(root, 'gone.png')])
+    expect(images(3)?.map((image) => image.target)).toEqual([bots, shot, notPicture, path.join(root, 'gone.png')])
 
     // A message sent after the snapshot counts the same as one inside it.
     const later: ThreadEvent = { id: 'evt_000005', ts: 4, type: 'user_message', text: 'and this', mentions: [], images: [{ name: 'b.png', dataUrl: picture }] }
@@ -268,13 +268,13 @@ describe('chat media', () => {
     expect(coldTargets(cold.forClient({ type: 'event', chatId: 'chat 1', event: transcript[3]! }))).toEqual([shot, notPicture, path.join(root, 'gone.png')])
 
     // A thread taken newest first goes out in parts, but the whole thread its snapshot was
-    // built from tells the agent's picture from the user's before the first part leaves.
+    // built from tells the bot's picture from the user's before the first part leaves.
     const newest = createChatMedia({ loadEvents: async () => transcript, loadDocument: async () => undefined })
     newest.noteThread('chat 1', transcript)
     const stretch = newest.forClient({ type: 'snapshot', chatId: 'chat 1', events: transcript.slice(2), usage: {}, older: true } as ServerMessage)
     const stretchImages = (index: number) => stretch.type === 'snapshot' && stretch.events[index]?.type === 'tool_use' ? stretch.events[index].images?.map((image) => image.target) : 'missing'
     expect(stretchImages(0)).toBeUndefined()
-    expect(stretchImages(1)).toEqual([agents, shot, notPicture, path.join(root, 'gone.png')])
+    expect(stretchImages(1)).toEqual([bots, shot, notPicture, path.join(root, 'gone.png')])
 
     // Serving judges from the stored thread, not from what went out: a snapshot that lacked
     // the user's message linked their picture, and the link still finds nothing.

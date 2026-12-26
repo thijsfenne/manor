@@ -10,6 +10,7 @@ import { messageSearchExpressions } from '../src/stores/sqliteTranscript.js'
 import { noteTitle, readableNote, SearchModule } from '../src/searchModule.js'
 import { openVault } from '../src/vault.js'
 import { sage } from './helpers.js'
+import { asOlderManor } from './olderDatabase.js'
 
 const opened: string[] = []
 vi.mock('node:fs/promises', async (original) => {
@@ -28,11 +29,11 @@ const tempDir = (prefix: string) => {
 }
 
 const say = (text: string) => ({ type: 'user_message' as const, text, mentions: [] })
-const reply = (text: string) => ({ type: 'agent_message' as const, agentId: 'sage', turnId: 't1', text })
+const reply = (text: string) => ({ type: 'bot_message' as const, botId: 'sage', turnId: 't1', text })
 const options = (chatIds: string[], limit = 40) => ({ chatIds, perChat: 2, limit })
 
 async function storeWithChats(count: number) {
-  const store = createMemoryStore({ agents: [sage] })
+  const store = createMemoryStore({ bots: [sage] })
   const chats = []
   for (let index = 0; index < count; index += 1) chats.push(await store.createChat({ kind: 'project', projectId: (await store.listProjects())[0]!.id, title: `Chat ${index}` }))
   return { store, chats }
@@ -48,11 +49,11 @@ describe('message search', () => {
 
     const cafe = await store.searchMessages('cafe', options([chat.id]))
     expect(cafe).toEqual([expect.objectContaining({ chatId: chat.id, eventId: mine.id, phrase: true })])
-    expect(cafe[0]).not.toHaveProperty('agentId')
+    expect(cafe[0]).not.toHaveProperty('botId')
     expect(cafe[0]?.snippet).toContain('Café Brandstof')
 
     expect(await store.searchMessages('plan', options([chat.id]))).toEqual([
-      expect.objectContaining({ eventId: theirs.id, agentId: 'sage', ts: theirs.ts }),
+      expect.objectContaining({ eventId: theirs.id, botId: 'sage', ts: theirs.ts }),
     ])
     // A word that only appears inside another word is not a prefix match.
     expect(await store.searchMessages('ning', options([chat.id]))).toEqual([])
@@ -86,7 +87,7 @@ describe('message search', () => {
     await store.appendEvent(chat.id, { ...say('Background work ended: draft'), source: 'background_wake' })
     expect(await store.searchMessages('draft', options([chat.id]))).toEqual([expect.objectContaining({ eventId: event.id })])
 
-    if (event.type !== 'agent_message') throw new Error('expected a reply')
+    if (event.type !== 'bot_message') throw new Error('expected a reply')
     await store.replaceEvent(chat.id, { ...event, text: 'final answer' })
     expect(await store.searchMessages('draft', options([chat.id]))).toEqual([])
     expect(await store.searchMessages('final', options([chat.id]))).toHaveLength(1)
@@ -106,12 +107,13 @@ describe('message search', () => {
 
   it('indexes the messages a database already held when it migrates', async () => {
     const filename = path.join(tempDir('manor-search-'), 'manor.db')
-    const store = createSqliteStore({ filename, seed: true, agents: [sage] })
+    const store = createSqliteStore({ filename, seed: true, bots: [sage] })
     const chat = (await store.listChats())[0]!
     await store.appendEvent(chat.id, say('remember the quarterly budget'))
     // Back to the version before the index, as a live database is today.
+    asOlderManor(store.db, 9)
     store.db.exec(`DROP TRIGGER message_search_insert; DROP TRIGGER message_search_update; DROP TRIGGER message_search_delete;
-      DROP TABLE message_search; PRAGMA user_version = 9;`)
+      DROP TABLE message_search;`)
     store.close()
     const reopened = createSqliteStore({ filename })
     try {
@@ -137,7 +139,7 @@ const QUERIES = ['p', 'plan', 'cafe', 'the plan', 'plan the', 'release notes', '
 describe('the same answers as reading every hit', () => {
   it('gives the message hits, order and excerpts that ranking all matches gives', async () => {
     const random = seeded()
-    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: [sage] })
+    const store = createSqliteStore({ filename: ':memory:', seed: true, bots: [sage] })
     const projectId = (await store.listProjects())[0]!.id
     const chats = []
     for (let index = 0; index < 30; index += 1) chats.push(await store.createChat({ kind: 'project', projectId, title: `Chat ${index}` }))
@@ -232,7 +234,7 @@ describe('find in thread', () => {
     const { store, chats } = await storeWithChats(2)
     const [chat, other] = chats as [typeof chats[0], typeof chats[0]]
     const first = await store.appendEvent(chat.id, say('The Budget for March'))
-    await store.appendEvent(chat.id, { type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'Bash', command: 'echo budget' })
+    await store.appendEvent(chat.id, { type: 'tool_use', botId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'Bash', command: 'echo budget' })
     await store.appendEvent(chat.id, { type: 'user_message', text: '', instruction: '[Manor] budget instruction', mentions: [] })
     const second = await store.appendEvent(chat.id, reply('BUDGETS look fine'))
     await store.appendEvent(chat.id, say('nothing here'))

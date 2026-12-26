@@ -25,13 +25,13 @@ describe('the quit question', () => {
   it('asks nothing when no work runs, and counts chats otherwise', () => {
     expect(quitQuestion(0)).toBeNull()
     expect(quitQuestion(1)).toEqual({
-      message: 'Quit Manor while agents are working?',
-      detail: 'Agents are still working in 1 chat. Quitting stops them.',
+      message: 'Quit Manor while bots are working?',
+      detail: 'Bots are still working in 1 chat. Quitting stops them.',
       buttons: ['Quit', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
     })
-    expect(quitQuestion(3)?.detail).toBe('Agents are still working in 3 chats. Quitting stops them.')
+    expect(quitQuestion(3)?.detail).toBe('Bots are still working in 3 chats. Quitting stops them.')
   })
 })
 
@@ -48,7 +48,7 @@ function guard(working: () => Promise<number>) {
   return { quitGuard, asked, answers, quit }
 }
 
-describe('holding a quit while agents work', () => {
+describe('holding a quit while bots work', () => {
   it('quits at once without asking when nothing runs', async () => {
     const { quitGuard, asked, quit } = guard(async () => 0)
     expect(quitGuard.request()).toBe(false)

@@ -91,6 +91,12 @@ async function serverAnswers(rendererUrl: string): Promise<boolean> {
  * window's own black and plain white rather than copying token values.
  */
 function errorPage(rendererUrl: string): string {
+  return messagePage(`<p>Manor cannot reach its local server.</p>
+  <a href="${rendererUrl}">Try again</a>`)
+}
+
+/** A screen the app can show without its server. */
+export function messagePage(body: string): string {
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><title>Manor</title><style>
   html, body { height: 100%; margin: 0; }
@@ -107,7 +113,6 @@ function errorPage(rendererUrl: string): string {
   }
   a:hover { background: color-mix(in srgb, white 8%, transparent); }
 </style></head><body>
-  <p>Manor cannot reach its local server.</p>
-  <a href="${rendererUrl}">Try again</a>
+  ${body}
 </body></html>`)
 }

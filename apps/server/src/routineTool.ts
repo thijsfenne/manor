@@ -58,7 +58,7 @@ export type RoutineToolInput = RoutineToolSaveInput | RoutineToolCancelInput
 
 export interface RoutineToolContext {
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
 }
 

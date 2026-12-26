@@ -305,7 +305,7 @@ export function CanvasPanel({ chatId, designs, overview, projects, bodies, conne
                   <EmptyState
                     icon={openFolder === undefined ? PaintBoardIcon : Folder01Icon}
                     title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
-                    description={openFolder === undefined ? 'Design with your agents beside the chat. Ask one for a layout, or start one yourself.' : undefined}
+                    description={openFolder === undefined ? 'Design with your bots beside the chat. Ask one for a layout, or start one yourself.' : undefined}
                     action={{ label: 'Create design', onClick: create, disabled: !canCreate }}
                   />
                 )

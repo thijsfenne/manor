@@ -9,7 +9,7 @@ interface ReminderSurroundings {
 }
 
 /**
- * What the agent reads of a reminder, and what the dialog previews. Only what is set, with
+ * What the bot reads of a reminder, and what the dialog previews. Only what is set, with
  * the notes last, so a cut at the limit takes the end of the notes and no field.
  */
 export function reminderContextText(reminder: Reminder, { lists, subtasks, parent }: ReminderSurroundings): string {

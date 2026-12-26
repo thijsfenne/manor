@@ -26,7 +26,7 @@ function renderPage(binding: Partial<ComposioBinding>, envFile?: string) {
   const page = (next: ComposioBinding) => (
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[]}
         hostStatuses={[]}
         mymind={null}

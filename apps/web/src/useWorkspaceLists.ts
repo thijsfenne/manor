@@ -13,7 +13,7 @@ import { buildSwitcherItems } from './useChatSwitcher'
 export function useWorkspaceLists(workspace: WorkspaceShape, phone: boolean, searchOpen: boolean) {
   const chatRows = useMemo(
     () => chatList(workspace),
-    [workspace.chats, workspace.agents, workspace.activity, workspace.subagents, workspace.openChatId, workspace.pendingChatId],
+    [workspace.chats, workspace.bots, workspace.activity, workspace.subagents, workspace.openChatId, workspace.pendingChatId],
   )
   const [inboxMemory] = useState(createInboxMemory)
   // `projects` belongs in this one and not in the list above: an inbox row draws its

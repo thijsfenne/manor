@@ -533,7 +533,7 @@ describe('composio connector', () => {
     const broadcast = vi.fn<(message: ServerMessage) => void>()
     const probe = vi.fn().mockResolvedValue({ tools: ['COMPOSIO_SEARCH_TOOLS'], readOnlyTools: [], schemaChars: 200 })
     const module = new ConnectionModule({
-      store, hostEnv: env, agents: () => [], mcpServers: () => registry,
+      store, hostEnv: env, bots: () => [], mcpServers: () => registry,
       setMcpServers: (servers) => { registry = servers },
       probeMcpServer: probe, broadcast, reloadRoster: async () => {},
     })
@@ -574,7 +574,7 @@ describe('composio connector', () => {
     const reply = vi.fn()
     const ack = vi.fn()
     const module = new ConnectionModule({
-      store, hostEnv: env, agents: () => [], mcpServers: () => registry,
+      store, hostEnv: env, bots: () => [], mcpServers: () => registry,
       setMcpServers: (servers) => { registry = servers },
       probeMcpServer: probe, broadcast, reloadRoster: async () => {},
     })

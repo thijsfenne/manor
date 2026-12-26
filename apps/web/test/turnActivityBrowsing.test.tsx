@@ -18,7 +18,7 @@ const turn: TurnRow = {
   kind: 'turn',
   key: 'turn:1',
   turnId: 'turn-1',
-  agentId: 'sage',
+  botId: 'sage',
   asks: [],
   drafts: [],
   activities: [browse],
@@ -26,12 +26,12 @@ const turn: TurnRow = {
   segments: [{ kind: 'work', key: 'work:nav-1', steps: [browse] }],
   answer: [],
   tail: [],
-  live: { turnId: 'turn-1', agentId: 'sage', messages: [], state: 'running', startedAt: 1 },
+  live: { turnId: 'turn-1', botId: 'sage', messages: [], state: 'running', startedAt: 1 },
 }
 
 const render = (showBrowser?: () => void) => renderToStaticMarkup(
   <ExternalLinkProvider open={vi.fn()} chatId="chat_1" {...(showBrowser === undefined ? {} : { showBrowser })}>
-    <TurnActivity turn={turn} persona={{ name: 'Sage', color: '#6FA8A0' }} agents={[]} open={false} />
+    <TurnActivity turn={turn} persona={{ name: 'Sage', color: '#6FA8A0' }} bots={[]} open={false} />
   </ExternalLinkProvider>,
 )
 

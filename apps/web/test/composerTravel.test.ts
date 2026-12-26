@@ -29,7 +29,7 @@ vi.mock('../src/components/ComposerEditor', () => ({
 
 let view: ReactTestRenderer | undefined
 const composer = (travelFrom: number | null) => createElement(Composer, {
-  agents: [], canSend: true, blockedNote: '', onSend: () => true, travelFrom,
+  bots: [], canSend: true, blockedNote: '', onSend: () => true, travelFrom,
 })
 const mount = (from: number | null) => act(() => {
   view = create(composer(from), {

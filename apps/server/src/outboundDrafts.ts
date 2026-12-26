@@ -19,7 +19,7 @@ import type { DraftEvent, OutboundThreadKey, Store } from './store.js'
 /** The turn a draft is prepared in. */
 export interface DraftContext {
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
   /** False for unattended and relayed turns, which never show a connect card. */
   canApprove?: boolean
@@ -131,7 +131,7 @@ export class OutboundDrafts {
     for (const { chatId, event } of unresolved) {
       await this.write(chatId, {
         type: 'outbound_draft_submission',
-        agentId: event.agentId,
+        botId: event.botId,
         turnId: event.turnId,
         draftId: event.draftId,
         submissionId: event.submissionId,
@@ -152,13 +152,13 @@ export class OutboundDrafts {
   }
 
   /**
-   * The agent's prepare call. A draft only lands when something can send it: the host's
+   * The bot's prepare call. A draft only lands when something can send it: the host's
    * own connection or a Composio account. Otherwise the turn gets a connect card, and a
    * sign-in finished while the call waits still lands the draft in the same turn.
    */
   async prepare(context: DraftContext, draft: OutboundDraftContent): Promise<PrepareResult> {
-    // The route lookups, the link and the card's own hold all count against the agent's
-    // tool call. Past the deadline nothing new starts and nothing is recorded: the agent
+    // The route lookups, the link and the card's own hold all count against the bot's
+    // tool call. Past the deadline nothing new starts and nothing is recorded: the bot
     // has stopped listening by then.
     const deadline = { passed: false }
     let timer: NodeJS.Timeout | undefined
@@ -169,7 +169,7 @@ export class OutboundDrafts {
       const routed = await Promise.race([this.routeFor(context, draft.channel, () => !deadline.passed), late])
       if (routed === 'late') return { notConnected: 'failed', reason: 'connecting took too long' }
       if ('notConnected' in routed) return routed
-      return await this.record(context.chatId, context.agentId, context.turnId, draft, routed)
+      return await this.record(context.chatId, context.botId, context.turnId, draft, routed)
     } finally {
       clearTimeout(timer)
     }
@@ -203,21 +203,21 @@ export class OutboundDrafts {
 
   async record(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     draft: OutboundDraftContent & { thread?: undefined },
     route?: SendRoute,
   ): Promise<{ draftId: string }>
   async record(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     draft: OutboundDraftContent,
     route?: SendRoute,
   ): Promise<{ draftId: string } | { suppressed: 'snoozed'; until: number }>
   async record(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     draft: OutboundDraftContent,
     route?: SendRoute,
@@ -236,10 +236,10 @@ export class OutboundDrafts {
         await this.options.store.deleteOutboundThreadDecision(decisionKey)
       }
     }
-    const draftId = `${turnId}:${agentId}:${randomUUID()}`
+    const draftId = `${turnId}:${botId}:${randomUUID()}`
     await this.write(chatId, {
       type: 'outbound_draft',
-      agentId,
+      botId,
       turnId,
       draftId,
       channel: parsed.data.channel,
@@ -316,7 +316,7 @@ export class OutboundDrafts {
           }
       const submissionId = randomUUID()
       const submission = {
-        agentId: draft.agentId,
+        botId: draft.botId,
         turnId: draft.turnId,
         draftId,
         submissionId,
@@ -367,8 +367,8 @@ export class OutboundDrafts {
       // failure and an uncertain outcome all return before this line.
       if (result.delivery === 'delivered') {
         await this.write(chatId, {
-          type: 'agent_message',
-          agentId: draft.agentId,
+          type: 'bot_message',
+          botId: draft.botId,
           turnId: draft.turnId,
           text: sentConfirmation(draft),
         }).catch((error: unknown) => console.warn('[manor] could not add the sent confirmation', error))
@@ -390,7 +390,7 @@ export class OutboundDrafts {
       if (draft === undefined || latestClosure(events, draftId) !== undefined || submissionLocksDraft(submissionStatus(events, draftId))) return false
       await this.write(chatId, {
         type: 'outbound_draft_closed',
-        agentId: draft.agentId,
+        botId: draft.botId,
         turnId: draft.turnId,
         draftId,
         outcome: 'discarded',
@@ -433,7 +433,7 @@ export class OutboundDrafts {
       await this.options.store.deleteOutboundThreadDecision(decisionKey)
       await this.write(chatId, {
         type: 'outbound_draft_reopened',
-        agentId: draft.agentId,
+        botId: draft.botId,
         turnId: draft.turnId,
         draftId,
       })
@@ -471,7 +471,7 @@ export class OutboundDrafts {
       await this.options.store.saveOutboundThreadDecision(decisionKey, decision)
       await this.write(chatId, {
         type: 'outbound_draft_closed',
-        agentId: draft.agentId,
+        botId: draft.botId,
         turnId: draft.turnId,
         draftId,
         outcome: decision.kind,

@@ -9,7 +9,7 @@ import {
   WAKE_TITLE_MAX,
   apiPricedInputEquivalent,
   mcpHttpUrl,
-  type AgentConfig,
+  type BotConfig,
   type AttachedMcpServer,
   type Driver,
   type LiveSessionEvent,
@@ -25,7 +25,7 @@ import { runtimeVersion } from './runtimeVersion.js'
 import { parseClaudeAccount, runStatusCommand } from './providerAccount.js'
 import { checkAgainstNpm, runUpdater } from './providerUpdate.js'
 import {
-  agentTurnEnv,
+  botTurnEnv,
   appendChildErrorTail,
   attachedMcpEnvironment,
   childProcessEnv,
@@ -70,7 +70,7 @@ export interface ClaudeDriverOptions {
    * the server runs, and a driver built once at startup would keep labelling the
    * thread with names that changed hours ago.
    */
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   command?: string
   /** Overall cap for one turn; see `resolveTurnTimeouts` for the two clocks. */
   timeoutMs?: number
@@ -119,8 +119,8 @@ function mergeResults(earlier: ResultEvent, later: ResultEvent): ResultEvent {
 }
 
 /** A steering message as stream-json content: the addition's text, its raster images inline. */
-function steeringContent(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, agents: readonly AgentConfig[], input: TurnInput) {
-  const text = composeCatchUp({ events: [event], agents, isFullCatchUp: false, ...catchUpStyle(input) })
+function steeringContent(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, bots: readonly BotConfig[], input: TurnInput) {
+  const text = composeCatchUp({ events: [event], bots, isFullCatchUp: false, ...catchUpStyle(input) })
   const images = (event.type === 'user_message' ? event.images ?? [] : []).flatMap((image) => {
     // Raster only, as in `materialiseImages`: the CLI rejects SVG.
     const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image.dataUrl ?? '')
@@ -179,8 +179,8 @@ export const TODO_TOOL_ENV = {
   CLAUDE_CODE_ENABLE_TASKS: '0',
 } as const
 
-/** What the CLI reads before each shell command, so the agent's zsh takes the bash that agents write. */
-const AGENT_SHELL_FILE = serverFile('agent-shell.sh')
+/** What the CLI reads before each shell command, so the bot's zsh takes the bash that models write. */
+const BOT_SHELL_FILE = serverFile('bot-shell.sh')
 
 /**
  * The client label on every Claude spawn. Print mode labels itself `sdk-cli`; Manor
@@ -369,7 +369,7 @@ export function buildArgs(input: TurnInput): string[] {
     '--include-partial-messages',
     // Full system-prompt replace: the persona IS the prompt, harness prompt gone.
     '--system-prompt',
-    input.agent.character,
+    input.bot.character,
     // Resume otherwise reuses the first prompt snapshot, ignoring current memory.
     '--system-prompt-snapshot',
     'off',
@@ -387,10 +387,10 @@ export function buildArgs(input: TurnInput): string[] {
     // with it.
     ...CLAUDE_ISOLATION_ARGS,
   ]
-  if (input.agent.model !== undefined) args.push('--model', input.agent.model)
+  if (input.bot.model !== undefined) args.push('--model', input.bot.model)
   // The CLI takes the same five levels Codex does, so the persona's one effort
   // field reaches both drivers unchanged.
-  args.push('--effort', input.agent.effort)
+  args.push('--effort', input.bot.effort)
   // Where the CLI compacts the turn's own context. Without it the CLI measures against
   // the model's full window, 1M for every Claude model in `MODEL_CONTEXT_WINDOWS`, so
   // nothing bounds one long tool loop. Manor's own ceilings cannot: both
@@ -433,8 +433,8 @@ export function buildArgs(input: TurnInput): string[] {
 }
 
 /** The built-in tools a turn without linked folders gets; with folders it is the CLI's full set. */
-export const claudeBuiltInTools = (input: Pick<TurnInput, 'agent' | 'imagePaths' | 'mcpServers'>): string[] => [...new Set([
-  ...input.agent.allowedTools,
+export const claudeBuiltInTools = (input: Pick<TurnInput, 'bot' | 'imagePaths' | 'mcpServers'>): string[] => [...new Set([
+  ...input.bot.allowedTools,
   ...(input.imagePaths?.length ? ['Read'] : []),
   ...(input.mcpServers?.length ? ['ToolSearch'] : []),
 ])]
@@ -615,7 +615,7 @@ export class StreamParser {
   private readonly shellCommands = new Map<string, string>()
   /** Stale waits moved off the turn, by task id. What they waited for has ended, so their own end tells nothing. */
   private readonly movedWaits = new Set<string>()
-  /** Background work ended, or a foreground task started, while the agent may be waiting. */
+  /** Background work ended, or a foreground task started, while the bot may be waiting. */
   onStaleWait: (() => void) | undefined
   /** A main-thread request starts; helpers report none. */
   onMainRequest: (() => void) | undefined
@@ -745,7 +745,7 @@ export class StreamParser {
     return this.unreadEnds.size > 0
   }
 
-  /** Background work whose end the agent still needs. A wait Manor moved aside is not: the turn may end without it. */
+  /** Background work whose end the bot still needs. A wait Manor moved aside is not: the turn may end without it. */
   awaitsBackground(): boolean {
     return this.unansweredNotification || [...this.backgroundTasks.keys()].some((taskId) => !this.movedWaits.has(taskId))
   }
@@ -1327,9 +1327,9 @@ interface ClaudeProcess {
   readonly child: ChildLike
   readonly parser: StreamParser
   readonly threadId: string
-  readonly agentId: string
+  readonly botId: string
   readonly model: string | undefined
-  readonly effort: AgentConfig['effort']
+  readonly effort: BotConfig['effort']
   /** The persona it started with, which it keeps for life (`characterDigest`). */
   readonly startedWith: string
   stderr: string
@@ -1389,7 +1389,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
   const live = new Map<string, Parked>()
   // The persona is the system prompt every turn; only the turn's changing blocks need bookkeeping.
   const prepareContext = createResumedContext({ retainsCharacter: false })
-  const liveKey = (threadId: string, agentId: string) => `${threadId}\u0000${agentId}`
+  const liveKey = (threadId: string, botId: string) => `${threadId}\u0000${botId}`
   const costTotals = new Map<string, number>()
 
   const report = (event: LiveSessionEvent) => {
@@ -1422,7 +1422,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
   /** A row an earlier turn launched settled; that turn is over, so the session reports it. */
   const reportRow = (proc: ClaudeProcess, event: RuntimeEvent) => {
     if (event.type !== 'tool_result') return
-    report({ type: 'row', threadId: proc.threadId, agentId: proc.agentId, event: redactToolActivity(event, redactWith(proc)) })
+    report({ type: 'row', threadId: proc.threadId, botId: proc.botId, event: redactToolActivity(event, redactWith(proc)) })
   }
   /** Settles the session's open background rows as stopped, through the session. */
   const stopSessionRows = (proc: ClaudeProcess) => {
@@ -1437,7 +1437,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
    * wake is admitted.
    */
   const park = (proc: ClaudeProcess): void => {
-    const key = liveKey(proc.threadId, proc.agentId)
+    const key = liveKey(proc.threadId, proc.botId)
     const parked: Parked = { proc, wake: false, held: [] }
     live.set(key, parked)
     const requestWake = () => {
@@ -1445,7 +1445,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       parked.wake = true
       freeze(proc)
       report({
-        type: 'wake', threadId: proc.threadId, agentId: proc.agentId,
+        type: 'wake', threadId: proc.threadId, botId: proc.botId,
         ended: proc.ended.splice(0).map((item) => ({ ...item, title: safeTitle(proc, item.title) })),
       })
     }
@@ -1470,7 +1470,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
     proc.onClose = () => {
       if (live.get(key) === parked) live.delete(key)
       stopSessionRows(proc)
-      report({ type: 'closed', threadId: proc.threadId, agentId: proc.agentId })
+      report({ type: 'closed', threadId: proc.threadId, botId: proc.botId })
     }
     proc.onFail = () => terminate(proc)
   }
@@ -1549,7 +1549,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
     },
 
     startTurn(input: TurnInput): TurnHandle {
-      const parked = live.get(liveKey(input.threadId, input.agent.id))?.proc
+      const parked = live.get(liveKey(input.threadId, input.bot.id))?.proc
       const attaches = parked !== undefined && parked.parser.sessionId === input.sessionId
       const context = prepareContext(input, attaches ? parked.startedWith : undefined)
       return context.track(runTurn(
@@ -1557,7 +1557,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         composeCatchUp({
           events: input.catchUp,
           ...(input.catchUpSummary === undefined ? {} : { summary: input.catchUpSummary }),
-          agents: options.agents(),
+          bots: options.bots(),
           isFullCatchUp: input.isFullCatchUp,
           ...catchUpStyle(input),
           repoPaths: input.repoPaths,
@@ -1570,8 +1570,8 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       ), input.sessionId)
     },
 
-    liveSession(threadId, agentId) {
-      const parked = live.get(liveKey(threadId, agentId))
+    liveSession(threadId, botId) {
+      const parked = live.get(liveKey(threadId, botId))
       if (parked === undefined) return undefined
       const { proc } = parked
       return {
@@ -1589,11 +1589,11 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       return running.length === 0 ? [] : [{ threadId: proc.threadId, running: running.map((item) => ({ ...item, title: safeTitle(proc, item.title) })) }]
     }),
 
-    closeLiveSession(threadId, agentId) {
+    closeLiveSession(threadId, botId) {
       const stopped: string[] = []
       for (const [key, parked] of [...live]) {
         const { proc } = parked
-        if (proc.threadId !== threadId || (agentId !== undefined && proc.agentId !== agentId)) continue
+        if (proc.threadId !== threadId || (botId !== undefined && proc.botId !== botId)) continue
         live.delete(key)
         stopped.push(...[...proc.parser.backgroundTasks.values()].map((task) => safeTitle(proc, task.title)))
         proc.onLine = () => {}
@@ -1601,7 +1601,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         proc.onFail = () => {}
         stopSessionRows(proc)
         terminate(proc)
-        report({ type: 'closed', threadId, agentId: proc.agentId })
+        report({ type: 'closed', threadId, botId: proc.botId })
       }
       return stopped
     },
@@ -1614,7 +1614,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         queue.close()
         return { events: queue, stop() {} }
       }
-      const key = liveKey(input.threadId, input.agent.id)
+      const key = liveKey(input.threadId, input.bot.id)
       const parked = live.get(key)
       // The persona's next turn on the same CLI session takes over its live session.
       // Anything else on that session (a compaction) would be a second process on it.
@@ -1768,7 +1768,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         fail(message)
       })
       // Neither a closing helper tool nor an answered ask-user may restart the clock a background wait paused.
-      const timers = bindIdleClock(options.idleGate, input.threadId, input.agent.id, {
+      const timers = bindIdleClock(options.idleGate, input.threadId, input.bot.id, {
         ...clock,
         resume: () => { if (!idleWaitingOnBackground) clock.resume() },
       })
@@ -1777,7 +1777,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         if (!idleWaitingOnBackground) return
         idleWaitingOnBackground = false
         showWait()
-        if (!toolIdle.busy() && options.idleGate?.held(input.threadId, input.agent.id) !== true) clock.resume()
+        if (!toolIdle.busy() && options.idleGate?.held(input.threadId, input.bot.id) !== true) clock.resume()
       }
       parser.onBackgroundAck = (toolCallId) => toolIdle.see({ type: 'tool_result', toolCallId })
 
@@ -1855,8 +1855,8 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       parser.onForegroundTask = (toolCallId) => {
         if (queuedSteers.size > 0) moveToBackground(toolCallId)
       }
-      // The CLI hands over the end of background work at its next model request too, so an
-      // agent that sleeps until the work is done learns of it only when the sleep is over.
+      // The CLI hands over the end of background work at its next model request too, so a
+      // bot that sleeps until the work is done learns of it only when the sleep is over.
       parser.onStaleWait = () => {
         if (staleWait !== undefined || parser.staleWaits().length === 0) return
         staleWait = setTimeout(() => {
@@ -2000,13 +2000,13 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
           spawned = spawnFn(command, buildArgs(input), {
             cwd: input.cwd,
             env: {
-              ...agentTurnEnv(sourceEnv, grantedKeys),
+              ...botTurnEnv(sourceEnv, grantedKeys),
               ...entrypointEnv(),
               ...LAZY_MCP_ENV,
               ...TODO_TOOL_ENV,
-              CLAUDE_ENV_FILE: AGENT_SHELL_FILE,
+              CLAUDE_ENV_FILE: BOT_SHELL_FILE,
               ...(input.promptCaching === 'off' ? { DISABLE_PROMPT_CACHING: '1' } : {}),
-              ...(input.singleSession === true ? { CLAUDE_CODE_SUBAGENT_MODEL: input.agent.model } : {}),
+              ...(input.singleSession === true ? { CLAUDE_CODE_SUBAGENT_MODEL: input.bot.model } : {}),
             },
           })
         } catch (error: unknown) {
@@ -2017,10 +2017,10 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
           child: spawned,
           parser,
           threadId: input.threadId,
-          agentId: input.agent.id,
-          model: input.agent.model,
-          effort: input.agent.effort,
-          startedWith: characterDigest(input.agent),
+          botId: input.bot.id,
+          model: input.bot.model,
+          effort: input.bot.effort,
+          startedWith: characterDigest(input.bot),
           stderr: '',
           inputOpen: spawned.stdin != null,
           reportsCommands: false,
@@ -2097,7 +2097,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
             steerAcks.set(uuid, { received: () => clearTimeout(timer), settle })
             queuedSteers.add(uuid)
             try {
-              writeInput(steeringContent(event, options.agents(), input), uuid, 'next')
+              writeInput(steeringContent(event, options.bots(), input), uuid, 'next')
             } catch {
               queuedSteers.delete(uuid)
               settle('uncertain')

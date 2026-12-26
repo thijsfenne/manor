@@ -88,18 +88,18 @@ export function listenDesktopZoom(): void {
 }
 
 /**
- * One agent action in flight against one chat's shared browser. Held per chat
+ * One bot action in flight against one chat's shared browser. Held per chat
  * because two rooms can be driven at once; within a chat the server's lock means
  * there is only ever one.
  */
 export interface BrowserActivity {
-  agentId: string
-  agentName: string
+  botId: string
+  botName: string
 }
 
-/** What the panel says while an agent has the page. */
+/** What the panel says while a bot has the page. */
 export function browserActorLabel(activity: BrowserActivity | undefined): string | null {
-  return activity === undefined ? null : `${activity.agentName} is using the browser`
+  return activity === undefined ? null : `${activity.botName} is using the browser`
 }
 
 /**

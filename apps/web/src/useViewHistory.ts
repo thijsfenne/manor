@@ -4,7 +4,7 @@ import type { SidebarView } from './useSidebar'
 /** Where the stage can stand. Session-only, like a browser tab's history. */
 export type WorkspaceLocation =
   | { kind: 'chat'; chatId: string }
-  | { kind: 'new-chat'; target: { kind: 'project'; projectId: string } | { kind: 'dm'; agentId: string } }
+  | { kind: 'new-chat'; target: { kind: 'project'; projectId: string } | { kind: 'dm'; botId: string } }
   | { kind: 'skills' }
   | { kind: 'connectors' }
   | { kind: 'suggestions' }
@@ -37,8 +37,8 @@ function locationFrom(value: unknown): WorkspaceLocation | null {
       if (target.kind === 'project' && 'projectId' in target && typeof target.projectId === 'string' && target.projectId !== '') {
         return { kind: 'new-chat', target: { kind: 'project', projectId: target.projectId } }
       }
-      if (target.kind === 'dm' && 'agentId' in target && typeof target.agentId === 'string' && target.agentId !== '') {
-        return { kind: 'new-chat', target: { kind: 'dm', agentId: target.agentId } }
+      if (target.kind === 'dm' && 'botId' in target && typeof target.botId === 'string' && target.botId !== '') {
+        return { kind: 'new-chat', target: { kind: 'dm', botId: target.botId } }
       }
       return null
     }
@@ -98,7 +98,7 @@ export function sameLocation(a: WorkspaceLocation, b: WorkspaceLocation): boolea
     if (a.target.kind === 'project' && b.target.kind === 'project') {
       return a.target.projectId === b.target.projectId
     }
-    if (a.target.kind === 'dm' && b.target.kind === 'dm') return a.target.agentId === b.target.agentId
+    if (a.target.kind === 'dm' && b.target.kind === 'dm') return a.target.botId === b.target.botId
     return false
   }
   if (a.kind === 'routines' && b.kind === 'routines') return a.routineId === b.routineId

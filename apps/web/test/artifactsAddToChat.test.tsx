@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, Chat, MyMindArtifact, PageContextAttachment, Project } from '@manor/contracts'
+import type { BotConfig, Chat, MyMindArtifact, PageContextAttachment, Project } from '@manor/contracts'
 import { NEW_CHAT_DRAFT_KEY } from '../src/composerDrafts'
 import { type ChatDestination } from '../src/components/artifacts/AddToChatButton'
 import { ArtifactsView } from '../src/components/artifacts/ArtifactsView'
@@ -11,8 +11,8 @@ import { artifactsDestinations } from '../src/components/workspace/DestinationVi
 vi.mock('react-dom', async (actual) => ({ ...(await actual()), createPortal: (children: ReactNode) => children }))
 vi.mock('../src/components/Avatar', () => ({ Avatar: () => null }))
 
-const agent = (id: string, name: string, more: Partial<AgentConfig> = {}) =>
-  ({ id, name, color: 'teal', isCos: false, ...more }) as unknown as AgentConfig
+const bot = (id: string, name: string, more: Partial<BotConfig> = {}) =>
+  ({ id, name, color: 'teal', isCos: false, ...more }) as unknown as BotConfig
 const chat = (id: string, kind: Chat['kind'], lastMessageAt = 0, more: Partial<Chat> = {}) =>
   ({ id, kind, memberIds: [], archivedAt: null, lastMessageAt, projectId: null, title: id, ...more }) as unknown as Chat
 const project = (id: string, name: string, threadChatId?: string) =>
@@ -34,7 +34,7 @@ afterEach(() => {
 })
 
 describe('Artifacts add to chat', () => {
-  it('lists the chat on screen, a new Session, the agents, the project threads, then recent Sessions, each once', () => {
+  it('lists the chat on screen, a new Session, the bots, the project threads, then recent Sessions, each once', () => {
     const chats = [
       chat('writer-dm', 'dm', 9, { memberIds: ['writer'] }),
       chat('garden-thread', 'project', 8, { projectId: 'garden' }),
@@ -44,7 +44,7 @@ describe('Artifacts add to chat', () => {
       chat('run', 'run', 11),
     ]
     const list = artifactsDestinations({
-      agents: [agent('writer', 'Writer'), agent('chief', 'Chief', { isCos: true }), agent('builder', 'Builder', { placement: 'session' })],
+      bots: [bot('writer', 'Writer'), bot('chief', 'Chief', { isCos: true }), bot('builder', 'Builder', { placement: 'session' })],
       chats,
       projects: [project('garden', 'Garden', 'garden-thread'), project('hidden', 'Hidden', 'hidden-thread'), project('folder', 'Folder')],
       chatRows: [],
@@ -65,7 +65,7 @@ describe('Artifacts add to chat', () => {
       ['session-3', undefined],
     ])
     // The open DM keeps its face; a DM never opened is staged under its draft's slot.
-    expect(list[0]?.owner).toEqual({ agent: expect.objectContaining({ id: 'writer' }) })
+    expect(list[0]?.owner).toEqual({ bot: expect.objectContaining({ id: 'writer' }) })
     expect(list[2]).toMatchObject({ id: 'new-chat:dm:chief', kind: 'new' })
     expect(list[3]?.owner).toEqual({ project: expect.objectContaining({ id: 'garden' }) })
   })
@@ -77,7 +77,7 @@ describe('Artifacts add to chat', () => {
     const destinations: ChatDestination[] = [
       { id: 'chat_1', kind: 'chat', label: 'Plans', detail: 'Current', usedIds: [] },
       { id: NEW_CHAT_DRAFT_KEY, kind: 'new', label: 'New Session', usedIds: [] },
-      { id: 'writer-dm', kind: 'chat', label: 'Writer', owner: { agent: agent('writer', 'Writer') }, usedIds: [] },
+      { id: 'writer-dm', kind: 'chat', label: 'Writer', owner: { bot: bot('writer', 'Writer') }, usedIds: [] },
     ]
     const onAddToChat = vi.fn<(contexts: PageContextAttachment[], destination: ChatDestination) => void>()
     act(() => {

@@ -19,7 +19,7 @@ const completed = { structuredContent: { status: 'completed', result: { text: 'F
 function capabilities() {
   const caps = new EffectCapabilities()
   for (const token of ['owner', 'other']) caps.issue({
-    chatId: token, agentId: 'smith', turnId: token, canApprove: true,
+    chatId: token, botId: 'smith', turnId: token, canApprove: true,
   }, {
     id: 'executor', name: 'executor', command: '', args: [], envKeys: [], description: '',
     writes: true, effectPolicy: 'confirm_writes', tools: ['execute', 'resume'], readOnlyTools: [], schemaChars: 0,

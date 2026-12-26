@@ -83,7 +83,7 @@ export const MailMessageSchema = z.object({
   to: z.array(MailAddressSchema).max(100),
   cc: z.array(MailAddressSchema).max(100),
   at: z.number().int(),
-  /** The text part, or HTML stripped to text on the host. This is all an agent ever reads of a mail. */
+  /** The text part, or HTML stripped to text on the host. This is all a bot ever reads of a mail. */
   text: z.string().max(MAIL_MESSAGE_TEXT_MAX),
   /**
    * The message's own HTML part as the sender wrote it, absent when it has none or it is
@@ -136,7 +136,7 @@ const MailWatchTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Give 
  * checks the mailbox only when the Mail view looks, labels daily and on demand, and no
  * mail starts a turn. On, the server that runs routines checks the Inbox every minute,
  * records each new mail once, and inside the window filters it, labels it, drafts a reply
- * for Needs attention and has `reportAgentId` tell the user in its DM.
+ * for Needs attention and has `reportBotId` tell the user in its DM.
  */
 /** The longest "What is important" description. */
 export const MAIL_WATCH_DESCRIPTION_MAX = 2_000
@@ -166,12 +166,12 @@ export const MailWatchSettingsSchema = z.object({
   blocked: z.array(MailSenderRuleSchema).max(500).default([]),
   /**
    * What is important, in the user's own words: the main definition triage labels by and
-   * the report turn reads, while the watch is on. The report agent may replace it with
+   * the report turn reads, while the watch is on. The report bot may replace it with
    * `update_mail_filter`; the sender lists above stay the exceptions.
    */
   description: z.string().trim().max(MAIL_WATCH_DESCRIPTION_MAX).default(MAIL_WATCH_DESCRIPTION_DEFAULT),
-  /** The agent that reports passed mail in its DM; null labels and drafts without a report. */
-  reportAgentId: z.string().min(1).max(120).nullable().default(null),
+  /** The bot that reports passed mail in its DM; null labels and drafts without a report. */
+  reportBotId: z.string().min(1).max(120).nullable().default(null),
 })
 export type MailWatchSettings = z.infer<typeof MailWatchSettingsSchema>
 
@@ -199,7 +199,7 @@ export const MailClientMessageSchemas = [
   z.object({ type: z.literal('mail_archive'), requestId: z.string().min(1).max(120), threadId: MailThreadIdSchema }),
   z.object({ type: z.literal('mail_unarchive'), requestId: z.string().min(1).max(120), threadId: MailThreadIdSchema }),
   z.object({ type: z.literal('mail_triage_run') }),
-  // Streams a reply draft from the default agent as `mail_draft` messages to the asker.
+  // Streams a reply draft from the default bot as `mail_draft` messages to the asker.
   // `instruction` with `current` asks for a new version of the text in the draft pane.
   z.object({
     type: z.literal('mail_draft_start'),

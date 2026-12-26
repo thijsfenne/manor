@@ -1,4 +1,4 @@
-import { SINGLE_CHAT_VOICE, type AgentConfig, type ThreadEvent } from '@manor/contracts'
+import { SINGLE_CHAT_VOICE, type BotConfig, type ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   compactContextTokens,
@@ -16,7 +16,7 @@ import { LIVE_COMPACT_DONE } from './turnTrace'
 const estimate = { instructions: 4_000, memory: 1_000, skills: 500, mcpCatalog: 8_000, unmeasuredMcpServers: 1 }
 
 const result = (
-  agentId: string,
+  botId: string,
   contextTokens?: number,
   id = 'r1',
   contextWindow?: number,
@@ -24,7 +24,7 @@ const result = (
   id,
   ts: 1,
   type: 'turn_result',
-  agentId,
+  botId,
   turnId: id,
   ...(contextTokens === undefined ? {} : { contextTokens }),
   ...(contextWindow === undefined ? {} : { contextWindow }),
@@ -36,10 +36,10 @@ const compacted = (id = 'c1'): ThreadEvent => ({
   type: 'system_note',
   kind: 'info',
   text: LIVE_COMPACT_DONE,
-  agentId: SINGLE_CHAT_VOICE.id,
+  botId: SINGLE_CHAT_VOICE.id,
 })
 
-const agent = (id: string, driver: AgentConfig['driver'], model: string): AgentConfig =>
+const bot = (id: string, driver: BotConfig['driver'], model: string): BotConfig =>
   ({
     id,
     name: id,
@@ -54,7 +54,7 @@ const agent = (id: string, driver: AgentConfig['driver'], model: string): AgentC
     description: '',
     role: '',
     isCos: true,
-  }) as AgentConfig
+  }) as BotConfig
 
 describe('compactContextTokens', () => {
   it('uses short counts', () => {
@@ -168,22 +168,22 @@ describe('singleWorkContext', () => {
   it('lets a running turn’s live reading win, and empties the dial after a compaction that named no size', () => {
     const before: ThreadEvent = { ...result(SINGLE_CHAT_VOICE.id, 120_000), contextEstimate: estimate }
     const override = { driver: 'codex' as const, model: 'gpt-5.6-sol' }
-    const agents = [agent('sage', 'claude', 'claude-opus-5')]
-    const live = singleWorkContext([before], override, agents, { contextTokens: 180_000, contextWindow: 258_400, compacting: false })
+    const bots = [bot('sage', 'claude', 'claude-opus-5')]
+    const live = singleWorkContext([before], override, bots, { contextTokens: 180_000, contextWindow: 258_400, compacting: false })
     expect(live).toMatchObject({ used: 180_000, window: 258_400 })
     expect(contextProvenance(live.estimate).used).toEqual({ source: 'measured', tokens: '180k' })
-    expect(singleWorkContext([before], override, agents, { contextTokens: 38_000, compacting: false, compacted: true }).used).toBe(38_000)
-    const emptied = singleWorkContext([before], override, agents, { compacting: false, compacted: true })
+    expect(singleWorkContext([before], override, bots, { contextTokens: 38_000, compacting: false, compacted: true }).used).toBe(38_000)
+    const emptied = singleWorkContext([before], override, bots, { compacting: false, compacted: true })
     expect(emptied.used).toBeUndefined()
     expect(readContextMeter(emptied.used, emptied.window, emptied.estimate).reported).toBe(false)
     // Compacting before the turn's first reading changes nothing yet.
-    expect(singleWorkContext([before], override, agents, { compacting: true }).used).toBe(120_000)
+    expect(singleWorkContext([before], override, bots, { compacting: true }).used).toBe(120_000)
   })
 
   it('scales a fresh Claude session’s first live reading by its threshold, as the settled turn will', () => {
     const override = { driver: 'claude' as const, model: 'claude-opus-5' }
-    const agents = [agent('sage', 'claude', 'claude-opus-5')]
-    const live = singleWorkContext([], override, agents, { contextTokens: 250_000, autoCompactTokens: 300_000, compacting: false })
+    const bots = [bot('sage', 'claude', 'claude-opus-5')]
+    const live = singleWorkContext([], override, bots, { contextTokens: 250_000, autoCompactTokens: 300_000, compacting: false })
     const meter = readContextMeter(live.used, live.window, live.estimate)
     expect(meter).toMatchObject({ percent: 83, limitLabel: '300k', limitIsCompact: true })
     expect(contextProvenance(live.estimate).autoCompactAt).toEqual({ source: 'measured', tokens: '300k' })
@@ -193,9 +193,9 @@ describe('singleWorkContext', () => {
 
   it('reads the live state of the Single voice’s running turn only', () => {
     const running = { turnId: 't', messages: [], state: 'running' as const, startedAt: 1, context: { contextTokens: 9, compacting: false } }
-    expect(liveSessionContext([{ ...running, agentId: SINGLE_CHAT_VOICE.id }])).toEqual(running.context)
-    expect(liveSessionContext([{ ...running, agentId: 'sage' }])).toBeUndefined()
-    expect(liveSessionContext([{ ...running, agentId: SINGLE_CHAT_VOICE.id, state: 'done' }])).toBeUndefined()
+    expect(liveSessionContext([{ ...running, botId: SINGLE_CHAT_VOICE.id }])).toEqual(running.context)
+    expect(liveSessionContext([{ ...running, botId: 'sage' }])).toBeUndefined()
+    expect(liveSessionContext([{ ...running, botId: SINGLE_CHAT_VOICE.id, state: 'done' }])).toBeUndefined()
   })
 
   it('carries only the Single voice’s latest estimate and clears it on compact', () => {
@@ -213,7 +213,7 @@ describe('singleWorkContext', () => {
     const meter = singleWorkContext(
       [result(SINGLE_CHAT_VOICE.id, 44_000)],
       { driver: 'codex', model: 'gpt-5.6-sol' },
-      [agent('sage', 'claude', 'claude-opus-5')],
+      [bot('sage', 'claude', 'claude-opus-5')],
     )
     expect(meter.used).toBe(44_000)
     expect(meter.window).toBe(258_000)
@@ -223,7 +223,7 @@ describe('singleWorkContext', () => {
     const meter = singleWorkContext(
       [result(SINGLE_CHAT_VOICE.id, 44_000, 'r1', 258_400)],
       { driver: 'codex', model: 'gpt-5.6-sol' },
-      [agent('sage', 'claude', 'claude-opus-5')],
+      [bot('sage', 'claude', 'claude-opus-5')],
     )
     expect(meter.used).toBe(44_000)
     expect(meter.window).toBe(258_400)
@@ -277,19 +277,19 @@ describe('prompt cache', () => {
   const voice: string = SINGLE_CHAT_VOICE.id
   const opus = { driver: 'claude', model: 'claude-opus-5-5' }
   const asked = (ts: number): ThreadEvent => ({ id: `u${ts}`, ts, type: 'user_message', text: 'go', mentions: [] })
-  const toolDone = (ts: number, turnId: string, agentId = voice): ThreadEvent => ({
-    id: `x${ts}`, ts, type: 'tool_result', agentId, turnId, toolCallId: `c${ts}`, outcome: 'success',
+  const toolDone = (ts: number, turnId: string, botId = voice): ThreadEvent => ({
+    id: `x${ts}`, ts, type: 'tool_result', botId, turnId, toolCallId: `c${ts}`, outcome: 'success',
   } as ThreadEvent)
   const turn = (
     ts: number,
     breakdown?: { cacheWrite5mTokens: number; cacheWrite1hTokens: number; cacheReadTokens: number },
-    agentId = voice,
+    botId = voice,
     usage = true,
   ): ThreadEvent => ({
     id: `t${ts}`,
     ts,
     type: 'turn_result',
-    agentId,
+    botId,
     turnId: `t${ts}`,
     driver: 'claude',
     reportedModel: 'claude-opus-5-5',
@@ -302,7 +302,7 @@ describe('prompt cache', () => {
     } : {}),
   })
   const note = (kind: 'error' | 'aborted' | 'info', extra: object = {}): ThreadEvent =>
-    ({ id: `n${kind}`, ts: 1, type: 'system_note', kind, text: 'note', agentId: voice, turnId: 't', ...extra }) as ThreadEvent
+    ({ id: `n${kind}`, ts: 1, type: 'system_note', kind, text: 'note', botId: voice, turnId: 't', ...extra }) as ThreadEvent
   const oneHour = { cacheWrite5mTokens: 0, cacheWrite1hTokens: 2_000, cacheReadTokens: 30_000 }
   const fiveMin = { cacheWrite5mTokens: 2_000, cacheWrite1hTokens: 0, cacheReadTokens: 30_000 }
 
@@ -337,8 +337,8 @@ describe('prompt cache', () => {
     expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('aborted')])).toBeUndefined()
     expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('error')])).toBeUndefined()
     expect(latestPromptCache([asked(0), turn(1, oneHour), turn(5, oneHour)])).toBeUndefined()
-    // A restart that left the request uncertain writes its error without an agent.
-    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('error', { agentId: undefined })])).toBeUndefined()
+    // A restart that left the request uncertain writes its error without a bot.
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('error', { botId: undefined })])).toBeUndefined()
   })
 
   it('anchors each turn on its own requests', () => {

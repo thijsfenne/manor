@@ -37,7 +37,7 @@ describe('WorkModule completion in the shared checkout', () => {
     const { workChatId } = await acceptedWork(h)
     // Prose only, so the Multiple review gate stays out of the way.
     const files = Object.keys(edits).map((file) => path.join(root, file))
-    await h.store.appendEvent(workChatId, { type: 'turn_result', agentId: 'sage', turnId: 'edit',
+    await h.store.appendEvent(workChatId, { type: 'turn_result', botId: 'sage', turnId: 'edit',
       fileChanges: await diffTurnTrees(root, before, await captureTurnTree(root)),
     })
     const handoff = (await h.store.workHandoffForTarget(workChatId))!
@@ -165,7 +165,7 @@ describe('WorkModule completion in the shared checkout', () => {
     const s = await published({ 'own.md': 'before\n' }, { 'own.md': 'after\n' })
     s.onCommit(() => undefined)
     s.h.orchestrator.runStoredUserMessage.mockImplementationOnce(async (chatId: string, event: ThreadEvent) => {
-      await s.h.store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'commit',
+      await s.h.store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'commit',
         text: 'I tried.\n\n**Real failure:** the pre-commit hook failed in apps/web tests. Then more detail here.' })
       if (event.type === 'user_message') await s.h.store.replaceEvent(chatId, { ...event, dispatchState: 'completed' })
       return undefined
@@ -276,7 +276,7 @@ describe('WorkModule completion in the shared checkout', () => {
   it('names the turn\'s own error when the lead never reported a stop', async () => {
     const s = await published({ 'own.md': 'before\n' }, { 'own.md': 'after\n' })
     s.h.orchestrator.runStoredUserMessage.mockImplementationOnce(async (chatId: string, event: ThreadEvent) => {
-      await s.h.store.appendEvent(chatId, { type: 'system_note', kind: 'error', agentId: 'sage', turnId: 'commit', text: 'Provider usage limit reached.' })
+      await s.h.store.appendEvent(chatId, { type: 'system_note', kind: 'error', botId: 'sage', turnId: 'commit', text: 'Provider usage limit reached.' })
       if (event.type === 'user_message') await s.h.store.replaceEvent(chatId, { ...event, dispatchState: 'completed' })
       return undefined
     })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { applyDirectoryPatch, type AgentConfig, type Chat, type DirectoryMessage } from '@manor/contracts'
+import { applyDirectoryPatch, type BotConfig, type Chat, type DirectoryMessage } from '@manor/contracts'
 import { createListedState, createWorkspaceStore, emptyWorkspace, reduce, type QuietWorkspace } from '@manor/client-runtime/state'
 import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import type { ComponentType } from 'react'
@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import AgentsScreen from '@/app/(tabs)/(agents)/index'
+import BotsScreen from '@/app/(tabs)/(bots)/index'
 import SessionsScreen from '@/app/(tabs)/(sessions)/sessions'
 import { takeDrawn } from '@/test/nativeViews'
 
@@ -75,11 +75,11 @@ vi.mock('@/lib/bench', () => ({ benchMark: () => undefined, useBenchScreen: () =
 const START = Date.UTC(2026, 0, 5, 12)
 const MINUTE = 60_000
 
-const agents = Array.from({ length: 12 }, (_, at) => ({ id: `a${at}`, name: `Agent ${at}`, role: 'Planner', driver: 'codex', color: '#123456', ...(at === 0 ? { isCos: true, pinned: true } : {}) })) as AgentConfig[]
+const bots = Array.from({ length: 12 }, (_, at) => ({ id: `a${at}`, name: `Bot ${at}`, role: 'Planner', driver: 'codex', color: '#123456', ...(at === 0 ? { isCos: true, pinned: true } : {}) })) as BotConfig[]
 const chat = (id: string, more: Partial<Chat>): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, memberIds: [], sideModel: null, sideEffort: null, title: id,
   // Markdown, which the client flattens into a new chat object on every listing.
-  lastMessagePreview: '**Said** before', createdAt: 1, lastMessageAt: START - 5 * MINUTE, settledAt: null, archivedAt: null, agentIds: [],
+  lastMessagePreview: '**Said** before', createdAt: 1, lastMessageAt: START - 5 * MINUTE, settledAt: null, archivedAt: null, botIds: [],
   checkout: { mode: 'current', branch: null }, ...more,
 })
 
@@ -98,7 +98,7 @@ function touch(id: string, change: Partial<Chat>, runningTurns: Record<string, s
 function open(Screen: ComponentType, chats: Chat[]) {
   const projects = [{ id: 'p1', name: 'House', color: '#123456', icon: 'folder', repoPaths: [], threadChatId: 'thread' }] as unknown as DirectoryMessage['projects']
   listing = { type: 'directory', projects, chats, workHandoffs: [], runningTurns: {} }
-  store = createWorkspaceStore({ ...emptyWorkspace, agents })
+  store = createWorkspaceStore({ ...emptyWorkspace, bots })
   const listed = createListedState()
   workspace.store = store
   workspace.listed = (state: QuietWorkspace) => listed(state)
@@ -120,47 +120,47 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the Agents list', () => {
-  beforeEach(() => open(AgentsScreen, agents.map((agent, at) => chat(`dm${at}`, { memberIds: [agent.id], lastMessageAt: START - (5 + at) * MINUTE }))))
+describe('the Bots list', () => {
+  beforeEach(() => open(BotsScreen, bots.map((bot, at) => chat(`dm${at}`, { memberIds: [bot.id], lastMessageAt: START - (5 + at) * MINUTE }))))
 
   it('draws only the row whose chat changed', () => {
     touch('dm7', { lastMessagePreview: 'Something new' })
     const drawn = takeDrawn()
     expect(drawn).toContain('Something new')
-    expect(drawn.filter((words) => words.startsWith('Agent '))).toEqual(['Agent 7'])
+    expect(drawn.filter((words) => words.startsWith('Bot '))).toEqual(['Bot 7'])
 
     touch('dm0', { lastMessagePreview: 'Something new' })
-    expect(takeDrawn()).toEqual(['Agent 0', 'Planner'])
+    expect(takeDrawn()).toEqual(['Bot 0', 'Planner'])
   })
 
   it('moves a row up without drawing the ones it passes, and each still opens its own chat', () => {
     touch('dm7', { lastMessageAt: START })
-    expect(takeDrawn().filter((words) => words.startsWith('Agent '))).toEqual(['Agent 7'])
-    expect([...host.querySelectorAll('section')].map((row) => /Agent \d+/.exec(row.textContent!)?.[0]).slice(0, 4)).toEqual(['Agent 0', 'Agent 7', 'Agent 1', 'Agent 2'])
-    press('Agent 7')
-    press('Agent 2')
+    expect(takeDrawn().filter((words) => words.startsWith('Bot '))).toEqual(['Bot 7'])
+    expect([...host.querySelectorAll('section')].map((row) => /Bot \d+/.exec(row.textContent!)?.[0]).slice(0, 4)).toEqual(['Bot 0', 'Bot 7', 'Bot 1', 'Bot 2'])
+    press('Bot 7')
+    press('Bot 2')
     expect(workspace.did).toEqual(['open dm7', 'open dm2'])
   })
 
   it('ages the time of every row when any chat changes', () => {
-    expect(rowOf('Agent 3').textContent).toContain('8m')
+    expect(rowOf('Bot 3').textContent).toContain('8m')
     vi.setSystemTime(START + 2 * MINUTE)
     touch('dm7', { lastMessagePreview: 'Something new' })
-    expect(rowOf('Agent 3').textContent).toContain('10m')
+    expect(rowOf('Bot 3').textContent).toContain('10m')
   })
 
   it('shows a turn that starts, waits and ends, and the unread dot', () => {
-    const face = () => rowOf('Agent 3').querySelector('native-face')!.getAttribute('data-props')
+    const face = () => rowOf('Bot 3').querySelector('native-face')!.getAttribute('data-props')
     const resting = face()
-    const dots = () => rowOf('Agent 3').querySelectorAll('native-view').length
+    const dots = () => rowOf('Bot 3').querySelectorAll('native-view').length
     touch('dm3', {}, { dm3: ['turn'] })
-    flushSync(() => store.update((state) => reduce(state, { type: 'turn_state', chatId: 'dm3', turnId: 'turn', agentId: 'a3', state: 'running' })))
-    expect(rowOf('Agent 3').textContent).toContain('Working')
+    flushSync(() => store.update((state) => reduce(state, { type: 'turn_state', chatId: 'dm3', turnId: 'turn', botId: 'a3', state: 'running' })))
+    expect(rowOf('Bot 3').textContent).toContain('Working')
     expect(face()).toContain('"working":true')
 
     const activity = (change: object) => flushSync(() => store.update((state) => ({ ...state, activity: { ...state.activity, dm3: { ...state.activity.dm3!, ...change } } })))
     activity({ awaitingInput: ['ask'] })
-    expect(rowOf('Agent 3').textContent).toContain('Waiting')
+    expect(rowOf('Bot 3').textContent).toContain('Waiting')
     activity({ awaitingInput: [], runningTurns: [], unread: false })
     const read = dots()
     expect(face()).toBe(resting)

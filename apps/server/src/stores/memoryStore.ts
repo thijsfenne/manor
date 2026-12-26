@@ -1,9 +1,9 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import type { Store } from '../store.js'
 import { createSqliteStore } from './sqliteStore.js'
 
 export interface MemoryStoreOptions {
-  agents?: readonly AgentConfig[]
+  bots?: readonly BotConfig[]
   projectName?: string
 }
 

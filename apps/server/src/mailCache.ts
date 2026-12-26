@@ -28,7 +28,7 @@ export const MAIL_CACHE_SCHEMA_VERSION = 3
 
 /**
  * Bumped when the triage rules change what a label means. In a cache labelled under older
- * rules the agent's labels then count as outdated: each stays where it is until the next
+ * rules the bot's labels then count as outdated: each stays where it is until the next
  * run sorts that mail again. Version 2 took receipts, confirmations and portal notices out
  * of Other; version 3 sent review requests and the marketing after a purchase there.
  */
@@ -68,8 +68,8 @@ CREATE INDEX send_claims_thread ON send_claims (thread_id, at);
 ${DRAFTS_TABLE}
 `
 
-/** Who gave a label: the triage run's agent, or the user. A user's label is never overwritten by the agent. */
-export type MailLabelSetter = 'agent' | 'user'
+/** Who gave a label: the triage run's bot, or the user. A user's label is never overwritten by the bot. */
+export type MailLabelSetter = 'bot' | 'user'
 
 /** One send attempt as slice B's send path records it: `started` before the port call, the outcome after. */
 export type MailSendClaimStatus = 'started' | 'sent' | 'refused' | 'uncertain'
@@ -191,7 +191,7 @@ export class MailCache {
    * Never throws for a bad file: whatever is at `file` that cannot be read is replaced.
    * A cache written for another mailbox is emptied, labels and links included, so one
    * account's mail never shows under another. `fresh` replaces the file outright. A cache
-   * labelled under older triage rules keeps every label, the agent's as outdated.
+   * labelled under older triage rules keeps every label, the bot's as outdated.
    */
   static open(file: string, account: string, options: { fresh?: boolean } = {}): MailCache {
     const remove = () => {
@@ -208,11 +208,14 @@ export class MailCache {
     const owner = cache.getMeta('account')
     if (owner !== undefined && owner !== account) cache.empty()
     cache.setMeta('account', account)
+    // Labels from before the standing agents were called bots. The schema version stays, because
+    // an older Manor empties a cache on a version it does not know, drafts included.
+    cache.db.exec("UPDATE labels SET set_by = 'bot' WHERE set_by = 'agent'")
     // One step, so of two servers opening the file at once only the first marks anything.
     transaction(cache.db, () => {
       // Labels written under newer rules than this build knows are left alone.
       if (Number(cache.getMeta('triageRules') ?? 0) >= MAIL_TRIAGE_RULES_VERSION) return
-      cache.db.exec("UPDATE labels SET set_by = 'outdated' WHERE set_by = 'agent'")
+      cache.db.exec("UPDATE labels SET set_by = 'outdated' WHERE set_by = 'bot'")
       cache.setMeta('triageRules', String(MAIL_TRIAGE_RULES_VERSION))
     })
     return cache
@@ -398,16 +401,16 @@ export class MailCache {
   }
 
   /**
-   * Sets a label. The agent's comes with a one-line reason and never replaces a label
+   * Sets a label. The bot's comes with a one-line reason and never replaces a label
    * the user set; the user's replaces anything and carries no reason. False when the
-   * agent's label was refused for that reason.
+   * bot's label was refused for that reason.
    */
   setLabel(threadId: string, label: MailLabel, by: MailLabelSetter, reason?: string, at = Date.now()): boolean {
-    if (by === 'agent') {
+    if (by === 'bot') {
       const current = this.db.prepare('SELECT set_by FROM labels WHERE thread_id = ?').get(threadId)
       if (current?.set_by === 'user') return false
     }
-    const line = by === 'agent' ? reason?.replace(/\s+/g, ' ').trim().slice(0, MAIL_REASON_MAX) || null : null
+    const line = by === 'bot' ? reason?.replace(/\s+/g, ' ').trim().slice(0, MAIL_REASON_MAX) || null : null
     this.db.prepare(`INSERT INTO labels (thread_id, label, reason, set_by, at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (thread_id) DO UPDATE SET label = excluded.label, reason = excluded.reason, set_by = excluded.set_by, at = excluded.at`)
       .run(threadId, label, line, by, at)
@@ -418,7 +421,7 @@ export class MailCache {
     const row = this.db.prepare('SELECT label, set_by FROM labels WHERE thread_id = ?').get(threadId)
     const label = MailLabelSchema.safeParse(row?.label)
     if (row === undefined || !label.success) return undefined
-    return { label: label.data, by: row.set_by === 'user' ? 'user' : 'agent' }
+    return { label: label.data, by: row.set_by === 'user' ? 'user' : 'bot' }
   }
 
   /** A reply the watch wrote ahead for the thread; replaces an older one. */
@@ -436,7 +439,7 @@ export class MailCache {
     this.db.prepare('DELETE FROM drafts WHERE thread_id = ?').run(threadId)
   }
 
-  /** The threads whose label the agent gave under older triage rules; a new label from the agent replaces it. */
+  /** The threads whose label the bot gave under older triage rules; a new label from the bot replaces it. */
   outdatedLabels(): Set<string> {
     return new Set(this.db.prepare("SELECT thread_id FROM labels WHERE set_by = 'outdated'").all().map((row) => String(row.thread_id)))
   }

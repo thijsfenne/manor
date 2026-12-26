@@ -1,0 +1,257 @@
+import AiBrain01Icon from '@hugeicons/core-free-icons/AiBrain01Icon'
+import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
+import BoxIcon from '@hugeicons/core-free-icons/BoxIcon'
+import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
+import ConnectIcon from '@hugeicons/core-free-icons/ConnectIcon'
+import Files01Icon from '@hugeicons/core-free-icons/Files01Icon'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
+import { effectiveDriver, runtimeParts } from '@manor/client-runtime/runtime-choices'
+import type { BotConfig } from '@manor/contracts'
+import { router } from 'expo-router'
+import { useState, type ReactNode } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { GestureDetector, type NativeGesture } from 'react-native-gesture-handler'
+import Animated from 'react-native-reanimated'
+
+import { useScrimScroll } from '@/components/EdgeScrim'
+import { ProviderMark } from '@/components/ProviderMark'
+import { routineOn } from '@/components/RoutineRow'
+import { BotRuntimeSheet } from '@/components/RuntimeSheet'
+import { Text } from '@/components/Text'
+import { TextInput } from '@/components/TextInput'
+import { botHoldings, type BotList } from '@/lib/botOverview'
+import { useWorkspace, type BotEdit } from '@/providers/WorkspaceProvider'
+import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
+import { useHostAuto } from '@/useHostAuto'
+import { useBenchScreen } from '@/lib/bench'
+
+interface BotPageProps {
+  bot: BotConfig
+  chatId: string
+  /**
+   * For the overview sliding over her DM: this native scroll, which its swipe down runs
+   * beside. The swipe reads the offset the scrim insets carry, so it only pulls the page
+   * down from the top.
+   */
+  swipe?: NativeGesture
+}
+
+/**
+ * A DM's bot at a glance: the Name and Title fields, Model, then Library, Scheduled
+ * tasks, Skills and Connectors. Her face and name are not part of it: they stay at the
+ * top of the screen (`DmIdentity`) while this page slides under them, and the page pads
+ * for them through the scrim insets it sits in.
+ */
+export function BotPage({ bot, chatId, swipe }: BotPageProps) {
+  const { workspace, status, setChatOverride, saveBot } = useWorkspace()
+  const hostAuto = useHostAuto()
+  const [modelOpen, setModelOpen] = useState(false)
+  // Auto never claims a DM, so her pin reads as Auto off, as the composer's chip reads it.
+  const override = { ...workspace.threads[chatId]?.overrides[bot.id], auto: false }
+  const runtime = runtimeParts(bot, override, hostAuto)
+  const runtimeLine = [runtime.model, runtime.effort].filter(Boolean).join(', ')
+  const holdings = botHoldings(workspace, bot)
+  useBenchScreen('bot', true)
+  const tasksOn = holdings.tasks.filter(routineOn).length
+  const openList = (list: BotList) => router.push({ pathname: '/bot/[chatId]/[list]', params: { chatId, list } })
+  const scroll = useScrimScroll(styles.page)
+  const page = (
+    <Animated.ScrollView
+      {...scroll}
+      bounces={swipe === undefined}
+      keyboardShouldPersistTaps="handled"
+    >
+      <IdentityFields bot={bot} live={status === 'live'} onSave={(edit) => saveBot(bot.id, edit)} />
+
+      <View style={styles.group}>
+        <Row
+          icon={AiBrain01Icon}
+          label="Model"
+          last
+          onPress={() => setModelOpen(true)}
+          spoken={runtimeLine}
+          value={(
+            <>
+              <ProviderMark driver={effectiveDriver(bot, override)} size={13} />
+              <Text numberOfLines={1} style={styles.value}>{runtimeLine}</Text>
+            </>
+          )}
+        />
+      </View>
+
+      <View style={styles.group}>
+        <Row icon={Files01Icon} label="Library" onPress={() => router.push({ pathname: '/files/[chatId]', params: { chatId } })} />
+        <Row icon={Clock01Icon} label="Scheduled tasks" onPress={() => openList('tasks')} value={holdings.tasks.length === 0 ? 'None yet' : `${tasksOn} on`} />
+        <Row icon={BoxIcon} label="Skills" onPress={() => openList('skills')} value={`${holdings.skills.length} on`} />
+        <Row icon={ConnectIcon} label="Connectors" last onPress={() => openList('connectors')} value={`${holdings.connectors.length} on`} />
+      </View>
+    </Animated.ScrollView>
+  )
+
+  return (
+    <>
+      {swipe === undefined ? page : <GestureDetector gesture={swipe}>{page}</GestureDetector>}
+
+      <BotRuntimeSheet
+        bot={bot}
+        allowAuto={false}
+        disabled={status !== 'live'}
+        onChange={(next) => setChatOverride(chatId, bot.id, next)}
+        onClose={() => setModelOpen(false)}
+        open={modelOpen}
+        override={override}
+      />
+    </>
+  )
+}
+
+/** The two fields of hers typed as text. */
+type TextField = 'name' | 'role'
+
+/**
+ * Name and Title, each saved on its own as it is left, as the Mac saves without a button.
+ * A field shows what is typed, then what was sent until the roster answers, else the
+ * roster. A name left empty goes back to the stored one; a refused save says why.
+ */
+function IdentityFields({ bot, live, onSave }: { bot: BotConfig; live: boolean; onSave: (edit: Partial<BotEdit>) => Promise<void> }) {
+  const [editing, setEditing] = useState<{ field: TextField; value: string } | null>(null)
+  const [sent, setSent] = useState<Partial<Pick<BotEdit, TextField>>>({})
+  const [error, setError] = useState<string | null>(null)
+  const shown = (field: TextField) => (editing?.field === field ? editing.value : sent[field] ?? bot[field])
+
+  const commit = () => {
+    if (editing === null) return
+    const { field } = editing
+    const typed = editing.value.trim()
+    const before = sent[field] ?? bot[field]
+    const value = field === 'name' && typed === '' ? before : typed
+    setEditing(null)
+    if (value === before) return
+    setError(null)
+    setSent((current) => ({ ...current, [field]: value }))
+    // The roster lands before the ack, so either way the field can fall back to it then.
+    const settle = () => setSent((current) => {
+      if (current[field] !== value) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+    onSave({ [field]: value }).then(settle, (reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : 'Manor could not save this bot.')
+      settle()
+    })
+  }
+
+  return (
+    <View style={styles.fields}>
+      <View style={styles.group}>
+        <Field
+          editable={live}
+          label="Name"
+          onBlur={commit}
+          onChange={(value) => setEditing({ field: 'name', value })}
+          onFocus={() => setEditing({ field: 'name', value: shown('name') })}
+          placeholder={bot.name}
+          value={shown('name')}
+        />
+        <Field
+          editable={live}
+          label="Title"
+          last
+          onBlur={commit}
+          onChange={(value) => setEditing({ field: 'role', value })}
+          onFocus={() => setEditing({ field: 'role', value: shown('role') })}
+          placeholder="Assistant"
+          value={shown('role')}
+        />
+      </View>
+      {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+    </View>
+  )
+}
+
+function Field({ label, value, placeholder, editable, last = false, onChange, onFocus, onBlur }: {
+  label: string
+  value: string
+  placeholder: string
+  editable: boolean
+  last?: boolean
+  onChange: (value: string) => void
+  onFocus: () => void
+  onBlur: () => void
+}) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        autoCapitalize="words"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+        editable={editable}
+        onBlur={onBlur}
+        onChangeText={onChange}
+        onFocus={onFocus}
+        placeholder={placeholder}
+        placeholderTextColor={colors.dim}
+        returnKeyType="done"
+        selectionColor={colors.text}
+        style={[styles.input, !editable && styles.disabled]}
+        value={value}
+      />
+      {last ? null : <View style={styles.line} />}
+    </View>
+  )
+}
+
+function Row({ icon, label, value, spoken, last = false, onPress }: {
+  icon: IconSvgElement
+  label: string
+  value?: ReactNode
+  /** What a drawn value says aloud; a string value speaks for itself. */
+  spoken?: string
+  last?: boolean
+  onPress: () => void
+}) {
+  const said = spoken ?? (typeof value === 'string' ? value : undefined)
+  return (
+    <Pressable
+      accessibilityLabel={said === undefined ? label : `${label}, ${said}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <HugeiconsIcon color={colors.text} icon={icon} size={20} strokeWidth={1.7} />
+      <Text numberOfLines={1} style={styles.label}>{label}</Text>
+      <View style={styles.valueSlot}>
+        {typeof value === 'string' ? <Text numberOfLines={1} style={styles.value}>{value}</Text> : value}
+      </View>
+      <HugeiconsIcon color={colors.dim} icon={ArrowRight01Icon} size={16} strokeWidth={1.7} />
+      {last ? null : <View style={styles.line} />}
+    </Pressable>
+  )
+}
+
+const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: spacing.xl, paddingHorizontal: spacing.lg, paddingTop: spacing.xl, paddingBottom: 48 },
+  fields: { gap: spacing.sm },
+  // The grouped list of the runtime sheet, on the page instead of in a sheet.
+  group: { overflow: 'hidden', borderRadius: radius.panel, ...squircle, backgroundColor: colors.sheetSurface },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg },
+  rowPressed: { backgroundColor: colors.sheetPressed },
+  label: { color: colors.text, fontFamily: fonts.sans, fontSize: 16 },
+  input: {
+    flex: 1,
+    minHeight: 56,
+    color: colors.text,
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    letterSpacing: tracking.body,
+    textAlign: 'right',
+  },
+  valueSlot: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 5 },
+  value: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 15 },
+  line: { position: 'absolute', right: spacing.lg, bottom: 0, left: spacing.lg, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
+  error: { color: colors.danger, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, paddingHorizontal: spacing.xs },
+  disabled: { opacity: 0.5 },
+})

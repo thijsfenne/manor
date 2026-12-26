@@ -14,8 +14,8 @@ interface Delivered {
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
 
 /** A persona as one hash, so a live process can say which one it started with. */
-export const characterDigest = (agent: TurnInput['agent']): string =>
-  digest(JSON.stringify([agent.id, agent.model, agent.character]))
+export const characterDigest = (bot: TurnInput['bot']): string =>
+  digest(JSON.stringify([bot.id, bot.model, bot.character]))
 
 export const blockHeader = (key: VolatileBlockKey): string =>
   `[Manor context: ${key}] This replaces any earlier "${key}" block in this conversation.`
@@ -67,7 +67,7 @@ export function createResumedContext(options: { retainsCharacter: boolean }) {
     const prior = sessionId === undefined ? undefined : delivered.get(sessionId)
     // What the CLI goes by now: the persona last sent in a message, else its startup one.
     const holds = prior?.character ?? startedWith
-    const character = options.retainsCharacter || holds !== undefined ? characterDigest(input.agent) : undefined
+    const character = options.retainsCharacter || holds !== undefined ? characterDigest(input.bot) : undefined
     const refresh = character !== undefined && sessionId !== undefined && holds !== character
     const blocks = (input.volatileBlocks ?? []).filter((block) => block.text.trim().length > 0)
     const hashes = new Map(blocks.map((block) => [block.key, digest(block.text)]))
@@ -90,7 +90,7 @@ export function createResumedContext(options: { retainsCharacter: boolean }) {
       ...(refresh
         ? [
             '[Manor] Updated persona and working context for this turn. This replaces the previous persona instructions, standing memory and available capabilities. Keep the conversation and completed tool results; apply the current context below.',
-            input.agent.character,
+            input.bot.character,
             '[Manor] End of updated context.',
           ]
         : []),

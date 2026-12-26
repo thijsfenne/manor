@@ -1,5 +1,5 @@
 import type {
-  AgentStatus,
+  BotStatus,
   BackgroundWait,
   ChatOverride,
   DocumentUpload,
@@ -33,7 +33,7 @@ export interface LiveMessage {
 /** A turn that exists on the wire until its durable turn_result lands. */
 export interface LiveTurn {
   turnId: string
-  agentId: string
+  botId: string
   messages: LiveMessage[]
   state: TurnState
   /**
@@ -44,8 +44,8 @@ export interface LiveTurn {
   startedAt: number
   /** The turn answered and only waits on background work it started. */
   background?: BackgroundWait
-  /** A DM agent's own words for the work it does now; see `dmStatusLabel`. */
-  status?: AgentStatus
+  /** A DM bot's own words for the work it does now; see `dmStatusLabel`. */
+  status?: BotStatus
   /** The CLI's context reading between requests, and whether it compacts right now. */
   context?: LiveContext
   /** What it runs on, known once its CLI has started. */
@@ -76,7 +76,7 @@ export interface PendingMessage {
 export interface ThreadState {
   events: ThreadEvent[]
   usage: Record<string, Usage>
-  /** Session-only model/effort pins per agent id, set from the composer. */
+  /** Session-only model/effort pins per bot id, set from the composer. */
   overrides: Record<string, ChatOverride>
   /** Last complete override document received from the server. */
   overrideBase: Record<string, ChatOverride>
@@ -158,7 +158,7 @@ const durableIndexCache = new WeakMap<ThreadEvent[], DurableIndex>()
 const endsTurn = (event: ThreadEvent): string | undefined => {
   if (event.type === 'turn_result') return event.turnId
   if (event.type === 'system_note' && event.turnId !== undefined && event.kind !== 'info') return event.turnId
-  if (event.type === 'agent_message' && event.messageId === undefined) return event.turnId
+  if (event.type === 'bot_message' && event.messageId === undefined) return event.turnId
   return undefined
 }
 
@@ -173,7 +173,7 @@ function durableIndex(events: ThreadEvent[]): DurableIndex {
     byId.set(event.id, i)
     const endedTurnId = endsTurn(event)
     if (endedTurnId !== undefined) ended.add(endedTurnId)
-    else if (event.type === 'agent_message' && event.messageId !== undefined) {
+    else if (event.type === 'bot_message' && event.messageId !== undefined) {
       let ids = messages.get(event.turnId)
       if (ids === undefined) {
         ids = new Set()
@@ -244,7 +244,7 @@ export const hasDurableMessage = (events: ThreadEvent[], turnId: string, message
   let cursor: DurableIndex = durableIndex(events)
   while (cursor.kind === 'overlay') {
     if (
-      cursor.event.type === 'agent_message' &&
+      cursor.event.type === 'bot_message' &&
       cursor.event.turnId === turnId &&
       cursor.event.messageId === messageId
     ) return true
@@ -279,7 +279,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         // A reaction lands, changes or goes as a patched copy of the message it sits on.
         if ((current?.type === 'user_message' && event.type === 'user_message' &&
           (current.dispatchState !== event.dispatchState || current.reaction?.emoji !== event.reaction?.emoji)) ||
-          (current?.type === 'agent_message' && event.type === 'agent_message' && current.reaction?.emoji !== event.reaction?.emoji)) {
+          (current?.type === 'bot_message' && event.type === 'bot_message' && current.reaction?.emoji !== event.reaction?.emoji)) {
           const events = [...state.events]
           events[existing] = event
           return { ...state, events }
@@ -320,7 +320,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         if (event.type === 'turn_result') {
           return state.liveTurns.filter((turn) => turn.turnId !== event.turnId)
         }
-        if (event.type !== 'agent_message') return state.liveTurns
+        if (event.type !== 'bot_message') return state.liveTurns
         if (event.messageId === undefined) {
           return state.liveTurns.filter((turn) => turn.turnId !== event.turnId)
         }
@@ -343,7 +343,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         // A delta can outrun its turn_state; treat it as the start of the turn.
         const turn: LiveTurn = {
           turnId: msg.turnId,
-          agentId: msg.agentId,
+          botId: msg.botId,
           messages: [{ messageId: msg.messageId, text: msg.text }],
           state: 'running',
           startedAt: now,
@@ -389,7 +389,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         }
         const turn: LiveTurn = {
           turnId: msg.turnId,
-          agentId: msg.agentId,
+          botId: msg.botId,
           messages: [],
           state: 'running',
           // The server's start time when it sent one; arrival time is the fallback
@@ -448,13 +448,13 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
       return { ...state, liveTurns: state.liveTurns.map((turn) => turn.turnId === msg.turnId ? { ...turn, runtime: msg.runtime } : turn) }
 
     case 'usage':
-      return { ...state, usage: msg.perAgent }
+      return { ...state, usage: msg.perBot }
 
     case 'chat_overrides':
       return {
         ...state,
-        overrideBase: msg.perAgent,
-        overrides: withOptimisticOverrides(msg.perAgent, state.optimisticOverrides),
+        overrideBase: msg.perBot,
+        overrides: withOptimisticOverrides(msg.perBot, state.optimisticOverrides),
       }
   }
 }

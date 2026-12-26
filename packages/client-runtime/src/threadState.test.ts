@@ -6,22 +6,22 @@ import { emptyThread, reduceThread } from './threadState'
 describe('live turn replacement', () => {
   it('keeps a running turn’s live context, and ignores one for a turn it does not hold', () => {
     let state = reduceThread(emptyThread, {
-      type: 'turn_state', chatId: 'work', turnId: 'turn_a', agentId: 'single', state: 'running', startedAt: 10,
+      type: 'turn_state', chatId: 'work', turnId: 'turn_a', botId: 'single', state: 'running', startedAt: 10,
     }, 10)
     const context = { contextTokens: 120_000, compacting: true }
-    state = reduceThread(state, { type: 'turn_context', chatId: 'work', turnId: 'turn_a', agentId: 'single', context }, 11)
+    state = reduceThread(state, { type: 'turn_context', chatId: 'work', turnId: 'turn_a', botId: 'single', context }, 11)
     expect(state.liveTurns[0]?.context).toEqual(context)
-    const unknown = reduceThread(state, { type: 'turn_context', chatId: 'work', turnId: 'turn_b', agentId: 'single', context }, 12)
+    const unknown = reduceThread(state, { type: 'turn_context', chatId: 'work', turnId: 'turn_b', botId: 'single', context }, 12)
     expect(unknown).toBe(state)
-    state = reduceThread(state, { type: 'event', chatId: 'work', event: { id: 'r', ts: 13, type: 'turn_result', turnId: 'turn_a', agentId: 'single' } }, 13)
+    state = reduceThread(state, { type: 'event', chatId: 'work', event: { id: 'r', ts: 13, type: 'turn_result', turnId: 'turn_a', botId: 'single' } }, 13)
     expect(state.liveTurns).toEqual([])
   })
 
   it('suffixes only a reused legacy turn id for the same persona', () => {
     const events: ThreadEvent[] = [
-      { id: 'a1', ts: 1, type: 'turn_result', turnId: 'reused', agentId: 'sage' },
-      { id: 'b1', ts: 2, type: 'turn_result', turnId: 'reused', agentId: 'smith' },
-      { id: 'a2', ts: 3, type: 'turn_result', turnId: 'reused', agentId: 'sage' },
+      { id: 'a1', ts: 1, type: 'turn_result', turnId: 'reused', botId: 'sage' },
+      { id: 'b1', ts: 2, type: 'turn_result', turnId: 'reused', botId: 'smith' },
+      { id: 'a2', ts: 3, type: 'turn_result', turnId: 'reused', botId: 'sage' },
     ]
     expect(rowsOf({ ...emptyThread, events }).filter((row) => row.kind === 'turn').map((row) => row.key)).toEqual([
       'turn:reused:sage', 'turn:reused:smith', 'turn:reused:sage:2',
@@ -30,23 +30,23 @@ describe('live turn replacement', () => {
 
   it('keeps concurrent persona keys and start order when the later turn records a tool call', () => {
     let state = reduceThread(emptyThread, {
-      type: 'turn_state', chatId: 'work', turnId: 'turn_a', agentId: 'sage', state: 'running', startedAt: 10,
+      type: 'turn_state', chatId: 'work', turnId: 'turn_a', botId: 'sage', state: 'running', startedAt: 10,
     }, 10)
     state = reduceThread(state, {
-      type: 'delta', chatId: 'work', turnId: 'turn_a', agentId: 'sage', messageId: 'a1', text: 'Working',
+      type: 'delta', chatId: 'work', turnId: 'turn_a', botId: 'sage', messageId: 'a1', text: 'Working',
     }, 11)
     state = reduceThread(state, {
-      type: 'turn_state', chatId: 'work', turnId: 'turn_b', agentId: 'smith', state: 'running', startedAt: 20,
+      type: 'turn_state', chatId: 'work', turnId: 'turn_b', botId: 'smith', state: 'running', startedAt: 20,
     }, 20)
     const before = rowsOf(state).filter((row) => row.kind === 'turn')
     state = reduceThread(state, {
       type: 'event', chatId: 'work', event: {
-        id: 'tool_b', ts: 21, type: 'tool_use', turnId: 'turn_b', agentId: 'smith', toolCallId: 'call_b', tool: 'Bash',
+        id: 'tool_b', ts: 21, type: 'tool_use', turnId: 'turn_b', botId: 'smith', toolCallId: 'call_b', tool: 'Bash',
       },
     }, 21)
     const after = rowsOf(state).filter((row) => row.kind === 'turn')
-    expect(after.map((row) => [row.agentId, row.key])).toEqual(before.map((row) => [row.agentId, row.key]))
-    expect(after.map((row) => row.agentId)).toEqual(['sage', 'smith'])
+    expect(after.map((row) => [row.botId, row.key])).toEqual(before.map((row) => [row.botId, row.key]))
+    expect(after.map((row) => row.botId)).toEqual(['sage', 'smith'])
   })
 
   it('reconciles durable waiting-message status without adding a second bubble', () => {
@@ -57,7 +57,7 @@ describe('live turn replacement', () => {
     expect(state.events).toEqual([{ ...event, dispatchState: 'completed' }])
   })
   it('takes a reaction landing, changing and going on a message already shown', () => {
-    const reply: ThreadEvent = { type: 'agent_message', id: 'reply', ts: 1, turnId: 'turn_1', agentId: 'sage', text: 'Shall I book it?' }
+    const reply: ThreadEvent = { type: 'bot_message', id: 'reply', ts: 1, turnId: 'turn_1', botId: 'sage', text: 'Shall I book it?' }
     const asked: ThreadEvent = { type: 'user_message', id: 'ask', ts: 0, text: 'Book it', mentions: [] }
     let state = reduceThread(emptyThread, { type: 'event', chatId: 'chat', event: asked }, 1)
     state = reduceThread(state, { type: 'event', chatId: 'chat', event: reply }, 1)
@@ -66,11 +66,11 @@ describe('live turn replacement', () => {
       expect(state.events[1]).toMatchObject({ reaction: { emoji } })
     }
     state = reduceThread(state, { type: 'event', chatId: 'chat', event: reply }, 3)
-    state = reduceThread(state, { type: 'event', chatId: 'chat', event: { ...asked, reaction: { emoji: '🎉', at: 3, agentId: 'sage' } } }, 3)
-    expect(state.events).toEqual([{ ...asked, reaction: { emoji: '🎉', at: 3, agentId: 'sage' } }, reply])
+    state = reduceThread(state, { type: 'event', chatId: 'chat', event: { ...asked, reaction: { emoji: '🎉', at: 3, botId: 'sage' } } }, 3)
+    expect(state.events).toEqual([{ ...asked, reaction: { emoji: '🎉', at: 3, botId: 'sage' } }, reply])
   })
   it('takes the daily-log writer lines on a turn that already finished', () => {
-    const result: ThreadEvent = { type: 'turn_result', id: 'result', ts: 1, turnId: 'turn_1', agentId: 'smith' }
+    const result: ThreadEvent = { type: 'turn_result', id: 'result', ts: 1, turnId: 'turn_1', botId: 'smith' }
     const memoryChanges = [{ path: '/Notes/memory/daily/2026-09-28.md', lines: [{ kind: 'added' as const, text: '- [m/smith] Line.' }] }]
     let state = reduceThread(emptyThread, { type: 'event', chatId: 'chat', event: result }, 1)
     state = reduceThread(state, { type: 'event', chatId: 'chat', event: { ...result, memoryChanges } }, 2)
@@ -81,7 +81,7 @@ describe('live turn replacement', () => {
       type: 'turn_state',
       chatId: 'dm_1',
       turnId: 'turn_1',
-      agentId: 'sage',
+      botId: 'sage',
       state: 'running',
       startedAt: 10,
     }, 10)
@@ -89,7 +89,7 @@ describe('live turn replacement', () => {
       type: 'delta',
       chatId: 'dm_1',
       turnId: 'turn_1',
-      agentId: 'sage',
+      botId: 'sage',
       messageId: 'attempt_1:message_1',
       text: 'Old partial answer',
     }, 20)
@@ -98,7 +98,7 @@ describe('live turn replacement', () => {
       type: 'turn_state',
       chatId: 'dm_1',
       turnId: 'turn_1',
-      agentId: 'sage',
+      botId: 'sage',
       state: 'running',
       startedAt: 10,
       reset: true,
@@ -112,7 +112,7 @@ describe('live turn replacement', () => {
   it('keeps steering messages together above the work they redirected in a DM', () => {
     const events: ThreadEvent[] = [
       { id: 'user_1', ts: 1, type: 'user_message', text: 'First', mentions: [] },
-      { id: 'reasoning_1', ts: 2, type: 'reasoning', turnId: 'turn_1', agentId: 'sage', text: 'Old plan' },
+      { id: 'reasoning_1', ts: 2, type: 'reasoning', turnId: 'turn_1', botId: 'sage', text: 'Old plan' },
       {
         id: 'user_2',
         ts: 3,
@@ -127,7 +127,7 @@ describe('live turn replacement', () => {
       events,
       liveTurns: [{
         turnId: 'turn_1',
-        agentId: 'sage',
+        botId: 'sage',
         messages: [],
         state: 'running',
         startedAt: 2,
@@ -148,11 +148,11 @@ describe('live turn replacement', () => {
       ...emptyThread,
       events: [
         { id: 'user_1', ts: 1, type: 'user_message', text: 'First', mentions: [] },
-        { id: 'reasoning_1', ts: 2, type: 'reasoning', turnId: 'turn_1', agentId: 'sage', text: 'Old plan' },
+        { id: 'reasoning_1', ts: 2, type: 'reasoning', turnId: 'turn_1', botId: 'sage', text: 'Old plan' },
       ],
       liveTurns: [{
         turnId: 'turn_1',
-        agentId: 'sage',
+        botId: 'sage',
         messages: [],
         state: 'running',
         startedAt: 2,
@@ -182,9 +182,9 @@ describe('live turn replacement', () => {
     const answered: ThreadEvent[] = [
       first,
       later,
-      { id: 'answer_1', ts: 3, type: 'agent_message', turnId: 'turn_1', agentId: 'sage', text: 'First answer' },
+      { id: 'answer_1', ts: 3, type: 'bot_message', turnId: 'turn_1', botId: 'sage', text: 'First answer' },
     ]
-    const live = { turnId: 'turn_1', agentId: 'sage', messages: [], state: 'running' as const, startedAt: 1 }
+    const live = { turnId: 'turn_1', botId: 'sage', messages: [], state: 'running' as const, startedAt: 1 }
     expect(labels(rowsOf({ ...emptyThread, events: [first, later], liveTurns: [live] }, 'dm')))
       .toEqual(['First', 'turn_1', 'Later'])
     expect(labels(rowsOf({ ...emptyThread, events: answered, liveTurns: [live] }, 'dm')))
@@ -192,11 +192,11 @@ describe('live turn replacement', () => {
 
     const claimed = { ...later, dispatchState: 'started' as const, queuedAfter: 'result_1' }
     let state = reduceThread({ ...emptyThread, events: answered }, {
-      type: 'event', chatId: 'dm', event: { id: 'result_1', ts: 4, type: 'turn_result', turnId: 'turn_1', agentId: 'sage' },
+      type: 'event', chatId: 'dm', event: { id: 'result_1', ts: 4, type: 'turn_result', turnId: 'turn_1', botId: 'sage' },
     }, 4)
     state = reduceThread(state, { type: 'event', chatId: 'dm', event: claimed }, 5)
     state = reduceThread(state, {
-      type: 'event', chatId: 'dm', event: { id: 'answer_2', ts: 6, type: 'agent_message', turnId: 'turn_2', agentId: 'sage', text: 'Later answer' },
+      type: 'event', chatId: 'dm', event: { id: 'answer_2', ts: 6, type: 'bot_message', turnId: 'turn_2', botId: 'sage', text: 'Later answer' },
     }, 6)
     expect(state.events.map((event) => event.id)).toEqual(['user_1', 'user_2', 'answer_1', 'result_1', 'answer_2'])
     expect(labels(rowsOf(state, 'dm'))).toEqual(['First', 'turn_1', 'Later', 'turn_2'])
@@ -204,21 +204,21 @@ describe('live turn replacement', () => {
 })
 
 describe('durable history during streaming', () => {
-  const delta = { type: 'delta', chatId: 'dm', turnId: 'turn', agentId: 'sage', messageId: 'm1', text: 'late' } as const
-  const base = { id: 'event', ts: 1, turnId: 'turn', agentId: 'sage' }
+  const delta = { type: 'delta', chatId: 'dm', turnId: 'turn', botId: 'sage', messageId: 'm1', text: 'late' } as const
+  const base = { id: 'event', ts: 1, turnId: 'turn', botId: 'sage' }
 
   it.each<ThreadEvent>([
     { ...base, type: 'turn_result' },
     { ...base, type: 'system_note', kind: 'aborted', text: 'Stopped' },
     { ...base, type: 'system_note', kind: 'error', text: 'Failed' },
-    { ...base, type: 'agent_message', text: 'Legacy reply' },
+    { ...base, type: 'bot_message', text: 'Legacy reply' },
   ])('does not revive a completed turn after $type', (event) => {
     const thread = { ...emptyThread, events: [event] }
     expect(reduceThread(thread, delta, 2)).toBe(thread)
   })
 
   it('blocks only the landed message and refreshes its index when history changes', () => {
-    const event: ThreadEvent = { ...base, type: 'agent_message', messageId: 'm1', text: 'Landed' }
+    const event: ThreadEvent = { ...base, type: 'bot_message', messageId: 'm1', text: 'Landed' }
     const thread = { ...emptyThread, events: [event] }
     expect(reduceThread(thread, delta, 2)).toBe(thread)
     const streaming = reduceThread(thread, { ...delta, messageId: 'm2' }, 3)
@@ -243,7 +243,7 @@ describe('durable history during streaming', () => {
   it('keeps informational notes and other turns from blocking a live message', () => {
     const events: ThreadEvent[] = [
       { ...base, type: 'system_note', kind: 'info', text: 'Context renewed' },
-      { ...base, type: 'agent_message', turnId: 'other', messageId: 'm1', text: 'Other reply' },
+      { ...base, type: 'bot_message', turnId: 'other', messageId: 'm1', text: 'Other reply' },
     ]
     expect(reduceThread({ ...emptyThread, events }, delta, 2).liveTurns[0]?.messages).toEqual([{ messageId: 'm1', text: 'late' }])
   })
@@ -261,19 +261,19 @@ const shape = (turn: Turn) => turn.segments.map((segment) =>
 const first: ThreadEvent = { id: 'user_1', ts: 1, type: 'user_message', text: 'First', mentions: [] }
 const steer = (id: string, ts: number, text: string, after?: { messageId: string; textOffset: number }): ThreadEvent =>
   ({ id, ts, type: 'user_message', text, mentions: [], steersTurnId: 'turn_1', ...(after === undefined ? {} : { steerAfter: after }) }) as ThreadEvent
-const agent = { turnId: 'turn_1', agentId: 'sage' }
+const bot = { turnId: 'turn_1', botId: 'sage' }
 const say = (id: string, ts: number, text: string): ThreadEvent =>
-  ({ id, ts, type: 'agent_message', ...agent, messageId: id, text })
-const tool = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'tool_use', ...agent, toolCallId: id, tool: 'Bash' })
-const result: ThreadEvent = { id: 'result', ts: 20, type: 'turn_result', ...agent }
+  ({ id, ts, type: 'bot_message', ...bot, messageId: id, text })
+const tool = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'tool_use', ...bot, toolCallId: id, tool: 'Bash' })
+const result: ThreadEvent = { id: 'result', ts: 20, type: 'turn_result', ...bot }
 const running = (messages: { messageId: string; text: string }[] = []) =>
-  [{ ...agent, messages, state: 'running' as const, startedAt: 2 }]
+  [{ ...bot, messages, state: 'running' as const, startedAt: 2 }]
 
 describe('steers inside a Work turn', () => {
   it('reads reasoning, steer, tool, second steer and result as one chronological turn', () => {
     const events: ThreadEvent[] = [
       first,
-      { id: 'reasoning_1', ts: 2, type: 'reasoning', ...agent, text: 'Plan' },
+      { id: 'reasoning_1', ts: 2, type: 'reasoning', ...bot, text: 'Plan' },
       steer('user_2', 3, 'Actually A'),
       tool('tool_1', 4),
       steer('user_3', 5, 'And B'),
@@ -294,7 +294,7 @@ describe('steers inside a Work turn', () => {
 
   it('keeps an inline steer between two edits and between two replies instead of merging them', () => {
     const edit = (id: string, ts: number): ThreadEvent => ({
-      id, ts, type: 'tool_use', ...agent, toolCallId: id, tool: 'Edit',
+      id, ts, type: 'tool_use', ...bot, toolCallId: id, tool: 'Edit',
       edits: [{ path: `${id}.ts`, kind: 'update' }],
     } as ThreadEvent)
     const events: ThreadEvent[] = [
@@ -313,7 +313,7 @@ describe('steers inside a Work turn', () => {
     expect(turnOf(rows).startedAt).toBe(2)
 
     const later = rowsOf({
-      ...emptyThread, events: [first, steer('user_2', 3, 'Early'), { id: 'r', ts: 4, type: 'reasoning', ...agent, text: 'Hm' }],
+      ...emptyThread, events: [first, steer('user_2', 3, 'Early'), { id: 'r', ts: 4, type: 'reasoning', ...bot, text: 'Hm' }],
       liveTurns: running(),
     })
     expect(later.map((row) => row.kind)).toEqual(['event', 'turn'])
@@ -347,7 +347,7 @@ describe('steers inside a Work turn', () => {
     const events: ThreadEvent[] = [
       first,
       steer('user_2', 3, 'Wait', { messageId: 'm1', textOffset: 5 }),
-      { id: 'm1', ts: 4, type: 'agent_message', ...agent, messageId: 'm1', text: 'Hello world', images: [{ name: 'a.png', src: '/a.png' }] } as ThreadEvent,
+      { id: 'm1', ts: 4, type: 'bot_message', ...bot, messageId: 'm1', text: 'Hello world', images: [{ name: 'a.png', src: '/a.png' }] } as ThreadEvent,
     ]
     const turn = turnOf(rowsOf({ ...emptyThread, events, liveTurns: running() }))
     expect(shape(turn)).toEqual(['reply:Hello', 'user:Wait', 'reply: world'])
@@ -437,9 +437,9 @@ describe('steers in a DM', () => {
         : row.kind)
   const dm = (events: ThreadEvent[], live = true) => rowsOf({ ...emptyThread, events, ...(live ? { liveTurns: running() } : {}) }, 'dm')
 
-  it('keeps what the agent already said above the steer and writes on below it', () => {
+  it('keeps what the bot already said above the steer and writes on below it', () => {
     const done = (id: string, ts: number, output: string): ThreadEvent =>
-      ({ id, ts, type: 'tool_result', ...agent, toolCallId: id.replace('r', 't'), outcome: 'success', output }) as ThreadEvent
+      ({ id, ts, type: 'tool_result', ...bot, toolCallId: id.replace('r', 't'), outcome: 'success', output }) as ThreadEvent
     const events: ThreadEvent[] = [
       first, tool('t0', 2), done('r0', 3, 'read'), say('m1', 4, 'Looking for the file'), tool('t1', 5),
       steer('user_2', 6, 'Here is the link'),
@@ -463,7 +463,7 @@ describe('steers in a DM', () => {
     expect(read(rows)).toEqual(['user:First', 'user:Early', 'turn:Done'])
     expect((rows.at(-1) as Turn).activities.map((step) => step.kind)).toEqual(['tool', 'say'])
     // A delivered file was shown too, so it stays above.
-    const file: ThreadEvent = { id: 'f1', ts: 2, type: 'file_delivery', ...agent, file: { id: 'f1', name: 'cv.pdf', mime: 'application/pdf', size: 1 } }
+    const file: ThreadEvent = { id: 'f1', ts: 2, type: 'file_delivery', ...bot, file: { id: 'f1', name: 'cv.pdf', mime: 'application/pdf', size: 1 } }
     const delivered = dm([first, file, steer('user_2', 3, 'Thanks'), say('m1', 4, 'Done')])
     expect(read(delivered)).toEqual(['user:First', 'turn:', 'user:Thanks', 'turn:Done'])
     expect((delivered[1] as Turn).files).toHaveLength(1)
@@ -497,7 +497,7 @@ describe('steers in a DM', () => {
     const failed = dm([
       first, say('m1', 2, 'All done'), steer('user_2', 3, 'Thanks'),
       { ...say('m2', 4, 'Half'), interrupted: true } as ThreadEvent,
-      { id: 'n', ts: 5, type: 'system_note', kind: 'error', text: 'Crashed', ...agent } as ThreadEvent,
+      { id: 'n', ts: 5, type: 'system_note', kind: 'error', text: 'Crashed', ...bot } as ThreadEvent,
     ], false)
     expect(failed.map((row) => row.kind)).toEqual(['event', 'turn', 'event'])
     expect((failed[1] as Turn).note?.text).toBe('Crashed')
@@ -520,25 +520,25 @@ describe('incremental durable index overlays', () => {
       state = reduceThread(state, {
         type: 'event',
         chatId: 'c1',
-        event: { id: `m_${i}`, ts: i * 10, type: 'agent_message', turnId, agentId: 'sage', messageId: `msg_${i}`, text: `Body ${i}` },
+        event: { id: `m_${i}`, ts: i * 10, type: 'bot_message', turnId, botId: 'sage', messageId: `msg_${i}`, text: `Body ${i}` },
       }, i * 10)
       state = reduceThread(state, {
         type: 'event',
         chatId: 'c1',
-        event: { id: `r_${i}`, ts: i * 10 + 1, type: 'turn_result', turnId, agentId: 'sage' },
+        event: { id: `r_${i}`, ts: i * 10 + 1, type: 'turn_result', turnId, botId: 'sage' },
       }, i * 10 + 1)
     }
     // Duplicate id across the overlay compaction boundary is ignored cleanly.
     const dup = reduceThread(state, {
       type: 'event',
       chatId: 'c1',
-      event: { id: 'm_10', ts: 9999, type: 'agent_message', turnId: 't_10', agentId: 'sage', messageId: 'msg_10', text: 'Dup' },
+      event: { id: 'm_10', ts: 9999, type: 'bot_message', turnId: 't_10', botId: 'sage', messageId: 'msg_10', text: 'Dup' },
     }, 9999)
     expect(dup).toBe(state)
     // Late delta for an already completed turn (both before and after compaction) is dropped.
-    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_5', agentId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
-    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_80', agentId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
+    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_5', botId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
+    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_80', botId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
     // Prior immutable snapshot was never mutated by later overlays.
-    expect(reduceThread(snapshotBefore, { type: 'delta', chatId: 'c1', turnId: 't_5', agentId: 'sage', messageId: 'late', text: 'x' }, 10000).liveTurns).toHaveLength(1)
+    expect(reduceThread(snapshotBefore, { type: 'delta', chatId: 'c1', turnId: 't_5', botId: 'sage', messageId: 'late', text: 'x' }, 10000).liveTurns).toHaveLength(1)
   })
 })

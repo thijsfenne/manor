@@ -136,10 +136,10 @@ export function backgroundReason(work: readonly BackgroundWork[]): string {
   return waitingOn(agents, work.length - agents) ?? 'Waiting on background work'
 }
 
-/** "Waiting on 3 background agents", "on 1 background command", or both kinds named. */
+/** "Waiting on 3 background subagents", "on 1 background command", or both kinds named. */
 export function waitingOn(agentCount: number, commandCount: number): string | undefined {
   if (agentCount + commandCount === 0) return undefined
-  const agents = `${agentCount} background ${agentCount === 1 ? 'agent' : 'agents'}`
+  const agents = `${agentCount} background ${agentCount === 1 ? 'subagent' : 'subagents'}`
   const commands = `${commandCount} ${agentCount > 0 ? '' : 'background '}${commandCount === 1 ? 'command' : 'commands'}`
   if (commandCount === 0) return `Waiting on ${agents}`
   if (agentCount === 0) return `Waiting on ${commands}`

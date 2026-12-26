@@ -6,7 +6,7 @@ export type StoreConfig = { kind: 'memory' } | { kind: 'sqlite'; filename: strin
 export type StoreConfigResult = { ok: true; config: StoreConfig } | { ok: false; message: string }
 
 /**
- * How far agents may act outside the chat (the browser, the Mac, connector writes)
+ * How far bots may act outside the chat (the browser, the Mac, connector writes)
  * without asking. Unset is `auto`: an independent model allows what is clearly low
  * impact and the user is asked about the rest. `confirm` asks every time, and
  * `full-access` never asks, which is a choice somebody makes for their own Mac and
@@ -135,8 +135,8 @@ export type RelayLimitsResult =
   | { ok: false; message: string }
 
 /**
- * Two independent hard ceilings for one user-originated agent relay chain. Without
- * `MANOR_RELAY_CAP` the turn budget has no fixed value: the relay counts the DM agents
+ * Two independent hard ceilings for one user-originated bot relay chain. Without
+ * `MANOR_RELAY_CAP` the turn budget has no fixed value: the relay counts the DM bots
  * each time it checks (see `defaultRelayCap`).
  */
 export function resolveRelayLimits(env: NodeJS.ProcessEnv): RelayLimitsResult {
@@ -178,7 +178,7 @@ export function resolveRoutinesMode(env: NodeJS.ProcessEnv): RoutinesModeResult 
 /**
  * Whether Apple Reminders is part of this Manor. Off unless asked for: a Reminders
  * command line tool that was installed for something else must not open the user's
- * lists to agents. A mock run only ever sees a tool in its own home folder, so there
+ * lists to bots. A mock run only ever sees a tool in its own home folder, so there
  * the integration follows the tool, which is what the UI proofs need.
  */
 export function resolveRemindersMode(env: NodeJS.ProcessEnv, mock: boolean): RoutinesModeResult {

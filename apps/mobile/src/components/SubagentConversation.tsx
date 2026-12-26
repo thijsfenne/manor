@@ -5,7 +5,7 @@ import { AnimatedLegendList } from '@legendapp/list/reanimated'
 import type { Row } from '@manor/client-runtime/state'
 import { messageBrief, rowsOf } from '@manor/client-runtime/state'
 import { launchDriver, providerHelperKey, providerHelperThread, subagentBarStatus, subagentRuntime, type ChatSubagent, type SubagentState } from '@manor/client-runtime/turn-trace'
-import type { AgentConfig, SubagentSummary } from '@manor/contracts'
+import type { BotConfig, SubagentSummary } from '@manor/contracts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
@@ -17,7 +17,7 @@ import { EdgeScrim } from '@/components/EdgeScrim'
 import { GlassSurface } from '@/components/GlassSurface'
 import { KickoffCard } from '@/components/KickoffCard'
 import { ProviderMark } from '@/components/ProviderMark'
-import { RelayedAgentMessage } from '@/components/RelayedAgentMessage'
+import { RelayedBotMessage } from '@/components/RelayedBotMessage'
 import { Text } from '@/components/Text'
 import { TranscriptCovered, Turn } from '@/components/Turn'
 import { useScreenCovered } from '@/lib/useScreenCovered'
@@ -37,7 +37,7 @@ interface SubagentConversationProps {
   summary: SubagentSummary | undefined
   /** The child's own chat, whose thread it reads; absent for a helper its provider ran inside its own turn. */
   childId: string | undefined
-  agents: AgentConfig[]
+  bots: BotConfig[]
   connected: boolean
   onOpenChild: (toolCallId: string) => void
   onOpenParent: () => void
@@ -74,12 +74,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the launch said and how it ended, at the head of the screen; `below` is the room under it, 10 above a child's handoff card. */
-function SubagentFacts({ subagent: { step, agentId }, state, summary, agents, below, note }: Pick<SubagentConversationProps, 'subagent' | 'state' | 'summary' | 'agents'> & { below: number; note?: string }) {
+function SubagentFacts({ subagent: { step, botId }, state, summary, bots, below, note }: Pick<SubagentConversationProps, 'subagent' | 'state' | 'summary' | 'bots'> & { below: number; note?: string }) {
   const driver = summary?.driver ?? launchDriver(step.subagent)
   const runtime = subagentRuntime(driver, summary?.model ?? step.subagent?.model, summary?.effort ?? step.subagent?.effort)
   // Why it ended, once that is the news: a done or running helper has nothing to explain.
   const why = state === 'running' || state === 'done' ? undefined : summary?.reason
-  const starter = agents.find((agent) => agent.id === agentId)
+  const starter = bots.find((bot) => bot.id === botId)
   return (
     <View style={[styles.facts, { marginBottom: below }]}>
       <View style={styles.badges}>
@@ -146,7 +146,7 @@ type ThreadShape = Parameters<typeof rowsOf>[0]
  * frame renders this list and not the screen.
  */
 function Conversation(props: SubagentConversationProps & { thread: ThreadShape; note?: string; top: number; bottom: number }) {
-  const { thread, note, agents, connected, onOpenChild, top, bottom, summary, subagent, scrollY } = props
+  const { thread, note, bots, connected, onOpenChild, top, bottom, summary, subagent, scrollY } = props
   const role = summary?.role ?? subagent.step.subagent?.role
   const rows = useMemo(() => rowsOf(thread), [thread])
   const last = rows.at(-1)?.key
@@ -154,7 +154,7 @@ function Conversation(props: SubagentConversationProps & { thread: ThreadShape; 
   const sharedValues = useMemo(() => ({ scrollOffset: scrollY }), [scrollY])
   // What a row draws besides its own data: the list redraws a mounted row only when its
   // item or this changes, so the connection dropping or a newer row has to be named here.
-  const rowContext = useMemo(() => ({ agents, connected, last, onOpenChild, role }), [agents, connected, last, onOpenChild, role])
+  const rowContext = useMemo(() => ({ bots, connected, last, onOpenChild, role }), [bots, connected, last, onOpenChild, role])
   return (
     <TranscriptCovered.Provider value={covered}>
     <AnimatedLegendList
@@ -170,7 +170,7 @@ function Conversation(props: SubagentConversationProps & { thread: ThreadShape; 
       maintainScrollAtEndThreshold={0.15}
       recycleItems={false}
       sharedValues={sharedValues}
-      renderItem={({ item }) => <ChildRow agents={agents} connected={connected} latest={item.key === last} onOpenChild={onOpenChild} role={role} row={item} />}
+      renderItem={({ item }) => <ChildRow bots={bots} connected={connected} latest={item.key === last} onOpenChild={onOpenChild} role={role} row={item} />}
     />
     </TranscriptCovered.Provider>
   )
@@ -197,16 +197,16 @@ function ProviderConversation(props: SubagentConversationProps & { top: number; 
   return <Conversation {...props} thread={thread} note={note} />
 }
 
-function ChildRow({ row, agents, connected, latest, onOpenChild, role }: { row: Row; agents: AgentConfig[]; connected: boolean; latest: boolean; onOpenChild: (toolCallId: string) => void; role: string | undefined }) {
-  if (row.kind === 'turn') return <View style={styles.row}><Turn agents={agents} connected={connected} latest={latest} onOpenSubagent={onOpenChild} showSpeaker={false} turn={row} /></View>
+function ChildRow({ row, bots, connected, latest, onOpenChild, role }: { row: Row; bots: BotConfig[]; connected: boolean; latest: boolean; onOpenChild: (toolCallId: string) => void; role: string | undefined }) {
+  if (row.kind === 'turn') return <View style={styles.row}><Turn bots={bots} connected={connected} latest={latest} onOpenSubagent={onOpenChild} showSpeaker={false} turn={row} /></View>
   if (row.kind !== 'event') return null
   const { event } = row
   // The task opens the thread as a handoff card, like a Session's brief; the facts above say who started it and the card carries the role.
   if (event.type === 'user_message') return (
     <View style={styles.row}>
       {event.source === 'subagent_task'
-        ? <KickoffCard agents={agents} files={event.files ?? []} images={event.images ?? []} role={role} text={messageBrief(event)} />
-        : <RelayedAgentMessage agents={agents} event={event} />}
+        ? <KickoffCard bots={bots} files={event.files ?? []} images={event.images ?? []} role={role} text={messageBrief(event)} />
+        : <RelayedBotMessage bots={bots} event={event} />}
     </View>
   )
   if (event.type === 'system_note') return <Text style={[styles.note, event.kind === 'error' && styles.error]}>{event.text}</Text>

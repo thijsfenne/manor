@@ -4,8 +4,8 @@ import UserNotifications
 
 /// Rewrites a persona's push as a message from her: her name, and her face as the sender's
 /// picture with the app icon small in its corner. The server marks such a push
-/// `mutable-content` and names `agentId` and `sender` in its data; the app leaves her face
-/// in the app group as `faces/<agentId>`. Anything missing delivers the push as it came.
+/// `mutable-content` and names `botId` and `sender` in its data; the app leaves her face
+/// in the app group as `faces/<botId>`. Anything missing delivers the push as it came.
 final class NotificationService: UNNotificationServiceExtension {
   // The donation's answer and the system's timeout arrive on different threads; the lock lets only one deliver.
   private let lock = NSLock()
@@ -43,22 +43,22 @@ final class NotificationService: UNNotificationServiceExtension {
   private static func messageIntent(for content: UNNotificationContent) -> INSendMessageIntent? {
     // Expo's push service carries the data under `body`; a local test payload may not.
     let data = content.userInfo["body"] as? [AnyHashable: Any] ?? content.userInfo
-    guard let agentId = data["agentId"] as? String, let name = data["sender"] as? String,
-          let face = faceImage(agentId) else { return nil }
+    guard let botId = data["botId"] as? String, let name = data["sender"] as? String,
+          let face = faceImage(botId) else { return nil }
     let sender = INPerson(
-      personHandle: INPersonHandle(value: agentId, type: .unknown),
+      personHandle: INPersonHandle(value: botId, type: .unknown),
       nameComponents: nil,
       displayName: name,
       image: face,
       contactIdentifier: nil,
-      customIdentifier: agentId
+      customIdentifier: botId
     )
     let intent = INSendMessageIntent(
       recipients: nil,
       outgoingMessageType: .outgoingMessageText,
       content: content.body,
       speakableGroupName: nil,
-      conversationIdentifier: data["chatId"] as? String ?? agentId,
+      conversationIdentifier: data["chatId"] as? String ?? botId,
       serviceName: nil,
       sender: sender,
       attachments: nil
@@ -67,11 +67,11 @@ final class NotificationService: UNNotificationServiceExtension {
     return intent
   }
 
-  private static func faceImage(_ agentId: String) -> INImage? {
-    guard agentId.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil,
+  private static func faceImage(_ botId: String) -> INImage? {
+    guard botId.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil,
           let group = Bundle.main.object(forInfoDictionaryKey: "ManorAppGroup") as? String,
           let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-          let bytes = try? Data(contentsOf: folder.appendingPathComponent("faces").appendingPathComponent(agentId)),
+          let bytes = try? Data(contentsOf: folder.appendingPathComponent("faces").appendingPathComponent(botId)),
           !bytes.isEmpty else { return nil }
     return INImage(imageData: bytes)
   }

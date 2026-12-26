@@ -6,7 +6,7 @@ import {
   HOME_PROJECT_ID,
   SIDE_CHAT_VOICE,
 } from '@manor/contracts'
-import type { AgentConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff } from '@manor/contracts'
+import type { BotConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff } from '@manor/contracts'
 import { IDLE, type ChatActivity } from './activityState'
 import { projectLettersField } from './projectLetters'
 import { reuseRows } from './rowReuse'
@@ -26,16 +26,16 @@ export function threadOf(state: WorkspaceShape, chatId: string): ThreadShape {
  * The roster plus the one voice that is not on it: the side chat's, which is a model
  * rather than a persona and so has no row to be listed in. One reader, which names
  * a speaker rather than offering one: the side chat panel labelling whoever spoke.
- * Everywhere else reads `state.agents`.
+ * Everywhere else reads `state.bots`.
  */
-export const wholeRoster = (state: WorkspaceShape): AgentConfig[] => [...state.agents, SIDE_CHAT_SPEAKER]
+export const wholeRoster = (state: WorkspaceShape): BotConfig[] => [...state.bots, SIDE_CHAT_SPEAKER]
 
 /**
  * The side voice as the naming surface needs it: an id, a name and a colour, with
- * the rest filled in so it satisfies `AgentConfig`. It never reaches a driver, so none
+ * the rest filled in so it satisfies `BotConfig`. It never reaches a driver, so none
  * of the rest is read.
  */
-export const SIDE_CHAT_SPEAKER: AgentConfig = {
+export const SIDE_CHAT_SPEAKER: BotConfig = {
   ...SIDE_CHAT_VOICE,
   character: '',
   driver: 'grok',
@@ -227,7 +227,7 @@ const selectedChatId = (state: Pick<WorkspaceShape, 'openChatId' | 'pendingChatI
  * `sitsSettled`. They are typed by it, so one that reads another slice does not compile.
  */
 const LISTED_SLICES = [
-  'chats', 'projects', 'agents', 'workHandoffs', 'activity', 'subagents', 'backgroundWork', 'houseSettings', 'openChatId', 'pendingChatId',
+  'chats', 'projects', 'bots', 'workHandoffs', 'activity', 'subagents', 'backgroundWork', 'houseSettings', 'openChatId', 'pendingChatId',
 ] as const satisfies readonly (keyof WorkspaceShape)[]
 
 export type ListedState = Pick<WorkspaceShape, (typeof LISTED_SLICES)[number]>
@@ -243,7 +243,7 @@ export function createListedState(): (state: ListedState) => ListedState {
   return (state) => {
     if (last !== null && LISTED_SLICES.every((slice) => last![slice] === state[slice])) return last
     last = {
-      chats: state.chats, projects: state.projects, agents: state.agents, workHandoffs: state.workHandoffs,
+      chats: state.chats, projects: state.projects, bots: state.bots, workHandoffs: state.workHandoffs,
       activity: state.activity, subagents: state.subagents, backgroundWork: state.backgroundWork,
       houseSettings: state.houseSettings, openChatId: state.openChatId, pendingChatId: state.pendingChatId,
     }
@@ -531,20 +531,20 @@ export function sessionThreadOf(state: Pick<WorkspaceShape, 'projects' | 'workHa
 }
 
 /**
- * The DM agent who wrote a brief the project thread was handed, so the brief reads as her
+ * The DM bot who wrote a brief the project thread was handed, so the brief reads as her
  * message. The thread's wake carries the brief's task word for word, so that text and the
  * hand-over time find it in the thread's project; the newest match wins. A brief from anywhere else has none.
  */
-export function threadBriefAgentId(state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>, projectId: string, text: string, ts: number): string | undefined {
+export function threadBriefBotId(state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>, projectId: string, text: string, ts: number): string | undefined {
   const task = text.trim()
   let found: WorkHandoff | undefined
   for (const handoff of state.workHandoffs) {
-    if (handoff.projectId !== projectId || handoff.forwardedAt === undefined || handoff.forwardedAt > ts || handoff.authorAgentId === undefined) continue
+    if (handoff.projectId !== projectId || handoff.forwardedAt === undefined || handoff.forwardedAt > ts || handoff.authorBotId === undefined) continue
     if ((handoff.task ?? handoff.kickoff ?? handoff.title).trim() !== task) continue
     if (chatOf(state, handoff.sourceChatId)?.kind !== 'dm') continue
     if (found === undefined || handoff.forwardedAt > (found.forwardedAt ?? 0)) found = handoff
   }
-  return found?.authorAgentId
+  return found?.authorBotId
 }
 
 /**
@@ -721,7 +721,7 @@ const overviewMarks = (status: SessionStatus, unread: boolean) => ({
 export interface ThreadQuestion {
   sessionChatId: string
   requestId: string
-  agentId: string
+  botId: string
   title: string
   questions: UserInputQuestion[]
   /** How many further session questions wait behind this one. */
@@ -915,10 +915,10 @@ export interface ChatListRow {
   /** Null for a persona with no DM yet. Its first send is what creates the chat. */
   chat: Chat | null
   /** Who the DM is with; null on a group row. */
-  agentId: string | null
+  botId: string | null
   title: string
   /** The faces on the row: one persona for a DM, the invited set for a group. */
-  agentIds: string[]
+  botIds: string[]
   /** The last thing said here, one line. Empty for a chat that has none yet. */
   preview: string
   /** Null for a DM nobody has opened yet, which is what sorts it to the bottom. */
@@ -966,26 +966,26 @@ export function chatList(state: ListedState): ChatListRow[] {
       groups.push(chat)
     } else if (chat.kind === 'pair' && chat.lastMessagePreview !== null) {
       // Pair rows are created before their opening event can be stored. Keep that
-      // implementation gap out of the Agents list; a standing channel begins with its first ask.
+      // implementation gap out of the Bots list; a standing channel begins with its first ask.
       pairs.push(chat)
     }
   }
 
   // Session personas work only inside Sessions, so they have no row to message.
   const rows: ChatListRow[] = []
-  for (let i = 0; i < state.agents.length; i += 1) {
-    const agent = state.agents[i]!
-    if (agent.placement === 'session') continue
-    const chat = dms.get(agent.id) ?? null
+  for (let i = 0; i < state.bots.length; i += 1) {
+    const bot = state.bots[i]!
+    if (bot.placement === 'session') continue
+    const chat = dms.get(bot.id) ?? null
     rows.push({
-      key: `dm:${agent.id}`,
+      key: `dm:${bot.id}`,
       kind: 'dm',
       chat,
-      agentId: agent.id,
+      botId: bot.id,
       // The persona's current name, not the title frozen into the chat when it was
       // made: a renamed persona must not keep the old name in the list forever.
-      title: agent.name,
-      agentIds: [agent.id],
+      title: bot.name,
+      botIds: [bot.id],
       preview: chat?.lastMessagePreview ?? '',
       lastMessageAt: chat?.lastMessageAt ?? null,
       ...(chat === null
@@ -1000,9 +1000,9 @@ export function chatList(state: ListedState): ChatListRow[] {
       key: `chat:${chat.id}`,
       kind: 'group',
       chat,
-      agentId: null,
+      botId: null,
       title: chat.title,
-      agentIds: chat.memberIds,
+      botIds: chat.memberIds,
       preview: chat.lastMessagePreview ?? '',
       lastMessageAt: chat.lastMessageAt,
       ...standing(chat),
@@ -1011,14 +1011,14 @@ export function chatList(state: ListedState): ChatListRow[] {
 
   for (let i = 0; i < pairs.length; i += 1) {
     const chat = pairs[i]!
-    const names = chat.memberIds.map((id) => state.agents.find((agent) => agent.id === id)?.name ?? id)
+    const names = chat.memberIds.map((id) => state.bots.find((bot) => bot.id === id)?.name ?? id)
     rows.push({
       key: `chat:${chat.id}`,
       kind: 'pair',
       chat,
-      agentId: null,
+      botId: null,
       title: names.join(' ⇄ '),
-      agentIds: chat.memberIds,
+      botIds: chat.memberIds,
       preview: chat.lastMessagePreview ?? '',
       lastMessageAt: chat.lastMessageAt,
       ...standing(chat),
@@ -1044,16 +1044,16 @@ export const CHAT_LIST_PIN_LIMIT = 2
  * The personas lifted above the chat list, chief of staff first, then roster order.
  * Capped here too, so a roster saved past the limit elsewhere still draws two.
  */
-export function chatListPins(agents: readonly AgentConfig[]): AgentConfig[] {
-  return chiefFirst(agents.filter((agent) => agent.pinned === true && agent.placement !== 'session')).slice(0, CHAT_LIST_PIN_LIMIT)
+export function chatListPins(bots: readonly BotConfig[]): BotConfig[] {
+  return chiefFirst(bots.filter((bot) => bot.pinned === true && bot.placement !== 'session')).slice(0, CHAT_LIST_PIN_LIMIT)
 }
 
 /** The personas with a face in the desktop rail, chief of staff first, then roster order. */
-export function railPins(agents: readonly AgentConfig[]): AgentConfig[] {
-  return chiefFirst(agents.filter((agent) => agent.railPinned === true && agent.placement !== 'session'))
+export function railPins(bots: readonly BotConfig[]): BotConfig[] {
+  return chiefFirst(bots.filter((bot) => bot.railPinned === true && bot.placement !== 'session'))
 }
 
-const chiefFirst = (agents: AgentConfig[]) => [
-  ...agents.filter((agent) => agent.isCos === true),
-  ...agents.filter((agent) => agent.isCos !== true),
+const chiefFirst = (bots: BotConfig[]) => [
+  ...bots.filter((bot) => bot.isCos === true),
+  ...bots.filter((bot) => bot.isCos !== true),
 ]

@@ -1,10 +1,10 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { TurnActivity } from '../src/components/TurnActivity'
 import type { ToolStep, TurnRow } from '../src/state'
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -33,7 +33,7 @@ const renderRead = (targets: string[]) => {
     kind: 'turn',
     key: 'turn:1',
     turnId: 'turn-1',
-    agentId: 'smith',
+    botId: 'smith',
     asks: [],
     drafts: [],
     activities: [step],
@@ -41,10 +41,10 @@ const renderRead = (targets: string[]) => {
     segments: [{ kind: 'work', key: 'work:read-1', steps: [step] }],
     answer: [],
     tail: [],
-    live: { turnId: 'turn-1', agentId: 'smith', messages: [], state: 'running', startedAt: 1 },
+    live: { turnId: 'turn-1', botId: 'smith', messages: [], state: 'running', startedAt: 1 },
   }
   return renderToStaticMarkup(
-    <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+    <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
   )
 }
 

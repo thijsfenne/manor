@@ -1,4 +1,4 @@
-import type { AgentConfig, MemoryTrace, Project, SkillConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, MemoryTrace, Project, SkillConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { CARD_WIDTH, MemoryChangesCard, MemoryTraceCard, bubbleMenu, placeCard } from '../src/components/MessageFooter'
@@ -17,7 +17,7 @@ import { emptyThread, emptyWorkspace, reduce, rowsOf, type ThreadState } from '.
  * outside, and that invisibility is the bug this was built to surface.
  */
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#B8E986',
@@ -57,7 +57,7 @@ const render = (
   renderToStaticMarkup(
     <Transcript
       rows={rowsOf(thread(events, liveTurns), bubbleReplies ? 'dm' : 'project')}
-      agents={[sage]}
+      bots={[sage]}
       skills={SKILLS}
       hasSnapshot
       bubbleReplies={bubbleReplies}
@@ -203,9 +203,9 @@ describe('the memory card', () => {
 describe('the footer under a turn', () => {
   it('gives every DM beat its own hover-only actions', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_beats', messageId: 'm1', text: 'I looked.' }, START + 1_000),
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_beats', messageId: 'm2', text: 'I found it.' }, START + 2_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_beats' }, START + 3_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_beats', messageId: 'm1', text: 'I looked.' }, START + 1_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_beats', messageId: 'm2', text: 'I found it.' }, START + 2_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_beats' }, START + 3_000),
     ], [], undefined, true)
 
     expect(html.match(/bg-bubble/g)).toHaveLength(2)
@@ -217,8 +217,8 @@ describe('the footer under a turn', () => {
 
   it('leaves the Work answer flat with one turn footer', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_work', messageId: 'm1', text: 'Built it.' }, START + 1_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_work' }, START + 2_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_work', messageId: 'm1', text: 'Built it.' }, START + 1_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_work' }, START + 2_000),
     ])
 
     expect(html).not.toContain('rounded-bl-sm')
@@ -236,7 +236,7 @@ describe('the footer under a turn', () => {
 
     expect(render(events, [], undefined, true)).toContain('-mt-[26px]')
     expect(render(events)).toContain('-mt-[26px]')
-    const panel = renderToStaticMarkup(<Transcript rows={rowsOf(thread(events), 'project')} agents={[sage]} skills={[]} hasSnapshot variant="panel" />)
+    const panel = renderToStaticMarkup(<Transcript rows={rowsOf(thread(events), 'project')} bots={[sage]} skills={[]} hasSnapshot variant="panel" />)
     expect(panel).toContain('-mt-[18px]')
     expect(panel).not.toContain('-mt-[26px]')
   })
@@ -244,9 +244,9 @@ describe('the footer under a turn', () => {
   // 2026-10-12: a DM stop shows nothing at all; the trace stays behind Worked for.
   it('says nothing about a stop in a DM and keeps its trace control', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_stop', messageId: 'm1', text: 'Partial.' }, START + 1_000),
-      event({ type: 'tool_use', agentId: 'sage', turnId: 'turn_stop', toolCallId: 'call_1', tool: 'Read' }, START + 2_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 3_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_stop', messageId: 'm1', text: 'Partial.' }, START + 1_000),
+      event({ type: 'tool_use', botId: 'sage', turnId: 'turn_stop', toolCallId: 'call_1', tool: 'Read' }, START + 2_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 3_000),
     ], [], undefined, true)
 
     expect(html).toContain('Partial.')
@@ -257,8 +257,8 @@ describe('the footer under a turn', () => {
 
   it('gives an answered stopped DM no Stopped status and no blank status row', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_stop', messageId: 'm1', text: 'Partial.' }, START + 1_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 2_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_stop', messageId: 'm1', text: 'Partial.' }, START + 1_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 2_000),
     ], [], undefined, true)
 
     expect(html).toContain('Partial.')
@@ -268,9 +268,9 @@ describe('the footer under a turn', () => {
 
   it('keeps a turn stopped after internal activity as Stopped in a Session, and drops it from a DM', () => {
     const events = [
-      event({ type: 'reasoning', agentId: 'sage', turnId: 'turn_stop', text: 'Checking the existing state.' }, START + 1_000),
-      event({ type: 'tool_use', agentId: 'sage', turnId: 'turn_stop', toolCallId: 'call_1', tool: 'Read' }, START + 2_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 3_000),
+      event({ type: 'reasoning', botId: 'sage', turnId: 'turn_stop', text: 'Checking the existing state.' }, START + 1_000),
+      event({ type: 'tool_use', botId: 'sage', turnId: 'turn_stop', toolCallId: 'call_1', tool: 'Read' }, START + 2_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'sage', turnId: 'turn_stop', text: 'Stopped by you' }, START + 3_000),
     ]
 
     expect(render(events)).toContain('Sage')
@@ -282,14 +282,14 @@ describe('the footer under a turn', () => {
     const events = [
       event({
         type: 'tool_use',
-        agentId: 'sage',
+        botId: 'sage',
         turnId: 'turn_edit',
         toolCallId: 'call_1',
         tool: 'Edit',
         edits: [{ path: 'notes.md', before: 'old', after: 'new' }],
       }, START + 1_000),
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_edit', messageId: 'm1', text: 'Done.' }, START + 2_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_edit' }, START + 3_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_edit', messageId: 'm1', text: 'Done.' }, START + 2_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_edit' }, START + 3_000),
     ]
 
     expect(render(events)).toContain('1 changed file')
@@ -301,8 +301,8 @@ describe('the footer under a turn', () => {
   it('hangs the memory mark under a finished answer', () => {
     const html = render([
       event({ type: 'user_message', text: 'Wanneer plan ik de kickoff?', mentions: ['sage'] }, START + 1_000),
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_1', messageId: 'm1', text: 'Na de dev-check.' }, START + 2_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_1', memoryTrace: used }, START + 3_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_1', messageId: 'm1', text: 'Na de dev-check.' }, START + 2_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_1', memoryTrace: used }, START + 3_000),
     ])
 
     expect(html).toContain('Memory used, 1 note')
@@ -312,9 +312,9 @@ describe('the footer under a turn', () => {
   })
 
   it('adds the memory mark when the judgment lands after the turn closed', () => {
-    const closed = event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_2' }, START + 3_000)
+    const closed = event({ type: 'turn_result', botId: 'sage', turnId: 'turn_2' }, START + 3_000)
     const answered = thread([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_2', messageId: 'm1', text: 'Na de dev-check.' }, START + 2_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_2', messageId: 'm1', text: 'Na de dev-check.' }, START + 2_000),
       closed,
     ])
     const state = reduce(
@@ -325,7 +325,7 @@ describe('the footer under a turn', () => {
     const patched = state.threads.chat_1!
 
     expect(patched.events).toHaveLength(2)
-    const html = renderToStaticMarkup(<Transcript rows={rowsOf(patched, 'project')} agents={[sage]} skills={SKILLS} hasSnapshot />)
+    const html = renderToStaticMarkup(<Transcript rows={rowsOf(patched, 'project')} bots={[sage]} skills={SKILLS} hasSnapshot />)
     expect(html).toContain('Memory used, 1 note')
     // A DM bubble keeps the mark in its three-dots menu, beside Copy.
     expect(bubbleMenu('Na de dev-check.', used, undefined).map((entry) => entry.label)).toEqual(['Copy', 'Memory used, 1 note'])
@@ -335,10 +335,10 @@ describe('the footer under a turn', () => {
     const daily = '/Users/sam/notes/memory/daily/2026-09-28.md'
     const memoryChanges = [{ path: daily, lines: [{ kind: 'added' as const, text: '- [m/sage] Kickoff after dev check.' }] }]
     const events = [
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_3', messageId: 'm1', text: 'Klaar.' }, START + 1_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_3', messageId: 'm1', text: 'Klaar.' }, START + 1_000),
       event({
         type: 'turn_result',
-        agentId: 'sage',
+        botId: 'sage',
         turnId: 'turn_3',
         memoryChanges,
       }, START + 2_000),
@@ -350,7 +350,7 @@ describe('the footer under a turn', () => {
     expect(bubbleMenu('', undefined, memoryChanges).map((entry) => entry.label)).toEqual(['Memory updated, 1 change'])
     // A reply the next one joins has no gap for its Worked for line, so its steps open from here.
     expect(bubbleMenu('Done.', undefined, memoryChanges, true).map((entry) => entry.label)).toEqual(['Copy', 'Show steps', 'Memory updated, 1 change'])
-    expect(render(events.slice(0, 1).concat(event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_3' }, START + 2_000))))
+    expect(render(events.slice(0, 1).concat(event({ type: 'turn_result', botId: 'sage', turnId: 'turn_3' }, START + 2_000))))
       .not.toContain('Memory updated')
     // A DM turn with no reply anywhere has no bubble for the notepad, and no row of its own.
     expect(render(events.slice(1), [], undefined, true)).not.toContain('Memory updated')
@@ -374,8 +374,8 @@ describe('the footer under a turn', () => {
 
   it('leaves the mark off a turn that carries no trace, and keeps the rest of the row', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_2', messageId: 'm1', text: 'Ja.' }, START + 1_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_2' }, START + 2_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_2', messageId: 'm1', text: 'Ja.' }, START + 1_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_2' }, START + 2_000),
     ])
 
     // Memory off, or a transcript written before any of this existed. Either way the
@@ -386,8 +386,8 @@ describe('the footer under a turn', () => {
 
   it('offers reply beside copy only when the chat enables targeting', () => {
     const events = [
-      event({ type: 'agent_message', agentId: 'sage', turnId: 'turn_reply', messageId: 'm1', text: 'Target me.' }, START + 1_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_reply' }, START + 2_000),
+      event({ type: 'bot_message', botId: 'sage', turnId: 'turn_reply', messageId: 'm1', text: 'Target me.' }, START + 1_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_reply' }, START + 2_000),
     ]
 
     expect(render(events)).not.toContain('Reply to this message')
@@ -400,7 +400,7 @@ describe('the footer under a turn', () => {
         type: 'user_message',
         text: 'Why?',
         mentions: [],
-        replyTo: { turnId: 'turn_reply', agentId: 'sage', text: 'Because the boundary owns it.' },
+        replyTo: { turnId: 'turn_reply', botId: 'sage', text: 'Because the boundary owns it.' },
       }, START + 1_000),
     ])
 
@@ -412,7 +412,7 @@ describe('the footer under a turn', () => {
   it('keeps a lone clock off a turn that never said anything', () => {
     const html = render([
       event({ type: 'user_message', text: 'Doe iets.', mentions: ['sage'] }, START + 1_000),
-      event({ type: 'turn_result', agentId: 'sage', turnId: 'turn_4' }, START + 2_000),
+      event({ type: 'turn_result', botId: 'sage', turnId: 'turn_4' }, START + 2_000),
     ])
 
     // The turn already has a line saying it finished without a reply; a timestamp
@@ -426,11 +426,11 @@ describe('the footer under a turn', () => {
       [
         event({ type: 'user_message', text: 'Doe iets.', mentions: ['sage'] }, START + 1_000),
         event(
-          { type: 'agent_message', agentId: 'sage', turnId: 'turn_3', messageId: 'm1', text: 'Bezig' },
+          { type: 'bot_message', botId: 'sage', turnId: 'turn_3', messageId: 'm1', text: 'Bezig' },
           START + 2_000,
         ),
       ],
-      [{ turnId: 'turn_3', agentId: 'sage', messages: [], state: 'running', startedAt: START + 1_000 }],
+      [{ turnId: 'turn_3', botId: 'sage', messages: [], state: 'running', startedAt: START + 1_000 }],
     )
 
     // Half an answer is not a message: copying it copies a sentence that is about to

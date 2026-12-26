@@ -12,11 +12,12 @@ import {
   SIDE_CHAT_DEFAULTS,
   defaultSingleRuntime,
   driverForModel,
-  type AgentConfig,
+  type BotConfig,
   type McpServerConfig,
   type McpServerDraft,
   type ServerMessage,
   type TurnInput,
+  WIRE_VERSION,
 } from '@manor/contracts'
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createChatMessage } from '@manor/client-runtime/commands'
@@ -47,7 +48,7 @@ import {
 
 /**
  * The service over one live roster cell, the same shape `main.ts` wires: the getter
- * is what every consumer reads, and an agent write replaces what it returns.
+ * is what every consumer reads, and a bot write replaces what it returns.
  */
 function service(
   store: Store,
@@ -72,12 +73,12 @@ function service(
 ) {
   const broadcast: ServerMessage[] = []
   const replies: ServerMessage[] = []
-  let live: readonly AgentConfig[] = roster
+  let live: readonly BotConfig[] = roster
   let registry: readonly McpServerConfig[] = []
   const manor = new ManorService({
     store,
-    agents: () => live,
-    setAgents: (next) => {
+    bots: () => live,
+    setBots: (next) => {
       live = next
     },
     mcpServers: () => registry,
@@ -103,7 +104,7 @@ function service(
     ...(mymind === undefined ? {} : { mymind }),
   })
   const reply = (message: ServerMessage) => replies.push(message)
-  return { manor, broadcast, replies, reply, agents: () => live, mcpServers: () => registry }
+  return { manor, broadcast, replies, reply, bots: () => live, mcpServers: () => registry }
 }
 
 const lastDirectory = (messages: ServerMessage[]) => messages.filter((message) => message.type === 'directory').at(-1)
@@ -112,7 +113,7 @@ describe('ManorService', () => {
   it('rechecks blocked Session cards when a chat opens and when any exchange ends', async () => {
     const recheck = vi.spyOn(WorkModule.prototype, 'recheckBlocked').mockResolvedValue(undefined)
     onTestFinished(() => { recheck.mockRestore() })
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, reply } = service(store)
     await manor.handle({ type: 'open_chat', chatId }, reply)
@@ -122,13 +123,13 @@ describe('ManorService', () => {
   })
 
   it.each(['single', 'house'] as const)('opens accepted %s Work for either client while its kickoff is still running', async (mode) => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const source = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'source', projectId, projectName: 'Manor',
-      title: 'Open accepted Work', task: 'Report the accepted mode.', authorAgentId: 'sage',
-      leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Open accepted Work', task: 'Report the accepted mode.', authorBotId: 'sage',
+      leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [], supportingBotNames: [],
     })
     const { driver, forChat } = gated()
     const { manor, replies, reply, broadcast } = service(store, driver)
@@ -144,7 +145,7 @@ describe('ManorService', () => {
       await manor.handle({ type: 'open_chat', chatId: target }, reply)
       const snapshot = ServerMessageSchema.parse(replies.at(-1))
       expect(snapshot).toMatchObject({ type: 'snapshot', chatId: target,
-        activeTurn: { agentId: mode === 'single' ? '__single__' : 'sage' },
+        activeTurn: { botId: mode === 'single' ? '__single__' : 'sage' },
         events: expect.arrayContaining([expect.objectContaining({ type: 'user_message', workHandoffId: handoff.id })]),
       })
     } finally {
@@ -158,16 +159,16 @@ describe('ManorService', () => {
     { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' },
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
   ] as const)('accepts Single Work on $driver without starting the proposed personas', async (runtime) => {
-    const store = createMemoryStore({ agents: [...roster, { ...sage, id: 'marlow', name: 'Jeeves' }] })
+    const store = createMemoryStore({ bots: [...roster, { ...sage, id: 'marlow', name: 'Jeeves' }] })
     const { projectId } = await seededChat(store)
     const source = await store.createChat({ kind: 'dm', memberIds: ['marlow'], title: 'Jeeves' })
     await store.appendEvent(source.id, { type: 'user_message', text: 'Private source history.', mentions: [] })
     const { handoff } = await store.reserveWorkHandoff({
-      sourceChatId: source.id, sourceTurnId: 'proposal_turn', authorAgentId: 'marlow',
+      sourceChatId: source.id, sourceTurnId: 'proposal_turn', authorBotId: 'marlow',
       projectId, projectName: 'Manor', title: 'Single handoff',
       task: 'Verify the accepted session mode and report the result. Do not change code or files.',
-      leadAgentId: 'removed', leadAgentName: 'Removed persona',
-      supportingAgentIds: ['sage'], supportingAgentNames: ['Sage'],
+      leadBotId: 'removed', leadBotName: 'Removed persona',
+      supportingBotIds: ['sage'], supportingBotNames: ['Sage'],
     })
     const seen: TurnInput[] = []
     const { manor, replies, reply, broadcast } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -181,17 +182,17 @@ describe('ManorService', () => {
     expect(await store.getChat(target)).toMatchObject({ mode: 'single', singleDriver: runtime.driver })
     expect(await store.loadChatOverrides(target)).toEqual({ __single__: runtime })
     expect(seen).toHaveLength(1)
-    expect(seen[0]?.agent).toMatchObject({ id: '__single__', ...runtime, mentionAllowlist: [] })
-    expect(seen[0]?.agent.character).not.toContain('[Manor] Routing in this Session thread:')
-    expect(seen[0]?.agent.character).toContain('accepted Single mode takes precedence over persona assignments in the kickoff')
-    expect(seen[0]?.agent.character).toContain('Carry out the substantive task and keep its constraints')
-    expect(seen[0]?.agent.character).toContain('Never claim a proposed persona ran or a check passed without evidence')
+    expect(seen[0]?.bot).toMatchObject({ id: '__single__', ...runtime, mentionAllowlist: [] })
+    expect(seen[0]?.bot.character).not.toContain('[Manor] Routing in this Session thread:')
+    expect(seen[0]?.bot.character).toContain('accepted Single mode takes precedence over persona assignments in the kickoff')
+    expect(seen[0]?.bot.character).toContain('Carry out the substantive task and keep its constraints')
+    expect(seen[0]?.bot.character).toContain('Never claim a proposed persona ran or a check passed without evidence')
     expect(JSON.stringify(seen[0]?.catchUp)).not.toContain('Private source history')
     expect(seen[0]?.catchUp?.find((event) => event.type === 'user_message')).not.toHaveProperty('workTargetLeadId')
-    expect(seen[0]?.catchUp?.find((event) => event.type === 'user_message')).not.toHaveProperty('workSupportingAgentIds')
+    expect(seen[0]?.catchUp?.find((event) => event.type === 'user_message')).not.toHaveProperty('workSupportingBotIds')
     const kickoffs = (await store.loadEvents(target)).filter((event) => event.type === 'user_message')
     expect(kickoffs).toEqual([
-      expect.objectContaining({ workHandoffId: handoff.id, workAuthorAgentId: 'marlow', workAuthorAgentName: 'Jeeves' }),
+      expect.objectContaining({ workHandoffId: handoff.id, workAuthorBotId: 'marlow', workAuthorBotName: 'Jeeves' }),
     ])
     // The user's text is the task alone; the opening line is Manor's, for the model.
     expect(kickoffs[0]!.text).toBe(handoff.task)
@@ -211,7 +212,7 @@ describe('ManorService', () => {
     { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' },
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
   ] as const)('creates a single $driver session with its runtime before sending the opening message', async (runtime) => {
-    const store = createMemoryStore({ agents: [] })
+    const store = createMemoryStore({ bots: [] })
     const project = (await store.listProjects())[0]!
     const seen: TurnInput[] = []
     const { manor, replies, reply, broadcast } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -226,20 +227,20 @@ describe('ManorService', () => {
     await until(() => seen.length === 1, 'single opening turn')
     expect(await store.getChat(created.chatId)).toMatchObject({ mode: 'single' })
     expect(lastDirectory(broadcast)?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe(runtime.driver)
-    expect(seen[0]!.agent).toMatchObject(runtime)
-    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: { ...runtime, effort: 'high' } }, reply)
+    expect(seen[0]!.bot).toMatchObject(runtime)
+    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, botId: '__single__', override: { ...runtime, effort: 'high' } }, reply)
     expect(await store.loadChatOverrides(created.chatId)).toEqual({ __single__: { ...runtime, effort: 'high' } })
     const switched = { driver: runtime.driver === 'grok' ? 'codex' : 'grok', model: runtime.driver === 'grok' ? 'gpt-6.1-sol' : 'grok-4.7', effort: 'medium' } as const
-    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: switched }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, botId: '__single__', override: switched }, reply)
     expect(lastDirectory(broadcast)?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe(switched.driver)
     const reconnected = ServerMessageSchema.parse(await manor.directory())
     expect(lastDirectory([reconnected])?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe(switched.driver)
-    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: {} }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId: created.chatId, botId: '__single__', override: {} }, reply)
     expect(await store.loadChatOverrides(created.chatId)).toEqual({})
   })
 
   it('keeps at most one empty chat beside the Browser', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const deleted: string[][] = []
     const { manor, replies, reply } = service(
       store, undefined, undefined, undefined, undefined, undefined, undefined, (chatIds) => deleted.push([...chatIds]),
@@ -267,7 +268,7 @@ describe('ManorService', () => {
   })
 
   it('runs a Browser session on one model and refuses one with personas', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, replies, reply } = service(store)
     await manor.handle({ type: 'create_chat', kind: 'browser', mode: 'house' }, reply)
     expect((await store.listChats()).some((chat) => chat.kind === 'browser')).toBe(false)
@@ -277,7 +278,7 @@ describe('ManorService', () => {
   })
 
   it('creates a Single chat on Auto without a runtime pin', async () => {
-    const store = createMemoryStore({ agents: [] })
+    const store = createMemoryStore({ bots: [] })
     const project = (await store.listProjects())[0]!
     const { manor, replies, reply } = service(store)
     await manor.handle(ClientMessageSchema.parse({ type: 'create_chat', projectId: project.id, mode: 'single' }), reply)
@@ -320,7 +321,7 @@ describe('ManorService', () => {
     expect(seen).toEqual([])
   })
   it('carries a selected message quote from the wire into storage and runtime context', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const source = await store.appendEvent(chatId, { type: 'user_message', text: 'First. Second.', mentions: [] })
     const quotes = [{ kind: 'message' as const, eventId: source.id, text: 'Second.' }]
@@ -335,7 +336,7 @@ describe('ManorService', () => {
   })
 
   it('places the single quote of a phone build older than inline quotes', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const source = await store.appendEvent(chatId, { type: 'user_message', text: 'First. Second.', mentions: [] })
     const seen: TurnInput[] = []
@@ -349,7 +350,7 @@ describe('ManorService', () => {
   })
 
   it('refuses a quote from a phone build older than inline quotes when its event is not in the chat', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, reply } = service(store)
     const quote = { eventId: 'evt_elsewhere', text: 'Second.' }
@@ -360,7 +361,7 @@ describe('ManorService', () => {
   })
 
   it('reads the current DM summary and exact covered range only for the requester', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const { manor, replies, reply, broadcast } = service(store)
     const request = ClientMessageSchema.parse({ type: 'get_chat_summary', chatId: dm.id, requestId: 'summary-1' })
@@ -391,29 +392,29 @@ describe('ManorService', () => {
     mkdirSync(path.join(root, 'memory', 'agents'), { recursive: true })
     const notesPath = path.join(root, 'memory', 'agents', 'sage.md')
     writeFileSync(notesPath, '# Sage\n\n- Coach, do not answer.\n', 'utf8')
-    let live: readonly AgentConfig[] = [{ ...sage, memoryScope: true }]
-    const store = createMemoryStore({ agents: roster })
+    let live: readonly BotConfig[] = [{ ...sage, memoryScope: true }]
+    const store = createMemoryStore({ bots: roster })
     const manor = new ManorService({
-      store, agents: () => live, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      store, bots: () => live, setBots: () => {}, mcpServers: () => [], setMcpServers: () => {},
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       broadcast: () => {}, memoryTarget: { dailyDir },
     })
     const replies: ServerMessage[] = []
-    // By agent and not by chat, so a Session agent without a DM has them too.
-    await manor.handle({ type: 'get_agent_notes', agentId: 'sage', requestId: 'notes-1' }, (message) => replies.push(message))
+    // By bot and not by chat, so a Session bot without a DM has them too.
+    await manor.handle({ type: 'get_bot_notes', botId: 'sage', requestId: 'notes-1' }, (message) => replies.push(message))
     expect(replies.at(-1)).toEqual({
-      type: 'agent_notes', agentId: 'sage', requestId: 'notes-1',
+      type: 'bot_notes', botId: 'sage', requestId: 'notes-1',
       notes: { path: notesPath, content: '# Sage\n\n- Coach, do not answer.' },
     })
     live = [{ ...sage, memoryScope: false }]
-    await manor.handle({ type: 'get_agent_notes', agentId: 'sage' }, (message) => replies.push(message))
-    expect(replies.at(-1)).toEqual({ type: 'agent_notes', agentId: 'sage' })
-    await manor.handle({ type: 'get_agent_notes', agentId: 'ghost', requestId: 'notes-2' }, (message) => replies.push(message))
+    await manor.handle({ type: 'get_bot_notes', botId: 'sage' }, (message) => replies.push(message))
+    expect(replies.at(-1)).toEqual({ type: 'bot_notes', botId: 'sage' })
+    await manor.handle({ type: 'get_bot_notes', botId: 'ghost', requestId: 'notes-2' }, (message) => replies.push(message))
     expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error' })
   })
 
   it('refuses missing and non-DM chats without exposing their summary', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const event = await store.appendEvent(chatId, { type: 'user_message', text: 'Work context', mentions: [] })
     await store.setChatSummary(chatId, 'Work summary', event.id)
@@ -426,7 +427,7 @@ describe('ManorService', () => {
   })
 
   it("reads a project thread's summary like a DM's and still refuses the sessions it starts", async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const thread = await store.createChat({ kind: 'project', projectId, mode: 'single' })
     const session = await store.createChat({ kind: 'project', projectId, mode: 'single' })
@@ -446,7 +447,7 @@ describe('ManorService', () => {
   })
 
   it('keeps an orphaned summary readable without inventing its source dates', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Unrelated tail', mentions: [] })
     await store.setChatSummary(dm.id, 'Saved historical context', 'evt_999999')
@@ -458,7 +459,7 @@ describe('ManorService', () => {
   })
 
   it('serves project memory only to the requester and rejects unknown projects', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, replies, reply, broadcast } = service(store)
     const request = ClientMessageSchema.parse({ type: 'get_project_memory', projectId, requestId: 'memory-1' })
@@ -472,7 +473,7 @@ describe('ManorService', () => {
   })
 
   it('refuses client-created pair chats', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, replies, reply } = service(store)
 
     await manor.handle({
@@ -483,34 +484,34 @@ describe('ManorService', () => {
       requestId: 'pair-request',
     }, reply)
 
-    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Agent pair chats are created by message_agent.' })
+    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Bot pair chats are created by message_bot.' })
     expect((await store.listChats()).some((chat) => chat.kind === 'pair')).toBe(false)
   })
 
-  it('keeps agent pair chats view-only even for an older client that sends anyway', async () => {
-    const store = createMemoryStore({ agents: roster })
+  it('keeps bot pair chats view-only even for an older client that sends anyway', async () => {
+    const store = createMemoryStore({ bots: roster })
     const pair = await store.pairChatFor('sage', 'smith')
     const { manor, replies, reply } = service(store)
 
     await manor.handle({ type: 'send_message', chatId: pair.id, text: 'I should not land.' }, reply)
 
-    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Agent pair chats are view-only.' })
+    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Bot pair chats are view-only.' })
     expect(await store.loadEvents(pair.id)).toEqual([])
   })
 
-  it('keeps agent pair runtime settings view-only for older clients too', async () => {
-    const store = createMemoryStore({ agents: roster })
+  it('keeps bot pair runtime settings view-only for older clients too', async () => {
+    const store = createMemoryStore({ bots: roster })
     const pair = await store.pairChatFor('sage', 'smith')
     const { manor, replies, reply } = service(store)
 
     await manor.handle({
       type: 'set_chat_override',
       chatId: pair.id,
-      agentId: 'sage',
+      botId: 'sage',
       override: { driver: 'codex', model: 'gpt-5.4', effort: 'low' },
     }, reply)
 
-    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Agent pair chats are view-only.' })
+    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: 'Bot pair chats are view-only.' })
     expect(await store.loadChatOverrides(pair.id)).toEqual({})
   })
 
@@ -532,7 +533,7 @@ describe('ManorService', () => {
       },
     }
     const { manor, broadcast, replies, reply } = service(
-      createMemoryStore({ agents: roster }),
+      createMemoryStore({ bots: roster }),
       undefined,
       undefined,
       undefined,
@@ -587,7 +588,7 @@ describe('ManorService', () => {
       },
     }
     const { manor, replies, reply } = service(
-      createMemoryStore({ agents: roster }),
+      createMemoryStore({ bots: roster }),
       undefined,
       undefined,
       undefined,
@@ -615,7 +616,7 @@ describe('ManorService', () => {
   })
 
   it('purges expired archives through the same host cleanup as manual deletion', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const [chat] = await store.listChats()
     if (chat === undefined) throw new Error('expected seeded chat')
     const side = await store.sideChatFor(chat.id)
@@ -639,7 +640,7 @@ describe('ManorService', () => {
   })
 
   it('saves house settings, refuses an invalid one, and purges archives by the saved window', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const [chat] = await store.listChats()
     if (chat === undefined) throw new Error('expected seeded chat')
     await store.setChatArchived(chat.id, true)
@@ -688,7 +689,7 @@ describe('ManorService', () => {
   })
 
   it('saves No limit as its own value beside a number, and keeps it for a client that does not send it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
     await manor.recoverSubagents()
     expect(manor.subagentCatalog('sage', 'claude')).toMatchObject({ maxConcurrent: 3 })
@@ -722,7 +723,7 @@ describe('ManorService', () => {
   })
 
   it('routes an ask-user answer to the blocked turn and refuses a stale card', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: unknown[] = []
     const { manor, replies, reply } = service(
@@ -759,7 +760,7 @@ describe('ManorService', () => {
   })
 
   it('routes a secret answer to its request and says so when the request is gone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: unknown[] = []
     const { manor, replies, reply } = service(store, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (...args) => {
@@ -782,19 +783,19 @@ describe('ManorService', () => {
   })
 
   it('answers open_chat with that chat: transcript and usage rebuilt from it, and no roster', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, { type: 'user_message', text: 'hello', mentions: ['sage'] })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_0',
       text: 'hi',
       usage: { inputTokens: 80, outputTokens: 12, costUsd: 0.002 },
     })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'more',
       usage: { inputTokens: 20, outputTokens: 8 },
@@ -809,14 +810,14 @@ describe('ManorService', () => {
     expect(snapshot.chatId).toBe(chatId)
     // The household is not in here: it is one list shared by every chat, and it
     // travels as `roster` instead.
-    expect('agents' in snapshot).toBe(false)
+    expect('bots' in snapshot).toBe(false)
     expect(snapshot.events).toHaveLength(3)
     expect(snapshot.usage).toEqual({ sage: { inputTokens: 100, outputTokens: 20, costUsd: 0.002 } })
     expect(snapshot.subagent).toBeUndefined()
   })
 
   it('sends only what follows the events a client holds, and the whole thread when its copy has a gap', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const first = await store.appendEvent(chatId, { type: 'user_message', text: 'hello', mentions: ['sage'] })
     const second = await store.appendEvent(chatId, { type: 'user_message', text: 'again', mentions: ['sage'] })
@@ -838,7 +839,7 @@ describe('ManorService', () => {
   // A client that was away missed the broadcasts. It asks with the rewrite position its
   // last snapshot carried and gets the tail plus the events rewritten under it.
   it('sends a copy from an earlier socket what follows and what was rewritten, or the whole thread when that cannot be told', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const first = await store.appendEvent(chatId, { type: 'user_message', text: 'hello', mentions: ['sage'] })
     const second = await store.appendEvent(chatId, { type: 'user_message', text: 'again', mentions: ['sage'] })
@@ -884,10 +885,10 @@ describe('ManorService', () => {
   })
 
   it("carries a child thread's stored row, so an older child keeps why it stopped", async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const child = await store.createSubagentChat(chatId, 'Old task', {
-      agentId: 'sage', turnId: 'turn_0', toolCallId: 'subagent_old', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low',
+      botId: 'sage', turnId: 'turn_0', toolCallId: 'subagent_old', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low',
       state: 'running', startedAt: 1, depth: 1,
     })
     await store.endSubagent(child.id, { state: 'cancelled', reason: 'Stopped by the user.', endedAt: 2 })
@@ -905,11 +906,11 @@ describe('ManorService', () => {
   // aggregate itself is covered in usageReport.test.ts; what this proves is that the
   // reply reaches the asking socket alone, which is the part a unit test cannot see.
   it('answers get_usage_report to the asking client and never broadcasts it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 't1',
       usage: { inputTokens: 900, outputTokens: 30 },
       reportedModel: 'gpt-5.6-sol',
@@ -934,11 +935,11 @@ describe('ManorService', () => {
   })
 
   it('sends the usage report again once the prices it was answered from are refreshed', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     let settle: (rates: RateSnapshot) => void = () => {}
     const refreshed = new Promise<RateSnapshot>((done) => { settle = done })
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      store, bots: () => roster, setBots: () => {}, mcpServers: () => [], setMcpServers: () => {},
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       broadcast: () => {}, usageRates: async () => ({ table: new Map(), status: 'current', refreshed }),
     })
@@ -953,7 +954,7 @@ describe('ManorService', () => {
   })
 
   it('carries the turn a chat is running in its snapshot, so a reconnect sees it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { driver, forChat } = gated()
     const { manor, broadcast, replies, reply } = service(store, driver)
@@ -968,7 +969,7 @@ describe('ManorService', () => {
     const announced = broadcast.find((message) => message.type === 'turn_state' && message.state === 'running')
     expect(snapshot.activeTurn).toEqual({
       turnId: announced?.type === 'turn_state' ? announced.turnId : '',
-      agentId: 'sage',
+      botId: 'sage',
       startedAt: announced?.type === 'turn_state' ? announced.startedAt : 0,
       messages: [],
       runtime: { driver: 'mock' },
@@ -986,7 +987,7 @@ describe('ManorService', () => {
   })
 
   it('lists running Browser-session turns for a reconnecting desktop, open or not', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { driver, forChat } = gated()
     const { manor, broadcast, replies, reply } = service(store, driver)
@@ -1013,7 +1014,7 @@ describe('ManorService', () => {
   })
 
   it('omits a turn that finished while the snapshot was still reading', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     let hangNext = false
     let releaseOverrides = (): void => {}
@@ -1048,7 +1049,7 @@ describe('ManorService', () => {
   })
 
   it('carries unfinished text in a running snapshot', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const stopped: string[] = []
     const { driver } = partialEndless(stopped)
@@ -1081,7 +1082,7 @@ describe('ManorService', () => {
   })
 
   it('advertises and opens website links through the injected host browser', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const opened: string[] = []
     const { manor, replies, reply } = service(
       store,
@@ -1097,7 +1098,7 @@ describe('ManorService', () => {
       },
     )
 
-    expect(manor.hostCapabilities()).toEqual({ type: 'host_capabilities', externalBrowser: 'dia', repoFileApps: [], reminders: false, auto: false, homeFolders: [] })
+    expect(manor.hostCapabilities()).toEqual({ type: 'host_capabilities', externalBrowser: 'dia', repoFileApps: [], reminders: false, auto: false, homeFolders: [], wire: WIRE_VERSION })
     await manor.handle({ type: 'open_external_url', url: 'https://example.com/article' }, reply)
 
     expect(opened).toEqual(['https://example.com/article'])
@@ -1123,7 +1124,7 @@ describe('ManorService', () => {
   })
 
   it('broadcasts a fresh directory after every create', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle({ type: 'create_project', name: 'Client work', repoPaths: [] }, reply)
@@ -1140,7 +1141,7 @@ describe('ManorService', () => {
   })
 
   it('never sends an older directory over a newer one when broadcasts finish out of order', async () => {
-    const base = createMemoryStore({ agents: roster })
+    const base = createMemoryStore({ bots: roster })
     // The first read is held after it has read, as git's branch lookup can hold it.
     let hold: Promise<void> | undefined
     let release = () => undefined as void
@@ -1167,7 +1168,7 @@ describe('ManorService', () => {
   })
 
   it('lists active turns in the directory for reconnecting clients', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const gate = gated()
     const { manor, broadcast, reply } = service(store, gate.driver)
@@ -1185,7 +1186,7 @@ describe('ManorService', () => {
   })
 
   it('creates a chat and stores its opening prompt as one action', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Deferred chat')
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -1216,7 +1217,7 @@ describe('ManorService', () => {
   })
 
   it('acknowledges the creator\'s exact chat when another client creates in the same project', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Concurrent creates')
     const { manor } = service(store)
     const otherReplies: ServerMessage[] = []
@@ -1245,7 +1246,7 @@ describe('ManorService', () => {
   })
 
   it('names New chat from its opening message and broadcasts the sidebar update', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const openings: string[] = []
     let finishTitle = (_title: string): void => undefined
@@ -1282,7 +1283,7 @@ describe('ManorService', () => {
   })
 
   it('never overwrites a chat that already has a title', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.setChatTitle(chatId, 'Kept title')
     let calls = 0
@@ -1299,7 +1300,7 @@ describe('ManorService', () => {
   })
 
   it('deletes a chat, and a project takes its chats with it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const kept = await store.createProject('Kept')
     const keptChat = await store.createChat({ projectId: kept.id, title: 'Still here' })
@@ -1319,7 +1320,7 @@ describe('ManorService', () => {
   })
 
   it('keeps a Work target linked when its chat deletion fails', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const source = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const target = await store.createChat({ projectId, title: 'Bounded work' })
@@ -1329,10 +1330,10 @@ describe('ManorService', () => {
       projectId,
       projectName: 'Manor',
       title: 'Bounded work',
-      leadAgentId: 'sage',
-      leadAgentName: 'Sage',
-      supportingAgentIds: [],
-      supportingAgentNames: [],
+      leadBotId: 'sage',
+      leadBotName: 'Sage',
+      supportingBotIds: [],
+      supportingBotNames: [],
     })
     await store.finalizeWorkHandoff(handoff.id, target.id, {
       type: 'system_note',
@@ -1357,7 +1358,7 @@ describe('ManorService', () => {
   })
 
   it('settles a chat and picks it back up, broadcasting both to everyone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, reply } = service(store)
 
@@ -1373,7 +1374,7 @@ describe('ManorService', () => {
   })
 
   it('keeps the send order of a Settle and an Unsettle sent back to back', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, reply } = service(store)
 
@@ -1386,7 +1387,7 @@ describe('ManorService', () => {
   })
 
   it('refuses to settle a dm, which would silence its pushes', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
     const { manor, replies, reply } = service(store)
 
@@ -1397,7 +1398,7 @@ describe('ManorService', () => {
   })
 
   it('archives and restores a project chat without deleting its messages', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, { type: 'user_message', text: 'Keep this', mentions: [] })
     const { manor, broadcast, reply } = service(store)
@@ -1416,7 +1417,7 @@ describe('ManorService', () => {
   })
 
   it('refuses to archive a home chat', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -1430,7 +1431,7 @@ describe('ManorService', () => {
   // A settled chat is one the user put down, not one Manor archived: an answer landing
   // in it keeps its place in the order and leaves the stamp exactly where it was.
   it('leaves a settled chat settled when a new event lands in it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, reply } = service(store)
 
@@ -1443,7 +1444,7 @@ describe('ManorService', () => {
 
   it('deleting a chat mid-turn stops the turn and records nothing after it', async () => {
     const { driver, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, reply } = service(store, driver)
 
@@ -1466,7 +1467,7 @@ describe('ManorService', () => {
   })
 
   it('runs a turn end to end and broadcasts its events to everyone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -1501,7 +1502,7 @@ const projectOf = (messages: ServerMessage[], projectId: string) => {
 describe('ManorService, editing a project', () => {
   it('returns one bounded repo-file preview through the wire protocol', async () => {
     writeFileSync(path.join(repo, 'README.md'), '# Repo\n', 'utf8')
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = (await store.listProjects())[0]
     if (project === undefined) throw new Error('expected seeded project')
     await store.updateProject(project.id, project.name, [repo])
@@ -1523,7 +1524,7 @@ describe('ManorService, editing a project', () => {
 
   it('saves a repo file back through the wire protocol, and refuses a stale save', async () => {
     writeFileSync(path.join(repo, 'notes.md'), 'first\n', 'utf8')
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = (await store.listProjects())[0]
     if (project === undefined) throw new Error('expected seeded project')
     await store.updateProject(project.id, project.name, [repo])
@@ -1557,7 +1558,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('refuses a path that is not a folder and changes nothing', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId, chatId } = await seededChat(store)
     await store.setSession(chatId, 'sage', 'session-a')
     const { manor, broadcast, replies, reply } = service(store)
@@ -1579,7 +1580,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('refuses a relative path with the reason spelled out', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -1595,7 +1596,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('stores the memory scope with the project and keeps it when an older client omits it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, reply } = service(store)
 
@@ -1611,7 +1612,7 @@ describe('ManorService, editing a project', () => {
     onTestFinished(() => rmSync(site, { recursive: true, force: true }))
     writeFileSync(path.join(site, 'favicon.ico'), Buffer.from([0, 0, 1, 0, 1, 0]))
     writeFileSync(path.join(site, 'icon.png'), framedPng(100, [10, 10, 10, 10]))
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
     const edit = { type: 'update_project' as const, projectId, name: 'Manor', repoPaths: [site], icon: 'rocket' as const }
@@ -1645,7 +1646,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('creates a project that wears its letters', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply } = service(store)
 
     await manor.handle({ type: 'create_project', name: 'Shot Journal', repoPaths: [], letters: true }, reply)
@@ -1654,7 +1655,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('refuses to delete or thread the home room, and keeps its Sessions', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const session = await store.createChat({ projectId: 'home' })
     const { manor, replies, reply } = service(store)
 
@@ -1667,7 +1668,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('refuses a nameless project rather than storing a blank label', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -1678,7 +1679,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('stores every good path, drops the CLI sessions in the project and broadcasts it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId, chatId } = await seededChat(store)
     const second = await store.createChat({ projectId, title: 'Second' })
     const { manor, broadcast, replies, reply } = service(store)
@@ -1707,7 +1708,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('renames and restyles a project without costing it its CLI sessions', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId, chatId } = await seededChat(store)
     await store.updateProject(projectId, 'Manor', [repo])
     await store.setSession(chatId, 'sage', 'session-a')
@@ -1738,7 +1739,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('unlinks every folder and clears the sessions again', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId, chatId } = await seededChat(store)
     await store.updateProject(projectId, 'Manor', [repo])
     await store.setSession(chatId, 'sage', 'session-a')
@@ -1751,7 +1752,7 @@ describe('ManorService, editing a project', () => {
   })
 
   it('refuses an update to a project that is gone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle({ type: 'update_project', projectId: 'ghost', name: 'Ghost', repoPaths: [] }, reply)
@@ -1765,7 +1766,7 @@ describe('ManorService, editing a project', () => {
 
 describe('ManorService, picking a folder while creating a project', () => {
   it('answers list_dirs to the socket that asked and tells nobody else', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle({ type: 'list_dirs', path: repo }, reply)
@@ -1777,7 +1778,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('answers an unusable path with a notice rather than an empty listing', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle({ type: 'list_dirs', path: path.join(repo, 'nowhere') }, reply)
@@ -1789,11 +1790,11 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('creates the full setup and reconciles it at server startup', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-service-setup-'))
     const broadcasts: ServerMessage[] = []
     const options = {
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined, resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined, resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
       ensureScratchDir: scratchFor, structuredMemoryRoot: root,
       broadcast: (message: ServerMessage) => broadcasts.push(message),
     }
@@ -1844,12 +1845,12 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('starts a new project thread on the chosen model, and has it read the folders and say hello', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const folder = mkdtempSync(path.join(os.tmpdir(), 'manor-welcome-'))
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => { replies.push(message) }
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       structuredMemoryRoot: mkdtempSync(path.join(os.tmpdir(), 'manor-welcome-memory-')), broadcast: () => undefined,
     })
@@ -1861,7 +1862,7 @@ describe('ManorService, picking a folder while creating a project', () => {
     expect(await store.loadChatOverrides(threadId)).toEqual({ __single__: threadRuntime })
     // The welcome is a turn of its own in the thread, after the project exists.
     await vi.waitFor(async () => {
-      expect((await store.loadEvents(threadId)).some((event) => event.type === 'agent_message')).toBe(true)
+      expect((await store.loadEvents(threadId)).some((event) => event.type === 'bot_message')).toBe(true)
     })
 
     // A model that does not belong to its provider makes no project at all.
@@ -1871,11 +1872,11 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('starts a new project thread and a bare Browser session on a model still on when the default is off', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => { replies.push(message) }
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       structuredMemoryRoot: mkdtempSync(path.join(os.tmpdir(), 'manor-off-memory-')), broadcast: () => undefined,
     })
@@ -1898,11 +1899,11 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('hides a project with its thread kept past the archive retention, and adds it back with the same thread', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => { replies.push(message) }
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       structuredMemoryRoot: mkdtempSync(path.join(os.tmpdir(), 'manor-hide-memory-')), broadcast: () => undefined,
     })
@@ -1910,7 +1911,7 @@ describe('ManorService, picking a folder while creating a project', () => {
     const project = (await store.listProjects()).find((row) => row.name === 'Client work')!
     const threadId = project.threadChatId!
     await vi.waitFor(async () => {
-      expect((await store.loadEvents(threadId)).some((event) => event.type === 'agent_message')).toBe(true)
+      expect((await store.loadEvents(threadId)).some((event) => event.type === 'bot_message')).toBe(true)
     })
     const history = (await store.loadEvents(threadId)).map((event) => event.id)
 
@@ -1934,13 +1935,13 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('adds a folder without a thread, takes it off the picker with its Sessions kept, and promotes it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const memory = mkdtempSync(path.join(os.tmpdir(), 'manor-folder-memory-'))
     const folderPath = mkdtempSync(path.join(os.tmpdir(), 'manor-folder-'))
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => { replies.push(message) }
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       structuredMemoryRoot: memory, broadcast: () => undefined,
     })
@@ -1986,7 +1987,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('treats a symlinked folder as the folder it points at, and reads no project memory by its name', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const memory = mkdtempSync(path.join(os.tmpdir(), 'manor-folder-memory-'))
     mkdirSync(path.join(memory, 'client'))
     writeFileSync(path.join(memory, 'client', 'MEMORY.md'), '- [Client](brief.md): the client project\n')
@@ -1997,7 +1998,7 @@ describe('ManorService, picking a folder while creating a project', () => {
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => { replies.push(message) }
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       structuredMemoryRoot: memory, broadcast: () => undefined,
     })
@@ -2040,7 +2041,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('creates a project with the folders it was given', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const vault = mkdtempSync(path.join(os.tmpdir(), 'manor-service-vault-'))
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -2068,7 +2069,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('creates nothing when a folder is unusable, so the name can be sent again', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const before = await store.listProjects()
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -2083,7 +2084,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('still creates a project without a folder, which is the common case', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle({ type: 'create_project', name: 'Life admin', repoPaths: [] }, reply)
@@ -2099,7 +2100,7 @@ describe('ManorService, picking a folder while creating a project', () => {
   })
 
   it('returns each concurrent creator only its own exact project id', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast } = service(store)
     const firstReplies: ServerMessage[] = []
     const secondReplies: ServerMessage[] = []
@@ -2132,12 +2133,12 @@ describe('ManorService, picking a folder while creating a project', () => {
 
 describe('ManorService, chat overrides', () => {
   it('broadcasts a pin to everyone and hands it back in the snapshot', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
     await manor.handle(
-      { type: 'set_chat_override', chatId, agentId: 'sage', override: { model: 'claude-sonnet-5', effort: 'low' } },
+      { type: 'set_chat_override', chatId, botId: 'sage', override: { model: 'claude-sonnet-5', effort: 'low' } },
       reply,
     )
 
@@ -2145,7 +2146,7 @@ describe('ManorService, chat overrides', () => {
     expect(broadcast.at(-1)).toEqual({
       type: 'chat_overrides',
       chatId,
-      perAgent: { sage: { model: 'claude-sonnet-5', effort: 'low' } },
+      perBot: { sage: { model: 'claude-sonnet-5', effort: 'low' } },
     })
 
     await manor.handle({ type: 'open_chat', chatId }, reply)
@@ -2154,8 +2155,8 @@ describe('ManorService, chat overrides', () => {
     expect(snapshot.overrides).toEqual({ sage: { model: 'claude-sonnet-5', effort: 'low' } })
 
     // Clearing is the same move with nothing in it, and the snapshot drops the field.
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'sage', override: {} }, reply)
-    expect(broadcast.at(-1)).toEqual({ type: 'chat_overrides', chatId, perAgent: {} })
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'sage', override: {} }, reply)
+    expect(broadcast.at(-1)).toEqual({ type: 'chat_overrides', chatId, perBot: {} })
     await manor.handle({ type: 'open_chat', chatId }, reply)
     const cleared = replies.at(-1)
     if (cleared?.type !== 'snapshot') throw new Error('expected a snapshot')
@@ -2163,7 +2164,7 @@ describe('ManorService, chat overrides', () => {
   })
 
   it('resumes a session on the provider that minted it, and never on another', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const { manor, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -2180,7 +2181,7 @@ describe('ManorService, chat overrides', () => {
     // A model pin is answered on the same CLI, so the conversation it holds is resumed
     // and she is handed only what has happened since.
     await manor.handle(
-      { type: 'set_chat_override', chatId, agentId: 'sage', override: { model: 'claude-sonnet-5' } },
+      { type: 'set_chat_override', chatId, botId: 'sage', override: { model: 'claude-sonnet-5' } },
       reply,
     )
     await manor.handle({ type: 'send_message', chatId, text: '@Sage two' }, reply)
@@ -2189,7 +2190,7 @@ describe('ManorService, chat overrides', () => {
 
     // A provider pin is not. Claude holds no session of hers yet, so it starts one from
     // the whole thread, and the mock's row stays for a switch back.
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'sage', override: { driver: 'claude' } }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'sage', override: { driver: 'claude' } }, reply)
     await manor.handle({ type: 'send_message', chatId, text: '@Sage three' }, reply)
     expect(seen[2]?.sessionId).toBeUndefined()
     expect(seen[2]?.isFullCatchUp).toBe(true)
@@ -2201,7 +2202,7 @@ describe('ManorService, chat overrides', () => {
     // the first design and lost this race: the turn that finished afterwards wrote its
     // own session id back over the delete, and the next turn resumed the wrong CLI.
     const { driver, gates, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, reply } = service(store, driver)
 
@@ -2209,7 +2210,7 @@ describe('ManorService, chat overrides', () => {
     await until(() => forChat(chatId).length === 1, "Sage's turn to start")
 
     // Switched mid-turn, then the turn lands and stores the session it just used.
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'sage', override: { driver: 'codex' } }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'sage', override: { driver: 'codex' } }, reply)
     gates[0]?.finish()
     await running
     expect(await sessionIdIn(store, chatId, 'sage')).toBe(`session-${chatId}-sage`)
@@ -2225,16 +2226,16 @@ describe('ManorService, chat overrides', () => {
   it('does not resume after the persona herself is moved to another provider', async () => {
     // The second way the effective provider moves, and the one no pin knows about: an
     // edit to her roster row changes every chat she has at once.
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const { manor, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
     await manor.handle({ type: 'send_message', chatId, text: '@Sage one' }, reply)
-    await manor.handle({ type: 'save_agent', agent: { ...sage, driver: 'codex', placement: 'session' } }, reply)
+    await manor.handle({ type: 'save_bot', bot: { ...sage, driver: 'codex', placement: 'session' } }, reply)
     await manor.handle({ type: 'send_message', chatId, text: '@Sage two' }, reply)
 
-    expect(seen[1]?.agent.driver).toBe('codex')
+    expect(seen[1]?.bot.driver).toBe('codex')
     expect(seen[1]?.sessionId).toBeUndefined()
     expect(seen[1]?.isFullCatchUp).toBe(true)
   })
@@ -2244,7 +2245,7 @@ describe('ManorService, chat overrides', () => {
     // a CLI the pair has since been moved off. The live rows that predated the column
     // were backfilled from the roster driver, so this is the shape of a row that
     // somehow still has none rather than a state anything reaches on purpose.
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const { manor, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -2264,44 +2265,44 @@ describe('ManorService, chat overrides', () => {
     // Reachable only through a roster edit made after the pin, and nothing
     // re-normalises it on its own: the pin would go on suppressing her roster model
     // while reading, in the menu, as both the selection and the default.
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const { manor, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'sage', override: { driver: 'codex' } }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'sage', override: { driver: 'codex' } }, reply)
     await manor.handle(
-      { type: 'save_agent', agent: { ...sage, driver: 'codex', model: 'gpt-5.6-sol', placement: 'session' } },
+      { type: 'save_bot', bot: { ...sage, driver: 'codex', model: 'gpt-5.6-sol', placement: 'session' } },
       reply,
     )
     await manor.handle({ type: 'send_message', chatId, text: '@Sage hello' }, reply)
 
     // Her own model, not the provider default a pin that no longer differs would force.
-    expect(seen[0]?.agent.driver).toBe('codex')
-    expect(seen[0]?.agent.model).toBe('gpt-5.6-sol')
+    expect(seen[0]?.bot.driver).toBe('codex')
+    expect(seen[0]?.bot.model).toBe('gpt-5.6-sol')
   })
 
   it('runs the turn on the pinned provider default, not the roster model', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const { manor, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
     await manor.handle(
-      { type: 'set_chat_override', chatId, agentId: 'sage', override: { model: 'claude-sonnet-5' } },
+      { type: 'set_chat_override', chatId, botId: 'sage', override: { model: 'claude-sonnet-5' } },
       reply,
     )
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'sage', override: { driver: 'codex' } }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'sage', override: { driver: 'codex' } }, reply)
     await manor.handle({ type: 'send_message', chatId, text: '@Sage hello' }, reply)
 
     // The provider is what the driver is resolved from, and the Claude model id that
     // came before it does not travel: Codex has never heard of it.
-    expect(seen[0]?.agent.driver).toBe('codex')
-    expect(seen[0]?.agent.model).toBeUndefined()
+    expect(seen[0]?.bot.driver).toBe('codex')
+    expect(seen[0]?.bot.model).toBeUndefined()
   })
 
   it('applies pins picked before the chat existed to its very first turn', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Pinned from the start')
     const seen: TurnInput[] = []
     const { manor, replies, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -2318,9 +2319,9 @@ describe('ManorService, chat overrides', () => {
 
     // The opening turn is the one that must not run on the roster default: the
     // composer showed Sonnet before the chat had an id to pin it to.
-    expect(seen[0]?.agent.id).toBe('sage')
-    expect(seen[0]?.agent.model).toBe('claude-sonnet-5')
-    expect(seen[0]?.agent.effort).toBe('low')
+    expect(seen[0]?.bot.id).toBe('sage')
+    expect(seen[0]?.bot.model).toBe('claude-sonnet-5')
+    expect(seen[0]?.bot.effort).toBe('low')
 
     const chat = (await store.listChats()).find((candidate) => candidate.projectId === project.id)
     if (chat === undefined) throw new Error('expected a chat')
@@ -2337,7 +2338,7 @@ describe('ManorService, chat overrides', () => {
    * the user typed into it.
    */
   it('a pin the store refuses costs the pin, not the chat or its opening message', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Pin refused')
     const seen: TurnInput[] = []
     const refusing: Store = {
@@ -2365,7 +2366,7 @@ describe('ManorService, chat overrides', () => {
     })
     expect(replies.at(1)).toMatchObject({ type: 'chat_created', requestId: 'pin-refused' })
     // The turn ran, on Sage's own settings, and the transcript has the message in it.
-    expect(seen[0]?.agent.effort).toBe('high')
+    expect(seen[0]?.bot.effort).toBe('high')
     const chat = (await store.listChats()).find((candidate) => candidate.projectId === project.id)
     if (chat === undefined) throw new Error('expected a chat')
     const said = (await store.loadEvents(chat.id)).filter((event) => event.type === 'user_message')
@@ -2373,7 +2374,7 @@ describe('ManorService, chat overrides', () => {
   })
 
   it('drops a pin for a persona who left the roster rather than losing the chat', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Stale pin')
     const seen: TurnInput[] = []
     const { manor, replies, reply } = service(store, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
@@ -2389,7 +2390,7 @@ describe('ManorService, chat overrides', () => {
     )
 
     expect(replies.at(0)).toMatchObject({ type: 'chat_created' })
-    expect(seen[0]?.agent.effort).toBe('max')
+    expect(seen[0]?.bot.effort).toBe('max')
     const chat = (await store.listChats()).find((candidate) => candidate.projectId === project.id)
     if (chat === undefined) throw new Error('expected a chat')
     await manor.handle({ type: 'open_chat', chatId: chat.id }, reply)
@@ -2399,11 +2400,11 @@ describe('ManorService, chat overrides', () => {
   })
 
   it('refuses a pin for a persona that is not on the roster', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
-    await manor.handle({ type: 'set_chat_override', chatId, agentId: 'ghost', override: { effort: 'low' } }, reply)
+    await manor.handle({ type: 'set_chat_override', chatId, botId: 'ghost', override: { effort: 'low' } }, reply)
 
     expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error' })
     expect(broadcast.some((message) => message.type === 'chat_overrides')).toBe(false)
@@ -2427,7 +2428,7 @@ describe('ManorService, the MCP registry', () => {
     messages.filter((message) => message.type === 'notice').at(-1)
 
   it('probes before it writes, and keeps what the probe learned', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const seen: string[] = []
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, (input) => {
       seen.push(input.name)
@@ -2440,7 +2441,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('reports env presence and a real functional verification separately from process startup', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor } = service(store, undefined, undefined, () =>
       Promise.resolve({ ...probed, verifiedBy: 'get_profile' }),
     )
@@ -2460,7 +2461,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refreshes the saved read-only boundary when a server tests successfully', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     let probes = 0
     const { manor, replies, reply, mcpServers } = service(store, undefined, undefined, () => {
       probes += 1
@@ -2482,7 +2483,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('writes nothing when the server does not start, and says why', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, () =>
       Promise.reject(new Error('no value for SUPABASE_ACCESS_TOKEN')),
     )
@@ -2494,7 +2495,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('accepts an HTTP server with a url and no command', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, mcpServers } = service(store, undefined, undefined, probeOk)
     await manor.handle(
       { type: 'save_mcp_server', server: { ...draft, command: '', args: [], envKeys: [], url: 'http://127.0.0.1:3845/mcp' } },
@@ -2504,7 +2505,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refuses a server with both a command and a URL', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     await manor.handle(
       { type: 'save_mcp_server', server: { ...draft, url: 'http://127.0.0.1:3845/mcp' } },
@@ -2515,7 +2516,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refuses credentials inside an HTTP URL', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     await manor.handle(
       {
@@ -2530,7 +2531,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refuses a name that could not survive the mcp__<name>__ prefix', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     await manor.handle({ type: 'save_mcp_server', server: { ...draft, name: 'Supa Base' } }, reply)
     expect(noticeIn(replies)?.text).toContain('mcp__<name>__')
@@ -2538,7 +2539,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refuses a pasted credential where a variable name belongs', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies } = service(store, undefined, undefined, probeOk)
     const server = { ...draft, envKeys: ['SUPABASE_ACCESS_TOKEN=sbp_live_value'] }
     await manor.handle({ type: 'save_mcp_server', server }, reply)
@@ -2548,7 +2549,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('refuses a second server with a name already taken', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     await manor.handle({ type: 'save_mcp_server', server: draft }, reply)
     await manor.handle({ type: 'save_mcp_server', server: draft }, reply)
@@ -2557,7 +2558,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it.each(['browser', 'artifacts', 'routines', 'work', 'canvas'])('refuses the Manor built-in name %s', async (name) => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     // The built-in browser is attached after the registry, so this would not read as
     // a collision: on Claude it silently overwrites the row in `--mcp-config`, and on
@@ -2568,7 +2569,7 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('broadcasts the registry after a write so every client sees it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, broadcast } = service(store, undefined, undefined, probeOk)
     await manor.handle({ type: 'save_mcp_server', server: draft }, reply)
     const sent = broadcast.filter((message) => message.type === 'mcp_servers').at(-1)
@@ -2577,28 +2578,28 @@ describe('ManorService, the MCP registry', () => {
   })
 
   it('detaches a deleted server from the roster and re-sends both lists', async () => {
-    const attached: AgentConfig[] = [
+    const attached: BotConfig[] = [
       { ...roster[0]!, mcpServers: [{ serverId: 'mcp_1', disabledTools: [] }] },
       ...roster.slice(1),
     ]
-    const store = createMemoryStore({ agents: attached })
-    const { manor, reply, broadcast, agents } = service(store, undefined, undefined, probeOk)
+    const store = createMemoryStore({ bots: attached })
+    const { manor, reply, broadcast, bots } = service(store, undefined, undefined, probeOk)
     await manor.handle({ type: 'save_mcp_server', server: draft }, reply)
     await manor.handle({ type: 'delete_mcp_server', serverId: 'mcp_1' }, reply)
-    expect(agents()[0]?.mcpServers).toEqual([])
+    expect(bots()[0]?.mcpServers).toEqual([])
     expect(broadcast.filter((message) => message.type === 'roster').length).toBeGreaterThan(0)
     expect(broadcast.filter((message) => message.type === 'mcp_servers').length).toBeGreaterThan(1)
   })
 
   it('refuses to delete a server nobody registered', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies } = service(store, undefined, undefined, probeOk)
     await manor.handle({ type: 'delete_mcp_server', serverId: 'ghost' }, reply)
     expect(noticeIn(replies)?.text).toContain('not registered')
   })
 
   it('says so when this Manor cannot start servers at all', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, reply, replies, mcpServers } = service(store)
     await manor.handle({ type: 'save_mcp_server', server: draft }, reply)
     expect(noticeIn(replies)?.kind).toBe('error')
@@ -2722,7 +2723,7 @@ describe('the vault', () => {
   it('names a DM after the persona it is with, and never auto-titles it', async () => {
     // A DM's subject is the person, not the first thing said to them. `nameNewChat`
     // bows out on its own, because the title it guards against replacing is `New chat`.
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const named: string[] = []
     const { manor, broadcast, reply } = service(store, undefined, (chatId) => {
       named.push(chatId)
@@ -2742,26 +2743,26 @@ describe('the vault', () => {
   })
 
   it('refuses a chat with a persona nobody has, and a group of one', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, replies, reply } = service(store)
 
     await manor.handle({ type: 'create_chat', kind: 'dm', memberIds: ['nobody'] }, reply)
     await manor.handle({ type: 'create_chat', kind: 'group', memberIds: ['sage'] }, reply)
 
     expect(replies.map((message) => (message.type === 'notice' ? message.text : message.type))).toEqual([
-      'No such persona: nobody.',
+      'No such bot: nobody.',
       'That chat could not be made: a group chat needs at least two members.',
     ])
     expect((await store.listChats()).filter((chat) => chat.kind !== 'project')).toEqual([])
   })
 
   it('seats every chat persona in new and existing groups, and keeps Session personas out', async () => {
-    const store = createMemoryStore({ agents: [...roster, { ...sage, id: 'wren', name: 'Wren', placement: 'session' }] })
+    const store = createMemoryStore({ bots: [...roster, { ...sage, id: 'wren', name: 'Wren', placement: 'session' }] })
     const { manor, replies, reply } = service(store)
-    // A stale flag from an older client is dropped, not honoured: every chat agent is shared.
+    // A stale flag from an older client is dropped, not honoured: every chat bot is shared.
     await manor.handle({
-      type: 'save_agent',
-      agent: { ...sage, id: undefined, name: 'Watcher', character: 'You are Watcher.', ...{ dmOnly: true } },
+      type: 'save_bot',
+      bot: { ...sage, id: undefined, name: 'Watcher', character: 'You are Watcher.', ...{ dmOnly: true } },
     }, reply)
 
     await manor.handle({ type: 'create_chat', kind: 'group', memberIds: ['sage', 'watcher'] }, reply)
@@ -2770,15 +2771,15 @@ describe('the vault', () => {
     await manor.handle({ type: 'set_chat_members', chatId: group.id, memberIds: ['sage', 'smith', 'watcher', 'wren'] }, reply)
 
     expect(replies.filter((message) => message.type === 'notice').map((message) => message.type === 'notice' ? message.text : '')).toEqual([
-      'Only chat personas can join this conversation.',
+      'Only bots with a DM can join this conversation.',
     ])
     expect((await store.listChats()).some((chat) => chat.kind === 'group' && chat.memberIds.join() === 'sage,watcher')).toBe(true)
     expect((await store.getChat(group.id))?.memberIds).toEqual(['sage', 'smith', 'watcher'])
-    expect((await store.loadRoster()).find((agent) => agent.id === 'watcher')).not.toHaveProperty('dmOnly')
+    expect((await store.loadRoster()).find((bot) => bot.id === 'watcher')).not.toHaveProperty('dmOnly')
   })
 
   it('edits a group\'s membership and refuses the edits that would break it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, broadcast, replies, reply } = service(store)
     const { chatId } = await seededChat(store)
     const group = await store.createChat({ kind: 'group', memberIds: ['sage', 'smith'] })
@@ -2788,7 +2789,7 @@ describe('the vault', () => {
     await manor.handle({ type: 'set_chat_members', chatId, memberIds: ['sage', 'smith'] }, reply)
 
     expect(replies.map((message) => (message.type === 'notice' ? message.text : message.type))).toEqual([
-      'No such persona: nobody.',
+      'No such bot: nobody.',
       'Those members could not be saved: a group chat needs at least two members.',
       'Those members could not be saved: only a group chat has an editable membership.',
     ])
@@ -2807,7 +2808,7 @@ describe('the vault', () => {
 const routineDraft = (projectId: string) => ({
   projectId,
   chatId: null,
-  agentId: 'sage',
+  botId: 'sage',
   name: 'Morning brief',
   description: 'Summarises what changed overnight.',
   prompt: 'What changed overnight?',
@@ -2835,14 +2836,14 @@ describe('request acknowledgement contract', () => {
       expect(ServerMessageSchema.parse(JSON.parse(JSON.stringify(message)))).toEqual(message)
     }
     expect(ClientMessageSchema.parse({
-      type: 'save_agent',
-      agent: sage,
+      type: 'save_bot',
+      bot: sage,
       requestId: 'request_3',
     })).toMatchObject({ requestId: 'request_3' })
   })
 
   it('acks every covered service mutation and ties a refusal to its request', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const test = service(store, undefined, undefined, () => Promise.resolve({ tools: [], readOnlyTools: [], schemaChars: 0 }))
     const send = async (message: Parameters<typeof test.manor.handle>[0]) => {
       const before = test.replies.length
@@ -2873,15 +2874,15 @@ describe('request acknowledgement contract', () => {
     expectAck(await send({
       type: 'set_chat_override',
       chatId: group.id,
-      agentId: 'sage',
+      botId: 'sage',
       override: { effort: 'low' },
       requestId: 'override-save',
     }), 'override-save')
     expectAck(await send({
-      type: 'save_agent',
-      agent: { ...sage, description: 'Changed.' },
-      requestId: 'agent-save',
-    }), 'agent-save')
+      type: 'save_bot',
+      bot: { ...sage, description: 'Changed.' },
+      requestId: 'bot-save',
+    }), 'bot-save')
 
     const mcp = {
       name: 'ack-server',
@@ -2906,7 +2907,7 @@ describe('request acknowledgement contract', () => {
     const routineId = (await store.listRoutines())[0]?.id
     if (routineId === undefined) throw new Error('expected routine')
     expectAck(await send({ type: 'delete_routine', routineId, requestId: 'routine-delete' }), 'routine-delete')
-    expectAck(await send({ type: 'delete_agent', agentId: 'smith', requestId: 'agent-delete' }), 'agent-delete')
+    expectAck(await send({ type: 'delete_bot', botId: 'smith', requestId: 'bot-delete' }), 'bot-delete')
     expectAck(await send({ type: 'delete_project', projectId: project.id, requestId: 'project-delete' }), 'project-delete')
 
     expect(await send({ type: 'create_project', name: '  ', repoPaths: [], requestId: 'project-refused' }))
@@ -2915,40 +2916,40 @@ describe('request acknowledgement contract', () => {
 })
 
 describe('ManorService, routines', () => {
-  it('converts a persona routine to single agent and back through the save command', async () => {
-    const store = createMemoryStore({ agents: roster })
+  it('converts a persona routine to single bot and back through the save command', async () => {
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, reply } = service(store)
     const original = await store.saveRoutine(routineDraft(projectId))
     await manor.handle({ type: 'save_routine', routine: {
-      ...original, agentId: '__single__', model: 'gpt-5.6-sol', effort: 'high',
+      ...original, botId: '__single__', model: 'gpt-5.6-sol', effort: 'high',
     } }, reply)
-    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, agentId: '__single__', model: 'gpt-5.6-sol' })
+    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, botId: '__single__', model: 'gpt-5.6-sol' })
     const single = (await store.listRoutines())[0]!
     await manor.handle({ type: 'save_routine', routine: { ...single, projectId: null } }, reply)
     // A Single task saved without a project gets the home room.
-    expect((await store.listRoutines())[0]).toMatchObject({ projectId: 'home', chatId: null, agentId: '__single__' })
+    expect((await store.listRoutines())[0]).toMatchObject({ projectId: 'home', chatId: null, botId: '__single__' })
     await manor.handle({ type: 'save_routine', routine: single }, reply)
     expect((await store.listRoutines())[0]).toMatchObject({ projectId })
     await manor.handle({ type: 'save_routine', routine: original }, reply)
-    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, agentId: 'sage', model: null })
+    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, botId: 'sage', model: null })
     const chatsBefore = await store.listChats()
     await expect(manor.handle({ type: 'save_routine', routine: {
-      ...original, agentId: '__single__', projectId: null, chatId: routineDmTarget('__single__'),
+      ...original, botId: '__single__', projectId: null, chatId: routineDmTarget('__single__'),
     } }, reply)).rejects.toThrow('cannot target a direct message')
     expect(await store.listChats()).toEqual(chatsBefore)
-    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, agentId: 'sage' })
+    expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, botId: 'sage' })
   })
 
   it('refuses a scheduled run on Antigravity and still takes a plain reminder', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
-    const single = { ...routineDraft(projectId), agentId: '__single__', model: 'antigravity:pro', effort: 'high' as const }
+    const single = { ...routineDraft(projectId), botId: '__single__', model: 'antigravity:pro', effort: 'high' as const }
     await manor.handle({ type: 'save_routine', routine: single }, reply)
     expect(await store.listRoutines()).toEqual([])
     expect(replies).toContainEqual(expect.objectContaining({ type: 'notice', kind: 'error', text: expect.stringContaining('not available on Antigravity') }))
-    // The same for an agent whose own chat runs on it; a reminder there calls no model.
+    // The same for a bot whose own chat runs on it; a reminder there calls no model.
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     await store.setChatOverride(dm.id, 'sage', { driver: 'antigravity', model: 'antigravity:pro' })
     const own = { ...routineDraft(projectId), projectId: null, chatId: dm.id }
@@ -2959,7 +2960,7 @@ describe('ManorService, routines', () => {
   })
 
   it('saves a routine and pushes the whole list, the way roster does', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const { manor, broadcast, reply } = service(store)
 
@@ -2969,20 +2970,20 @@ describe('ManorService, routines', () => {
     expect(pushed?.type === 'routines' && pushed.routines).toHaveLength(1)
     expect(pushed?.type === 'routines' && pushed.routines[0]).toMatchObject({
       name: 'Morning brief',
-      agentId: 'sage',
+      botId: 'sage',
       enabled: true,
     })
     // Armed by the store from the cron and the zone, never by the form.
     expect(pushed?.type === 'routines' && pushed.routines[0]?.nextRunAt).not.toBeNull()
   })
 
-  it('resolves a new agent DM, saves that explicit target, and runs in the continuing chat', async () => {
-    const store = createMemoryStore({ agents: roster })
+  it('resolves a new bot DM, saves that explicit target, and runs in the continuing chat', async () => {
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
     await manor.handle({
-      type: 'save_agent',
-      agent: {
+      type: 'save_bot',
+      bot: {
         ...sage,
         id: undefined,
         name: 'Watcher',
@@ -2996,7 +2997,7 @@ describe('ManorService, routines', () => {
         ...routineDraft(projectId),
         projectId: null,
         chatId: routineDmTarget('watcher'),
-        agentId: 'watcher',
+        botId: 'watcher',
         name: 'Mention watch',
         model: null,
         effort: null,
@@ -3006,7 +3007,7 @@ describe('ManorService, routines', () => {
     const dm = (await store.listChats()).find((chat) => chat.kind === 'dm' && chat.memberIds[0] === 'watcher')
     const routine = (await store.listRoutines())[0]
     expect(dm).toBeDefined()
-    expect(routine).toMatchObject({ projectId: null, chatId: dm?.id, agentId: 'watcher' })
+    expect(routine).toMatchObject({ projectId: null, chatId: dm?.id, botId: 'watcher' })
     expect(lastDirectory(broadcast)?.type).toBe('directory')
 
     await manor.handle({ type: 'run_routine_now', routineId: routine?.id ?? '' }, reply)
@@ -3028,7 +3029,7 @@ describe('ManorService, routines', () => {
   })
 
   it('answers a project routine with its run threads, and refuses a missing one', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const projectRoutine = await store.saveRoutine(routineDraft(projectId))
     const run = await store.createChat({ projectId, kind: 'run', routineId: projectRoutine.id, title: 'Run' })
@@ -3049,7 +3050,7 @@ describe('ManorService, routines', () => {
   })
 
   it('marks runs read one routine at a time or all at once, telling clients only on a change', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const first = await store.saveRoutine(routineDraft(projectId))
     const second = await store.saveRoutine({ ...routineDraft(projectId), name: 'Second' })
@@ -3078,17 +3079,17 @@ describe('ManorService, routines', () => {
   })
 
   it('gives any chat persona a project routine, and refuses runtime pins on DM routines', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
     await manor.handle({
-      type: 'save_agent',
-      agent: { ...sage, id: undefined, name: 'Watcher', character: 'You are Watcher.' },
+      type: 'save_bot',
+      bot: { ...sage, id: undefined, name: 'Watcher', character: 'You are Watcher.' },
     }, reply)
 
     await manor.handle({
       type: 'save_routine',
-      routine: { ...routineDraft(projectId), agentId: 'watcher' },
+      routine: { ...routineDraft(projectId), botId: 'watcher' },
     }, reply)
     await manor.handle({
       type: 'save_routine',
@@ -3096,7 +3097,7 @@ describe('ManorService, routines', () => {
         ...routineDraft(projectId),
         projectId: null,
         chatId: routineDmTarget('watcher'),
-        agentId: 'watcher',
+        botId: 'watcher',
         model: 'claude-opus-5',
       },
     }, reply)
@@ -3104,12 +3105,12 @@ describe('ManorService, routines', () => {
     expect(replies.filter((message) => message.type === 'notice').map((message) => message.type === 'notice' ? message.text : '')).toEqual([
       'A DM routine uses the runtime already selected for that conversation.',
     ])
-    expect((await store.listRoutines()).map((routine) => [routine.agentId, routine.projectId])).toEqual([['watcher', projectId]])
+    expect((await store.listRoutines()).map((routine) => [routine.botId, routine.projectId])).toEqual([['watcher', projectId]])
     expect((await store.listChats()).some((chat) => chat.kind === 'dm')).toBe(false)
   })
 
   it('removes and announces a DM routine when its conversation is deleted', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     await store.saveRoutine({
       ...routineDraft('unused'),
@@ -3125,7 +3126,7 @@ describe('ManorService, routines', () => {
   })
 
   it('refuses a routine with no room, no persona or an unreadable schedule, and writes nothing', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
 
@@ -3133,13 +3134,13 @@ describe('ManorService, routines', () => {
       { type: 'save_routine', routine: { ...routineDraft(projectId), projectId: 'project_gone' } },
       reply,
     )
-    await manor.handle({ type: 'save_routine', routine: { ...routineDraft(projectId), agentId: 'argus' } }, reply)
+    await manor.handle({ type: 'save_routine', routine: { ...routineDraft(projectId), botId: 'argus' } }, reply)
     await manor.handle({ type: 'save_routine', routine: { ...routineDraft(projectId), name: '  ' } }, reply)
     await manor.handle({ type: 'save_routine', routine: { ...routineDraft(projectId), cron: 'every tuesday' } }, reply)
 
     expect(replies.map((message) => (message.type === 'notice' ? message.text : message.type))).toEqual([
       'That room is gone, so there is nowhere to put the runs.',
-      'There is no persona argus to give a routine to.',
+      'There is no bot argus to give a routine to.',
       'A routine needs a name and a prompt.',
       'That schedule could not be read: "every tuesday" is not a cron expression.',
     ])
@@ -3150,7 +3151,7 @@ describe('ManorService, routines', () => {
   })
 
   it('turns a routine off and on, and refuses one that is gone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const saved = await store.saveRoutine(routineDraft(projectId))
     const { manor, broadcast, replies, reply } = service(store)
@@ -3166,7 +3167,7 @@ describe('ManorService, routines', () => {
 
   it('deletes a routine, stops its live run and announces both shorter indexes', async () => {
     const { driver, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const saved = await store.saveRoutine(routineDraft(projectId))
     const { manor, broadcast, reply } = service(store, driver)
@@ -3196,9 +3197,9 @@ describe('ManorService, routines', () => {
     expect(await store.getChat(run.id)).toBeUndefined()
   })
 
-  it('deleting an agent stops its live DM routine without reporting the DM as deleted', async () => {
+  it('deleting a bot stops its live DM routine without reporting the DM as deleted', async () => {
     const { driver, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const routine = await store.saveRoutine({
       ...routineDraft('unused'),
@@ -3220,7 +3221,7 @@ describe('ManorService, routines', () => {
     const running = manor.handle({ type: 'run_routine_now', routineId: routine.id }, reply)
     await until(() => forChat(dm.id).length === 1, 'the DM routine turn to start')
 
-    await manor.handle({ type: 'delete_agent', agentId: 'sage' }, reply)
+    await manor.handle({ type: 'delete_bot', botId: 'sage' }, reply)
     await expect(running).resolves.toBeUndefined()
 
     expect(await store.getChat(dm.id)).toBeDefined()
@@ -3230,7 +3231,7 @@ describe('ManorService, routines', () => {
   })
 
   it('runs one by hand through the same seam the scheduler uses', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const saved = await store.saveRoutine(routineDraft(projectId))
     const { manor, broadcast, reply } = service(store)
@@ -3247,7 +3248,7 @@ describe('ManorService, routines', () => {
     // An ordinary turn in it, announced as a routine rather than as the user.
     const events = await store.loadEvents(run?.id ?? '')
     expect(events[0]).toMatchObject({ type: 'user_message', source: 'routine', routineName: 'Morning brief' })
-    expect(events.some((event) => event.type === 'turn_result' && event.agentId === 'sage')).toBe(true)
+    expect(events.some((event) => event.type === 'turn_result' && event.botId === 'sage')).toBe(true)
     // Counted like a scheduled run, because it went through the same path. The mock
     // declares no outcome, so the run did not claim its whole window and the
     // watermark holds.
@@ -3256,7 +3257,7 @@ describe('ManorService, routines', () => {
   })
 
   it('refuses a hand run of a routine that is off, or gone', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId, projectId } = await seededChat(store)
     const saved = await store.saveRoutine({ ...routineDraft(projectId), enabled: false })
     const { manor, replies, reply } = service(store)
@@ -3276,7 +3277,7 @@ describe('ManorService, routines', () => {
 
   it('lets the active DM persona create and partially update only its own routines', async () => {
     const { driver, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const { manor, broadcast, reply } = service(store, driver)
@@ -3287,7 +3288,7 @@ describe('ManorService, routines', () => {
       (message) => message.type === 'turn_state' && message.chatId === dm.id && message.state === 'running',
     )
     if (started?.type !== 'turn_state') throw new Error('expected the active DM turn')
-    const context = { chatId: dm.id, agentId: 'sage', turnId: started.turnId }
+    const context = { chatId: dm.id, botId: 'sage', turnId: started.turnId }
 
     expect(await manor.useRoutineTool(context, 'routine_list')).toEqual({ routines: [] })
     const created = await manor.useRoutineTool(context, 'routine_save', {
@@ -3301,7 +3302,7 @@ describe('ManorService, routines', () => {
     expect(routine).toMatchObject({
       projectId: null,
       chatId: dm.id,
-      agentId: 'sage',
+      botId: 'sage',
       description: '',
       timezone: 'Europe/Amsterdam',
       enabled: true,
@@ -3327,7 +3328,7 @@ describe('ManorService, routines', () => {
 
   it('tells the persona in a routine result to reply in Dutch when the user wrote Dutch', async () => {
     const { driver, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const { manor, broadcast, reply } = service(store, driver)
 
@@ -3338,7 +3339,7 @@ describe('ManorService, routines', () => {
     )
     if (started?.type !== 'turn_state') throw new Error('expected the active DM turn')
 
-    expect(await manor.useRoutineTool({ chatId: dm.id, agentId: 'sage', turnId: started.turnId }, 'routine_list')).toEqual({
+    expect(await manor.useRoutineTool({ chatId: dm.id, botId: 'sage', turnId: started.turnId }, 'routine_list')).toEqual({
       routines: [],
       reply: '[Manor] The user wrote Dutch. Reply to them in Dutch, whatever language this result is in.',
     })
@@ -3347,7 +3348,7 @@ describe('ManorService, routines', () => {
   })
 
   it('opens the same side chat however often the rail item is clicked, and never broadcasts it', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, broadcast, replies, reply } = service(store)
     const broadcastsBefore = broadcast.length
@@ -3370,7 +3371,7 @@ describe('ManorService, routines', () => {
   })
 
   it('starts a new side chat on a model still on when the default is turned off in Settings', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
 
@@ -3385,7 +3386,7 @@ describe('ManorService, routines', () => {
   })
 
   it('leaves a side chat already open on the default when that model is turned off later', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
 
@@ -3398,7 +3399,7 @@ describe('ManorService, routines', () => {
   })
 
   it('clears a side chat into a new thread on the same model, the old one deleted', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
 
@@ -3416,7 +3417,7 @@ describe('ManorService, routines', () => {
   })
 
   it('refuses a panel on a panel, and one on a chat that is gone', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
 
@@ -3432,8 +3433,8 @@ describe('ManorService, routines', () => {
   })
 
   it('refuses a model or provider pin on a side chat', async () => {
-    // The panel runs on its own model, so it takes no per-persona pin.
-    const store = createMemoryStore({ agents: cosRoster })
+    // The panel runs on its own model, so it takes no pin per bot.
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
     await manor.handle({ type: 'open_side_chat', chatId }, reply)
@@ -3443,18 +3444,18 @@ describe('ManorService, routines', () => {
     // Pinned for a real persona, because that is the only pin the store would even
     // take: the panel's voice is not on the roster at all.
     await manor.handle(
-      { type: 'set_chat_override', chatId: sideId, agentId: 'sage', override: { model: 'claude-opus-5' } },
+      { type: 'set_chat_override', chatId: sideId, botId: 'sage', override: { model: 'claude-opus-5' } },
       reply,
     )
 
     expect(replies.filter((message) => message.type === 'notice').map((message) => message.text)).toEqual([
-      'A side chat runs on its own model, so it takes no per-persona pin.',
+      'A side chat runs on its own model, so it takes no pin per bot.',
     ])
     expect(await store.loadChatOverrides(sideId)).toEqual({})
   })
 
   it('takes the panel with the chat it hangs off, and stops what is running in it', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const stopped: string[] = []
     const { driver, started } = endless(stopped)
@@ -3475,7 +3476,7 @@ describe('ManorService, routines', () => {
   })
 
   it('takes a model and effort for one panel, and refuses one no provider offers', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)
     await manor.handle({ type: 'open_side_chat', chatId }, reply)

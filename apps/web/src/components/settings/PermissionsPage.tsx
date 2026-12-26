@@ -9,8 +9,8 @@ import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 const POLL_MS = 1_500
 
 const ROWS: readonly { id: DesktopPermissionId; label: string; description: string }[] = [
-  { id: 'accessibility', label: 'Accessibility', description: 'Lets agents click, type and read the apps you lend them.' },
-  { id: 'screen-recording', label: 'Screen Recording', description: 'Lets agents see the windows they work in.' },
+  { id: 'accessibility', label: 'Accessibility', description: 'Lets bots click, type and read the apps you lend them.' },
+  { id: 'screen-recording', label: 'Screen Recording', description: 'Lets bots see the windows they work in.' },
 ]
 
 const PENDING_HINT = 'Waiting for System Settings. If Manor is already switched on there, switch it off and on again.'

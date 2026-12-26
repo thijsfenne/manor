@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentConfig, AttachedMcpServer } from '@manor/contracts'
+import type { BotConfig, AttachedMcpServer } from '@manor/contracts'
 import { withMcpConnections } from '../src/composer.js'
 import { LAZY_MCP_ENV, createClaudeDriver } from '../src/drivers/claudeDriver.js'
 
@@ -69,7 +69,7 @@ try {
     fake('calendar', 'calendar', ['list_events'], SLOW_MS),
     ...Array.from({ length: 11 }, (_, index) => fake(`filler_${index}`, `filler_${index}`, ['search', 'fetch'], SLOW_MS)),
   ]
-  const agent = withMcpConnections({
+  const bot = withMcpConnections({
     id: 'probe', name: 'Probe', color: '#888888', driver: 'claude', model, effort: 'low',
     allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '', isCos: false,
     character: 'You are a terse assistant in a test harness. Follow the instruction exactly.',
@@ -79,7 +79,7 @@ try {
     const observed: Observed = { initMs: undefined, tools: [], results: [], reply: '' }
     const names = new Map<string, string>()
     const driver = createClaudeDriver({
-      agents: () => [agent],
+      bots: () => [bot],
       timeoutMs: 180_000,
       spawnFn: (command, args, options) => {
         const env = { ...options.env }
@@ -124,7 +124,7 @@ try {
       },
     })
     const handle = driver.startTurn({
-      agent, threadId: 'lazy-mcp-check', cwd: dir, repoPaths: [], isFullCatchUp: true, mcpServers: attached,
+      bot, threadId: 'lazy-mcp-check', cwd: dir, repoPaths: [], isFullCatchUp: true, mcpServers: attached,
       catchUp: [{ id: 'evt_000001', ts: Date.now(), type: 'user_message', text: prompt, mentions: [] }],
     })
     for await (const event of handle.events) if (event.type === 'error') throw new Error(event.message)

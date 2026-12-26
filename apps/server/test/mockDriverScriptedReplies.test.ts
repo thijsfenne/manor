@@ -8,11 +8,11 @@ import { marlow } from './helpers.js'
 
 async function replyTo(text: string, instruction?: string): Promise<string | undefined> {
   const input: TurnInput = {
-    agent: marlow, threadId: 'dm_1', cwd: '/tmp/manor-test/dm_1', repoPaths: [], isFullCatchUp: true,
+    bot: marlow, threadId: 'dm_1', cwd: '/tmp/manor-test/dm_1', repoPaths: [], isFullCatchUp: true,
     catchUp: [{ id: 'message_1', ts: 1, type: 'user_message', text, mentions: [], ...(instruction === undefined ? {} : { instruction }) }],
   }
   const events: RuntimeEvent[] = []
-  for await (const event of createMockDriver({ agents: () => [marlow], deltaDelayMs: 0 }).startTurn(input).events) events.push(event)
+  for await (const event of createMockDriver({ bots: () => [marlow], deltaDelayMs: 0 }).startTurn(input).events) events.push(event)
   const result = events.find((event) => event.type === 'result')
   return result?.type === 'result' ? result.text : undefined
 }

@@ -1,4 +1,4 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 
 /**
  * What the providers actually offer, as the form should present it. The model and
@@ -10,7 +10,7 @@ export interface Option<T extends string> {
   label: string
 }
 
-export const PROVIDERS: Option<AgentConfig['driver']>[] = [
+export const PROVIDERS: Option<BotConfig['driver']>[] = [
   { value: 'claude', label: 'Claude Code' },
   { value: 'codex', label: 'Codex' },
   { value: 'grok', label: 'Grok Build' },

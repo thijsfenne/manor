@@ -55,7 +55,7 @@ const proxy = async (images: RemoteImages) => {
 }
 
 const shown = (images: RemoteImages, text: string) =>
-  images.observe({ type: 'event', chatId: 'c1', event: { id: 'e1', ts: 1, type: 'agent_message', agentId: 'smith', turnId: 't1', text } })
+  images.observe({ type: 'event', chatId: 'c1', event: { id: 'e1', ts: 1, type: 'bot_message', botId: 'smith', turnId: 't1', text } })
 
 describe('markdownImageUrls', () => {
   it('reads image destinations, not plain links', () => {
@@ -169,7 +169,7 @@ describe('createRemoteImages', () => {
     const host = await upstream()
     const images = createRemoteImages({ allowPrivateHosts: true })
     for (const text of ['Here: ![bed', ` bug](${host}/pho`, 'to.png) done']) {
-      images.observe({ type: 'delta', chatId: 'c1', turnId: 't1', agentId: 'smith', messageId: 'm1', text })
+      images.observe({ type: 'delta', chatId: 'c1', turnId: 't1', botId: 'smith', messageId: 'm1', text })
     }
     expect((await (await proxy(images))(`${host}/photo.png`)).status).toBe(200)
   })

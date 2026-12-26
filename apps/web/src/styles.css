@@ -228,7 +228,7 @@
   --color-danger: #eb5757;
 
   /* Work in flight. Its own token rather than a persona accent, because a chat's
-     status has to read the same whichever agent happens to be running in it. */
+     status has to read the same whichever bot happens to be running in it. */
   --color-busy: #4a9eff;
 
   /* A found match: the message the ⌘K palette scrolled to. The caution fill at a wash,
@@ -608,7 +608,7 @@
   /* The canvas sits close to white, but white cards on it still read (1.06:1 plus
      their shadow). Every fill is darker than the canvas, never lighter: surface-2
      1.07 on it, hover a step deeper, the selected fill (`user-bg`) 1.13. The user's own
-     bubble is darker still (1.19) and an agent's sits well above it (1.07),
+     bubble is darker still (1.19) and a bot's sits well above it (1.07),
      so who spoke reads before what was said. */
   --color-bg: #f7f8fa;
   --color-surface: #ffffff;
@@ -1694,7 +1694,7 @@ input:focus-visible + .checkbox-box {
  *
  * Deliberately no stagger, because a delta can be one word or a whole paragraph, and a
  * per-word delay would make the long ones crawl in at a speed that has nothing to
- * do with how fast the agent is actually talking.
+ * do with how fast the bot is actually talking.
  *
  * `overflow-wrap` is restated because these are inline-block: the transcript's own
  * `anywhere` reaches inline text, but each of these is its own box, and without it

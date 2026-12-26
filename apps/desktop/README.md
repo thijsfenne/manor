@@ -11,7 +11,7 @@ backend with the mock driver and isolated scratch data on port 43180. It cannot 
 your own Manor data or a provider subscription. The desktop-only **Browser** item in
 the right rail opens the shared page.
 
-The browser is one live surface that the user and the agents share. Each page is a
+The browser is one live surface that the user and the bots share. Each page is a
 `<webview>` in the web app's window, which the app lays over the browser panel's frame,
 and the main process drives it over CDP. `show`, `hide` and `close` are three different
 things: closing the panel parks the session, the chat's own end destroys it.
@@ -33,10 +33,10 @@ runs `runtimeImportsSmoke` after compilation and fails before packaging if a run
 `BrowserTab` is one page, `BrowserHost` is one chat's tabs, and `BrowserManager` owns
 the chats plus their shared persistent storage profile. Only the active tab of the
 visible chat is on screen; every other live page stays mounted out of sight and is woken
-for a capture, a preview or an agent's input. A user-owned CDP selection mode returns a
-bounded text or element quote to the composer without turning it into an agent action.
+for a capture, a preview or a bot's input. A user-owned CDP selection mode returns a
+bounded text or element quote to the composer without turning it into a bot action.
 The tab strip is pushed to the renderer over
-`manor:browser:state`, so a page an agent moved shows up without the panel polling.
+`manor:browser:state`, so a page a bot moved shows up without the panel polling.
 Closing a chat destroys its tabs but keeps remembered website logins. A chat
 also remembers its tab URLs and active tab across teardown and restart,
 and restores that list when the chat is opened again. The browser panel's explicit
@@ -44,7 +44,7 @@ clear action closes every tab, forgets those remembered strips, then clears the
 shared profile.
 
 The phase-two provider check deliberately has a separate command. Stop the mock
-server, then run `pnpm desktop:agent-test-server` and restart `pnpm desktop:spike`.
+server, then run `pnpm desktop:bot-test-server` and restart `pnpm desktop:spike`.
 This still uses memory-only state and isolated scratch data, but it does run the real
 Claude or Codex subscription selected by the test persona.
 
@@ -98,7 +98,7 @@ With both set, the app is signed with the hardened runtime and the entitlements 
 notarized and stapled. The DMG is then signed, notarized and stapled as well, and the
 script ends by checking both signatures and tickets, and the app with `spctl`. Keep the
 entitlements to what runs today: JIT for V8, Reminders through EventKit for the
-`remindctl` fallback, Apple Events for scripts agents run, and the microphone for
+`remindctl` fallback, Apple Events for scripts bots run, and the microphone for
 dictation. A child process
 such as a provider CLI counts as Manor for these checks. The usage descriptions in
 `build.mac.extendInfo` follow the same rule.
@@ -124,12 +124,12 @@ out. Neither path touches `/Applications`; `pnpm desktop:install` is the local i
 ## Restarting the stable server
 
 `pnpm stable:restart` installs, builds the web app and only then swaps the launch
-agent, so the build runs while the old server still serves and a tree that does not
+bot, so the build runs while the old server still serves and a tree that does not
 build leaves Manor up. It waits for the old process to release its database claim
 before starting the new one, and returns once `/health` answers, reporting how long
-the server was offline. `pnpm stable:install` rewrites the agent itself; it runs
+the server was offline. `pnpm stable:install` rewrites the bot itself; it runs
 `stable:serve`, which serves without building, so a broken build can never put the
-agent in a restart loop. An open Manor window reconnects by itself once the server
+bot in a restart loop. An open Manor window reconnects by itself once the server
 answers again.
 
 The development command uses the same name and Dock icon without packaging. macOS

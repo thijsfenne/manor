@@ -1,4 +1,4 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { dirname, singleRootDir } from '@manor/client-runtime/file-tree'
 import type { RepoFilePreview, RepoFiles } from '@manor/client-runtime/state'
 import { useEffect, useRef, useState } from 'react'
@@ -15,7 +15,7 @@ interface FilesSheetProps {
   preview: RepoFilePreview | undefined
   /** False while the socket is down, which is the one reason nothing can load. */
   live: boolean
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onList: () => void
   onRead: (path: string) => void
   /** A file link in the transcript may open the sheet directly at this listed path. */
@@ -26,7 +26,7 @@ interface FilesSheetProps {
  * The project's linked folders, as the Mac's files panel lists them, in the house
  * sheet: walked folder by folder, and behind any file the file as it stands now.
  */
-export function FilesSheet({ open, onClose, projectName, files, preview, live, agents, onList, onRead, targetPath }: FilesSheetProps) {
+export function FilesSheet({ open, onClose, projectName, files, preview, live, bots, onList, onRead, targetPath }: FilesSheetProps) {
   const [place, setPlace] = useState<BrowserPlace>(() => targetPath == null
     ? ROOT_PLACE
     : { dir: dirname(targetPath), file: targetPath })
@@ -61,7 +61,7 @@ export function FilesSheet({ open, onClose, projectName, files, preview, live, a
       title={title}
     >
       <FileBrowser
-        agents={agents}
+        bots={bots}
         emptyText="No files in this project's linked folders."
         files={files?.files ?? null}
         live={live}

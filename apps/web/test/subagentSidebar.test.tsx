@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat, type Project } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { InboxView } from '../src/components/inbox/InboxView'
@@ -26,7 +26,7 @@ const group: SubagentGroup = {
 const session: Chat = {
   id: 'session', projectId: 'manor', kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
   memberIds: [], lastMessagePreview: null, title: 'Provider options', createdAt: 1, lastMessageAt: 1, settledAt: null,
-  agentIds: ['jeeves'], archivedAt: null, checkout: CURRENT_CHECKOUT,
+  botIds: ['jeeves'], archivedAt: null, checkout: CURRENT_CHECKOUT,
 }
 
 const renderInbox = (active: string | undefined) => {
@@ -40,7 +40,7 @@ const renderInbox = (active: string | undefined) => {
   return renderToStaticMarkup(
     <InboxView
       inbox={inbox(workspace)}
-      agents={[{ id: 'jeeves', name: 'Jeeves', color: '#8b5cf6', allowedTools: [] } as unknown as AgentConfig]}
+      bots={[{ id: 'jeeves', name: 'Jeeves', color: '#8b5cf6', allowedTools: [] } as unknown as BotConfig]}
       hasDirectory
       showChatSelection
       armed={null}

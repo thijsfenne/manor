@@ -10,7 +10,7 @@ import { stretchSize, stretchStart } from '../threadPages.js'
 import { SqliteRecords } from './sqliteDatabase.js'
 
 /**
- * The newest tasks card of a chat: a plan the agent published (`plan`) or Confirm's commit
+ * The newest tasks card of a chat: a plan the bot published (`plan`) or Confirm's commit
  * request (`confirm`, whose steps follow Git and are counted when the row is read). One
  * replaces the other, so the row follows whichever card the transcript shows last.
  */
@@ -35,7 +35,7 @@ const LINK_BYTES = 256
 
 function wireSizeFromPayload(payload: string, event: ThreadEvent): number {
   let size = Buffer.byteLength(payload)
-  if (event.type === 'user_message' || event.type === 'agent_message') {
+  if (event.type === 'user_message' || event.type === 'bot_message') {
     for (const image of event.images ?? []) if (image.dataUrl !== undefined) size += LINK_BYTES - image.dataUrl.length
   }
   return size
@@ -132,8 +132,8 @@ export class SqliteTranscript {
     this.stmtNewest = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?')
     this.stmtNewestIter = db.prepare('SELECT seq, payload FROM events WHERE chat_id = ? ORDER BY seq DESC')
     this.stmtLastId = db.prepare('SELECT event_id FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT 1')
-    this.stmtUsageRows = db.prepare(`SELECT json_extract(payload, '$.agentId') AS agent_id, json_extract(payload, '$.usage') AS usage
-      FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('agent_message', 'turn_result')
+    this.stmtUsageRows = db.prepare(`SELECT json_extract(payload, '$.botId') AS bot_id, json_extract(payload, '$.usage') AS usage
+      FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('bot_message', 'turn_result')
       AND json_extract(payload, '$.usage') IS NOT NULL ORDER BY seq`)
     this.stmtUserImageRows = db.prepare(`SELECT event_id, json_array_length(json_extract(payload, '$.images')) AS count
       FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') = 'user_message'
@@ -147,7 +147,7 @@ export class SqliteTranscript {
     this.stmtInsert = db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
     this.stmtReplace = db.prepare('UPDATE events SET payload = ? WHERE chat_id = ? AND event_id = ?')
     this.stmtSearchHits = db.prepare('SELECT rowid AS seq, chat_id FROM message_search WHERE message_search MATCH ? ORDER BY rowid DESC')
-    this.stmtSearchEvent = db.prepare("SELECT event_id, json_extract(payload, '$.ts') AS ts, json_extract(payload, '$.agentId') AS agent_id FROM events WHERE seq = ?")
+    this.stmtSearchEvent = db.prepare("SELECT event_id, json_extract(payload, '$.ts') AS ts, json_extract(payload, '$.botId') AS bot_id FROM events WHERE seq = ?")
     // One pass over the matches. The plus keeps SQLite from starting the match again for every row.
     this.stmtSearchExcerpts = db.prepare(`SELECT rowid AS seq, snippet(message_search, 1, '', '', '…', 16) AS text
       FROM message_search WHERE message_search MATCH ? AND rowid >= CAST(? AS INTEGER) AND +rowid IN (SELECT value FROM json_each(?))`)
@@ -422,31 +422,31 @@ export class SqliteTranscript {
     const row = this.stmtLastId.get(chatId)
     return row === undefined ? undefined : String(row.event_id)
   }
-  /** Cumulative per-agent usage in O(1) from metadata, falling back to a one-time SQL scan for older rows. */
+  /** Cumulative per-bot usage in O(1) from metadata, falling back to a one-time SQL scan for older rows. */
   usage(chatId: string): Record<string, Usage> {
     this.noticeOutsideWrites()
     const metaUsage = this.metadata.get(chatId)?.usage
     if (metaUsage !== undefined) return metaUsage
     const cachedUsage = this.usageCache.get(chatId)
     if (cachedUsage !== undefined) return cachedUsage
-    const perAgent = new Map<string, Usage>()
+    const perBot = new Map<string, Usage>()
     const held = this.cache.get(chatId)?.events
     if (held !== undefined) {
       for (const event of held) {
-        if (event.type !== 'agent_message' && event.type !== 'turn_result') continue
-        const total = sumUsage(perAgent.get(event.agentId), event.usage)
-        if (total !== undefined) perAgent.set(event.agentId, total)
+        if (event.type !== 'bot_message' && event.type !== 'turn_result') continue
+        const total = sumUsage(perBot.get(event.botId), event.usage)
+        if (total !== undefined) perBot.set(event.botId, total)
       }
-      const computed = Object.fromEntries(perAgent)
+      const computed = Object.fromEntries(perBot)
       setLru(this.usageCache, chatId, computed, MAX_META_FALLBACK_CACHE)
       return computed
     }
     for (const row of this.stmtUsageRows.all(chatId)) {
-      if (typeof row.agent_id !== 'string' || typeof row.usage !== 'string') continue
-      const total = sumUsage(perAgent.get(row.agent_id), JSON.parse(row.usage) as Usage)
-      if (total !== undefined) perAgent.set(row.agent_id, total)
+      if (typeof row.bot_id !== 'string' || typeof row.usage !== 'string') continue
+      const total = sumUsage(perBot.get(row.bot_id), JSON.parse(row.usage) as Usage)
+      if (total !== undefined) perBot.set(row.bot_id, total)
     }
-    const computed = Object.fromEntries(perAgent)
+    const computed = Object.fromEntries(perBot)
     setLru(this.usageCache, chatId, computed, MAX_META_FALLBACK_CACHE)
     return computed
   }
@@ -566,7 +566,7 @@ export class SqliteTranscript {
     const cached = this.cache.get(chatId)
     if (cached !== undefined) { cached.events.push(event); cached.bytes += payload.length * 4; this.trimCache() }
     const meta = this.metadata.get(chatId) ?? { preview: null, participants: {} }
-    if ('agentId' in event && event.agentId !== undefined) meta.participants[event.agentId] = Math.max(meta.participants[event.agentId] ?? 0, event.ts)
+    if ('botId' in event && event.botId !== undefined) meta.participants[event.botId] = Math.max(meta.participants[event.botId] ?? 0, event.ts)
     const line = previewLine(event)
     if (line !== undefined) {
       meta.preview = line
@@ -586,15 +586,15 @@ export class SqliteTranscript {
       delete meta.plan
       meta.confirm = { eventId: event.id, request: event.confirmRequest }
     }
-    if ((event.type === 'agent_message' || event.type === 'turn_result') && event.usage !== undefined) {
+    if ((event.type === 'bot_message' || event.type === 'turn_result') && event.usage !== undefined) {
       if (meta.usage !== undefined) {
-        const total = sumUsage(meta.usage[event.agentId], event.usage)
-        if (total !== undefined) meta.usage[event.agentId] = total
+        const total = sumUsage(meta.usage[event.botId], event.usage)
+        if (total !== undefined) meta.usage[event.botId] = total
       } else {
         const cachedUsage = this.usageCache.get(chatId)
         if (cachedUsage !== undefined) {
-          const total = sumUsage(cachedUsage[event.agentId], event.usage)
-          if (total !== undefined) cachedUsage[event.agentId] = total
+          const total = sumUsage(cachedUsage[event.botId], event.usage)
+          if (total !== undefined) cachedUsage[event.botId] = total
         }
       }
     }
@@ -608,8 +608,8 @@ export class SqliteTranscript {
     }
     this.metadata.set(chatId, meta)
     if (event.type === 'outbound_draft_submission') this.outbound.set(JSON.stringify([chatId, event.draftId]), { chatId, event })
-    if (event.type !== 'turn_result' && event.type !== 'agent_message') return
-    const key = usageRunKey(chatId, event.turnId, event.agentId)
+    if (event.type !== 'turn_result' && event.type !== 'bot_message') return
+    const key = usageRunKey(chatId, event.turnId, event.botId)
     const run = foldUsageEvent(this.runs.get(key), chatId, event)
     if (run !== undefined) this.runs.set(key, run)
   }
@@ -625,7 +625,7 @@ export class SqliteTranscript {
           break
         }
       }
-    } else if (event.type === 'agent_message' || event.type === 'turn_result' || event.type === 'user_message') {
+    } else if (event.type === 'bot_message' || event.type === 'turn_result' || event.type === 'user_message') {
       const row = this.stmtGetOne.get(chatId, event.id)
       if (row !== undefined) previous = JSON.parse(String(row.payload)) as ThreadEvent
     }
@@ -646,8 +646,8 @@ export class SqliteTranscript {
     rewritten.log.push({ rev: rewritten.rev, id: event.id })
     if (rewritten.log.length > REWRITE_LOG) rewritten.log.shift()
     this.rewrites.set(chatId, rewritten)
-    if (event.type === 'agent_message' || event.type === 'turn_result') {
-      const prevUsage = previous !== undefined && (previous.type === 'agent_message' || previous.type === 'turn_result')
+    if (event.type === 'bot_message' || event.type === 'turn_result') {
+      const prevUsage = previous !== undefined && (previous.type === 'bot_message' || previous.type === 'turn_result')
         ? previous.usage
         : undefined
       if (previous === undefined || !sameUsage(prevUsage, event.usage)) {
@@ -757,11 +757,11 @@ export class SqliteTranscript {
     return [...hits].flatMap(([seq, { chatId, phrase }]) => {
       const row = this.stmtSearchEvent.get(seq)
       if (row === undefined) return []
-      const agentId = row.agent_id
+      const botId = row.bot_id
       return [{
         chatId,
         eventId: String(row.event_id),
-        ...(typeof agentId === 'string' ? { agentId } : {}),
+        ...(typeof botId === 'string' ? { botId } : {}),
         ts: Number(row.ts),
         snippet: (excerpts.get(seq) ?? '').replace(/\s+/g, ' ').trim(),
         phrase,
@@ -780,7 +780,7 @@ export class SqliteTranscript {
    */
   scratchMentions(chatId: string, folder: string): { texts: string[]; pictures: string[] } {
     const own = this.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events
-      WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('user_message', 'agent_message')`).all(chatId)
+      WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('user_message', 'bot_message')`).all(chatId)
     // Another chat can only mean this folder by naming it, and the index finds that name as a phrase.
     const words = searchWords(folder)
     const elsewhere = words.length === 0 ? [] : this.db.prepare(

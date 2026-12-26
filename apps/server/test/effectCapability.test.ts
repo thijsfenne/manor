@@ -23,7 +23,7 @@ const server: McpServerConfig = {
 describe('EffectCapabilities', () => {
   it('stays usable until its turn closes', () => {
     const capabilities = new EffectCapabilities()
-    capabilities.issue({ chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true }, server, 'long-turn')
+    capabilities.issue({ chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true }, server, 'long-turn')
     expect(capabilities.take('long-turn', 'get_message').turnId).toBe('turn_1')
     capabilities.closeTurn('turn_1')
     expect(() => capabilities.take('long-turn', 'get_message')).toThrow(InvalidEffectCapabilityError)
@@ -32,13 +32,13 @@ describe('EffectCapabilities', () => {
   it('binds actor, turn, connector and policy outside provider arguments', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: false, readOnly: true },
+      { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: false, readOnly: true },
       server,
       'capability',
     )
     expect(capabilities.take('capability', 'send_message')).toEqual({
       chatId: 'chat_1',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 'turn_1',
       canApprove: false,
       readOnly: true,
@@ -57,7 +57,7 @@ describe('EffectCapabilities', () => {
   it('keeps only Composio action slugs for a useful approval label', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
+      { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true },
       { ...server, name: 'composio', tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'], readOnlyTools: [] },
       'capability',
     )
@@ -69,7 +69,7 @@ describe('EffectCapabilities', () => {
   it('classifies a Gmail fetch as read even when an unattended routine calls it', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'post', turnId: 'turn_1', canApprove: false },
+      { chatId: 'chat_1', botId: 'post', turnId: 'turn_1', canApprove: false },
       { ...server, name: 'composio', tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'], readOnlyTools: [] },
       'capability',
     )
@@ -81,7 +81,7 @@ describe('EffectCapabilities', () => {
   it('rejects malformed and oversized Composio batches before they can ask for approval', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
+      { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true },
       { ...server, name: 'composio', tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'], readOnlyTools: [] },
       'capability',
     )
@@ -96,7 +96,7 @@ describe('EffectCapabilities', () => {
   it('hands connector secrets to the proxy once, then drops them', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
+      { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true },
       server,
       'capability',
       { MANOR_MAIL_IMAP_PASSWORD: 'imap-secret' },
@@ -108,7 +108,7 @@ describe('EffectCapabilities', () => {
 
   it('exposes review input only for probed tools with complete, non-secret arguments', () => {
     const capabilities = new EffectCapabilities()
-    capabilities.issue({ chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true }, server, 'capability')
+    capabilities.issue({ chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true }, server, 'capability')
     expect(capabilities.take('capability', 'send_message', undefined, { body: 'draft' }).reviewArguments)
       .toEqual({ body: 'draft' })
     expect(capabilities.take('capability', 'unknown', undefined, { body: 'draft' }).reviewArguments).toBeUndefined()
@@ -117,7 +117,7 @@ describe('EffectCapabilities', () => {
 
   it('refuses review arguments for a different Composio action batch', () => {
     const capabilities = new EffectCapabilities()
-    capabilities.issue({ chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
+    capabilities.issue({ chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true },
       { ...server, name: 'composio', tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'] }, 'capability')
     expect(capabilities.take('capability', 'COMPOSIO_MULTI_EXECUTE_TOOL',
       { tools: [{ tool_slug: 'GMAIL_SEND_EMAIL' }] },

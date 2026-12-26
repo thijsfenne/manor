@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentConfig, AttachedMcpServer, AntigravityModel, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
+import type { BotConfig, AttachedMcpServer, AntigravityModel, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ANTIGRAVITY_ATTENDED_ONLY, ANTIGRAVITY_NO_REVIEW, ANTIGRAVITY_PROGRESS_RULE, buildAntigravityArgs, createAntigravityDriver, antigravityMcpServers, type AntigravityDriverOptions } from '../src/drivers/antigravityDriver.js'
 import { failedReply, failureOf, limitResetsAt, mayBeFailedReply, modelsFromSession, thinkingChoice, turnUsage, usageFromOutput } from '../src/drivers/antigravityProtocol.js'
@@ -26,7 +26,7 @@ const said = (): Record<string, any>[] => {
 }
 const sentTo = (method: string) => said().filter((entry) => entry['method'] === method).map((entry) => entry['params'])
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage', name: 'Sage', color: '#6FA8A0', driver: 'antigravity', model: 'antigravity:gemini-pro', effort: 'high',
   allowedTools: ['Bash'], mcpServers: [], memoryScope: false, role: 'Generalist', description: '', isCos: false,
   character: 'You are Sage.',
@@ -40,14 +40,14 @@ const manor = server('manor', { tools: ['goal_reached'] })
 
 let models: readonly AntigravityModel[]
 const driver = (options: Partial<AntigravityDriverOptions> = {}) => createAntigravityDriver({
-  agents: () => [sage],
+  bots: () => [sage],
   command: fakeAgy,
   models: { read: () => models, write: (next) => { models = next } },
   ...options,
 })
 
 const turn = (text: string, fields: Partial<TurnInput> = {}): TurnInput => ({
-  agent: sage,
+  bot: sage,
   threadId: 'chat_1',
   cwd: mkdtempSync(path.join(os.tmpdir(), 'manor-antigravity-test-')),
   catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text, mentions: ['sage'] }],
@@ -136,7 +136,7 @@ describe('an Antigravity turn', () => {
   })
 
   it('sandboxes a read-only turn even in linked folders, which stay readable', () => {
-    const fields = { agent: { ...sage, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }, repoPaths: ['/a'] }
+    const fields = { bot: { ...sage, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }, repoPaths: ['/a'] }
     expect(buildAntigravityArgs(turn('advise', fields))).not.toContain('--sandbox')
     expect(buildAntigravityArgs(turn('advise', { ...fields, readOnly: true }))).toEqual([
       'acp', '--process-per-session', '--gemini-dir', dataPaths().antigravityHome, '--sandbox', '--add-dir', '/a',
@@ -144,7 +144,7 @@ describe('an Antigravity turn', () => {
   })
 
   it('changes nothing for a persona without tools', async () => {
-    const input = turn('FAKE tools', { agent: { ...sage, allowedTools: [] }, mcpServers: [{ ...manor, server: { ...manor.server, writes: true } }] })
+    const input = turn('FAKE tools', { bot: { ...sage, allowedTools: [] }, mcpServers: [{ ...manor, server: { ...manor.server, writes: true } }] })
     expect(buildAntigravityArgs(input)).toContain('--sandbox')
     expect(buildAntigravityArgs(turn('hi', { repoPaths: ['/a', '/b'] }))).toEqual(['acp', '--process-per-session', '--gemini-dir', dataPaths().antigravityHome, '--add-dir', '/a', '--add-dir', '/b'])
     await play(input)
@@ -152,7 +152,7 @@ describe('an Antigravity turn', () => {
   })
 
   it('still answers after a refused call, where the program itself would stop without a word', async () => {
-    const events = await play(turn('FAKE refused', { agent: { ...sage, allowedTools: [] } }))
+    const events = await play(turn('FAKE refused', { bot: { ...sage, allowedTools: [] } }))
     expect(sentTo('session/prompt')).toHaveLength(2)
     expect(result(events)).toMatchObject({ text: 'Hello there.', usage: { inputTokens: 10, outputTokens: 1 } })
   })
@@ -213,7 +213,7 @@ describe('an Antigravity turn', () => {
   })
 
   it('never answers on another model than the one picked', async () => {
-    const events = await play(turn('hi', { agent: { ...sage, model: 'antigravity:gemini-old' } }))
+    const events = await play(turn('hi', { bot: { ...sage, model: 'antigravity:gemini-old' } }))
     expect(errors(events)).toEqual(['This Google account does not offer gemini-old. Pick another model.'])
     expect(sentTo('session/prompt')).toEqual([])
   })
@@ -304,7 +304,7 @@ describe('compacting an Antigravity conversation', () => {
   const isContinuation = (text: string) => text.includes('Continue exactly where you stopped')
   const phases = (events: RuntimeEvent[]) => events.flatMap((event) => event.type === 'compaction' ? [`${event.phase} ${event.contextTokens ?? ''}`.trim()] : [])
 
-  it('compacts a history that fills up during a turn, and has the agent go on where that cut it off', async () => {
+  it('compacts a history that fills up during a turn, and has the bot go on where that cut it off', async () => {
     let spends = 0
     const antigravity = driver({ onSpend: () => { spends += 1 } })
     const input = turn('FAKE full', { volatileBlocks: [{ key: 'notes', text: 'Free today.' }] })
@@ -328,7 +328,7 @@ describe('compacting an Antigravity conversation', () => {
   })
 
   it.each([
-    // Only a command that was still running wakes the agent by itself.
+    // Only a command that was still running wakes the bot by itself.
     { name: 'went on by itself', fullCompact: 'woken', compactions: ['start', 'end 120000'], continuations: 0, text: 'Woke up.' },
     { name: 'refused to compact', fullCompact: 'refused', compactions: ['start', 'failed'], continuations: 0, text: 'Uncompacted.' },
     // The second one ends after the answer, with no step left to judge it or to go on with.
@@ -336,7 +336,7 @@ describe('compacting an Antigravity conversation', () => {
     // Nothing after its last call, so the turn's own report retry takes over.
     { name: 'stays silent when asked to go on', fullCompact: 'silent', compactions: ['start', 'end 120000'], continuations: 1, text: '' },
     { name: 'fills up again and again', fullCompact: 'refills', compactions: ['start', 'end 120000', 'start', 'end 120000'], continuations: 2, text: 'Carried on.' },
-  ])('asks an agent that $name to go on $continuations times', async ({ fullCompact, compactions, continuations, text }) => {
+  ])('asks a bot that $name to go on $continuations times', async ({ fullCompact, compactions, continuations, text }) => {
     account({ fullCompact })
     const events = await play(turn('FAKE full'))
     expect(phases(events)).toEqual(compactions)
@@ -390,7 +390,7 @@ describe('compacting an Antigravity conversation', () => {
     await drain(antigravity.startTurn(next).events)
     expect(sentTo('session/prompt')[1].prompt[0].text).not.toContain('Free today.')
 
-    const handle = antigravity.compactSession!({ agent: sage, threadId: 'chat_1', cwd: input.cwd, repoPaths: [], sessionId })
+    const handle = antigravity.compactSession!({ bot: sage, threadId: 'chat_1', cwd: input.cwd, repoPaths: [], sessionId })
     expect(await awaitSessionCompact(handle)).toEqual({ ok: true })
     expect(sentTo('session/prompt')[2]).toEqual({ sessionId, prompt: [{ type: 'text', text: '/compact' }] })
     expect(await handle.steer!({ id: 'evt_2', ts: 2, type: 'user_message', text: 'x', mentions: [] } as never)).toBe('refused')
@@ -400,7 +400,7 @@ describe('compacting an Antigravity conversation', () => {
   })
 
   it('reports a compact that failed', async () => {
-    const handle = driver().compactSession!({ agent: sage, threadId: 'chat_1', cwd: turn('').cwd, repoPaths: [], sessionId: 'session-gone' })
+    const handle = driver().compactSession!({ bot: sage, threadId: 'chat_1', cwd: turn('').cwd, repoPaths: [], sessionId: 'session-gone' })
     expect(await awaitSessionCompact(handle)).toMatchObject({ ok: false, reason: expect.stringContaining('not found') })
   })
 })
@@ -481,7 +481,7 @@ describe('an Antigravity turn that does not finish', () => {
 })
 
 describe('what Antigravity is kept out of', () => {
-  it('the review agent\'s own turn', async () => {
+  it('the review bot\'s own turn', async () => {
     expect(errors(await play(turn('hi', { review: true })))).toEqual([ANTIGRAVITY_NO_REVIEW])
   })
 
@@ -617,7 +617,7 @@ describe('the Google account', () => {
   })
 })
 
-describe('what the agent says', () => {
+describe('what the bot says', () => {
   it('knows Google\'s errors from an answer about them', () => {
     expect(failureOf(failedReply('RESOURCE_EXHAUSTED (code 429): spent')!)).toBe('limit')
     expect(failureOf(failedReply('Error 403, Message: no, Status: PERMISSION_DENIED')!)).toBe('restricted')

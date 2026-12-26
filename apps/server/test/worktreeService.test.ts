@@ -61,13 +61,13 @@ function commitIn(dir: string, file = 'work.ts'): void {
 }
 
 function harness(worktreesRoot: string, seen: TurnInput[] = [], externalFiles?: ExternalFileOpener) {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const broadcast: ServerMessage[] = []
   const replies: ServerMessage[] = []
   const manor = new ManorService({
     store,
-    agents: () => roster,
-    setAgents: () => undefined,
+    bots: () => roster,
+    setBots: () => undefined,
     mcpServers: () => [],
     setMcpServers: () => undefined,
     resolveDriver: () => recording(createMockDriver({ deltaDelayMs: 0 }), seen),
@@ -163,13 +163,13 @@ describe('ManorService worktrees', () => {
     const target = await h.store.createChat({ projectId: project!.id, title: 'Pending Work' })
     const { handoff } = await h.store.reserveWorkHandoff({
       sourceChatId: dm.id, sourceTurnId: 'turn_source', projectId: project!.id,
-      projectName: project!.name, title: target.title, leadAgentId: 'sage', leadAgentName: 'Sage',
-      supportingAgentIds: [], supportingAgentNames: [],
+      projectName: project!.name, title: target.title, leadBotId: 'sage', leadBotName: 'Sage',
+      supportingBotIds: [], supportingBotNames: [],
     })
     await h.store.appendEvent(target.id, {
       type: 'user_message', text: 'Complete this bounded task.', mentions: [], source: 'work_handoff',
-      workHandoffId: handoff.id, workSourceChatId: dm.id, workAuthorAgentId: 'sage',
-      workSupportingAgentIds: [], workTargetLeadId: 'sage',
+      workHandoffId: handoff.id, workSourceChatId: dm.id, workAuthorBotId: 'sage',
+      workSupportingBotIds: [], workTargetLeadId: 'sage',
     })
     await h.store.finalizeWorkHandoff(handoff.id, target.id, {
       type: 'system_note', kind: 'info', text: 'Awaiting acceptance.', workHandoffPhase: 'created',
@@ -227,8 +227,8 @@ describe('ManorService worktrees', () => {
     for (const title of ['Accept me', 'Reject me']) {
       const { handoff } = await h.store.reserveWorkHandoff({
         sourceChatId: dm.id, sourceTurnId: 'source', projectId: project.id, projectName: project.name,
-        assignmentKey: title, title, kickoff: title, authorAgentId: 'sage', leadAgentId: 'sage', leadAgentName: 'Sage',
-        supportingAgentIds: [], supportingAgentNames: [],
+        assignmentKey: title, title, kickoff: title, authorBotId: 'sage', leadBotId: 'sage', leadBotName: 'Sage',
+        supportingBotIds: [], supportingBotNames: [],
       })
       proposals.push(await h.store.finalizeWorkHandoff(handoff.id, null, {
         type: 'system_note', kind: 'info', text: title, workHandoffId: handoff.id, workHandoffPhase: 'created',
@@ -261,8 +261,8 @@ describe('ManorService worktrees', () => {
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const { handoff } = await h.store.reserveWorkHandoff({
       sourceChatId: dm.id, sourceTurnId: 'turn_source', projectId: project!.id,
-      projectName: project!.name, assignmentKey: 'Goal', title: 'Goal', kickoff: 'Reach the goal.', authorAgentId: 'sage',
-      leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [], supportingAgentNames: [],
+      projectName: project!.name, assignmentKey: 'Goal', title: 'Goal', kickoff: 'Reach the goal.', authorBotId: 'sage',
+      leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [], supportingBotNames: [],
     })
     await h.store.finalizeWorkHandoff(handoff.id, null, {
       type: 'system_note', kind: 'info', text: 'Goal', workHandoffId: handoff.id, workHandoffPhase: 'created',
@@ -271,7 +271,7 @@ describe('ManorService worktrees', () => {
     await until(() => h.seen.length === 1, 'accepted goal kickoff')
     const chatId = (await h.store.listWorkHandoffs()).find((row) => row.id === handoff.id)!.workChatId!
     await h.store.appendEvent(chatId, {
-      type: 'turn_result', agentId: 'sage', turnId: 'edit',
+      type: 'turn_result', botId: 'sage', turnId: 'edit',
       fileChanges: [{ path: 'src/main.ts', status: 'edited', added: 1, removed: 0, edits: [] }],
     })
     await h.store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Sage marked the goal reached.', workGoalHandoffId: handoff.id })
@@ -308,8 +308,8 @@ describe('ManorService worktrees', () => {
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const { handoff } = await h.store.reserveWorkHandoff({
       sourceChatId: dm.id, sourceTurnId: 'turn_source', projectId: project!.id,
-      projectName: project!.name, assignmentKey: 'Export', title: 'Export', kickoff: 'Add export.', authorAgentId: 'sage',
-      leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [], supportingAgentNames: [],
+      projectName: project!.name, assignmentKey: 'Export', title: 'Export', kickoff: 'Add export.', authorBotId: 'sage',
+      leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [], supportingBotNames: [],
     })
     await h.store.finalizeWorkHandoff(handoff.id, null, {
       type: 'system_note', kind: 'info', text: 'Export', workHandoffId: handoff.id, workHandoffPhase: 'created',
@@ -323,7 +323,7 @@ describe('ManorService worktrees', () => {
     await h.manor['orchestrator'].runExclusive(chatId, async () => undefined)
     writeFileSync(path.join(row!.worktreePath, 'mock-result.md'), 'export\n')
     await h.store.appendEvent(chatId, {
-      type: 'turn_result', agentId: 'sage', turnId: 'edit',
+      type: 'turn_result', botId: 'sage', turnId: 'edit',
       fileChanges: [{ path: path.join(row!.worktreePath, 'mock-result.md'), status: 'created', added: 1, removed: 0, edits: [] }],
     })
     await h.store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Sage marked the goal reached.', workGoalHandoffId: handoff.id })
@@ -606,7 +606,7 @@ describe('ManorService worktrees', () => {
       release = resolve
     })
     const seen: TurnInput[] = []
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const broadcast: ServerMessage[] = []
     const replies: ServerMessage[] = []
     const blocking: Driver = {
@@ -633,8 +633,8 @@ describe('ManorService worktrees', () => {
     }
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => blocking,
@@ -691,7 +691,7 @@ describe('ManorService worktrees', () => {
     const source = repo()
     const extra = repo()
     const worktreesRoot = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-root-'))
-    const inner = createMemoryStore({ agents: roster })
+    const inner = createMemoryStore({ bots: roster })
     let bId: string | undefined
     let holdB: Promise<void> = Promise.resolve()
     let releaseB: () => void = () => {}
@@ -713,8 +713,8 @@ describe('ManorService worktrees', () => {
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -811,7 +811,7 @@ describe('ManorService worktrees', () => {
   it('rolls back newly created worktrees when the mapping cannot be saved', async () => {
     const source = repo()
     const worktreesRoot = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-root-'))
-    const inner = createMemoryStore({ agents: roster })
+    const inner = createMemoryStore({ bots: roster })
     const store: Store = {
       ...inner,
       replaceChatWorktrees: () => Promise.reject(new Error('persist failed')),
@@ -819,8 +819,8 @@ describe('ManorService worktrees', () => {
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -845,7 +845,7 @@ describe('ManorService worktrees', () => {
     git(source, 'checkout', '-b', 'topic')
     git(source, 'checkout', 'main')
     const worktreesRoot = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-root-'))
-    const inner = createMemoryStore({ agents: roster })
+    const inner = createMemoryStore({ bots: roster })
     let failNext = false
     const store: Store = {
       ...inner,
@@ -857,8 +857,8 @@ describe('ManorService worktrees', () => {
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -889,7 +889,7 @@ describe('ManorService worktrees', () => {
     const source = repo()
     const extra = repo()
     const worktreesRoot = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-root-'))
-    const inner = createMemoryStore({ agents: roster })
+    const inner = createMemoryStore({ bots: roster })
     let twoRowReplaces = 0
     const store: Store = {
       ...inner,
@@ -904,8 +904,8 @@ describe('ManorService worktrees', () => {
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -961,12 +961,12 @@ describe('ManorService worktrees', () => {
     const released = new Promise<void>((resolve) => {
       release = resolve
     })
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => ({

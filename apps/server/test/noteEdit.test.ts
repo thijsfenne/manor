@@ -46,7 +46,7 @@ describe('note edit job', () => {
 
     await expect(run.result).resolves.toEqual({ status: 'ready', text: 'veel input' })
     expect(seen).toHaveLength(1)
-    expect(seen[0]?.agent).toMatchObject({ id: 'manor-note-editor', driver: 'codex', model: 'gpt-6-luna', effort: 'high', allowedTools: [], mcpServers: [], memoryScope: false })
+    expect(seen[0]?.bot).toMatchObject({ id: 'manor-note-editor', driver: 'codex', model: 'gpt-6-luna', effort: 'high', allowedTools: [], mcpServers: [], memoryScope: false })
     expect(seen[0]).toMatchObject({ repoPaths: [], infrastructure: true, isFullCatchUp: true })
     expect(seen[0]?.catchUp).toHaveLength(1)
     expect(seen[0]?.threadId).toMatch(/^noteedit_[0-9a-f-]{36}$/)
@@ -105,7 +105,7 @@ describe('note AI setting', () => {
     settings = { model: 'claude-haiku-5-5', effort: 'medium' }
     await ask('two')
 
-    expect(seen.map((input) => input.agent.model)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5'])
+    expect(seen.map((input) => input.bot.model)).toEqual(['claude-sonnet-5-5', 'claude-haiku-5-5'])
     expect(replies).toEqual([
       { type: 'vault_note_edit', requestId: 'one', result: { status: 'ready', text: 'done\n' } },
       { type: 'vault_note_edit', requestId: 'two', result: { status: 'ready', text: 'done\n' } },

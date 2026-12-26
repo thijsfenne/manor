@@ -37,7 +37,7 @@ const random = () => {
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!
 
 /** Common words first, then a long tail, drawn by Zipf's law as in real text. */
-const COMMON = 'the de and het a to een is of van in for dat with on session project search niet memory design maar this server planning status café release notes thread message agent review change phone browser summary'.split(' ')
+const COMMON = 'the de and het a to een is of van in for dat with on session project search niet memory design maar this server planning status café release notes thread message bot review change phone browser summary'.split(' ')
 const SYLLABLES = 'ba be bo ca co da de di do el en er fa fi ga ge ha he in is ka ke la le li lo ma me mi mo na ne no on op or pa pe po ra re ri ro sa se si so ta te ti to un ur va ve vo wa we wi za ze'.split(' ')
 const VOCABULARY = [...COMMON]
 while (VOCABULARY.length < 50_000) VOCABULARY.push(Array.from({ length: 2 + Math.floor(random() * 3) }, () => pick(SYLLABLES)).join(''))
@@ -71,7 +71,7 @@ for (let i = 0; i < DIRECTORY_CHATS + HIDDEN_CHATS; i += 1) {
   const at = now - (i + 1) * 1_800_000
   const hidden = i >= DIRECTORY_CHATS
   chats.set(id, { ...base, id, title: text(20 + random() * 30).replace(/\s+/g, ' '), createdAt: at, lastMessageAt: at, settledAt: at,
-    ...(hidden ? { projectId: null, kind: 'subagent', parentChatId: `search_chat_${i % DIRECTORY_CHATS}`, subagent: { agentId: 'smith', turnId: `turn_${i}`, toolCallId: `call_${i}`, driver: 'claude', model: 'claude-opus-5-6', effort: 'high', state: 'done', depth: 1, startedAt: at, endedAt: at } } : {}) } as Chat)
+    ...(hidden ? { projectId: null, kind: 'subagent', parentChatId: `search_chat_${i % DIRECTORY_CHATS}`, subagent: { botId: 'smith', turnId: `turn_${i}`, toolCallId: `call_${i}`, driver: 'claude', model: 'claude-opus-5-6', effort: 'high', state: 'done', depth: 1, startedAt: at, endedAt: at } } : {}) } as Chat)
   ids.push(id)
 }
 // A few chats hold a large share: the longest has 2,800 messages, the usual one a handful.
@@ -90,12 +90,12 @@ owners.forEach((chatId, index) => {
   const mine = index % 5 === 0
   const id = `evt_${1_000_000 + index}`
   insert.run(chatId, id, JSON.stringify({
-    id, ts: at, ...(mine ? { type: 'user_message', mentions: [], dispatchState: 'completed' } : { type: 'agent_message', agentId: 'smith', turnId: `turn_${index}`, messageId: `msg_${index}` }),
+    id, ts: at, ...(mine ? { type: 'user_message', mentions: [], dispatchState: 'completed' } : { type: 'bot_message', botId: 'smith', turnId: `turn_${index}`, messageId: `msg_${index}` }),
     text: text(messageLength()), ...(mine && index % 35 === 0 ? { images: [{ name: 'shot.jpg', dataUrl: image }] } : {}),
   }))
   for (; events < (index + 1) * every; events += 1) {
     const toolId = `evt_${2_000_000 + events}`
-    insert.run(chatId, toolId, JSON.stringify({ id: toolId, ts: at, type: 'tool_result', agentId: 'smith', turnId: `turn_${index}`, toolCallId: toolId, tool: 'Bash', outcome: 'success', subject: output }))
+    insert.run(chatId, toolId, JSON.stringify({ id: toolId, ts: at, type: 'tool_result', botId: 'smith', turnId: `turn_${index}`, toolCallId: toolId, tool: 'Bash', outcome: 'success', subject: output }))
   }
 })
 store.db.exec('COMMIT')

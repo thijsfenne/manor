@@ -13,7 +13,7 @@ import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { EmptyState } from '@/components/EmptyState'
 import { ProjectMark } from '@/components/ProjectMark'
 import { markLetters } from '@manor/client-runtime/project-icons'
@@ -84,7 +84,7 @@ function ProjectInbox() {
   // those Sessions out. The Search tab still reaches every Session, a thread's included.
   // Subscribed via `useWorkspaceListed` so this screen stays completely idle while
   // individual threads load, fill or stream behind an open chat.
-  const agents = listed.agents
+  const bots = listed.bots
   const directory = useMemo(() => inbox(listed, { hideThreadSessions: true }), [listed])
   const threads = useMemo(() => projectThreads(listed), [listed])
   const rows = useMemo<InboxRow[]>(() => {
@@ -190,7 +190,7 @@ function ProjectInbox() {
           }
           return (
             <SessionRow
-              agents={agents}
+              bots={bots}
               entry={item.entry}
               onEnter={enterChat}
               onPrefetch={prefetchChat}
@@ -202,7 +202,7 @@ function ProjectInbox() {
         }}
       />
       <SettledSheet
-        agents={agents}
+        bots={bots}
         entries={directory.settled}
         onClose={closeSettled}
         onEnter={enterChat}
@@ -215,7 +215,7 @@ function ProjectInbox() {
 }
 
 interface SettledListProps {
-  agents: AgentConfig[]
+  bots: BotConfig[]
   entries: InboxChat[]
   onPrefetch: (chatId: string) => void
   onEnter: (chatId: string) => void
@@ -250,7 +250,7 @@ function SettledSheet({ open, onClose, onEnter, ...list }: SettledListProps & { 
 }
 
 /** Its own component, so every opening of the sheet starts at the first page again. */
-function SettledList({ agents, entries, onEnter, onPrefetch, onSettle }: SettledListProps) {
+function SettledList({ bots, entries, onEnter, onPrefetch, onSettle }: SettledListProps) {
   const [visible, setVisible] = useState(SETTLED_PAGE_SIZE)
   return (
     <ScrimFlatList
@@ -263,7 +263,7 @@ function SettledList({ agents, entries, onEnter, onPrefetch, onSettle }: Settled
       onEndReachedThreshold={0.4}
       renderItem={({ item }) => (
         <SessionRow
-          agents={agents}
+          bots={bots}
           entry={item}
           onEnter={onEnter}
           onPrefetch={onPrefetch}
@@ -280,10 +280,10 @@ function SettledList({ agents, entries, onEnter, onPrefetch, onSettle }: Settled
  * A Session with its swipe. The list is built again on every change in any chat, so a row
  * compares what it shows; `time` comes from the list, since a row that keeps still would not age.
  */
-const SessionRow = memo(function SessionRow({ entry, settled, agents, time, onPrefetch, onEnter, onSettle }: {
+const SessionRow = memo(function SessionRow({ entry, settled, bots, time, onPrefetch, onEnter, onSettle }: {
   entry: InboxChat
   settled: boolean
-  agents: AgentConfig[]
+  bots: BotConfig[]
   time: string
   onPrefetch: (chatId: string) => void
   onEnter: (chatId: string) => void
@@ -293,7 +293,7 @@ const SessionRow = memo(function SessionRow({ entry, settled, agents, time, onPr
   const Row = settled ? SettledRow : ActiveRow
   return (
     <SettleSwipe settled={settled} onSwipe={() => onSettle(chatId, !settled)}>
-      <Row agents={agents} entry={entry} onPress={() => onEnter(chatId)} onPressIn={() => onPrefetch(chatId)} time={time} />
+      <Row bots={bots} entry={entry} onPress={() => onEnter(chatId)} onPressIn={() => onPrefetch(chatId)} time={time} />
     </SettleSwipe>
   )
 }, sameStructure)
@@ -363,13 +363,13 @@ function RoomMark({ entry }: { entry: InboxChat }) {
 
 function ActiveRow({
   entry,
-  agents,
+  bots,
   time,
   onPressIn,
   onPress,
 }: {
   entry: InboxChat
-  agents: AgentConfig[]
+  bots: BotConfig[]
   time: string
   onPressIn: () => void
   onPress: () => void
@@ -392,7 +392,7 @@ function ActiveRow({
       </View>
       <View style={styles.titleRow}>
         <Text numberOfLines={1} style={styles.chatTitle}>{entry.chat.title}</Text>
-        <SessionMark agents={agents} chat={entry.chat} stackSize={24} />
+        <SessionMark bots={bots} chat={entry.chat} stackSize={24} />
       </View>
     </Pressable>
   )
@@ -436,7 +436,7 @@ function Standing({ entry, time }: { entry: InboxChat; time: string }) {
   return <Text style={styles.time}>{time}</Text>
 }
 
-function SettledRow({ entry, agents, time, onPressIn, onPress }: { entry: InboxChat; agents: AgentConfig[]; time: string; onPressIn: () => void; onPress: () => void }) {
+function SettledRow({ entry, bots, time, onPressIn, onPress }: { entry: InboxChat; bots: BotConfig[]; time: string; onPressIn: () => void; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open settled Session ${entry.chat.title}`}
@@ -447,7 +447,7 @@ function SettledRow({ entry, agents, time, onPressIn, onPress }: { entry: InboxC
     >
       <RoomMark entry={entry} />
       <Text numberOfLines={1} style={styles.quietTitle}>{entry.chat.title}</Text>
-      <SessionMark agents={agents} chat={entry.chat} />
+      <SessionMark bots={bots} chat={entry.chat} />
       <Text style={styles.time}>{time}</Text>
     </Pressable>
   )

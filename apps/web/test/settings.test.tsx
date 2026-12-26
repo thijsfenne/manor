@@ -36,16 +36,16 @@ describe('settings guard', () => {
 
   it('asks before an unsaved edit is left behind, and goes once it is discarded', () => {
     act(() => { tree = create(<Harness />) })
-    act(() => controller.open('agents', 'sage'))
+    act(() => controller.open('bots', 'sage'))
     act(() => controller.reportDirty(true))
 
     act(() => controller.close())
     expect(controller.leaving).toBe(true)
-    expect(controller.location).toEqual({ section: 'agents', agentId: 'sage' })
+    expect(controller.location).toEqual({ section: 'bots', botId: 'sage' })
 
     act(() => controller.keepEditing())
     expect(controller.leaving).toBe(false)
-    expect(controller.location).toEqual({ section: 'agents', agentId: 'sage' })
+    expect(controller.location).toEqual({ section: 'bots', botId: 'sage' })
 
     act(() => controller.open('context'))
     act(() => controller.discard())
@@ -85,9 +85,9 @@ describe('settings guard', () => {
     act(() => tree?.update(<Harness live={false} />))
     expect(controller.location).toEqual({ section: 'permissions' })
 
-    act(() => controller.open('agents', 'sage'))
+    act(() => controller.open('bots', 'sage'))
     reload()
-    expect(controller.location).toEqual({ section: 'agents', agentId: 'sage' })
+    expect(controller.location).toEqual({ section: 'bots', botId: 'sage' })
 
     act(() => controller.close())
     reload()

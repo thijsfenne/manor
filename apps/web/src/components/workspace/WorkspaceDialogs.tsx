@@ -11,12 +11,12 @@ import type { Manor } from '../../useWorkspace'
 // Dialogs that exist only while open, kept out of the first chunk.
 const ProjectDialogHost = retryableLazy(() => import('../projects/ProjectDialogHost').then((module) => module.ProjectDialogHost))
 const GroupDialog = retryableLazy(() => import('../chats/GroupDialog').then((module) => module.GroupDialog))
-const SessionAgentsDialog = retryableLazy(() => import('../SessionAgentsDialog').then((module) => module.SessionAgentsDialog))
+const SessionBotsDialog = retryableLazy(() => import('../SessionBotsDialog').then((module) => module.SessionBotsDialog))
 const SearchDialog = retryableLazy(() => import('../SearchDialog').then((module) => module.SearchDialog))
 const ChatSwitcher = retryableLazy(() => import('../ChatSwitcher').then((module) => module.ChatSwitcher))
 
 /**
- * The workspace's modal layer: the project and group dialogs, the Session agents list,
+ * The workspace's modal layer: the project and group dialogs, the Session bots list,
  * the ⌘K palette and the Ctrl+Tab switcher. Each renders only while it is open; which
  * one is open is `Workspace`'s, because the sidebar and the shortcuts open them.
  */
@@ -30,10 +30,10 @@ export function WorkspaceDialogs({
   open,
   projectDialog,
   onCloseProjectDialog,
-  managingAgents,
-  onCloseManagingAgents,
-  onEditAgent,
-  onNewSessionAgent,
+  managingBots,
+  onCloseManagingBots,
+  onEditBot,
+  onNewSessionBot,
   groupDialog,
   onCloseGroup,
   onCreateGroup,
@@ -59,10 +59,10 @@ export function WorkspaceDialogs({
   open: Chat | null
   projectDialog: ProjectDialogState | null
   onCloseProjectDialog: () => void
-  managingAgents: boolean
-  onCloseManagingAgents: () => void
-  onEditAgent: (agentId: string) => void
-  onNewSessionAgent: () => void
+  managingBots: boolean
+  onCloseManagingBots: () => void
+  onEditBot: (botId: string) => void
+  onNewSessionBot: () => void
   groupDialog: GroupDialogState | null
   onCloseGroup: () => void
   onCreateGroup: (memberIds: string[], name: string, requestId?: string) => boolean
@@ -105,13 +105,13 @@ export function WorkspaceDialogs({
         </DialogBoundary>
       )}
 
-      {!managingAgents ? null : (
-        <DialogBoundary onClose={onCloseManagingAgents}>
-        <SessionAgentsDialog
-          agents={workspace.agents}
-          onEdit={(agentId) => { onCloseManagingAgents(); onEditAgent(agentId) }}
-          onNewSessionAgent={onNewSessionAgent}
-          onClose={onCloseManagingAgents}
+      {!managingBots ? null : (
+        <DialogBoundary onClose={onCloseManagingBots}>
+        <SessionBotsDialog
+          bots={workspace.bots}
+          onEdit={(botId) => { onCloseManagingBots(); onEditBot(botId) }}
+          onNewSessionBot={onNewSessionBot}
+          onClose={onCloseManagingBots}
         />
         </DialogBoundary>
       )}
@@ -121,7 +121,7 @@ export function WorkspaceDialogs({
         {groupDialog.mode === 'create' ? (
         <GroupDialog
           mode="create"
-          agents={workspace.agents}
+          bots={workspace.bots}
           members={[]}
           notice={workspace.notice}
           requestEvents={manor.requestEvents}
@@ -134,7 +134,7 @@ export function WorkspaceDialogs({
           // rather than the previous one's.
           key={groupDialog.chatId}
           mode="edit"
-          agents={workspace.agents}
+          bots={workspace.bots}
           members={chatOf(workspace, groupDialog.chatId)?.memberIds ?? []}
           title={chatOf(workspace, groupDialog.chatId)?.title ?? ''}
           notice={workspace.notice}
@@ -161,7 +161,7 @@ export function WorkspaceDialogs({
           searchInbox={searchInbox}
           threadRows={threadRows}
           runs={runsByRoutine}
-          agents={workspace.agents}
+          bots={workspace.bots}
           reminders={workspace.reminders}
           connected={status === 'live'}
           search={manor.search}

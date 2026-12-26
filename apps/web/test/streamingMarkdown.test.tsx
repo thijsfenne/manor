@@ -103,10 +103,10 @@ describe('streaming Markdown blocks', () => {
   it('retains 180 completed paragraphs while three long replies stream together', () => {
     let paragraphs = 0
     const components: Components = { p: ({ children }) => { paragraphs += 1; return <p>{children}</p> } }
-    const completed = Array.from({ length: 3 }, (_, agent) =>
-      Array.from({ length: 60 }, (_, block) => `Agent ${agent}, paragraph ${block}. **Stable text** and a [source](https://example.com).`).join('\n\n'))
-    const view = (step: number) => <>{completed.map((prefix, agent) =>
-      <Markdown key={agent} text={`${prefix}\n\n${'Growing '.repeat(step + 1)}`} reveal components={components} />)}</>
+    const completed = Array.from({ length: 3 }, (_, bot) =>
+      Array.from({ length: 60 }, (_, block) => `Bot ${bot}, paragraph ${block}. **Stable text** and a [source](https://example.com).`).join('\n\n'))
+    const view = (step: number) => <>{completed.map((prefix, bot) =>
+      <Markdown key={bot} text={`${prefix}\n\n${'Growing '.repeat(step + 1)}`} reveal components={components} />)}</>
     const root = create(view(0))
     for (let step = 1; step < 25; step += 1) act(() => root.update(view(step)))
     // 180 completed nodes render once, plus one mutable node per stream/update.

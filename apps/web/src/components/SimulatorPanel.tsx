@@ -265,7 +265,7 @@ function DeviceList({ state, view, selection, connected, compact }: {
       {groups.map((group) => (
         <section key={group.runtime} aria-label={group.runtime} className="flex flex-col gap-1.5">
           {grouped ? <h3 className="m-0 pl-0.5 text-meta font-medium text-dim">{group.runtime}</h3> : null}
-          {/* The same card as the switches in an agent's settings: one surface, a hairline between rows. */}
+          {/* The same card as the switches in a bot's settings: one surface, a hairline between rows. */}
           <ul className="m-0 list-none overflow-hidden rounded-lg border border-line bg-surface-2 p-0 [&>*+*]:border-t [&>*+*]:border-line">
             {group.devices.map((device) => {
               const step = pending?.udid === device.udid ? pending.step : undefined

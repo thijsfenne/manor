@@ -47,7 +47,7 @@ describe('collectGeneratedImages', () => {
     expect(images).toEqual([])
   })
 
-  it('ignores pictures in a checkout cloned under the working folder, but keeps a screenshot the agent wrote', async () => {
+  it('ignores pictures in a checkout cloned under the working folder, but keeps a screenshot the bot wrote', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-generated-images-'))
     const startedAt = Date.now()
     const art = path.join(root, 'repos', 'site', 'content-art', 'card')

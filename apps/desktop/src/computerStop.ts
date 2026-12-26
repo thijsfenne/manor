@@ -21,7 +21,7 @@ interface Arm {
  * disarms it.
  *
  * A global shortcut needs no Input Monitoring grant, unlike a listen-only event
- * tap. The cost is that Escape does not reach other apps while an agent
+ * tap. The cost is that Escape does not reach other apps while a bot
  * drives the Mac, which is the moment the key means stop.
  */
 export function registerComputerStopIpc(

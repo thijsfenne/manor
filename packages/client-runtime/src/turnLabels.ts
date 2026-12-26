@@ -51,7 +51,7 @@ export interface WorkSummary {
 }
 
 /**
- * One closed line for the activity between two things the agent said.
+ * One closed line for the activity between two things the bot said.
  *
  * A single call keeps its useful detail. A longer run names each kind of work once,
  * in a stable order, so ten reads become "read files" rather than ten paths pushing
@@ -113,7 +113,7 @@ export function browserSite(url: string | undefined): string | undefined {
   }
 }
 
-/** The site this turn's agent last opened in the browser, for the Browsing line; helpers' calls do not count. */
+/** The site this turn's bot last opened in the browser, for the Browsing line; helpers' calls do not count. */
 export function browsingSite(turn: Pick<TurnRow, 'activities'>): string | undefined {
   for (let index = turn.activities.length - 1; index >= 0; index -= 1) {
     const step = turn.activities[index]!
@@ -225,7 +225,7 @@ const NAMED_TOOLS: Readonly<Record<string, readonly [string, string]>> = {
   mcp__manor__review_passed: ['Passing the review', 'Passed the review'],
   mcp__manor__ask_user: ['Asking you', 'Asked you'],
   mcp__manor__prepare_outbound_draft: ['Drafting a message', 'Drafted a message'],
-  mcp__manor__message_agent: ['Messaging an agent', 'Messaged an agent'],
+  mcp__manor__message_bot: ['Messaging a bot', 'Messaged a bot'],
   mcp__routines__routine_list: ['Checking routines', 'Checked routines'],
   mcp__routines__routine_runs: ['Checking routine runs', 'Checked routine runs'],
   mcp__routines__routine_cancel: ['Cancelling a routine', 'Cancelled a routine'],

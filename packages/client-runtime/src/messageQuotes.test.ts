@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compactQuoteRefs, formatQuoteRef, imageRefSpans, MAX_MESSAGE_QUOTE_CHARS, MAX_MESSAGE_QUOTES, offsetQuoteRefs, quoteExcerpt, quoteRefSpans, snapRefDeletion, withQuoteExcerpts } from '@manor/contracts'
-import type { AgentConfig, InlineQuote } from '@manor/contracts'
+import type { BotConfig, InlineQuote } from '@manor/contracts'
 import { insertQuote, quoteAuthorName, quoteFromNote, quoteFromRange, quoteFromText, quoteNamesAuthor } from './messageQuotes'
 
 describe('message quotes', () => {
@@ -8,7 +8,7 @@ describe('message quotes', () => {
     expect(quoteFromRange('event-1', 'Choose these words please', 7, 18, 'sage')).toEqual({
       eventId: 'event-1',
       text: 'these words',
-      agentId: 'sage',
+      botId: 'sage',
     })
   })
 
@@ -32,7 +32,7 @@ describe('message quotes', () => {
 })
 
 describe('sent quote author', () => {
-  const roster = [{ id: 'sage', name: 'Sage' }] as AgentConfig[]
+  const roster = [{ id: 'sage', name: 'Sage' }] as BotConfig[]
 
   it('names the author only in a room with several personas', () => {
     expect(quoteNamesAuthor({ kind: 'project', mode: 'house' }, false)).toBe(true)
@@ -44,10 +44,10 @@ describe('sent quote author', () => {
   })
 
   it('prints a real persona name, never the session voice', () => {
-    expect(quoteAuthorName({ eventId: 'e', text: 't', agentId: 'sage' }, roster, true)).toBe('Sage')
-    expect(quoteAuthorName({ eventId: 'e', text: 't', agentId: 'sage' }, roster, false)).toBeUndefined()
-    expect(quoteAuthorName({ eventId: 'e', text: 't', agentId: '__single__' }, roster, true)).toBeUndefined()
-    expect(quoteAuthorName({ eventId: 'e', text: 't', agentId: 'gone' }, roster, true)).toBeUndefined()
+    expect(quoteAuthorName({ eventId: 'e', text: 't', botId: 'sage' }, roster, true)).toBe('Sage')
+    expect(quoteAuthorName({ eventId: 'e', text: 't', botId: 'sage' }, roster, false)).toBeUndefined()
+    expect(quoteAuthorName({ eventId: 'e', text: 't', botId: '__single__' }, roster, true)).toBeUndefined()
+    expect(quoteAuthorName({ eventId: 'e', text: 't', botId: 'gone' }, roster, true)).toBeUndefined()
     expect(quoteAuthorName({ eventId: 'e', text: 't' }, roster, true)).toBe('You')
   })
 })

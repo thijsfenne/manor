@@ -6,9 +6,9 @@ const API_ORIGIN = 'https://api.mymind.com'
 const USER_AGENT = 'manor/1.0'
 const RESULT_PAGE_SIZE = 60
 const THUMBNAIL_SIZE = '1200x1200'
-const AGENT_SEARCH_LIMIT = 12
-const AGENT_PREVIEW_SIZE = '900x900'
-const AGENT_INSPECTION_LIMIT = 4
+const BOT_SEARCH_LIMIT = 12
+const BOT_PREVIEW_SIZE = '900x900'
+const BOT_INSPECTION_LIMIT = 4
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024
 
 export const MYMIND_THUMBNAIL_PREFIX = '/internal/mymind-thumbnail/'
@@ -31,7 +31,7 @@ export interface MyMindClient {
   /** Proves the key pair against a small read-only endpoint without spending search credits. */
   verify(): Promise<void>
   list(query?: string): AsyncGenerator<MyMindListing>
-  /** Semantic, relevance-ranked search for an agent that was explicitly sent here. */
+  /** Semantic, relevance-ranked search for a bot that was explicitly sent here. */
   search(query: string): Promise<MyMindListing>
   /** Full metadata plus actual preview pixels for at most four chosen results. */
   inspect(ids: readonly string[]): Promise<MyMindInspection>
@@ -153,20 +153,20 @@ export function createMyMindClient(config: MyMindConfig, fetcher: Fetcher = fetc
       if (trimmed.length === 0) throw new Error('Artifact search needs a query.')
       const params = new URLSearchParams({
         q: trimmed,
-        limit: String(AGENT_SEARCH_LIMIT),
+        limit: String(BOT_SEARCH_LIMIT),
         semantic: 'true',
       })
-      const ids = normalizeSearchIds(await request('/search', params)).slice(0, AGENT_SEARCH_LIMIT)
+      const ids = normalizeSearchIds(await request('/search', params)).slice(0, BOT_SEARCH_LIMIT)
       const [objects, knownSpaces] = await Promise.all([objectsById(ids), listSpaces()])
-      return { objects, spaces: knownSpaces, hasMore: ids.length === AGENT_SEARCH_LIMIT }
+      return { objects, spaces: knownSpaces, hasMore: ids.length === BOT_SEARCH_LIMIT }
     },
     async inspect(ids) {
-      const safeIds = [...new Set(ids)].slice(0, AGENT_INSPECTION_LIMIT)
+      const safeIds = [...new Set(ids)].slice(0, BOT_INSPECTION_LIMIT)
       const [objects, knownSpaces] = await Promise.all([objectsById(safeIds), listSpaces()])
       const artifacts = await Promise.all(objects.map(async (artifact) => {
         const preview = artifact.imageUrl === undefined
           ? undefined
-          : await fetchThumbnailById(artifact.id, AGENT_PREVIEW_SIZE)
+          : await fetchThumbnailById(artifact.id, BOT_PREVIEW_SIZE)
         return { artifact, ...(preview === undefined ? {} : { preview }) }
       }))
       return { artifacts, spaces: knownSpaces }

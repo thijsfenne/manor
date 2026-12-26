@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Clock01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Chat, Project, Routine, RoutineDraft, RoutineRun } from '@manor/contracts'
+import type { BotConfig, Chat, Project, Routine, RoutineDraft, RoutineRun } from '@manor/contracts'
 import { HOME_PROJECT_ID, SINGLE_CHAT_VOICE, driverForModel } from '@manor/contracts'
 import { defaultSingleRuntime, readOffModels, runtimeOn } from '../../runtimeChoices'
 import { accentStyle } from '../../accent'
@@ -12,7 +12,7 @@ import {
   emptyRoutineDraft,
   isRunning,
   onceLine,
-  reachableAgents,
+  reachableBots,
   routineDmChatId,
   routineTimeline,
   routinesNeedAttention,
@@ -65,7 +65,7 @@ interface RoutinesViewProps {
   histories: Record<string, { chatId: string | null; runs: readonly RoutineRun[] }>
   projects: Project[]
   chats: Chat[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   notice: Notice | null
   requestEvents: RequestEvents
   /** The task the reader picked, kept in navigation history; null lets the page choose. */
@@ -97,7 +97,7 @@ export function RoutinesView({
   histories,
   projects,
   chats,
-  agents,
+  bots,
   notice,
   requestEvents,
   selectedId,
@@ -162,22 +162,22 @@ export function RoutinesView({
   // remains a complete destination even when no project exists.
   const first = projects[0]
   // Session personas are left out, as in the dialog: a task runs where only chat ones sit.
-  const chatAgents = agents.filter((agent) => agent.placement !== 'session')
-  const projectAgent = reachableAgents(chatAgents, undefined)[0]
-  const firstAgent = chatAgents[0]
+  const chatBots = bots.filter((bot) => bot.placement !== 'session')
+  const projectBot = reachableBots(chatBots, undefined)[0]
+  const firstBot = chatBots[0]
 
   const openNew = () => {
-    if (projectAgent === undefined && (first !== undefined || firstAgent === undefined)) {
-      const runtime = runtimeOn(defaultSingleRuntime(agents), readOffModels())
+    if (projectBot === undefined && (first !== undefined || firstBot === undefined)) {
+      const runtime = runtimeOn(defaultSingleRuntime(bots), readOffModels())
       dialog.openDraft({ ...emptyRoutineDraft(first?.id ?? HOME_PROJECT_ID, SINGLE_CHAT_VOICE.id), model: runtime.model, effort: runtime.effort })
       return
     }
-    if (first !== undefined && projectAgent !== undefined) {
-      dialog.openDraft(emptyRoutineDraft(first.id, projectAgent.id))
+    if (first !== undefined && projectBot !== undefined) {
+      dialog.openDraft(emptyRoutineDraft(first.id, projectBot.id))
       return
     }
-    if (firstAgent === undefined) return
-    dialog.openDraft(emptyRoutineDraft(null, firstAgent.id, routineDmChatId(chats, firstAgent.id)))
+    if (firstBot === undefined) return
+    dialog.openDraft(emptyRoutineDraft(null, firstBot.id, routineDmChatId(chats, firstBot.id)))
   }
 
   const row = (routine: Routine) => (
@@ -188,7 +188,7 @@ export function RoutinesView({
         else rows.current.set(routine.id, node)
       }}
       routine={routine}
-      agent={agents.find((agent) => agent.id === routine.agentId)}
+      bot={bots.find((bot) => bot.id === routine.botId)}
       waiting={routineWaiting(routine)}
       selected={routine === selected}
       now={now}
@@ -230,8 +230,8 @@ export function RoutinesView({
             icon={Clock01Icon}
             title={kind === 'once' ? 'Nothing coming up' : 'Nothing recurring yet'}
             description={kind === 'once'
-              ? 'Ask an agent in a direct message to remind you or check something later.'
-              : 'Set up a prompt an agent answers on a repeating schedule.'}
+              ? 'Ask a bot in a direct message to remind you or check something later.'
+              : 'Set up a prompt a bot answers on a repeating schedule.'}
             action={{ label: 'New task', onClick: openNew }}
           />
         </div>
@@ -292,7 +292,7 @@ export function RoutinesView({
                 runs={runs[selected.id] ?? []}
                 history={histories[selected.id]}
                 projects={projects}
-                agents={agents}
+                bots={bots}
                 notice={notice}
                 requestEvents={requestEvents}
                 onEdit={() => dialog.openRoutine(selected)}
@@ -315,7 +315,7 @@ export function RoutinesView({
           initial={dialog.editing}
           projects={projects}
           chats={chats}
-          agents={agents}
+          bots={bots}
           notice={notice}
           pending={dialog.pending}
           onSave={dialog.save}
@@ -330,8 +330,8 @@ export function RoutinesView({
 interface RoutineRowProps {
   rowRef: (node: HTMLButtonElement | null) => void
   routine: Routine
-  /** Absent for a single-agent task, before the roster lands, and just after a persona's delete. */
-  agent: AgentConfig | undefined
+  /** Absent for a single-bot task, before the roster lands, and just after a persona's delete. */
+  bot: BotConfig | undefined
   /** A run with a result or a failure that has not been on screen yet. */
   waiting: boolean
   selected: boolean
@@ -344,8 +344,8 @@ interface RoutineRowProps {
  * One task at list depth: who answers, what it is, and one line for when and how it
  * went. Every act lives in the detail beside the list, so the row only navigates.
  */
-function RoutineRow({ rowRef, routine, agent, waiting, selected, now, reduceMotion, onOpen }: RoutineRowProps) {
-  const single = routine.agentId === SINGLE_CHAT_VOICE.id
+function RoutineRow({ rowRef, routine, bot, waiting, selected, now, reduceMotion, onOpen }: RoutineRowProps) {
+  const single = routine.botId === SINGLE_CHAT_VOICE.id
   const driver = driverForModel(routine.model ?? '')
   const once = routine.runAt !== null
   const status = once ? onceLine(routine, now) : routineTimeline(routine, now)
@@ -353,7 +353,7 @@ function RoutineRow({ rowRef, routine, agent, waiting, selected, now, reduceMoti
   const failed = waiting && routine.endState === 'failed' ? 'Failed' : null
   // The roster is what colours the row. Before it lands, and in the beat after a
   // persona is deleted, the id is still a true label and safeHex gives it a face.
-  const color = safeHex(agent?.color ?? '')
+  const color = safeHex(bot?.color ?? '')
 
   return (
     <button
@@ -375,16 +375,16 @@ function RoutineRow({ rowRef, routine, agent, waiting, selected, now, reduceMoti
           transition={reduceMotion ? INSTANT : SEGMENTED_SLIDE}
         />
       ) : null}
-      <span className="relative flex flex-none" title={single ? undefined : agent?.name ?? routine.agentId}>
+      <span className="relative flex flex-none" title={single ? undefined : bot?.name ?? routine.botId}>
         {single ? (
           driver === undefined ? null : <ProviderMark driver={driver} size={20} />
         ) : (
           <Avatar
-            name={agent?.name ?? routine.agentId}
+            name={bot?.name ?? routine.botId}
             color={color}
-            {...(agent?.avatar === undefined ? {} : { src: agent.avatar })}
-            {...(agent?.avatarShape === undefined ? {} : { shape: agent.avatarShape })}
-            tone={agent?.avatarTone} finish={agent?.avatarFinish}
+            {...(bot?.avatar === undefined ? {} : { src: bot.avatar })}
+            {...(bot?.avatarShape === undefined ? {} : { shape: bot.avatarShape })}
+            tone={bot?.avatarTone} finish={bot?.avatarFinish}
             size={24}
           />
         )}

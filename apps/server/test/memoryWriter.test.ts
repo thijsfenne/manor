@@ -88,7 +88,7 @@ describe('createMemoryWriter', () => {
     const file = path.join(dailyDir, `${date}.md`)
     expect(await readFile(file, 'utf8')).toBe(`# Daily log — ${date}\n\n- [m/smith] Writer is live.\n`)
     expect(change).toEqual({ path: file, lines: [{ kind: 'added', text: '- [m/smith] Writer is live.' }] })
-    expect(seen[0]?.agent).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium', allowedTools: [] })
+    expect(seen[0]?.bot).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium', allowedTools: [] })
     expect(seen[0]?.infrastructure).toBe(true)
     expect(seen[0]?.promptCaching).toBe('off')
   })

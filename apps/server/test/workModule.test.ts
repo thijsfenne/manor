@@ -1,4 +1,4 @@
-import { type AgentConfig, type CheckoutRequest, type TurnInput } from '@manor/contracts'
+import { type BotConfig, type CheckoutRequest, type TurnInput } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { Orchestrator } from '../src/orchestrator.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
@@ -10,14 +10,14 @@ import { acceptedWork, context, harness, held, input, lead, noteSent, propose, s
 
 describe('result feedback', () => {
   it('keeps the chat author separate from the Session lead and refuses stale proposals', async () => {
-    const author: AgentConfig = { ...lead, placement: 'chat' }
-    const executor: AgentConfig = { ...smith, placement: 'session' }
-    const agents = [author, executor]
-    const h = await harness('dm', { agents })
+    const author: BotConfig = { ...lead, placement: 'chat' }
+    const executor: BotConfig = { ...smith, placement: 'session' }
+    const bots = [author, executor]
+    const h = await harness('dm', { bots })
     const proposal = await propose(h, { firstExecutor: 'Smith' })
     const target = await h.module.accept(proposal.workHandoffId)
     expect((await h.store.workHandoffForTarget(target))).toMatchObject({
-      authorAgentId: 'sage', leadAgentId: 'smith', supportingAgentIds: [],
+      authorBotId: 'sage', leadBotId: 'smith', supportingBotIds: [],
     })
     const pending = await propose(h, { assignmentKey: 'second', firstExecutor: 'Smith' })
     executor.placement = 'chat'
@@ -44,7 +44,7 @@ describe('result feedback', () => {
     expect((await h.store.loadEvents(workChatId)).filter((e) => e.type === 'user_message' && e.text === '@Sage Use the chat title.')).toHaveLength(1)
     expect((await h.store.loadEvents(h.source.id)).some((e) => e.type === 'user_message' && e.text === 'Use the chat title.')).toBe(false)
     await h.store.reachWorkGoal(handoff.id, report)
-    await h.store.appendEvent(workChatId, { type: 'turn_result', agentId: 'smith', turnId: 'changed',
+    await h.store.appendEvent(workChatId, { type: 'turn_result', botId: 'smith', turnId: 'changed',
       fileChanges: [{ path: 'export.ts', status: 'edited', added: 1, removed: 0, edits: [] }],
     })
     const current = (await h.store.workHandoffForTarget(workChatId))!
@@ -66,8 +66,8 @@ describe('WorkModule creation', () => {
     const { handoff } = await h.store.reserveWorkHandoff({
       sourceChatId: h.source.id, sourceTurnId: 'legacy', projectId: h.projectId, projectName: 'Manor',
       title: 'Old proposal', kickoff: 'Start under Sage and confirm Sage started.',
-      authorAgentId: 'sage', leadAgentId: 'sage', leadAgentName: 'Sage',
-      supportingAgentIds: [], supportingAgentNames: [],
+      authorBotId: 'sage', leadBotId: 'sage', leadBotName: 'Sage',
+      supportingBotIds: [], supportingBotNames: [],
     })
     const before = await h.store.listChats()
     await expect(h.module.accept(handoff.id, { mode: 'single',
@@ -126,27 +126,27 @@ describe('WorkModule creation', () => {
   })
 
   it.each([false, true])('Accept starts Smith directly from Jeeves’s proposal (memory %s), then runs the chain back to its lead', async (memoryScope) => {
-    const agents = [
+    const bots = [
       { ...sage, id: 'jeeves', name: 'Jeeves', isCos: true, mentionAllowlist: ['smith', 'sage'] },
       { ...smith, memoryScope, mentionAllowlist: ['sage'] }, sage,
     ]
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { projectId } = await seededChat(store)
     const source = await store.createChat({ kind: 'dm', memberIds: ['jeeves'], title: 'Jeeves' })
     await store.appendEvent(source.id, { type: 'user_message', text: 'Unrelated private source history.', mentions: [] })
     const seen: TurnInput[] = []
     const orchestrator = new Orchestrator({
-      agents: () => agents, store, mcpServers: () => [], skills: () => [],
+      bots: () => bots, store, mcpServers: () => [], skills: () => [],
       // Jeeves leads both accepted Sessions, so each chain returns to him and ends on his goal_reached.
       resolveDriver: () => scripted((input) => [
-        ...(input.agent.id === 'jeeves' ? [
+        ...(input.bot.id === 'jeeves' ? [
           { type: 'tool_use', toolCallId: 'goal', tool: 'mcp__manor__goal_reached' },
           { type: 'tool_result', toolCallId: 'goal', outcome: 'success' },
         ] as const : []),
-        { type: 'result', text: input.agent.id === 'smith' ? '@Sage review this implementation.' : 'Reviewed.', sessionId: 's' },
+        { type: 'result', text: input.bot.id === 'smith' ? '@Sage review this implementation.' : 'Reviewed.', sessionId: 's' },
       ], seen), ensureScratchDir: scratchFor, emit: () => undefined,
     })
-    const module = new WorkModule({ store, agents: () => agents,
+    const module = new WorkModule({ store, bots: () => bots,
       orchestrator: {
         isActiveTurn: () => true,
         isIdle: () => true,
@@ -161,10 +161,10 @@ describe('WorkModule creation', () => {
     })
     const kickoff = 'Implement the agreed behavior with relevant acceptance criteria. @Jeeves is the author.'
     const before = await store.listChats()
-    const result = await module.useTool({ chatId: source.id, agentId: 'jeeves', turnId: 'source_turn' }, {
+    const result = await module.useTool({ chatId: source.id, botId: 'jeeves', turnId: 'source_turn' }, {
       assignmentKey: 'direct-implementation', project: projectId, title: 'Direct implementation', task: kickoff, firstExecutor: 'Smith', supportingPersonas: ['Sage'],
     }) as { workHandoffId: string; workChatId: null }
-    const second = await module.useTool({ chatId: source.id, agentId: 'jeeves', turnId: 'source_turn' }, {
+    const second = await module.useTool({ chatId: source.id, botId: 'jeeves', turnId: 'source_turn' }, {
       assignmentKey: 'separate-review', project: projectId, title: 'Separate review',
       task: 'Review the agreed behavior.', firstExecutor: 'Sage',
     }) as { workHandoffId: string; workChatId: null }
@@ -180,41 +180,41 @@ describe('WorkModule creation', () => {
     await until(() => seen.length === 5, 'independent executors, the explicit summon and both leads')
     await Promise.all([firstTarget, secondTarget].map((chatId) => orchestrator.runExclusive(chatId, async () => undefined)))
     const firstTurns = seen.filter((input) => input.threadId === firstTarget)
-    expect(firstTurns.map((input) => input.agent.id)).toEqual(['smith', 'sage', 'jeeves'])
-    expect(seen.filter((input) => input.threadId === secondTarget).map((input) => input.agent.id)).toEqual(['sage', 'jeeves'])
-    expect(firstTurns[0]?.agent.memoryScope).toBe(memoryScope)
+    expect(firstTurns.map((input) => input.bot.id)).toEqual(['smith', 'sage', 'jeeves'])
+    expect(seen.filter((input) => input.threadId === secondTarget).map((input) => input.bot.id)).toEqual(['sage', 'jeeves'])
+    expect(firstTurns[0]?.bot.memoryScope).toBe(memoryScope)
     expect(firstTurns[0]?.catchUp).toEqual([expect.objectContaining({
-      type: 'user_message', text: kickoff, workAuthorAgentId: 'jeeves', workFirstExecutorAgentId: 'smith',
+      type: 'user_message', text: kickoff, workAuthorBotId: 'jeeves', workFirstExecutorBotId: 'smith',
     })])
     expect(JSON.stringify(seen.map((input) => input.catchUp))).not.toContain('Unrelated private source history')
     const events = await store.loadEvents(firstTarget)
     expect(events.filter((event) => event.type === 'user_message')).toHaveLength(1)
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => event.agentId)).toEqual(['smith', 'sage', 'jeeves'])
-    expect(events.at(-1)).toMatchObject({ type: 'system_note', agentId: 'jeeves', text: 'Jeeves marked the goal reached.' })
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => event.botId)).toEqual(['smith', 'sage', 'jeeves'])
+    expect(events.at(-1)).toMatchObject({ type: 'system_note', botId: 'jeeves', text: 'Jeeves marked the goal reached.' })
   })
 
   it('uses an explicit executor before team order for a chat author', async () => {
     const helper = { ...smith, id: 'helper', name: 'Helper' }
-    const h = await harness('dm', { agents: [{ ...lead, placement: 'chat' }, { ...smith, mentionAllowlist: ['helper'] }, helper] })
+    const h = await harness('dm', { bots: [{ ...lead, placement: 'chat' }, { ...smith, mentionAllowlist: ['helper'] }, helper] })
     await h.module.useTool({ ...context, chatId: h.source.id }, {
       ...input(h.projectId), firstExecutor: 'smith', supportingPersonas: ['Helper', 'Smith'],
     })
     expect((await h.store.listWorkHandoffs())[0]).toMatchObject({
-      leadAgentId: 'smith', firstExecutor: { agentId: 'smith', agentName: 'Smith' }, supportingAgentIds: ['helper'],
+      leadBotId: 'smith', firstExecutor: { botId: 'smith', botName: 'Smith' }, supportingBotIds: ['helper'],
     })
   })
 
   it('lets a chat author without an allowlist name any Session executor', async () => {
-    const h = await harness('dm', { agents: [{ ...lead, placement: 'chat', mentionAllowlist: [] }, smith] })
+    const h = await harness('dm', { bots: [{ ...lead, placement: 'chat', mentionAllowlist: [] }, smith] })
     const created = await h.module.useTool({ ...context, chatId: h.source.id }, {
       ...input(h.projectId), firstExecutor: 'Smith',
     }) as { workHandoffId: string }
     await h.module.accept(created.workHandoffId)
-    expect(h.started[0]?.origin.firstExecutorAgentId).toBe('smith')
+    expect(h.started[0]?.origin.firstExecutorBotId).toBe('smith')
   })
 
   it('opens a chat author\'s card as Single on the model it proposed, from any provider, and as Multiple only when asked', async () => {
-    const h = await harness('dm', { agents: [{ ...lead, placement: 'chat', mentionAllowlist: [] }, smith] })
+    const h = await harness('dm', { bots: [{ ...lead, placement: 'chat', mentionAllowlist: [] }, smith] })
     const propose = async (assignmentKey: string) => (await h.module.useTool({ ...context, chatId: h.source.id, turnId: assignmentKey }, {
       ...input(h.projectId), assignmentKey, firstExecutor: 'Smith',
       provider: 'codex', model: 'gpt-6.2-sol', effort: 'high', runtimeReason: 'performance work',
@@ -233,7 +233,7 @@ describe('WorkModule creation', () => {
   })
 
   it.each(['Missing', 'Blocked', 'DM', 'Duplicate'])('refuses an invalid explicit executor: %s', async (firstExecutor) => {
-    const h = await harness('dm', { agents: [lead, smith,
+    const h = await harness('dm', { bots: [lead, smith,
       { ...smith, id: 'blocked', name: 'Blocked' },
       { ...smith, id: 'dm', name: 'DM', placement: 'chat' },
       { ...smith, id: 'duplicate1', name: 'Duplicate' },
@@ -247,21 +247,21 @@ describe('WorkModule creation', () => {
   })
 
   it.each(['removed', 'chat', 'allowlist'])('revalidates the executor at Accept: %s', async (change) => {
-    const agents = [{ ...lead }, { ...smith }]
-    const h = await harness('dm', { agents })
+    const bots = [{ ...lead }, { ...smith }]
+    const h = await harness('dm', { bots })
     const created = await h.module.useTool({ ...context, chatId: h.source.id }, {
       ...input(h.projectId), firstExecutor: 'Smith',
     }) as { workHandoffId: string }
-    if (change === 'removed') agents.pop()
-    if (change === 'chat') agents[1]!.placement = 'chat'
-    if (change === 'allowlist') agents[0]!.mentionAllowlist = []
+    if (change === 'removed') bots.pop()
+    if (change === 'chat') bots[1]!.placement = 'chat'
+    if (change === 'allowlist') bots[0]!.mentionAllowlist = []
     await expect(h.module.accept(created.workHandoffId)).rejects.toThrow()
     expect((await h.store.listWorkHandoffs())[0]).toMatchObject({ workChatId: null, acceptedAt: null })
     expect(h.started).toHaveLength(0)
-    agents.splice(0, agents.length, { ...lead }, { ...smith })
+    bots.splice(0, bots.length, { ...lead }, { ...smith })
     await h.module.accept(created.workHandoffId)
     expect(h.started).toHaveLength(1)
-    expect(h.started[0]?.origin.firstExecutorAgentId).toBe('smith')
+    expect(h.started[0]?.origin.firstExecutorBotId).toBe('smith')
   })
 
   it('reports a queued start failure in Work without replaying it on an Accept retry', async () => {
@@ -288,7 +288,7 @@ describe('WorkModule creation', () => {
       expect(h.started).toEqual([])
       expect(await h.store.listWorkHandoffs()).toEqual([expect.objectContaining({
         workChatId: null, acceptedAt: null, version: 1, task: input(h.projectId).task, summary: input(h.projectId).summary,
-        authorAgentId: 'sage', leadAgentId: 'sage', supportingAgentIds: ['smith'],
+        authorBotId: 'sage', leadBotId: 'sage', supportingBotIds: ['smith'],
       })])
       expect(await h.store.loadEvents(h.source.id)).toEqual([expect.objectContaining({ workHandoffPhase: 'created' })])
       await h.store.settleIdleChats(Date.now() + 1)
@@ -324,7 +324,7 @@ describe('WorkModule creation', () => {
     expect(new Set(targets).size).toBe(3)
     expect(h.started.map((row) => row.chatId)).toEqual(targets)
     expect(h.started.map((row) => row.text)).toEqual(assignments.map((row) => row.task))
-    expect(h.started.map((row) => row.origin.firstExecutorAgentId)).toEqual(['smith', 'sage', 'smith'])
+    expect(h.started.map((row) => row.origin.firstExecutorBotId)).toEqual(['smith', 'sage', 'smith'])
     expect((await h.store.loadEvents(source.id)).filter((event) => event.type === 'system_note')).toHaveLength(3)
   })
 
@@ -458,7 +458,7 @@ describe('WorkModule creation', () => {
     const h = await harness('dm', { outcome })
     const proposal = await propose(h)
     const held = await h.store.materializeWorkHandoff(proposal.workHandoffId)
-    await h.store.appendEvent(held.workChatId!, { type: 'agent_message', agentId: 'sage', turnId: 'legacy', text: 'Keep this existing work.' })
+    await h.store.appendEvent(held.workChatId!, { type: 'bot_message', botId: 'sage', turnId: 'legacy', text: 'Keep this existing work.' })
     const before = await h.store.loadEvents(held.workChatId!)
     await h.module.reject(proposal.workHandoffId)
     expect(await h.store.loadEvents(held.workChatId!)).toEqual(before)
@@ -484,7 +484,7 @@ describe('WorkModule creation', () => {
     const h = await harness()
     const proposal = await propose(h)
     const held = await h.store.materializeWorkHandoff(proposal.workHandoffId)
-    await h.store.appendEvent(held.workChatId!, { type: 'agent_message', agentId: 'sage', turnId: 'old_turn', text: 'Already working.' })
+    await h.store.appendEvent(held.workChatId!, { type: 'bot_message', botId: 'sage', turnId: 'old_turn', text: 'Already working.' })
     await expect(h.module.accept(proposal.workHandoffId, { mode: 'house', task: 'Something else.' })).rejects.toThrow('can no longer be edited')
     expect((await h.store.listWorkHandoffs())[0]?.task).toBe(input(h.projectId).task)
     expect(h.started).toEqual([])
@@ -494,7 +494,7 @@ describe('WorkModule creation', () => {
     const h = await harness()
     const proposal = await propose(h)
     const held = await h.store.materializeWorkHandoff(proposal.workHandoffId)
-    await h.store.appendEvent(held.workChatId!, { type: 'agent_message', agentId: 'sage', turnId: 'old_turn', text: 'Already working.' })
+    await h.store.appendEvent(held.workChatId!, { type: 'bot_message', botId: 'sage', turnId: 'old_turn', text: 'Already working.' })
     await expect(h.module.accept(held.workChatId!, { checkout: { mode: 'worktree' } })).rejects.toThrow('already started')
     expect(await h.module.accept(held.workChatId!)).toBe(held.workChatId)
     expect(h.started).toEqual([])
@@ -507,7 +507,7 @@ describe('WorkModule creation', () => {
       input(stopped.projectId),
     )).rejects.toThrow('no longer active')
 
-    const blocked = await harness('dm', { agents: [sage, smith] })
+    const blocked = await harness('dm', { bots: [sage, smith] })
     await expect(blocked.module.useTool(
       { ...context, chatId: blocked.source.id },
       input(blocked.projectId),
@@ -519,7 +519,7 @@ describe('WorkModule creation', () => {
     await expect(deleted.module.useTool(
       { ...context, chatId: deleted.source.id },
       input(deleted.projectId),
-    )).rejects.toThrow('Sessions can only be handed off from Agents')
+    )).rejects.toThrow('Sessions can only be handed off from Bots')
   })
 
   it('keeps committed Work pending when directory delivery fails', async () => {
@@ -534,44 +534,44 @@ describe('WorkModule creation', () => {
   })
 
   it('lets a chat persona author a handoff led by a named Session persona', async () => {
-    const dmLead = await harness('dm', { agents: [{ ...lead, placement: 'chat' }, smith] })
+    const dmLead = await harness('dm', { bots: [{ ...lead, placement: 'chat' }, smith] })
     const proposal = await propose(dmLead)
     const created = { workChatId: await dmLead.module.accept(proposal.workHandoffId) }
 
     expect((await dmLead.store.listWorkHandoffs())[0]).toMatchObject({
-      leadAgentId: 'smith',
-      supportingAgentIds: [],
+      leadBotId: 'smith',
+      supportingBotIds: [],
     })
     expect(await dmLead.store.loadEvents(created.workChatId)).toContainEqual(expect.objectContaining({
       type: 'user_message',
-      workAuthorAgentId: 'sage',
+      workAuthorBotId: 'sage',
       workTargetLeadId: 'smith',
-      workSupportingAgentIds: [],
+      workSupportingBotIds: [],
     }))
     await dmLead.module.accept(created.workChatId)
-    expect(dmLead.started[0]?.origin).toMatchObject({ authorAgentId: 'sage', targetAgentId: 'smith' })
+    expect(dmLead.started[0]?.origin).toMatchObject({ authorBotId: 'sage', targetBotId: 'smith' })
   })
 
   it('requires a chat handoff author to name a Session persona', async () => {
-    const dmLead = await harness('dm', { agents: [{ ...lead, placement: 'chat' }, smith] })
+    const dmLead = await harness('dm', { bots: [{ ...lead, placement: 'chat' }, smith] })
     await expect(dmLead.module.useTool(
       { ...context, chatId: dmLead.source.id },
       { ...input(dmLead.projectId), supportingPersonas: [] },
-    )).rejects.toThrow('Name a Session persona as firstExecutor')
+    )).rejects.toThrow('Name a session bot as firstExecutor')
 
-    const dmTarget = await harness('dm', { agents: [{ ...lead, placement: 'chat' }, { ...smith, placement: 'chat' }] })
+    const dmTarget = await harness('dm', { bots: [{ ...lead, placement: 'chat' }, { ...smith, placement: 'chat' }] })
     await expect(dmTarget.module.useTool(
       { ...context, chatId: dmTarget.source.id },
       input(dmTarget.projectId),
-    )).rejects.toThrow('Name a Session persona as firstExecutor')
+    )).rejects.toThrow('Name a session bot as firstExecutor')
   })
 
   it('does not let a chat persona join project work as support', async () => {
-    const dmSupport = await harness('dm', { agents: [lead, { ...smith, placement: 'chat' }] })
+    const dmSupport = await harness('dm', { bots: [lead, { ...smith, placement: 'chat' }] })
     await expect(dmSupport.module.useTool(
       { ...context, chatId: dmSupport.source.id },
       input(dmSupport.projectId),
-    )).rejects.toThrow('Chat personas cannot join a Session: Smith')
+    )).rejects.toThrow('Bots with a DM cannot join a Session: Smith')
   })
 })
 
@@ -858,7 +858,7 @@ describe('WorkModule lifecycle', () => {
       workChatId: null,
       title: 'Ship handoffs',
       projectName: expect.any(String),
-      leadAgentName: 'Sage',
+      leadBotName: 'Sage',
       state: 'deleted',
       result: 'The handoff shipped.',
     })
@@ -922,7 +922,7 @@ describe('commitRequest', () => {
   const hook = 'Let the pre-commit hook run: never pass --no-verify or skip it any other way. If it fails, fix the cause and commit again; if you cannot, stop with a real failure.'
   const stops = 'If you stop, open the report with "Your choice:" when the user has to pick between versions or commits, or "Real failure:" when something is broken, followed by what blocks in at most twelve words, since their card shows that sentence (for example "Real failure: the pre-commit hook failed in apps/web tests."). Then name the one action they need to take.'
 
-  it('keeps the agent-facing Confirm text byte for byte in every variant', () => {
+  it('keeps the bot-facing Confirm text byte for byte in every variant', () => {
     expect(commitRequest(undefined, [], undefined, [])).toBe(
       `[Manor] The user confirmed the ready result, and that is their approval to commit. Commit this Session's changes now: stage only the files this Session changed, leave other chats' changes out, and do not push. ${hook} ${stops}`)
     expect(commitRequest('Sage', [], undefined, [])).toBe(

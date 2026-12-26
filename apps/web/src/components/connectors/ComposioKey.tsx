@@ -26,7 +26,7 @@ export const SETUP_APPS: readonly { slug: string; name: string }[] = [
 
 /**
  * The Connectors page's lead while the host has no Composio key: Composio is the way
- * in to every app an agent can use, so the setup is the main thing on the page. It
+ * in to every app a bot can use, so the setup is the main thing on the page. It
  * wears the secret request card's surface. The key goes to the server once; it is
  * checked with Composio there and never comes back.
  */
@@ -55,7 +55,7 @@ export function ComposioKeySetup({ live, pending, error, onSave }: {
             Connect your apps
           </h2>
           <p className="m-0 text-[14px] leading-relaxed text-muted">
-            Composio links Gmail, Calendar, Slack, Notion, Linear, GitHub and hundreds of other apps to your agents.
+            Composio links Gmail, Calendar, Slack, Notion, Linear, GitHub and hundreds of other apps to your bots.
             Manor needs a Composio API key to do that, and creating one is free.
           </p>
         </div>
@@ -169,7 +169,7 @@ export function ComposioKeyNote({ source, envFile, notice, onRemove }: {
   )
 }
 
-/** Removing the key turns Composio off for every agent, so it is asked once. */
+/** Removing the key turns Composio off for every bot, so it is asked once. */
 export function RemoveComposioKeyDialog({ pending, error, onConfirm, onClose }: {
   pending: boolean
   error: string | null
@@ -179,7 +179,7 @@ export function RemoveComposioKeyDialog({ pending, error, onConfirm, onClose }: 
   return (
     <Modal title="Remove the Composio key?" onClose={onClose}>
       <p className="m-0 text-[14px] leading-relaxed text-muted">
-        Manor forgets the key and every agent loses its Composio apps until you enter a key again.
+        Manor forgets the key and every bot loses its Composio apps until you enter a key again.
         Chats that are running keep access until they finish.
         Your connected apps stay in your Composio project; nothing is disconnected there.
       </p>

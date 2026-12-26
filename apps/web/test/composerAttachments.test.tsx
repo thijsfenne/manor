@@ -1,4 +1,4 @@
-import type { AgentConfig, EventDocument } from '@manor/contracts'
+import type { BotConfig, EventDocument } from '@manor/contracts'
 import { MAX_DOCUMENT_BYTES, MAX_TEXT_FILE_BYTES } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,17 +7,17 @@ import { UserBubble } from '../src/components/Bubbles'
 import { clearDrafts, writeDraft } from '../src/composerDrafts'
 import { CHAT_ATTACH_ACCEPT, readAttachments, readChatDocument, readChatFile, refusedFilesNotice } from '../src/chatFiles'
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', driver: 'claude', model: 'claude-opus-5', effort: 'high', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', driver: 'claude', model: 'claude-opus-5', effort: 'high', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('sage', 'Sage')]
+const ROSTER = [bot('sage', 'Sage')]
 
 const NOTE = { name: 'brief.md', mime: 'text/markdown', content: '# Brief\n' }
 
 const render = (draftKey?: string) =>
   renderToStaticMarkup(
     <Composer
-      agents={ROSTER}
+      bots={ROSTER}
       onSend={() => true}
       canSend
       blockedNote=""
@@ -144,7 +144,7 @@ describe('reading a batch of picked files', () => {
 describe('a sent message with a file on it', () => {
   it('names the file in the bubble rather than quoting it back', () => {
     const html = renderToStaticMarkup(
-      <UserBubble text="lees dit even" agents={ROSTER} skills={[]} files={[NOTE]} />,
+      <UserBubble text="lees dit even" bots={ROSTER} skills={[]} files={[NOTE]} />,
     )
 
     expect(html).toContain('brief.md')
@@ -179,7 +179,7 @@ describe('a PDF or Word document', () => {
       extraction: { status: 'partial', pageCount: 4, unreadablePages: [2, 3], detail: 'Pages 2–3 gave no usable text (blank, scanned or image-only).' },
     }
     const html = renderToStaticMarkup(
-      <UserBubble text="" agents={ROSTER} skills={[]} documents={[partial, { name: 'notes.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }]} />,
+      <UserBubble text="" bots={ROSTER} skills={[]} documents={[partial, { name: 'notes.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }]} />,
     )
     expect(html).toContain('4 pages, 2 unreadable')
     expect(html).toContain('href="http://manor/media/c/e/d0/sig"')
@@ -192,7 +192,7 @@ describe('a PDF or Word document', () => {
       id: 'd1', name: 'manual.pdf', mime: 'application/pdf', size: 10, text: '',
       extraction: { status: 'partial', pageCount: 900, unreadablePages: [2], truncated: true, detail: 'Text stops after page 80 of 900 at the size cap; nothing after it is covered.' },
     }
-    const html = renderToStaticMarkup(<UserBubble text="" agents={ROSTER} skills={[]} documents={[cut]} />)
+    const html = renderToStaticMarkup(<UserBubble text="" bots={ROSTER} skills={[]} documents={[cut]} />)
     expect(html).toContain('Partly read')
     expect(html).not.toContain('unreadable')
     expect(html).toContain('nothing after it is covered')

@@ -3,17 +3,17 @@ import { DEFAULT_HOUSE_SETTINGS, DEFAULT_USER_PROFILE, isFolder, isOpenRoom, NOT
 import type { useWorkspace } from '../useWorkspace'
 import { chatRoster } from '../chatRoster'
 import { lastTurnSelectedMemoryPaths, messageTime, projectWritesKey } from '../messageMeta'
-import { isProjectThread, participantIds, repoListingKey, roomOf, rowsOf, runtimeStartedAgentIds, sessionLiveOf, sessionReadyRow, subagentSummaryOf, threadOf, wholeRoster, workConfirmTitle, type TurnRow } from '../state'
+import { isProjectThread, participantIds, repoListingKey, roomOf, rowsOf, runtimeStartedBotIds, sessionLiveOf, sessionReadyRow, subagentSummaryOf, threadOf, wholeRoster, workConfirmTitle, type TurnRow } from '../state'
 import { runsByRoutine as groupRunsByRoutine } from '../routines'
 import { desktopBrowser } from '../desktopBrowser'
 import { useChatSide } from '../useChatSide'
 import { BROWSER_EXPANDED_KEY, FILES_MIN_WIDTH, FILES_TREE_WIDTH, FILES_PREVIEW_MIN_WIDTH, rightPanelDefaultWidth, usePanelExpanded, useRightPanelSize } from '../useFilesPanel'
-import { AGENTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, LIST_PANEL_WIDTH, NO_PANELS, RIGHT_PANEL_MOTION_MS, TILE_MIN_WIDTH, clampedSplit, columnSizingPanel, keepPanels, layoutCount, layoutFromKey, layoutHas, layoutKey, panelDockWidth, rightPanelOverlays, rightRegionWidth, sidebarFoldsForPanels, tileCardBox, tileRowSpan, tiledColumnWidths, useLingeringPanel, useRegionSettling, useTileSizes, type PanelDrop, type PanelLayout, type RightPanelId } from '../useRightPanel'
+import { BOTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, LIST_PANEL_WIDTH, NO_PANELS, RIGHT_PANEL_MOTION_MS, TILE_MIN_WIDTH, clampedSplit, columnSizingPanel, keepPanels, layoutCount, layoutFromKey, layoutHas, layoutKey, panelDockWidth, rightPanelOverlays, rightRegionWidth, sidebarFoldsForPanels, tileCardBox, tileRowSpan, tiledColumnWidths, useLingeringPanel, useRegionSettling, useTileSizes, type PanelDrop, type PanelLayout, type RightPanelId } from '../useRightPanel'
 import { turnChangedFiles } from '../changedFiles'
 import { turnDiffView } from '../diffView'
 import { insertIntoDraft, insertQuoteIntoDraft } from '../composerDrafts'
 import { SessionSections } from './session/SessionSections'
-import { SessionAgents } from './session/SessionAgents'
+import { SessionBots } from './session/SessionBots'
 import { shownSubagents } from '../subagentLevels'
 import { chatSubagents } from '../turnTrace'
 import type { DiffScope } from './session/diffScope'
@@ -21,7 +21,7 @@ import { chatHasRepo, sessionHandoffKey, waitingGoal } from '../sessionRepo'
 import type { WorkResultActions } from './WorkResultBody'
 import { DEFAULT_PROFILE_PHOTO } from './AccountPopover'
 import { ProjectMemoryPanel } from './ProjectMemoryPanel'
-import { ChatAgentsPanel } from './agents/ChatAgentsPanel'
+import { ChatBotsPanel } from './bots/ChatBotsPanel'
 import { DOCK_FLOAT } from './ui/dockPanel'
 import { TileHandle } from './TileHandle'
 import { TileDropPreview, useTileDrag } from './TileDrag'
@@ -39,7 +39,7 @@ const CanvasPanel = retryableLazy(() => import('../canvas/CanvasPanel').then((mo
 const BrowserPanel = retryableLazy(() => import('./BrowserPanel').then((module) => module.BrowserPanel))
 const SideChatPanel = retryableLazy(() => import('./SideChatPanel').then((module) => module.SideChatPanel))
 const SimulatorPanel = retryableLazy(() => import('./SimulatorPanel').then((module) => module.SimulatorPanel))
-const AgentSettingsPanel = retryableLazy(() => import('./agents/AgentSettingsPanel').then((module) => module.AgentSettingsPanel))
+const BotSettingsPanel = retryableLazy(() => import('./bots/BotSettingsPanel').then((module) => module.BotSettingsPanel))
 
 interface ChatPanelRegionProps {
   chat: Chat
@@ -118,11 +118,11 @@ export function ChatPanelRegion({
   const { workspace, status } = manor
   const thread = threadOf(workspace, open.id)
   const openProject = roomOf(workspace, open.projectId)
-  const dmAgent = open.kind === 'dm' ? workspace.agents.find((agent) => agent.id === open.memberIds[0]) : undefined
-  const activeAgentIds = useMemo(() => isOpenRoom(open) ? participantIds(thread) : open.memberIds, [open, thread])
-  const startedAgentIds = useMemo(() => runtimeStartedAgentIds(thread), [thread.events, thread.liveTurns])
-  const rosterAgents = useMemo(() => chatRoster(workspace.agents, open, activeAgentIds), [workspace.agents, open, activeAgentIds])
-  const namedRoster = useMemo(() => wholeRoster(workspace), [workspace.agents])
+  const dmBot = open.kind === 'dm' ? workspace.bots.find((bot) => bot.id === open.memberIds[0]) : undefined
+  const activeBotIds = useMemo(() => isOpenRoom(open) ? participantIds(thread) : open.memberIds, [open, thread])
+  const startedBotIds = useMemo(() => runtimeStartedBotIds(thread), [thread.events, thread.liveTurns])
+  const rosterBots = useMemo(() => chatRoster(workspace.bots, open, activeBotIds), [workspace.bots, open, activeBotIds])
+  const namedRoster = useMemo(() => wholeRoster(workspace), [workspace.bots])
   const chatRoutines = useMemo(() => workspace.routines.filter((routine) => routine.id === open.routineId), [workspace.routines, open.routineId])
   const routinesHere = useMemo(() => workspace.routines.filter((routine) => routine.chatId === open.id), [workspace.routines, open.id])
   const runsByRoutine = useMemo(() => groupRunsByRoutine(workspace.chats, workspace.routines), [workspace.chats, workspace.routines])
@@ -145,8 +145,8 @@ export function ChatPanelRegion({
   const sessionLive = useMemo(() => sessionLiveOf(workspace), [workspace.activity, workspace.subagents, workspace.backgroundWork])
   // Gone while the Session works again, like its bar above the composer.
   const ready = useMemo(
-    () => waiting === undefined ? undefined : sessionReadyRow(open, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive),
-    [waiting, open, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive],
+    () => waiting === undefined ? undefined : sessionReadyRow(open, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive),
+    [waiting, open, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive],
   )
   const confirmTitle = ready?.report === undefined ? undefined : workConfirmTitle(ready.report)
   const operation = ready?.report?.operation
@@ -191,17 +191,17 @@ export function ChatPanelRegion({
   // A panel with nothing to show yet stays out of the layout rather than holding an
   // empty card in its slot.
   const shown = useMemo(() => keepPanels(layout, (id) => !(
-    (id === 'agents' && rosterAgents.length === 0 && !hasRepo && helperCount === 0)
+    (id === 'bots' && rosterBots.length === 0 && !hasRepo && helperCount === 0)
     || (id === 'runs' && chatRoutines.length === 0)
-    || (id === 'agent' && dmAgent === undefined)
-    // A DM's memory lives in Agent settings; only a project still has this door.
+    || (id === 'bot' && dmBot === undefined)
+    // A DM's memory lives in Bot settings; only a project still has this door.
     || (id === 'memory' && open.kind === 'dm')
-  )), [layout, rosterAgents.length, hasRepo, helperCount, chatRoutines.length, dmAgent, open.kind])
+  )), [layout, rosterBots.length, hasRepo, helperCount, chatRoutines.length, dmBot, open.kind])
   const shownKey = shown.length === 0 ? null : layoutKey(shown)
 
   // The Session's Changes and Branch are read while its panel or its diff is on screen:
   // on opening, after every finished turn, and whenever its result or checkout moves.
-  const sessionShown = hasRepo && !phone && (layoutHas(shown, 'agents') || layoutHas(shown, 'diff'))
+  const sessionShown = hasRepo && !phone && (layoutHas(shown, 'bots') || layoutHas(shown, 'diff'))
   const finishedTurns = useMemo(() => thread.events.reduce((count, event) =>
     count + (event.type === 'turn_result' || (event.type === 'system_note' && event.turnId !== undefined) ? 1 : 0), 0), [thread.events])
   const handoffKey = sessionHandoffKey(workspace, open)
@@ -234,10 +234,10 @@ export function ChatPanelRegion({
   // persona, so there it is the turn and its time.
   const diffTurns = useMemo(() => rows.flatMap((row) => {
     if (row.kind !== 'turn' || (row.fileChanges?.length ?? 0) === 0) return []
-    const agent = workspace.agents.find((candidate) => candidate.id === row.agentId)
+    const bot = workspace.bots.find((candidate) => candidate.id === row.botId)
     const at = row.endedAt ?? row.startedAt
-    return [{ turnId: row.turnId, ...(agent === undefined ? {} : { who: agent.name }), ...(at === undefined ? {} : { at: messageTime(at, Date.now()) }) }]
-  }).reverse(), [rows, workspace.agents])
+    return [{ turnId: row.turnId, ...(bot === undefined ? {} : { who: bot.name }), ...(at === undefined ? {} : { at: messageTime(at, Date.now()) }) }]
+  }).reverse(), [rows, workspace.bots])
   // One turn's files, from the record that turn left in the transcript.
   const diffTurnId = diffScope.kind === 'turn' ? diffScope.turnId : undefined
   const diffTurnFiles = useMemo(() => {
@@ -591,7 +591,7 @@ export function ChatPanelRegion({
     )
     if (id === 'side') return (
       <SideChatPanel
-        agents={namedRoster}
+        bots={namedRoster}
         dictation={workspace.houseSettings}
         runtime={sideRuntime}
         onRuntimeChange={setSideRuntime}
@@ -615,25 +615,25 @@ export function ChatPanelRegion({
         onClose={close}
       />
     )
-    if (id === 'agent' && dmAgent !== undefined) return (
-      <AgentSettingsPanel
-        agent={dmAgent}
-        agents={workspace.agents}
+    if (id === 'bot' && dmBot !== undefined) return (
+      <BotSettingsPanel
+        bot={dmBot}
+        bots={workspace.bots}
         registry={workspace.mcpServers}
         skills={workspace.skills}
         routines={workspace.routines}
         subagentPolicy={workspace.subagentPolicy}
         status={status}
         requestEvents={manor.requestEvents}
-        onSaveAgent={manor.saveAgent}
-        onDeleteAgent={manor.deleteAgent}
+        onSaveBot={manor.saveBot}
+        onDeleteBot={manor.deleteBot}
         onSaveSubagentPolicy={manor.saveSubagentPolicy}
         onRequestSubagentPolicy={manor.requestSubagentPolicy}
-        onLoadNotes={manor.getAgentNotes}
+        onLoadNotes={manor.getBotNotes}
         dm={{
           chatId: open.id,
-          pin: thread.overrides[dmAgent.id] ?? {},
-          onClearPin: () => manor.setChatOverride(dmAgent.id, {}, open.id),
+          pin: thread.overrides[dmBot.id] ?? {},
+          onClearPin: () => manor.setChatOverride(dmBot.id, {}, open.id),
           onLoadSummary: manor.getChatSummary,
           files: {
             files: workspace.dmFiles[open.id],
@@ -648,7 +648,7 @@ export function ChatPanelRegion({
           },
           scheduled: {
             chatId: open.id,
-            agentId: dmAgent.id,
+            botId: dmBot.id,
             routines: routinesHere,
             loaded: workspace.hasRoutines,
             histories: workspace.routineHistories,
@@ -657,7 +657,7 @@ export function ChatPanelRegion({
             // The real roster, not `namedRoster`: that one carries the side chat's
             // synthetic voice for naming a transcript, and offering it as a routine's
             // persona would build a routine the server refuses to save.
-            agents: workspace.agents,
+            bots: workspace.bots,
             // Never blanked while a dialog is open: the dialog is the surface a refused
             // save has to be readable on.
             notice: workspace.notice,
@@ -739,24 +739,24 @@ export function ChatPanelRegion({
         onReference={(panelPath) => insertIntoDraft(open.id, `@${panelPath} `)}
       />
     )
-    if (id === 'agents') return (
+    if (id === 'bots') return (
       <div
         className={phone
           ? 'absolute inset-0 z-[8] min-h-0 min-w-0 bg-bg p-3 pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))]'
           : `${dock.overlay ? `dock-panel-reveal ${DOCK_FLOAT} max-w-full` : ''} ${tiled ? 'grid' : ''} min-h-0 min-w-0 py-2 pr-2`}
-        style={{ width: phone ? '100%' : tiled ? dock.width : AGENTS_PANEL_WIDTH }}
+        style={{ width: phone ? '100%' : tiled ? dock.width : BOTS_PANEL_WIDTH }}
         data-open={dock.overlay ? dock.revealed : undefined}
       >
-        <ChatAgentsPanel
-          agents={rosterAgents}
-          activeAgentIds={activeAgentIds}
-          startedAgentIds={startedAgentIds}
+        <ChatBotsPanel
+          bots={rosterBots}
+          activeBotIds={activeBotIds}
+          startedBotIds={startedBotIds}
           overrides={thread.overrides}
           canEdit={status === 'live'}
           // Alone it is a card the height of its roster; beside other panels it is a
           // column like theirs.
           fill={tiled}
-          onChange={(agentId, override) => manor.setChatOverride(agentId, override, open.id)}
+          onChange={(botId, override) => manor.setChatOverride(botId, override, open.id)}
           // What posts into this chat without anybody sending it. Read-only
           // here: the row is a door to the house-wide view, never a second
           // editor of a schedule that outlives this chat.
@@ -791,8 +791,8 @@ export function ChatPanelRegion({
             ? { onEditMembers: onEditGroup }
             : {})}
           {...(helperCount === 0 ? {} : {
-            agentsSection: (
-              <SessionAgents
+            botsSection: (
+              <SessionBots
                 subagents={helpers.shown}
                 summary={(childId) => subagentSummaryOf(workspace, childId)}
                 onOpen={onOpenSubagent}

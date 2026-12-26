@@ -38,7 +38,7 @@ export function wireSize(event: ThreadEvent): number {
   if (known !== undefined) return known
   let size = Buffer.byteLength(JSON.stringify(event))
   // A data URL is ASCII, so its length is its size in bytes.
-  if (event.type === 'user_message' || event.type === 'agent_message') {
+  if (event.type === 'user_message' || event.type === 'bot_message') {
     for (const image of event.images ?? []) if (image.dataUrl !== undefined) size += LINK_BYTES - image.dataUrl.length
   }
   wireSizes.set(event, size)

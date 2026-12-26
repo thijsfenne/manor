@@ -1,4 +1,4 @@
-import type { AgentConfig, Driver, LiveSessionEvent, LiveSessionInfo, LiveSessionItem, ProviderUsage } from '@manor/contracts'
+import type { BotConfig, Driver, LiveSessionEvent, LiveSessionInfo, LiveSessionItem, ProviderUsage } from '@manor/contracts'
 import { createClaudeDriver } from './claudeDriver.js'
 import { createCodexDriver } from './codexDriver.js'
 import { createAntigravityDriver, type AntigravityDriverOptions } from './antigravityDriver.js'
@@ -7,11 +7,11 @@ import { createMockDriver, type MockDriverOptions } from './mockDriver.js'
 import type { TurnIdleGate } from './turnTimers.js'
 import type { RekeyResult } from '../capabilityRekey.js'
 
-export type DriverResolver = (agent: AgentConfig) => Driver
+export type DriverResolver = (bot: BotConfig) => Driver
 
 export interface DriverResolverOptions {
   /** The roster as it stands right now; handed to the drivers, never read here. */
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   /** `MANOR_DRIVER=mock` — every persona runs on the mock, whatever its config says. */
   forceMock?: boolean
   /** Shared with the ask-user broker so a blocked CLI is not killed for silence. */
@@ -50,10 +50,10 @@ export interface DriverSet {
    * roster row or pin names by now.
    */
   liveSessions: {
-    info(threadId: string, agentId: string): LiveSessionInfo | undefined
+    info(threadId: string, botId: string): LiveSessionInfo | undefined
     /** Background work still running in live sessions, by thread, independent of the roster. */
     busyWork(): Map<string, LiveSessionItem[]>
-    close(threadId: string, agentId?: string): string[]
+    close(threadId: string, botId?: string): string[]
   }
 }
 
@@ -67,33 +67,33 @@ export interface DriverSet {
  */
 export function createDrivers(options: DriverResolverOptions): DriverSet {
   const mock = createMockDriver({
-    agents: options.agents, desktopCard: options.mockDesktopCard,
+    bots: options.bots, desktopCard: options.mockDesktopCard,
     ...(options.onLiveSession === undefined ? {} : { onLiveSession: options.onLiveSession }),
   })
   const claude = createClaudeDriver({
-    agents: options.agents, idleGate: options.idleGate,
+    bots: options.bots, idleGate: options.idleGate,
     ...(options.onLiveSession === undefined ? {} : { onLiveSession: options.onLiveSession }),
   })
   const codex = createCodexDriver({
-    agents: options.agents, idleGate: options.idleGate,
+    bots: options.bots, idleGate: options.idleGate,
     ...(options.onLiveSession === undefined ? {} : { onLiveSession: options.onLiveSession }),
     ...(options.rekeyCapability === undefined ? {} : { rekeyCapability: options.rekeyCapability }),
   })
   const grok = createGrokDriver({
-    agents: options.agents, idleGate: options.idleGate,
+    bots: options.bots, idleGate: options.idleGate,
     ...(options.grokModels === undefined ? {} : { models: options.grokModels }),
   })
   const antigravity = createAntigravityDriver({
-    agents: options.agents, idleGate: options.idleGate,
+    bots: options.bots, idleGate: options.idleGate,
     models: options.antigravityModels ?? { read: () => [], write: () => undefined },
     ...(options.onAntigravityAccount === undefined ? {} : { onAccountChange: options.onAntigravityAccount }),
     ...(options.onAntigravitySpend === undefined ? {} : { onSpend: options.onAntigravitySpend }),
   })
 
   return {
-    resolve: (agent) => {
+    resolve: (bot) => {
       if (options.forceMock === true) return mock
-      switch (agent.driver) {
+      switch (bot.driver) {
         case 'mock':
           return mock
         case 'codex':
@@ -110,9 +110,9 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
     // subscription there would be the one number on screen that is not mocked.
     byProvider: options.forceMock === true ? {} : { claude, codex, grok, antigravity },
     liveSessions: {
-      info: (threadId, agentId) => {
+      info: (threadId, botId) => {
         for (const driver of [claude, codex, mock]) {
-          const info = driver.liveSession?.(threadId, agentId)
+          const info = driver.liveSession?.(threadId, botId)
           if (info !== undefined) return info
         }
         return undefined
@@ -124,7 +124,7 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
         }
         return work
       },
-      close: (threadId, agentId) => [claude, codex, mock].flatMap((driver) => driver.closeLiveSession?.(threadId, agentId) ?? []),
+      close: (threadId, botId) => [claude, codex, mock].flatMap((driver) => driver.closeLiveSession?.(threadId, botId) ?? []),
     },
   }
 }
@@ -135,9 +135,9 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
  * budget is deliberate and stays a hard cap: naming a chat is infrastructure, so it
  * never earns the generous idle allowance a real turn gets.
  */
-export function createChatTitleDriver(agents: () => readonly AgentConfig[]): Driver {
+export function createChatTitleDriver(bots: () => readonly BotConfig[]): Driver {
   return createCodexDriver({
-    agents,
+    bots,
     timeoutMs: 60_000,
     invocation: { ephemeral: true },
   })
@@ -146,25 +146,25 @@ export function createChatTitleDriver(agents: () => readonly AgentConfig[]): Dri
 /** Disposable independent permission review, with no session persisted. */
 export function createEffectReviewDriver(): Driver {
   return createCodexDriver({
-    agents: () => [],
+    bots: () => [],
     timeoutMs: 60_000,
     invocation: { reasoningEffort: 'medium', ephemeral: true },
   })
 }
 
 /** Disposable Codex runtime for the low-effort rolling-summary job. */
-export function createChatSummaryDriver(agents: () => readonly AgentConfig[]): Driver {
+export function createChatSummaryDriver(bots: () => readonly BotConfig[]): Driver {
   return createCodexDriver({
-    agents,
+    bots,
     timeoutMs: 60_000,
     invocation: { reasoningEffort: 'low', ephemeral: true },
   })
 }
 
 /** Disposable low-effort Codex runtime for the latency-sensitive group router. */
-export function createGroupTurnRouterDriver(agents: () => readonly AgentConfig[]): Driver {
+export function createGroupTurnRouterDriver(bots: () => readonly BotConfig[]): Driver {
   return createCodexDriver({
-    agents,
+    bots,
     timeoutMs: 60_000,
     invocation: { reasoningEffort: 'low', ephemeral: true },
   })
@@ -176,8 +176,8 @@ export function createGroupTurnRouterDriver(agents: () => readonly AgentConfig[]
  * so one subscription's cap or outage does not stop them. Same hard 60s cap as the
  * Codex runtimes: infrastructure never earns a real turn's allowance.
  */
-export function createChatTitleFallbackDriver(agents: () => readonly AgentConfig[]): Driver {
-  return createClaudeDriver({ agents, timeoutMs: 60_000 })
+export function createChatTitleFallbackDriver(bots: () => readonly BotConfig[]): Driver {
+  return createClaudeDriver({ bots, timeoutMs: 60_000 })
 }
 
 /**
@@ -185,6 +185,6 @@ export function createChatTitleFallbackDriver(agents: () => readonly AgentConfig
  * prompt carries the whole daily file and it runs after the reply, where waiting
  * costs nobody anything.
  */
-export function createMemoryWriterDriver(agents: () => readonly AgentConfig[]): Driver {
-  return createClaudeDriver({ agents, timeoutMs: 180_000 })
+export function createMemoryWriterDriver(bots: () => readonly BotConfig[]): Driver {
+  return createClaudeDriver({ bots, timeoutMs: 180_000 })
 }

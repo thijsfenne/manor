@@ -7,12 +7,12 @@ import { sage, scratchFor, scripted, seededChat } from './helpers.js'
 const runtime = { driver: 'claude', model: 'claude-opus-5-5' } as const
 
 async function setup(driver: Driver) {
-  const agents = [{ ...sage, ...runtime }]
-  const store = createMemoryStore({ agents })
+  const bots = [{ ...sage, ...runtime }]
+  const store = createMemoryStore({ bots })
   const { chatId } = await seededChat(store)
   const emitted: ServerMessage[] = []
   const orchestrator = new Orchestrator({
-    agents: () => agents, store, resolveDriver: () => driver, ensureScratchDir: scratchFor,
+    bots: () => bots, store, resolveDriver: () => driver, ensureScratchDir: scratchFor,
     emit: (message) => { emitted.push(message) }, mcpServers: () => [],
   })
   return { store, chatId, orchestrator, announced: () => emitted.filter((message) => message.type === 'turn_runtime') }
@@ -30,7 +30,7 @@ it('announces what a turn runs on as its CLI starts, and once when the turn take
   await orchestrator.submitUserMessage(chatId, '@Sage hi')
   expect(attempts).toHaveLength(2)
   expect(beforeStart).toEqual([])
-  expect(announced()).toEqual([{ type: 'turn_runtime', chatId, turnId: expect.any(String), agentId: 'sage', runtime }])
+  expect(announced()).toEqual([{ type: 'turn_runtime', chatId, turnId: expect.any(String), botId: 'sage', runtime }])
 })
 
 it('keeps what a stopped turn ran on, live in the snapshot and then on its note', async () => {

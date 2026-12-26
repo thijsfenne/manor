@@ -119,7 +119,7 @@ export interface ProjectThreadsOptions {
   offModels?: () => readonly string[]
   /** `<memory dir>/memory/structured`; absent without a local checkout, where threads are refused. */
   structuredRoot: string | undefined
-  agentName: (agentId: string) => string
+  botName: (botId: string) => string
   emit: (message: ServerMessage) => void
   broadcastDirectory: () => Promise<void>
   /**
@@ -133,7 +133,7 @@ export interface ProjectThreadsOptions {
   answerQuestion: (chatId: string, requestId: string, answers: UserInputAnswers, fromPreference: PreferenceSource) => Promise<boolean>
   /** Request ids each chat is blocked on right now. */
   awaitingInput: () => Readonly<Record<string, readonly string[]>>
-  isActiveTurn: (chatId: string, agentId: string, turnId: string) => boolean
+  isActiveTurn: (chatId: string, botId: string, turnId: string) => boolean
   /** Accepts the thread's own session card for a brief the user already accepted in a DM. */
   acceptHandoff: (handoffId: string, options: AcceptOptions & { task?: string }) => Promise<string>
   /**
@@ -272,7 +272,7 @@ const clipped = (text: string, max: number): string => {
 }
 
 /** The `read_session` answer: plain lines for the thread, the transcript marked as quoted content. */
-export function sessionReading(session: ThreadSession, events: readonly ThreadEvent[], awaiting: readonly string[], agentName: (agentId: string) => string): string {
+export function sessionReading(session: ThreadSession, events: readonly ThreadEvent[], awaiting: readonly string[], botName: (botId: string) => string): string {
   const { chat, handoff } = session
   const report = handoff.goalReport
   const lines = [
@@ -290,7 +290,7 @@ export function sessionReading(session: ThreadSession, events: readonly ThreadEv
     ? event.questions.map((question) => question.question) : [])
   lines.push(questions.length === 0 ? 'No open questions.' : `Open questions: ${questions.join(' | ')}`)
   const messages = events.flatMap((event) => {
-    if (event.type === 'agent_message' && event.text.trim() !== '') return [`${agentName(event.agentId)}: ${clipped(event.text, READ_MESSAGE_CHARS)}`]
+    if (event.type === 'bot_message' && event.text.trim() !== '') return [`${botName(event.botId)}: ${clipped(event.text, READ_MESSAGE_CHARS)}`]
     if (event.type !== 'user_message' || event.source !== undefined && event.source !== 'work_handoff') return []
     const visible = splitUserMessage(event).visible
     return visible.trim() === '' ? [] : [`User: ${clipped(visible, READ_MESSAGE_CHARS)}`]
@@ -304,7 +304,7 @@ export function sessionReading(session: ThreadSession, events: readonly ThreadEv
 /** What one finished turn touched, as the turn runner measured it. */
 export interface GuardedTurn {
   chatId: string
-  agentId: string
+  botId: string
   /** Files its edit tools changed in calls that succeeded, resolved against the folder the tool ran in. */
   editedPaths: readonly string[]
   /** Files its shell commands certainly wrote, as absolute paths (`shellWriteDestinations`). */
@@ -555,19 +555,19 @@ export class ProjectThreads {
    * the card waits for the user. A permission card never wakes it: that one is theirs alone.
    * False when the session is not thread-started.
    */
-  async forwardQuestion(sessionChatId: string, agentId: string, requestId: string, questions: readonly UserInputQuestion[]): Promise<boolean> {
+  async forwardQuestion(sessionChatId: string, botId: string, requestId: string, questions: readonly UserInputQuestion[]): Promise<boolean> {
     const linked = await this.sessionThread(sessionChatId)
     if (linked === undefined) return false
     const { handoff, threadChatId } = linked
     const project = await this.options.store.getProject(handoff.projectId)
-    const asker = this.options.agentName(agentId)
+    const asker = this.options.botName(botId)
     const permission = isPermission(questions)
     const capped = (this.streaks.get(sessionChatId) ?? 0) >= SELF_ANSWER_STREAK_MAX
     await this.append(threadChatId, {
       type: 'system_note',
       kind: 'info',
       text: `${handoff.title} ${permission ? 'is waiting for your approval' : 'asks'}: ${questions.map((question) => question.question).join('; ').slice(0, QUESTION_TEXT_MAX)}`,
-      sessionQuestion: { sessionChatId, requestId, agentId, title: handoff.title.slice(0, 200), questions: [...questions] },
+      sessionQuestion: { sessionChatId, requestId, botId, title: handoff.title.slice(0, 200), questions: [...questions] },
       ...(permission || capped ? {} : { threadPending: questionPrompt(handoff.title, asker, requestId, questions) }),
     })
     if (permission) return true
@@ -640,7 +640,7 @@ export class ProjectThreads {
   /** The thread answers a session's question from a preferences line it quotes. */
   async answerFromThread(context: UserInputContext, input: SessionAnswerInput): Promise<string> {
     const project = await this.threadProject(context.chatId)
-    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can answer a session question.')
     }
     if (context.mayAnswer !== true) {
@@ -756,7 +756,7 @@ export class ProjectThreads {
    */
   async forwardToSession(context: UserInputContext, input: SessionForwardInput): Promise<string> {
     const project = await this.threadProject(context.chatId)
-    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can send a message to a Session.')
     }
     if (context.mayForward !== true) {
@@ -795,7 +795,7 @@ export class ProjectThreads {
         kind: 'info',
         text: `Sent to “${title}”.`,
         hintFor: source.id,
-        sessionForward: { sessionChatId: target.chat.id, title, turnId: context.turnId, agentId: context.agentId, ...(reopened ? { reopened: true as const } : {}) },
+        sessionForward: { sessionChatId: target.chat.id, title, turnId: context.turnId, botId: context.botId, ...(reopened ? { reopened: true as const } : {}) },
       })
       return `Sent to “${title}” as the user's message${reopened ? '; it was settled and is open again' : ''}. Say so in one sentence that names the Session; its link shows under your reply. Start no Session for this.`
     } finally {
@@ -829,11 +829,11 @@ export class ProjectThreads {
    */
   async readSession(context: UserInputContext, reference: string): Promise<string> {
     const project = await this.threadProject(context.chatId)
-    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can read its Sessions.')
     }
     const target = await this.namedSession(project, project.threadChatId, reference, 'Read')
-    return sessionReading(target, await this.options.store.loadEvents(target.chat.id), this.options.awaitingInput()[target.chat.id] ?? [], this.options.agentName)
+    return sessionReading(target, await this.options.store.loadEvents(target.chat.id), this.options.awaitingInput()[target.chat.id] ?? [], this.options.botName)
   }
 
   /**
@@ -879,7 +879,7 @@ export class ProjectThreads {
     const chat = await this.options.store.getChat(target.sessionChatId)
     if (threadChatId === undefined || linked?.threadChatId !== threadChatId || chat === undefined) return false
     if (!followUpOpen({ chat, handoff: linked.handoff })) return false
-    const author = handoff.authorAgentId === undefined ? 'A persona' : this.options.agentName(handoff.authorAgentId)
+    const author = handoff.authorBotId === undefined ? 'A bot' : this.options.botName(handoff.authorBotId)
     const note = await this.append(threadChatId, {
       type: 'system_note',
       kind: 'info',
@@ -896,7 +896,7 @@ export class ProjectThreads {
   /** The thread's one way to write its files: one line, under the shared lock, shown as an event with Undo. */
   async writeFile(context: UserInputContext, input: FileWriteInput): Promise<string> {
     const project = await this.threadProject(context.chatId)
-    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can write its project files.')
     }
     if (!isProjectThreadFile(input.file)) return this.writeCard(context, project, input)
@@ -1136,7 +1136,7 @@ export class ProjectThreads {
 
   /** A persona who may not write the files reports to the thread; it reads the report in its next turn. */
   async report(context: UserInputContext, input: ProjectReportInput): Promise<string> {
-    if (!this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (!this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running turn can report to a project thread.')
     }
     const projects = []
@@ -1151,7 +1151,7 @@ export class ProjectThreads {
     }
     if (project.threadChatId === context.chatId) throw new Error('The project thread writes its files itself.')
     await this.queueReport(project.threadChatId, {
-      from: this.options.agentName(context.agentId),
+      from: this.options.botName(context.botId),
       kind: input.kind,
       text: input.text.trim().slice(0, 2_000),
       ...(input.quote === undefined ? {} : { quote: input.quote.trim().slice(0, 2_000) }),
@@ -1257,7 +1257,7 @@ export class ProjectThreads {
    * preferences.md, and the owner guard keeps this write as known content.
    */
   async writeSessionStatus(context: UserInputContext, status: string): Promise<string> {
-    if (!this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (!this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running Session turn can write its status line.')
     }
     const linked = await this.sessionThread(context.chatId)
@@ -1341,7 +1341,7 @@ export class ProjectThreads {
   }
 
   private wakeForBrief(threadChatId: string, brief: WorkHandoff): void {
-    const author = brief.authorAgentId === undefined ? 'A persona' : this.options.agentName(brief.authorAgentId)
+    const author = brief.authorBotId === undefined ? 'A bot' : this.options.botName(brief.authorBotId)
     const { instruction, text } = briefPrompt(author, brief)
     // One turn per brief, since each must leave its own card; a brief whose card exists by then needs none.
     this.options.wake(threadChatId, { source: 'project_thread', reason: 'brief' }, async () => {
@@ -1493,9 +1493,9 @@ export class ProjectThreads {
             path.isAbsolute(written) && path.resolve(written) === path.resolve(target))
           if (known === undefined || current === known || !wrote) return
           await writeThreadFile(target, known)
-          const who = this.options.agentName(turn.agentId)
+          const who = this.options.botName(turn.botId)
           await this.append(turn.chatId, {
-            type: 'system_note', kind: 'info', agentId: turn.agentId,
+            type: 'system_note', kind: 'info', botId: turn.botId,
             text: `Restored ${file}: only the ${project.name} project thread writes it. The change went to the thread as a report.`,
           })
           const restore: ProjectFileWrite = { file, action: 'restore', by: who }
@@ -1562,7 +1562,7 @@ function answerPrompt(title: string, questions: readonly UserInputQuestion[], an
   return [
     `[Manor] The user answered a question from the session “${title}” themselves:`,
     ...questions.map((question) => `- ${JSON.stringify(question.question)}: ${JSON.stringify(answers[question.id] === undefined ? '' : userInputAnswerText(answers[question.id]!))}`),
-    'Apply the write rule. Keep this as a preference only when it is lasting: they said it holds beyond this session, it corrects an agent, or it repeats an earlier wish. A one-off choice for this session is not one. Replace an older line it supersedes. Use update_project_file and nothing else; if nothing qualifies, say so in one sentence.',
+    'Apply the write rule. Keep this as a preference only when it is lasting: they said it holds beyond this session, it corrects a bot, or it repeats an earlier wish. A one-off choice for this session is not one. Replace an older line it supersedes. Use update_project_file and nothing else; if nothing qualifies, say so in one sentence.',
   ].join('\n')
 }
 
@@ -1589,7 +1589,7 @@ function reportPrompt(lines: readonly string[]): string {
   return [
     '[Manor] Reports for this project from someone who may not write its files:',
     ...lines,
-    'Apply the write rule. Write a preference only when the user stated it, corrected an agent or repeated a wish; a one-off ask is not one. Replace an older line it supersedes instead of adding a contradiction. Update notes.md in place for status. Use update_project_file and nothing else.',
+    'Apply the write rule. Write a preference only when the user stated it, corrected a bot or repeated a wish; a one-off ask is not one. Replace an older line it supersedes instead of adding a contradiction. Update notes.md in place for status. Use update_project_file and nothing else.',
   ].join('\n')
 }
 
@@ -1604,11 +1604,11 @@ function learningsPrompt(title: string, learnings: readonly GoalLearning[]): str
 /** The thread's transcript shows only the task, which is the message's text; the rest is its instruction. */
 function briefPrompt(author: string, handoff: WorkHandoff): { instruction: string; text: string } {
   // A follow-up that fell back to a new Session names nobody to keep.
-  const executor = handoff.firstExecutor?.agentName ?? handoff.leadAgentName
+  const executor = handoff.firstExecutor?.botName ?? handoff.leadBotName
   const head = [
     `[Manor] ${author} handed this brief over from a DM, and the user already accepted it there. Call start_work in this turn with assignmentKey brief-${handoff.id}, this title, and the task below word for word. Add only what the session needs from notes.md after it, separated by a blank line. ${executor === '' ? 'Pass no firstExecutor' : `Keep ${executor} as firstExecutor`}. Pass no provider, model, effort or runtimeReason. Manor starts the Session at once with the model and choices the user made in the DM, and there is no Accept to wait for. Do not ask the user again. When start_work returns a workChatId, reply in one short sentence that the Session has started, naming what you added from notes.md only when you added something. When it returns none, say in one sentence that it could not start and its card waits for the user's Accept.`,
     `Title: ${handoff.title}`,
-    ...(handoff.firstExecutor === undefined ? [] : [`First executor: ${handoff.firstExecutor.agentName}`]),
+    ...(handoff.firstExecutor === undefined ? [] : [`First executor: ${handoff.firstExecutor.botName}`]),
     ...(handoff.attachments === undefined || handoff.attachments.length === 0 ? [] : [
       `Attachments: ${handoff.attachments.map((attachment) => attachment.name).join(', ')}. They are on this message and go with your card by themselves; do not attach them again.`,
     ]),

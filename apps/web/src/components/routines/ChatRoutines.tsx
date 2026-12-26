@@ -9,7 +9,7 @@ import {
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import type {
-  AgentConfig,
+  BotConfig,
   Chat,
   Project,
   Routine,
@@ -53,7 +53,7 @@ export interface ChatRoutinesProps {
   /** The conversation these tasks belong to; every routine here posts into it. */
   chatId: string
   /** Who answers a routine made here, which is the persona this direct message is with. */
-  agentId: string
+  botId: string
   routines: readonly Routine[]
   /** False until the server's routines list has landed, so empty is never guessed. */
   loaded: boolean
@@ -64,7 +64,7 @@ export interface ChatRoutinesProps {
   histories: Record<string, { chatId: string | null; runs: RoutineRun[] }>
   projects: Project[]
   chats: Chat[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   notice: Notice | null
   requestEvents: RequestEvents
   /** The task opened in place, owned by the host so its back arrow can leave it. */
@@ -80,22 +80,22 @@ export interface ChatRoutinesProps {
 }
 
 /**
- * What runs by itself inside one DM: the Scheduled tasks page of Agent settings.
+ * What runs by itself inside one DM: the Scheduled tasks page of Bot settings.
  *
  * The house-wide Scheduled tasks page stays the place routines are managed across every
- * room; this is the same routines seen from the one chat they speak in, so an agent
+ * room; this is the same routines seen from the one chat they speak in, so a bot
  * can be given a schedule without leaving the thread it reports to. The list is the
  * page's home and a routine opens in place.
  */
 export function ChatRoutines({
   chatId,
-  agentId,
+  botId,
   routines,
   loaded,
   histories,
   projects,
   chats,
-  agents,
+  bots,
   notice,
   requestEvents,
   selectedId,
@@ -130,7 +130,7 @@ export function ChatRoutines({
           <IconButton
             icon={PlusSignIcon}
             label="New task in this chat"
-            onClick={() => dialog.openDraft(emptyRoutineDraft(null, agentId, chatId))}
+            onClick={() => dialog.openDraft(emptyRoutineDraft(null, botId, chatId))}
           />
         </div>
       ) : null}
@@ -151,7 +151,7 @@ export function ChatRoutines({
               onSelect(routineId)
               onRequestHistory(routineId)
             }}
-            onNew={() => dialog.openDraft(emptyRoutineDraft(null, agentId, chatId))}
+            onNew={() => dialog.openDraft(emptyRoutineDraft(null, botId, chatId))}
           />
         ) : (
           <RoutineDetail
@@ -183,8 +183,8 @@ export function ChatRoutines({
           initial={dialog.editing}
           projects={projects}
           chats={chats}
-          agents={agents}
-          fixedTarget={{ kind: 'dm', chatId, agentId }}
+          bots={bots}
+          fixedTarget={{ kind: 'dm', chatId, botId }}
           notice={notice}
           pending={dialog.pending}
           onSave={dialog.save}
@@ -227,11 +227,11 @@ function RoutineList({ kind, routines, loaded, onOpen, onNew }: RoutineListProps
 
   if (kind === 'recurring') {
     return sections.recurring.length === 0
-      ? empty('Nothing recurring here', 'Give this persona a prompt to answer on a schedule.')
+      ? empty('Nothing recurring here', 'Give this bot a prompt to answer on a schedule.')
       : <div className="p-2.5">{list(sections.recurring)}</div>
   }
   if (sections.upcoming.length === 0 && sections.earlier.length === 0) {
-    return empty('Nothing coming up', 'Ask this persona to remind you or check something later.')
+    return empty('Nothing coming up', 'Ask this bot to remind you or check something later.')
   }
   return (
     <div className="flex flex-col gap-3 p-2.5">

@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_HOUSE_SETTINGS, MAIL_WATCH_DESCRIPTION_DEFAULT, type AgentConfig, type Effort, type HouseSettings } from '@manor/contracts'
+import { DEFAULT_HOUSE_SETTINGS, MAIL_WATCH_DESCRIPTION_DEFAULT, type BotConfig, type Effort, type HouseSettings } from '@manor/contracts'
 import { MailPage } from './MailPage'
 
 // The shared picker needs a browser; the page is tested through the props it hands it.
@@ -14,15 +14,15 @@ vi.mock('../SideRuntimeMenu', () => ({
 
 vi.mock('../ui/Select', () => ({ Select: () => null }))
 
-const cos = { id: 'chief', name: 'Avery', driver: 'claude', model: 'claude-opus-5-5', effort: 'high', isCos: true } as unknown as AgentConfig
+const cos = { id: 'chief', name: 'Avery', driver: 'claude', model: 'claude-opus-5-5', effort: 'high', isCos: true } as unknown as BotConfig
 
 let view: ReactTestRenderer
 let saved: HouseSettings[]
-const show = (settings: HouseSettings, agents: AgentConfig[] = [cos]) =>
+const show = (settings: HouseSettings, bots: BotConfig[] = [cos]) =>
   act(() => { view = create(
   <MailPage
     settings={settings}
-    agents={agents}
+    bots={bots}
     notice={null}
     requestEvents={{ subscribe: () => () => undefined }}
     onSave={(next) => {
@@ -45,21 +45,21 @@ afterEach(() => {
 })
 
 describe('Settings, Mail', () => {
-  it('shows the default agent\'s own model until one is picked, and saves a pick', () => {
+  it('shows the default bot\'s own model until one is picked, and saves a pick', () => {
     show(DEFAULT_HOUSE_SETTINGS)
     expect(menu.props).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', disabled: false, defaults: { model: 'claude-opus-5-5', effort: 'high' } })
     act(() => menu.props!.onChange('claude-sonnet-5-5', 'low'))
     expect(saved.map(({ mailDraftModel, mailDraftEffort }) => [mailDraftModel, mailDraftEffort])).toEqual([['claude-sonnet-5-5', 'low']])
   })
 
-  it('saves null for both when the pick is the default agent\'s own again', () => {
+  it('saves null for both when the pick is the default bot\'s own again', () => {
     show({ ...DEFAULT_HOUSE_SETTINGS, mailDraftModel: 'claude-sonnet-5-5', mailDraftEffort: 'low' })
     expect(menu.props).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'low' })
     act(() => menu.props!.onChange('claude-opus-5-5', 'high'))
     expect(saved.map(({ mailDraftModel, mailDraftEffort }) => [mailDraftModel, mailDraftEffort])).toEqual([[null, null]])
   })
 
-  it('disables the control without a default agent', () => {
+  it('disables the control without a default bot', () => {
     show(DEFAULT_HOUSE_SETTINGS, [])
     expect(menu.props!.disabled).toBe(true)
   })

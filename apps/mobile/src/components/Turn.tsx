@@ -14,7 +14,7 @@ import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import ViewIcon from '@hugeicons/core-free-icons/ViewIcon'
 import Wrench01Icon from '@hugeicons/core-free-icons/Wrench01Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
-import { ROUTINE_LATE_AFTER_MS, SECRET_CLOSED_TEXT, isSkippedAnswer, userInputAnswerText, type AgentConfig, type DeliveredFile, type MessageReaction, type Project, type FileEdit, type EventImage, type MessageReply, type UserInputQuestion, type UserInputAnswers } from '@manor/contracts'
+import { ROUTINE_LATE_AFTER_MS, SECRET_CLOSED_TEXT, isSkippedAnswer, userInputAnswerText, type BotConfig, type DeliveredFile, type MessageReaction, type Project, type FileEdit, type EventImage, type MessageReply, type UserInputQuestion, type UserInputAnswers } from '@manor/contracts'
 import {
   answerTextOf,
   endedQuietly,
@@ -60,7 +60,7 @@ import Animated, { Extrapolation, FadeIn, interpolate, ReduceMotion, runOnJS, us
 import { Attachments, ImageViewer } from '@/components/Attachments'
 import { ARRIVAL_SPRING } from '@/lib/arrival'
 import { FileViewer } from '@/components/FileViewer'
-import { AgentStack } from '@/components/AgentStack'
+import { BotStack } from '@/components/BotStack'
 import { DiffSheet } from '@/components/DiffSheet'
 import { Blobatar } from '@/components/Blobatar'
 import { useFaceState } from '@/lib/useFaceState'
@@ -98,7 +98,7 @@ export const TranscriptCovered = createContext(false)
  */
 export function Turn({
   turn,
-  agents,
+  bots,
   latest = false,
   repoFiles,
   links,
@@ -111,13 +111,13 @@ export function Turn({
   onQuoteSource,
   onOpenSubagent,
   draftActions,
-  waitingOnAgentId,
+  waitingOnBotId,
   renderUser,
   memoryChanges: dmMemory,
   pinPlan = false,
 }: {
   turn: TurnRow
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** In a DM: the memory writes this turn's reply shows, its own or handed to it by a turn without one. */
   memoryChanges?: TurnRow['memoryChanges']
   /** This is the latest reply in the transcript, the one face that shows its state; the rest only blink. */
@@ -141,17 +141,17 @@ export function Turn({
   /** Opens one helper's own screen from its row in this turn, by launch call id. */
   onOpenSubagent?: (toolCallId: string) => void
   draftActions?: DraftActions
-  /** The peer this live turn is synchronously waiting on through message_agent. */
-  waitingOnAgentId?: string
+  /** The peer this live turn is synchronously waiting on through message_bot. */
+  waitingOnBotId?: string
   /** Draws a steering message the user sent into this turn, with the transcript's own user-message renderer. */
   renderUser?: (row: Extract<Row, { kind: 'event' }>) => ReactNode
   /** In a Session: the plan stands once at the turn's end, the part of a running turn the list follows. */
   pinPlan?: boolean
 }) {
-  const persona = personaOf(agents, turn.agentId)
+  const persona = personaOf(bots, turn.botId)
   const memoryChanges = bubbleReplies ? dmMemory : turn.memoryChanges
   const running = turn.live?.state === 'running'
-  const faceState = useFaceState(turnFace(turn, waitingOnAgentId !== undefined), endFace(turn), running)
+  const faceState = useFaceState(turnFace(turn, waitingOnBotId !== undefined), endFace(turn), running)
   // A turn the user steered mid-run carries its live text as `live` segments beside their
   // messages, so the loose stream below would draw it a second time. A DM holds a
   // reply back until it is whole; the typing dots at its foot say one is coming.
@@ -248,7 +248,7 @@ export function Turn({
       onToggle={() => setOpen((value) => !value)}
       open={open}
       turn={traced}
-      runningLabel={waitingOnAgentId === undefined ? undefined : `${persona.name} is waiting on ${personaOf(agents, waitingOnAgentId).name}`}
+      runningLabel={waitingOnBotId === undefined ? undefined : `${persona.name} is waiting on ${personaOf(bots, waitingOnBotId).name}`}
     />
   )
   if (bubbleReplies && dmTurnDrawsNothing(turn)) return null
@@ -299,7 +299,7 @@ export function Turn({
       {bubbleReplies ? null : header}
       {showActivity ? (
         <TurnActivity
-          agents={agents}
+          bots={bots}
           bubble={bubbleReplies}
           connected={connected}
           open={open}
@@ -316,14 +316,14 @@ export function Turn({
         segment.kind === 'reply' ? (
           <TimeRevealBeat key={segment.key} time={bubbleReplies && segment.startedAt !== undefined ? clockLabel(segment.startedAt) : undefined}>
           <Reply
-            agents={agents}
+            bots={bots}
             bubble={bubbleReplies}
             replyKey={segment.key}
             images={segment.images}
             {...(bubbleReplies && segment.reaction !== undefined ? { reaction: segment.reaction, lastInTurn: index === standing.length - 1 && !trailing } : {})}
             {...(reactable && reactionTargetOf(segment) !== undefined ? { onRemoveReaction: () => onReact?.(reactionTargetOf(segment)!, null) } : {})}
             links={links}
-            quoteAgentId={turn.agentId}
+            quoteBotId={turn.botId}
             quoteSources={segment.quoteSources}
             onLongPressSource={bubbleReplies && showFooter || onQuoteSource !== undefined ? (source, frame) => { setActionFrame(frame); setActionSource(source) } : undefined}
             {...(!bubbleReplies || onReply === undefined || !showFooter
@@ -331,7 +331,7 @@ export function Turn({
               : {
                   onSwipeReply: () => onReply({
                     turnId: turn.turnId,
-                    agentId: turn.agentId,
+                    botId: turn.botId,
                     text: segment.text,
                   }),
                 })}
@@ -351,18 +351,18 @@ export function Turn({
             {...(draftActions === undefined ? {} : { actions: draftActions })}
           />
         ) : segment.kind === 'files' ? (
-          <DeliveredBlock agents={agents} bubble={bubbleReplies} files={segment.files} key={segment.key} links={links} />
+          <DeliveredBlock bots={bots} bubble={bubbleReplies} files={segment.files} key={segment.key} links={links} />
         ) : (
           <AskAnswers answers={segment.ask.answers} key={segment.key} questions={segment.ask.questions} superseded={segment.ask.superseded === true} />
         ),
       )}
       {streaming.map((message) =>
-        message.text.length === 0 ? null : <Reply agents={agents} bubble={bubbleReplies} key={`live:${message.messageId}`} links={links} text={message.text} />,
+        message.text.length === 0 ? null : <Reply bots={bots} bubble={bubbleReplies} key={`live:${message.messageId}`} links={links} text={message.text} />,
       )}
       {delivered === undefined || delivered.pictures.length === 0 ? null : (
-        <Reply agents={agents} bubble={bubbleReplies} images={delivered.pictures} links={links} text="" />
+        <Reply bots={bots} bubble={bubbleReplies} images={delivered.pictures} links={links} text="" />
       )}
-      {delivered === undefined ? null : <DeliveredFiles agents={agents} files={delivered.rows} />}
+      {delivered === undefined ? null : <DeliveredFiles bots={bots} files={delivered.rows} />}
       {turn.connects === undefined ? null : <ConnectCards cards={turn.connects} />}
       {turn.fileWrites === undefined || turn.fileWrites.length === 0 ? null : <FileWriteFootnote writes={turn.fileWrites} />}
       {plan.length === 0 ? null : (
@@ -385,7 +385,7 @@ export function Turn({
             <FooterIconButton
               accessibilityLabel="Reply to this message"
               icon={ReplyIcon}
-              onPress={() => onReply({ turnId: turn.turnId, agentId: turn.agentId, text: answerText })}
+              onPress={() => onReply({ turnId: turn.turnId, botId: turn.botId, text: answerText })}
             />
           )}
           {turn.memoryTrace === undefined ? null : (
@@ -414,7 +414,7 @@ export function Turn({
       {actionSource === null ? null : (
         <TurnActions
           {...(actionFrame === undefined ? {} : {
-            held: { frame: actionFrame, body: <Markdown agents={agents} bleed={false} links={links} selectable={false} size="bubble" text={actionSource.text} /> },
+            held: { frame: actionFrame, body: <Markdown bots={bots} bleed={false} links={links} selectable={false} size="bubble" text={actionSource.text} /> },
           })}
           {...(reactable && heldReply?.kind === 'reply' ? {
             reactions: {
@@ -451,7 +451,7 @@ export function Turn({
           }}
           onReply={() => {
             setActionSource(null)
-            onReply?.({ turnId: turn.turnId, agentId: turn.agentId, text: actionSource.text })
+            onReply?.({ turnId: turn.turnId, botId: turn.botId, text: actionSource.text })
           }}
         />
       )}
@@ -477,23 +477,23 @@ export function dmTurnDrawsNothing(turn: TurnRow): boolean {
 }
 
 /** A compact, anchored menu into the standing pairs a stacked marker names. */
-export function ConsultedAgents({
+export function ConsultedBots({
   action,
   consultations,
-  agents,
+  bots,
   onOpen,
 }: {
   action: 'Messaged' | 'Message from'
   consultations: readonly TurnConsultation[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onOpen: (chatId: string) => void
 }) {
   const triggerRef = useRef<View>(null)
   const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
   const { width, height } = useWindowDimensions()
   const insets = useWindowInsets()
-  const agentIds = consultations.map((consultation) => consultation.agentId)
-  const names = agentIds.map((agentId) => personaOf(agents, agentId).name)
+  const botIds = consultations.map((consultation) => consultation.botId)
+  const names = botIds.map((botId) => personaOf(bots, botId).name)
   const count = consultations.length
 
   const show = () => {
@@ -518,26 +518,26 @@ export function ConsultedAgents({
         style={({ pressed }) => [styles.consultedTrigger, pressed && styles.pressed]}
       >
         <Text style={styles.consultedText}>{action}</Text>
-        <AgentStack agentIds={agentIds} agents={agents} size={transcriptMark.face} />
-        <Text style={styles.consultedText}>{count} {count === 1 ? 'agent' : 'agents'}</Text>
+        <BotStack botIds={botIds} bots={bots} size={transcriptMark.face} />
+        <Text style={styles.consultedText}>{count} {count === 1 ? 'bot' : 'bots'}</Text>
       </Pressable>
       {anchor === null ? null : (
         <Modal animationType="fade" onRequestClose={() => setAnchor(null)} statusBarTranslucent transparent visible>
           <View style={StyleSheet.absoluteFill}>
             <Pressable
-              accessibilityLabel="Close consulted agents"
+              accessibilityLabel="Close consulted bots"
               accessibilityRole="button"
               onPress={() => setAnchor(null)}
               style={StyleSheet.absoluteFill}
             />
             <View style={[styles.consultedMenu, anchor]}>
               {consultations.map((consultation) => {
-                const persona = personaOf(agents, consultation.agentId)
+                const persona = personaOf(bots, consultation.botId)
                 return (
                   <Pressable
                     accessibilityLabel={`Open ${persona.name} pair chat`}
                     accessibilityRole="button"
-                    key={consultation.agentId}
+                    key={consultation.botId}
                     onPress={() => {
                       setAnchor(null)
                       onOpen(consultation.pairChatId)
@@ -642,7 +642,7 @@ function TurnActions({
   onMemory,
   onMemoryChanges,
 }: {
-  /** The quick reaction row, on a finished agent message in a DM. */
+  /** The quick reaction row, on a finished bot message in a DM. */
   reactions?: { current?: MessageReaction; onPick: (emoji: string | null) => void }
   /** A held DM bubble: drawn again over the blurred chat, between the pill and the actions. */
   held?: { frame: HeldFrame; body: ReactNode }
@@ -843,7 +843,7 @@ function TurnStatus({
 function TurnActivity({
   turn,
   persona,
-  agents,
+  bots,
   open,
   connected,
   draftActions,
@@ -859,7 +859,7 @@ function TurnActivity({
   bubble?: boolean
   turn: TurnRow
   persona: Persona
-  agents: AgentConfig[]
+  bots: BotConfig[]
   open: boolean
   connected: boolean
   draftActions?: DraftActions
@@ -897,7 +897,7 @@ function TurnActivity({
           accent={persona.color}
           bubble={bubble}
           activeTool={segment.kind === 'bundle' && segment.key === active?.key ? active.tool : undefined}
-          agents={agents}
+          bots={bots}
           connected={connected}
           key={segment.key}
           onOpenSubagent={onOpenSubagent}
@@ -921,7 +921,7 @@ function Segment({
   segment,
   activeTool,
   accent,
-  agents,
+  bots,
   bubble,
   connected,
   draftActions,
@@ -936,7 +936,7 @@ function Segment({
   activities: readonly TurnStep[]
   activeTool?: ToolStep
   accent: string
-  agents: AgentConfig[]
+  bots: BotConfig[]
   bubble: boolean
   connected: boolean
   draftActions?: DraftActions
@@ -946,7 +946,7 @@ function Segment({
     case 'user':
       return renderUser === undefined ? null : <>{renderUser(segment.row)}</>
     case 'reply':
-      return <Reply agents={agents} images={segment.images} quoteSources={segment.quoteSources} text={segment.text} />
+      return <Reply bots={bots} images={segment.images} quoteSources={segment.quoteSources} text={segment.text} />
     case 'ask':
       return <AskAnswers answers={segment.ask.answers} questions={segment.ask.questions} superseded={segment.ask.superseded === true} />
     case 'todo':
@@ -961,7 +961,7 @@ function Segment({
         />
       )
     case 'files':
-      return <DeliveredBlock agents={agents} bubble={bubble} files={segment.files} />
+      return <DeliveredBlock bots={bots} bubble={bubble} files={segment.files} />
     case 'bundle':
       return <WorkRun accent={accent} activeTool={activeTool} breaks={segment.breaks} edits={segment.edits} steps={segment.steps} />
     case 'subagents':
@@ -1253,12 +1253,12 @@ const SWIPE_REPLY_AT = 52
 const SWIPE_HOME = { stiffness: 520, damping: 46, mass: 1, overshootClamping: true }
 
 /** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as rows. */
-function DeliveredBlock({ files, agents, bubble, links }: { files: readonly DeliveredFile[]; agents: AgentConfig[]; bubble: boolean; links?: MarkdownLinks }) {
+function DeliveredBlock({ files, bots, bubble, links }: { files: readonly DeliveredFile[]; bots: BotConfig[]; bubble: boolean; links?: MarkdownLinks }) {
   const { rows, pictures } = splitDeliveredFiles(files, [])
   return (
     <View style={styles.turn}>
-      {pictures.length === 0 ? null : <Reply agents={agents} bubble={bubble} images={pictures} text="" {...(links === undefined ? {} : { links })} />}
-      <DeliveredFiles agents={agents} files={rows} />
+      {pictures.length === 0 ? null : <Reply bots={bots} bubble={bubble} images={pictures} text="" {...(links === undefined ? {} : { links })} />}
+      <DeliveredFiles bots={bots} files={rows} />
     </View>
   )
 }
@@ -1291,10 +1291,10 @@ function Reply({
   replyKey,
   text,
   images = [],
-  agents,
+  bots,
   links,
   quoteSources,
-  quoteAgentId,
+  quoteBotId,
   onLongPressSource,
   onSwipeReply,
   bubble = false,
@@ -1305,10 +1305,10 @@ function Reply({
   replyKey?: string
   text: string
   images?: readonly EventImage[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   links?: MarkdownLinks
   quoteSources?: readonly { eventId: string; text: string }[]
-  quoteAgentId?: string
+  quoteBotId?: string
   /** A bubble also hands over where it sits, so the held layout can draw it in place. */
   onLongPressSource?: (source: QuoteSelectionSource, frame?: HeldFrame) => void
   onSwipeReply?: () => void
@@ -1336,7 +1336,7 @@ function Reply({
   const [corner, measureCorner] = useBubbleCorner()
   const hold = (source: QuoteSelectionSource) => {
     if (onLongPressSource === undefined) return
-    const held = { ...source, ...(quoteAgentId === undefined ? {} : { agentId: quoteAgentId }) }
+    const held = { ...source, ...(quoteBotId === undefined ? {} : { botId: quoteBotId }) }
     if (!bubble || bubbleRef.current === null) {
       onLongPressSource(held)
       return
@@ -1376,9 +1376,9 @@ function Reply({
       onLongPress={onLongPressSource === undefined ? undefined : () => hold(source)}
     >
       <LandingWash eventId={source.eventId} style={styles.replyWash} />
-      <Markdown agents={agents} bleed={!bubble} links={links} selectable={onLongPressSource === undefined} {...(bubble ? { size: 'bubble' as const } : {})} text={source.text} />
+      <Markdown bots={bots} bleed={!bubble} links={links} selectable={onLongPressSource === undefined} {...(bubble ? { size: 'bubble' as const } : {})} text={source.text} />
     </Pressable>
-  )) : text === '' ? null : <Markdown agents={agents} bleed={!bubble} links={links} {...(bubble ? { size: 'bubble' as const } : {})} text={text} />
+  )) : text === '' ? null : <Markdown bots={bots} bleed={!bubble} links={links} {...(bubble ? { size: 'bubble' as const } : {})} text={text} />
 
   return (
     <View style={[styles.replySwipe, bubble && styles.replySwipeBubble]}>
@@ -1405,7 +1405,7 @@ function Reply({
         </GestureDetector>
       </ReplySwipe.Provider>
       {viewing === null || pictures[viewing] === undefined ? null : (
-        <FileViewer agents={agents} files={pictures} initialId={pictures[viewing].id} onClose={() => setViewing(null)} />
+        <FileViewer bots={bots} files={pictures} initialId={pictures[viewing].id} onClose={() => setViewing(null)} />
       )}
     </View>
   )

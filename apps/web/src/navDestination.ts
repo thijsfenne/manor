@@ -11,8 +11,8 @@ export type SidebarPanel = 'work' | 'chats' | 'knowledge' | 'reminders' | 'mail'
 /**
  * Which rail item the stage is in, so exactly one reads as current. A thread belongs
  * to the list it is reached from: a run to Routines, a project chat to Work, a DM or a
- * group to Agents. A routine that talks in its agent's DM writes into that DM, so it
- * lights Agents like any DM; only a run thread belongs to Routines. Usage is not a
+ * group to Bots. A routine that talks in its bot's DM writes into that DM, so it
+ * lights Bots like any DM; only a run thread belongs to Routines. Usage is not a
  * destination, it is reached from its own reading at the foot of the rail, so no item
  * lights while it is open.
  *

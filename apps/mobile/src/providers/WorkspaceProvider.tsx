@@ -1,6 +1,6 @@
 import { createWorkAcceptance, createWorkspaceCommands, type WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import {
-  type AgentConfig,
+  type BotConfig,
   type SlackRichText,
   type ChatOverride,
   type ClientMessage,
@@ -182,16 +182,16 @@ export interface WorkspaceActions {
   removeFolder: (projectId: string) => Promise<void>
   /** Undo on one line a memory tool wrote; rejects with the server's reason when that line changed since. */
   undoMemoryWrite: (chatId: string, writeId: string) => Promise<void>
-  /** Sets or, with `null`, takes off the user's reaction on an agent's message in a DM. */
+  /** Sets or, with `null`, takes off the user's reaction on a bot's message in a DM. */
   setReaction: (chatId: string, eventId: string, emoji: string | null) => Promise<void>
   /** Saves the project form as a whole, as the Mac's Edit project does; resolves on the ack, rejects with the notice. */
   updateProject: (projectId: string, edit: ProjectEdit) => Promise<void>
   /** Deletes the project with its thread, Sessions and chats. */
   deleteProject: (projectId: string) => Promise<void>
-  /** Renames an agent or changes her title, over the roster as it stands; resolves on the ack, rejects with the notice. */
-  saveAgent: (agentId: string, edit: Partial<AgentEdit>) => Promise<void>
+  /** Renames a bot or changes her title, over the roster as it stands; resolves on the ack, rejects with the notice. */
+  saveBot: (botId: string, edit: Partial<BotEdit>) => Promise<void>
   /** Pins one persona's runtime for this chat; the label moves before the server answers. */
-  setChatOverride: (chatId: string, agentId: string, override: ChatOverride) => boolean
+  setChatOverride: (chatId: string, botId: string, override: ChatOverride) => boolean
   /** Asks for a project's file listing, through the chat's checkout when there is one. */
   listRepoFiles: (projectId: string, chatId?: string) => boolean
   readRepoFile: (projectId: string, path: string, chatId?: string) => boolean
@@ -220,8 +220,8 @@ export interface WorkspaceActions {
   loadMoreArtifacts: () => boolean
 }
 
-/** What the phone edits of an agent: her Name and Title, and her face on the Face page. */
-export type AgentEdit = Pick<AgentConfig, 'name' | 'role' | 'color' | 'avatarShape' | 'avatarFinish' | 'avatarTone'>
+/** What the phone edits of a bot: her Name and Title, and her face on the Face page. */
+export type BotEdit = Pick<BotConfig, 'name' | 'role' | 'color' | 'avatarShape' | 'avatarFinish' | 'avatarTone'>
 
 /** What the project settings sheet writes: the Mac's Edit project form, field for field. */
 // Memory scope is set on the Mac only; leaving it out makes the server keep the stored value.
@@ -805,21 +805,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (projectId: string) => answered((id) => send({ type: 'delete_project', projectId, requestId: id })),
     [answered, send],
   )
-  // `save_agent` carries the whole agent, so only the edited fields are the phone's: the rest
+  // `save_bot` carries the whole bot, so only the edited fields are the phone's: the rest
   // comes from the roster as it is now, never from a copy a screen held while the Mac changed her.
   // Edits ride along until the roster carrying them is applied, so a second save cannot undo the first.
-  const unansweredEdits = useRef(new Map<string, Partial<AgentEdit>>())
-  const saveAgent = useCallback((agentId: string, edit: Partial<AgentEdit>) => {
-    const agent = store.get().agents.find((candidate) => candidate.id === agentId)
-    if (agent === undefined) return Promise.reject(new Error('This agent is no longer in Manor.'))
-    const { allowedTools: _serverOwned, ...draft } = agent
-    const edits = { ...unansweredEdits.current.get(agentId), ...edit }
-    unansweredEdits.current.set(agentId, edits)
+  const unansweredEdits = useRef(new Map<string, Partial<BotEdit>>())
+  const saveBot = useCallback((botId: string, edit: Partial<BotEdit>) => {
+    const bot = store.get().bots.find((candidate) => candidate.id === botId)
+    if (bot === undefined) return Promise.reject(new Error('This bot is no longer in Manor.'))
+    const { allowedTools: _serverOwned, ...draft } = bot
+    const edits = { ...unansweredEdits.current.get(botId), ...edit }
+    unansweredEdits.current.set(botId, edits)
     const settle = () => {
-      const now = unansweredEdits.current.get(agentId)
-      if (now === edits) unansweredEdits.current.delete(agentId)
+      const now = unansweredEdits.current.get(botId)
+      if (now === edits) unansweredEdits.current.delete(botId)
     }
-    const saved = answered((id) => send({ type: 'save_agent', agent: { ...draft, ...edits }, requestId: id }))
+    const saved = answered((id) => send({ type: 'save_bot', bot: { ...draft, ...edits }, requestId: id }))
     // The roster precedes the ack but reaches the store a frame later.
     saved.then(() => {
       const stop = store.subscribe(() => {
@@ -912,10 +912,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   )
 
   const setChatOverride = useCallback(
-    (chatId: string, agentId: string, override: ChatOverride) => {
+    (chatId: string, botId: string, override: ChatOverride) => {
       const id = requestId('override')
       overrideRequests.current.set(id, chatId)
-      if (commands().setChatOverride(chatId, agentId, override, id)) return true
+      if (commands().setChatOverride(chatId, botId, override, id)) return true
       overrideRequests.current.delete(id)
       return false
     },
@@ -1032,7 +1032,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       undoMemoryWrite,
       setReaction,
       updateProject,
-      saveAgent,
+      saveBot,
       deleteProject,
       setChatOverride,
       listRepoFiles,
@@ -1050,7 +1050,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       listArtifacts,
       loadMoreArtifacts,
     }),
-    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, prefetchChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
+    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, prefetchChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveBot],
   )
 
   const created = useMemo<WorkspaceCreated>(

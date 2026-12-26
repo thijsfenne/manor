@@ -6,7 +6,7 @@ import {
   chatCommandOf,
   defaultModel,
   parseChatCommand,
-  type AgentConfig,
+  type BotConfig,
   type Driver,
   type RuntimeEvent,
   type ServerMessage,
@@ -30,7 +30,7 @@ const answering = (seen: TurnInput[], compact?: () => RuntimeEvent): Driver => (
   startTurn(input) {
     seen.push(input)
     const queue = new AsyncQueue<RuntimeEvent>()
-    queue.push({ type: 'result', text: 'Answered.', sessionId: input.sessionId ?? `fresh-${input.agent.id}` })
+    queue.push({ type: 'result', text: 'Answered.', sessionId: input.sessionId ?? `fresh-${input.bot.id}` })
     queue.close()
     return { events: queue, stop: () => queue.close() }
   },
@@ -44,13 +44,13 @@ const answering = (seen: TurnInput[], compact?: () => RuntimeEvent): Driver => (
   }),
 })
 
-async function setup(driver: Driver, options: { agents?: readonly AgentConfig[]; advanceChatSummary?: (chatId: string) => Promise<boolean>; structuredMemoryRoot?: string } = {}) {
-  const agents = options.agents ?? cosRoster
-  const store = createMemoryStore({ agents })
+async function setup(driver: Driver, options: { bots?: readonly BotConfig[]; advanceChatSummary?: (chatId: string) => Promise<boolean>; structuredMemoryRoot?: string } = {}) {
+  const bots = options.bots ?? cosRoster
+  const store = createMemoryStore({ bots })
   const { chatId, projectId } = await seededChat(store)
   const sent: ServerMessage[] = []
   const orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [],
     skills: () => [],
@@ -129,23 +129,23 @@ describe('commands in the orchestrator', () => {
     const seen: TurnInput[] = []
     let compacted = 0
     const order: string[] = []
-    const agents = cosRoster
+    const bots = cosRoster
     const { orchestrator, store, chatId, projectId } = await setup(answering(seen, () => {
       compacted += 1
       return { type: 'result', text: '' }
     }), {
-      agents,
+      bots,
       advanceChatSummary: async () => {
         order.push('summary')
         return true
       },
     })
-    const dm = await store.createChat({ kind: 'dm', memberIds: [agents[0]!.id] })
+    const dm = await store.createChat({ kind: 'dm', memberIds: [bots[0]!.id] })
     const thread = await store.createChat({ projectId, mode: 'single' })
     await store.setProjectThread(projectId, thread.id)
     for (const room of [dm.id, chatId, thread.id]) {
       await orchestrator.submitUserMessage(room, 'Hello')
-      const held = seen.at(-1)?.agent.id ?? ''
+      const held = seen.at(-1)?.bot.id ?? ''
       expect((await store.getSessions(room, held)).length).toBeGreaterThan(0)
       order.length = 0
       const clearSessions = store.clearSessions.bind(store)
@@ -290,8 +290,8 @@ describe('commands in the orchestrator', () => {
 
   it('clears every persona at once and leaves one marker', async () => {
     const seen: TurnInput[] = []
-    const agents: AgentConfig[] = [{ ...sage, memoryScope: true }, { ...marlow, memoryScope: false }, smith]
-    const { orchestrator, store } = await setup(answering(seen), { agents })
+    const bots: BotConfig[] = [{ ...sage, memoryScope: true }, { ...marlow, memoryScope: false }, smith]
+    const { orchestrator, store } = await setup(answering(seen), { bots })
     const group = await store.createChat({ kind: 'group', memberIds: [sage.id, marlow.id] })
     await orchestrator.submitUserMessage(group.id, '@Sage first secret')
     await orchestrator.submitUserMessage(group.id, '@Marlow second secret')
@@ -300,10 +300,10 @@ describe('commands in the orchestrator', () => {
     expect(notesOf(events).filter((text) => text === CONTEXT_CLEARED_NOTE)).toHaveLength(1)
     expect(messagesOf(events)).toHaveLength(2)
 
-    for (const [name, agent] of [['Sage', agents[0]], ['Marlow', agents[1]]] as const) {
+    for (const [name, bot] of [['Sage', bots[0]], ['Marlow', bots[1]]] as const) {
       await orchestrator.submitUserMessage(group.id, `@${name} what now`)
       const input = seen.at(-1)
-      expect(input?.agent.id).toBe(agent?.id)
+      expect(input?.bot.id).toBe(bot?.id)
       expect(input?.sessionId).toBeUndefined()
       expect(input?.isFullCatchUp).toBe(true)
       expect(JSON.stringify(input?.catchUp)).not.toContain('secret')
@@ -316,9 +316,9 @@ describe('commands in the orchestrator', () => {
     writeFileSync(path.join(structuredMemoryRoot, 'MEMORY.md'), 'Route calendar questions.', 'utf8')
     for (const memoryScope of [true, false]) {
       const seen: TurnInput[] = []
-      const agent = { ...sage, memoryScope }
-      const { orchestrator, store } = await setup(answering(seen), { agents: [agent], structuredMemoryRoot })
-      const dm = await store.createChat({ kind: 'dm', memberIds: [agent.id] })
+      const bot = { ...sage, memoryScope }
+      const { orchestrator, store } = await setup(answering(seen), { bots: [bot], structuredMemoryRoot })
+      const dm = await store.createChat({ kind: 'dm', memberIds: [bot.id] })
       await orchestrator.submitUserMessage(dm.id, 'Hello')
       await orchestrator.submitUserMessage(dm.id, '/clear')
       await orchestrator.submitUserMessage(dm.id, 'Again')
@@ -341,7 +341,7 @@ describe('commands in the orchestrator', () => {
     const fed: { previousSummary: string; transcript: string }[] = []
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => cosRoster,
+      bots: () => cosRoster,
       thresholdChars: 1,
       generate: async (input) => {
         fed.push(input)
@@ -401,14 +401,14 @@ describe('commands in the orchestrator', () => {
     const { orchestrator, store, projectId } = await setup(answering(seen))
     const chat = await store.createChat({ projectId })
     await orchestrator.submitUserMessage(chat.id, '/goal Ship the release')
-    expect(await store.workHandoffForTarget(chat.id)).toMatchObject({ leadAgentId: marlow.id, sourceChatId: chat.id })
-    expect(seen[0]?.agent.id).toBe(marlow.id)
+    expect(await store.workHandoffForTarget(chat.id)).toMatchObject({ leadBotId: marlow.id, sourceChatId: chat.id })
+    expect(seen[0]?.bot.id).toBe(marlow.id)
   })
 
   it('runs /compact and /goal in a Session nobody leads as the first Session persona, else as before', async () => {
-    const owners = async (agents: AgentConfig[]) => {
+    const owners = async (bots: BotConfig[]) => {
       const seen: TurnInput[] = []
-      const { orchestrator, store, projectId, sent } = await setup(answering(seen), { agents })
+      const { orchestrator, store, projectId, sent } = await setup(answering(seen), { bots })
       const room = await store.createChat({ projectId })
       await store.appendEvent(room.id, { type: 'user_message', text: 'Earlier', mentions: [] })
       const before = sent.length
@@ -416,8 +416,8 @@ describe('commands in the orchestrator', () => {
       const compacted = sent.slice(before).find((message) => message.type === 'turn_state' && message.state === 'running')
       const goal = await store.createChat({ projectId })
       const lead = await orchestrator.submitUserMessage(goal.id, '/goal Ship it')
-        .then(async () => (await store.workHandoffForTarget(goal.id))?.leadAgentId, (error: Error) => error.message)
-      return { compact: compacted?.type === 'turn_state' ? compacted.agentId : undefined, lead }
+        .then(async () => (await store.workHandoffForTarget(goal.id))?.leadBotId, (error: Error) => error.message)
+      return { compact: compacted?.type === 'turn_state' ? compacted.botId : undefined, lead }
     }
     const cos = { ...marlow, placement: 'chat' } as const
     const ellis = { ...smith, id: 'ellis', name: 'Ellis', placement: 'session' } as const
@@ -500,7 +500,7 @@ describe('commands in the orchestrator', () => {
   })
 
   it('refuses a goal outside a Session and an oversized one before anything changes', async () => {
-    const { orchestrator, store, projectId } = await setup(answering([]), { agents: cosRoster })
+    const { orchestrator, store, projectId } = await setup(answering([]), { bots: cosRoster })
     const dm = await store.createChat({ kind: 'dm', memberIds: [cosRoster[0]!.id] })
     await expect(orchestrator.submitUserMessage(dm.id, '/goal Ship')).rejects.toThrow('Goals run in Sessions.')
     await expect(orchestrator.submitUserMessage(dm.id, '/goal')).rejects.toThrow('Goals run in Sessions.')

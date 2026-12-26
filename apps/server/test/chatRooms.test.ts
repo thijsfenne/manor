@@ -1,4 +1,4 @@
-import type { AgentConfig, Driver, ServerMessage } from '@manor/contracts'
+import type { BotConfig, Driver, ServerMessage } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { groupTurnRouterThreadId, type RouteGroupTurn } from '../src/groupTurnRouter.js'
@@ -15,13 +15,13 @@ import { cosRoster, scratchFor, scripted } from './helpers.js'
  */
 async function harness(
   driver: Driver,
-  agents: readonly AgentConfig[] = cosRoster,
+  bots: readonly BotConfig[] = cosRoster,
   routeGroupTurn?: RouteGroupTurn,
 ) {
-  const store: Store = createMemoryStore({ agents })
+  const store: Store = createMemoryStore({ bots })
   const sent: ServerMessage[] = []
   const orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [],
     resolveDriver: () => driver,
@@ -34,8 +34,8 @@ async function harness(
 
 const speakers = async (store: Store, chatId: string) =>
   (await store.loadEvents(chatId))
-    .filter((event) => event.type === 'agent_message')
-    .map((event) => ('agentId' in event ? event.agentId : ''))
+    .filter((event) => event.type === 'bot_message')
+    .map((event) => ('botId' in event ? event.botId : ''))
 
 const notes = async (store: Store, chatId: string) =>
   (await store.loadEvents(chatId))
@@ -81,10 +81,10 @@ describe('home-scope routing', () => {
     expect(route).toHaveBeenCalledWith(expect.objectContaining({
       chatId: group.id,
       message: 'any concerns with this plan?',
-      fallbackAgentIds: ['sage'],
+      fallbackBotIds: ['sage'],
     }))
     const routed = route.mock.calls[0]?.[0]
-    expect(routed?.members.map((agent) => agent.id)).toEqual(['marlow', 'sage', 'smith'])
+    expect(routed?.members.map((bot) => bot.id)).toEqual(['marlow', 'sage', 'smith'])
     expect(routed?.transcript).toContain('Sage:')
   })
 
@@ -166,7 +166,7 @@ describe('home-scope routing', () => {
     const route = vi.fn<RouteGroupTurn>().mockRejectedValue(new Error('router unavailable'))
     const { orchestrator, store } = await harness(
       createMockDriver({ deltaDelayMs: 0 }),
-      cosRoster.filter((agent) => !agent.isCos),
+      cosRoster.filter((bot) => !bot.isCos),
       route,
     )
     const group = await store.createChat({ kind: 'group', memberIds: ['sage', 'smith'] })
@@ -225,8 +225,8 @@ describe('home-scope routing', () => {
     expect(events.find((event) => event.type === 'system_note')).toMatchObject({ hintFor: events.find((event) => event.type === 'user_message')?.id })
   })
 
-  it('treats a typed agent mention in a DM as plain text and still answers as its fixed persona', async () => {
-    // The composer does not offer agent mentions in a DM. The server holds the same
+  it('treats a typed bot mention in a DM as plain text and still answers as its fixed persona', async () => {
+    // The composer does not offer bot mentions in a DM. The server holds the same
     // boundary for pasted text and older clients, so a DM can never become a group.
     const { orchestrator, store } = await harness(createMockDriver({ deltaDelayMs: 0 }))
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
@@ -245,12 +245,12 @@ describe('home-scope routing', () => {
     // the people who are in it: membership beats the allowlist, silently, because
     // a persona reaching outside the room is the persona's mistake and not the
     // user's.
-    const summoning = cosRoster.map((agent) =>
-      agent.isCos ? { ...agent, mentionAllowlist: ['sage', 'smith'] } : agent,
+    const summoning = cosRoster.map((bot) =>
+      bot.isCos ? { ...bot, mentionAllowlist: ['sage', 'smith'] } : bot,
     )
     const { orchestrator, store } = await harness(
       scripted((input) => [
-        { type: 'result', text: `@Sage @Smith please take this`, sessionId: `s-${input.agent.id}` },
+        { type: 'result', text: `@Sage @Smith please take this`, sessionId: `s-${input.bot.id}` },
       ], []),
       summoning,
     )

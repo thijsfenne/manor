@@ -16,7 +16,7 @@ const apply = (state: WorkspaceState, ...messages: ServerMessage[]) =>
 
 const chat = (id: string): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
 })
 

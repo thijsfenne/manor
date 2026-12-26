@@ -12,7 +12,7 @@ import { isNonArrayRecord } from './isRecord.js'
 export interface EffectContext extends UserInputContext {
   /** False for unattended routine runs: no approval surface means deny, never wait. */
   canApprove: boolean
-  /** Agent-to-agent consultations may read connectors but never change external state. */
+  /** Bot-to-bot consultations may read connectors but never change external state. */
   readOnly?: boolean
 }
 
@@ -109,7 +109,7 @@ export class EffectCapabilities {
     return {
       ...(reviewArguments === undefined ? {} : { reviewArguments }),
       chatId: capability.chatId,
-      agentId: capability.agentId,
+      botId: capability.botId,
       turnId: capability.turnId,
       canApprove: capability.canApprove,
       ...(capability.readOnly === undefined ? {} : { readOnly: capability.readOnly }),
@@ -165,7 +165,7 @@ export class EffectCapabilities {
       throw new InvalidEffectCapabilityError()
     }
     // The action runs only once the desktop host has confirmed Escape is registered.
-    if (effect.desktopLease === true) await desktop?.grant(effect.turnId, effect.agentId, capability.server.name)
+    if (effect.desktopLease === true) await desktop?.grant(effect.turnId, effect.botId, capability.server.name)
     if (capability.server.name !== 'executor' || call.tool !== 'execute' ||
       !isNonArrayRecord(review) || !isNonArrayRecord(review.input) || typeof review.input.code !== 'string') return undefined
     const executions = capability.executions ??= new Map()

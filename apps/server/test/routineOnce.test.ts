@@ -20,7 +20,7 @@ const AT = (iso: string) => new Date(iso).getTime()
 async function dmHouse(now: string) {
   vi.useFakeTimers()
   vi.setSystemTime(AT(now))
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
   return { store, dm }
 }
@@ -29,7 +29,7 @@ const once = (store: Store, chatId: string, runAt: string, extra: Partial<Parame
   store.saveRoutine({
     projectId: null,
     chatId,
-    agentId: 'sage',
+    botId: 'sage',
     name: 'Reply check',
     prompt: 'Check whether the landlord replied.',
     cron: '',
@@ -55,8 +55,8 @@ const prompt = (routine: Routine) => ({
 const publishing = (store: Store, runs: Routine[] = []) => async (routine: Routine, chatId: string) => {
   runs.push(routine)
   await store.appendEvent(chatId, prompt(routine))
-  await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'No reply yet.' })
-  await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 't1', routineOutcome: 'publish' })
+  await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'No reply yet.' })
+  await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 't1', routineOutcome: 'publish' })
 }
 
 const routineOf = async (store: Store, id: string) => (await store.listRoutines()).find((entry) => entry.id === id)
@@ -71,7 +71,7 @@ describe('a one-time routine', () => {
     expect(routine).toMatchObject({ cron: '', runAt: AT('2026-09-28T08:00:00Z'), nextRunAt: AT('2026-09-28T08:00:00Z'), endState: null })
     await expect(once(store, dm.id, '2026-09-27T19:00:00Z')).rejects.toThrow(/already passed/)
     await expect(store.saveRoutine({
-      projectId: (await store.listProjects())[0]!.id, chatId: null, agentId: 'sage', name: 'R', prompt: 'P',
+      projectId: (await store.listProjects())[0]!.id, chatId: null, botId: 'sage', name: 'R', prompt: 'P',
       cron: '', timezone: 'Europe/Amsterdam', runAt: AT('2026-09-28T08:00:00Z'), action: 'remind',
       enabled: true, notify: true, model: null, effort: null,
     })).rejects.toThrow(/DM target/)
@@ -114,17 +114,17 @@ describe('a one-time routine', () => {
     }],
     ['a quiet outcome', async (store: Store, routine: Routine, chatId: string) => {
       await store.appendEvent(chatId, prompt(routine))
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 't1', routineOutcome: 'quiet' })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 't1', routineOutcome: 'quiet' })
     }],
     ['the one-bubble failure beside a result', async (store: Store, routine: Routine, chatId: string) => {
       await store.appendEvent(chatId, prompt(routine))
-      await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: routineDidNotFinish(routine.name) })
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 't1', routineOutcome: 'publish' })
+      await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 't1', text: routineDidNotFinish(routine.name) })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 't1', routineOutcome: 'publish' })
     }],
     ['an incomplete check', async (store: Store, routine: Routine, chatId: string) => {
       await store.appendEvent(chatId, prompt(routine))
-      await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Gmail would not load.' })
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 't1', routineOutcome: 'publish', routineIncomplete: true })
+      await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'Gmail would not load.' })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 't1', routineOutcome: 'publish', routineIncomplete: true })
     }],
   ])('ends failed, never done, on %s', async (_label, run) => {
     const { store, dm } = await dmHouse('2026-09-28T07:59:00Z')
@@ -200,8 +200,8 @@ describe('a one-time routine', () => {
       now: AT('2026-09-28T08:00:10Z'),
       runTurn: async (fired, chatId) => {
         await store.appendEvent(chatId, prompt(fired))
-        await store.appendEvent(chatId, { type: 'system_note', kind: 'info', agentId: 'sage', text: 'did not run' })
-        await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 't1', routineExpired: true, routineOutcome: 'publish' })
+        await store.appendEvent(chatId, { type: 'system_note', kind: 'info', botId: 'sage', text: 'did not run' })
+        await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 't1', routineExpired: true, routineOutcome: 'publish' })
       },
     })
 
@@ -218,8 +218,8 @@ describe('the DM history of a one-time routine', () => {
     const routine = await once(store, dm.id, '2026-09-28T08:00:00Z')
     const fire = async (result: Record<string, unknown>, text?: string) => {
       await store.appendEvent(dm.id, prompt(routine))
-      if (text !== undefined) await store.appendEvent(dm.id, { type: 'agent_message', agentId: 'sage', turnId: 't', text })
-      await store.appendEvent(dm.id, { type: 'turn_result', agentId: 'sage', turnId: 't', ...result })
+      if (text !== undefined) await store.appendEvent(dm.id, { type: 'bot_message', botId: 'sage', turnId: 't', text })
+      await store.appendEvent(dm.id, { type: 'turn_result', botId: 'sage', turnId: 't', ...result })
     }
     await fire({ routineOutcome: 'publish' }, 'No reply yet.')
     await fire({ routineOutcome: 'publish', routineIncomplete: true }, 'Could not read the inbox.')
@@ -234,8 +234,8 @@ describe('the DM history of a one-time routine', () => {
     const { store, dm } = await dmHouse('2026-09-28T07:59:00Z')
     const routine = await once(store, dm.id, '2026-09-28T08:00:00Z')
     await store.appendEvent(dm.id, prompt(routine))
-    await store.appendEvent(dm.id, { type: 'agent_message', agentId: 'sage', turnId: 't', text: routineDidNotFinish(routine.name) })
-    await store.appendEvent(dm.id, { type: 'turn_result', agentId: 'sage', turnId: 't', routineOutcome: 'publish' })
+    await store.appendEvent(dm.id, { type: 'bot_message', botId: 'sage', turnId: 't', text: routineDidNotFinish(routine.name) })
+    await store.appendEvent(dm.id, { type: 'turn_result', botId: 'sage', turnId: 't', routineOutcome: 'publish' })
 
     const renamed = await store.saveRoutine({ ...routine, name: 'Landlord reply check' })
 
@@ -312,7 +312,7 @@ describe('a one-time routine across a restart', () => {
     expect(await recoverFinishedRoutines(store, claimedAt + ROUTINE_LEASE_MS)).toBe(1)
     expect(await routineOf(store, routine.id)).toMatchObject({ endState: 'failed', runningSince: null, nextRunAt: null })
     const events = await store.loadEvents(dm.id)
-    expect(events.at(-1)).toMatchObject({ type: 'agent_message', text: routineDidNotFinish('Reply check') })
+    expect(events.at(-1)).toMatchObject({ type: 'bot_message', text: routineDidNotFinish('Reply check') })
   })
 
   it('recovers a result that landed before the crash as done', async () => {
@@ -437,7 +437,7 @@ describe('the DM routine tools for one-time work', () => {
     const origins: unknown[] = []
     const module = new RoutineModule({
       store,
-      agents: () => roster,
+      bots: () => roster,
       orchestrator: {
         discard: () => undefined,
         isActiveTurn: () => true,
@@ -452,7 +452,7 @@ describe('the DM routine tools for one-time work', () => {
       replaceDirectory: () => Promise.resolve({ type: 'routines', routines: [] }),
       announceFinished: () => undefined,
     })
-    const context = { chatId: dm.id, agentId: 'sage', turnId: 'turn_1' }
+    const context = { chatId: dm.id, botId: 'sage', turnId: 'turn_1' }
     return { store, dm, module, context, origins }
   }
 

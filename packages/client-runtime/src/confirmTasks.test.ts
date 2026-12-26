@@ -91,8 +91,8 @@ describe('Confirm tasks', () => {
     }) as unknown as WorkHandoff
     const later = message('Something else.', { id: 'later', ts: 2 })
     const turn = [
-      { id: 't1', ts: 3, type: 'agent_message' as const, turnId: 'turn-later', agentId: 'smith', text: 'Other work.' },
-      { id: 't2', ts: 4, type: 'turn_result' as const, turnId: 'turn-later', agentId: 'smith' },
+      { id: 't1', ts: 3, type: 'bot_message' as const, turnId: 'turn-later', botId: 'smith', text: 'Other work.' },
+      { id: 't2', ts: 4, type: 'turn_result' as const, turnId: 'turn-later', botId: 'smith' },
     ]
     const rows = rowsOf({ ...emptyThread, hasSnapshot: true, events: [request, later, ...turn] })
     // Event ids repeat across chats: another Session's completion must not answer this one.
@@ -119,7 +119,7 @@ describe('Confirm tasks', () => {
 
   it('reads a plan as a sequence: one spinner while the turn runs, none and no open step after it', () => {
     // The recorded plan of the live-context Session (bb7e150e, evt_000099), shortened.
-    const plan: ThreadEvent = { id: 'plan', ts: 2, type: 'todo_update', turnId: 'turn-1', agentId: 'smith', todos: [
+    const plan: ThreadEvent = { id: 'plan', ts: 2, type: 'todo_update', turnId: 'turn-1', botId: 'smith', todos: [
       { text: 'Map', status: 'completed' },
       { text: 'Check per driver', status: 'in_progress' },
       { text: 'Add contract event', status: 'completed' },
@@ -128,7 +128,7 @@ describe('Confirm tasks', () => {
     ] }
     const turnOf = (events: ThreadEvent[], running: boolean) => rowsOf({
       ...emptyThread, hasSnapshot: true, events,
-      liveTurns: running ? [{ turnId: 'turn-1', agentId: 'smith', state: 'running', startedAt: 2, messages: [] }] : [],
+      liveTurns: running ? [{ turnId: 'turn-1', botId: 'smith', state: 'running', startedAt: 2, messages: [] }] : [],
     }).find((row) => row.kind === 'turn')
     const statuses = (events: ThreadEvent[], running: boolean) => {
       const turn = turnOf(events, running)
@@ -139,19 +139,19 @@ describe('Confirm tasks', () => {
     // Several in progress: the first spins, the later one waits; a step done out of order stays done.
     expect(statuses([plan], true)).toEqual(['completed', 'in_progress', 'completed', 'pending', 'pending'])
     // The turn ended without ticking the rest: nothing spins, and nothing reads as still to do.
-    const result = { id: 'result', ts: 5, type: 'turn_result' as const, turnId: 'turn-1', agentId: 'smith' }
+    const result = { id: 'result', ts: 5, type: 'turn_result' as const, turnId: 'turn-1', botId: 'smith' }
     expect(statuses([plan, result], false)).toEqual(['completed', 'skipped', 'completed', 'skipped', 'skipped'])
     // A turn whose goal Manor accepted claimed every step verified (Session e033ee9e,
     // evt_000155: the plan stopped at step six of nine, the work did not).
     const goal: ThreadEvent[] = [
-      { id: 'goal', ts: 3, type: 'tool_use', turnId: 'turn-1', agentId: 'smith', toolCallId: 'g', tool: 'mcp__manor__goal_reached' },
-      { id: 'goal-result', ts: 4, type: 'tool_result', turnId: 'turn-1', agentId: 'smith', toolCallId: 'g', outcome: 'success' },
+      { id: 'goal', ts: 3, type: 'tool_use', turnId: 'turn-1', botId: 'smith', toolCallId: 'g', tool: 'mcp__manor__goal_reached' },
+      { id: 'goal-result', ts: 4, type: 'tool_result', turnId: 'turn-1', botId: 'smith', toolCallId: 'g', outcome: 'success' },
     ]
-    const accepted: ThreadEvent = { id: 'reached', ts: 6, type: 'system_note', kind: 'info', agentId: 'smith', text: 'Smith marked the goal reached.', workGoalHandoffId: 'h1' }
+    const accepted: ThreadEvent = { id: 'reached', ts: 6, type: 'system_note', kind: 'info', botId: 'smith', text: 'Smith marked the goal reached.', workGoalHandoffId: 'h1' }
     expect(statuses([plan, ...goal, result, accepted], false)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed'])
     // The call alone is no acceptance: a Stop, a failure or a refused final check writes no reached note.
     expect(statuses([plan, ...goal, result], false)).toEqual(['completed', 'skipped', 'completed', 'skipped', 'skipped'])
-    // Shaping never rewrites what the agent sent.
+    // Shaping never rewrites what the bot sent.
     expect(plan.type === 'todo_update' ? plan.todos[3]?.status : undefined).toBe('in_progress')
   })
 })
@@ -195,7 +195,7 @@ describe('foldsWhenDone', () => {
 describe('a plan card across updates', () => {
   it('keeps one timeline card under a key that survives each update, so its fold does too', () => {
     const update = (id: string, status: 'pending' | 'completed'): ThreadEvent =>
-      ({ id, ts: 2, type: 'todo_update', turnId: 'turn-1', agentId: 'smith', todos: [{ text: 'Map', status }] })
+      ({ id, ts: 2, type: 'todo_update', turnId: 'turn-1', botId: 'smith', todos: [{ text: 'Map', status }] })
     const keyAfter = (events: ThreadEvent[]) => {
       const turn = rowsOf({ ...emptyThread, hasSnapshot: true, events }).find((row) => row.kind === 'turn')
       const cards = turn?.kind === 'turn' ? turn.timeline.filter((item) => item.kind === 'todo') : []

@@ -10,7 +10,7 @@ const rows: Row[] = Array.from({ length: 100 }, (_, index) => ({
   kind: 'pending', key: `message-${index}`, text: `Message ${index}`, images: [], files: [], pageContexts: [],
 }))
 let view: ReactTestRenderer
-const render = (data: Row[], key = 'a') => <Transcript key={key} rows={data} agents={[]} skills={[]} hasSnapshot />
+const render = (data: Row[], key = 'a') => <Transcript key={key} rows={data} bots={[]} skills={[]} hasSnapshot />
 const rendered = () => JSON.stringify(view.toJSON())
 const oldestDrawn = () => Number(/Message (\d+)/.exec(rendered())?.[1] ?? rows.length)
 afterEach(() => { act(() => view?.unmount()); vi.unstubAllGlobals() })
@@ -23,8 +23,8 @@ describe('reading transcript history', () => {
     try {
       const events: ThreadEvent[] = Array.from({ length: 60 }, (_, index): ThreadEvent[] => [
         { id: `u-${index}`, ts: index * 2000, type: 'user_message', text: `Question ${index} with enough detail to take two lines on screen.`, mentions: [] },
-        { id: `a-${index}`, ts: index * 2000 + 500, type: 'agent_message', agentId: 'smith', turnId: `t-${index}`, messageId: `m-${index}`, text: `Answer ${index} with enough explanation to wrap across lines.\nA second line.\nA third line.` },
-        { id: `r-${index}`, ts: index * 2000 + 900, type: 'turn_result', agentId: 'smith', turnId: `t-${index}` },
+        { id: `a-${index}`, ts: index * 2000 + 500, type: 'bot_message', botId: 'smith', turnId: `t-${index}`, messageId: `m-${index}`, text: `Answer ${index} with enough explanation to wrap across lines.\nA second line.\nA third line.` },
+        { id: `r-${index}`, ts: index * 2000 + 900, type: 'turn_result', botId: 'smith', turnId: `t-${index}` },
       ]).flat()
       act(() => { view = create(render(rowsOf({ ...emptyThread, events }, 'project'))) })
       const drawn = () => view.root.findAll((node) => node.type === 'div' && typeof node.props['data-transcript-row'] === 'string').length
@@ -150,7 +150,7 @@ describe('staying at the bottom', () => {
     act(() => { view = create(render(rows)) })
     expect(room()).toContain('pb-[calc(var(--composer-dock,0px)+3.5rem)]')
     // A Session's own result bar never leaves, so the thread ends above it.
-    act(() => view.update(<Transcript key="a" rows={rows} agents={[]} skills={[]} hasSnapshot workBarStands />))
+    act(() => view.update(<Transcript key="a" rows={rows} bots={[]} skills={[]} hasSnapshot workBarStands />))
     expect(room()).toContain('var(--work-dock,0px)')
   })
 
@@ -238,7 +238,7 @@ describe('jumping to a find match', () => {
       const firstRow = { getBoundingClientRect: () => ({ top: -600 }) }
       const scroller = { scrollHeight: 1_000, clientHeight: 400, scrollTop: 600, querySelector: () => ({ ...firstRow, firstElementChild: firstRow }), querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, bottom: 400 }), contains: () => false }
       act(() => {
-        view = create(<Transcript rows={said} agents={[]} skills={[]} hasSnapshot findRef={find} />, { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
+        view = create(<Transcript rows={said} bots={[]} skills={[]} hasSnapshot findRef={find} />, { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
       })
       act(() => { vi.advanceTimersByTime(100) })
       const has = (index: number) => rendered().includes(`Message ${index}.`)

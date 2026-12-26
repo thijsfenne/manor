@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type Routine } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat, type Project, type Routine } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ComponentProps, ReactNode } from 'react'
@@ -29,7 +29,7 @@ const routine: Routine = {
   id: 'routine-1',
   projectId: 'project-1',
   chatId: null,
-  agentId: 'smith',
+  botId: 'smith',
   name: 'Inbox sorter',
   description: 'Sorts new notes into the right place.',
   prompt: 'Read the inbox and route every note.\nReport what moved.',
@@ -71,7 +71,7 @@ const runs: Chat[] = Array.from({ length: 7 }, (_, index) => ({
   createdAt: Date.UTC(2026, 7, 16 - index, 7),
   lastMessageAt: Date.UTC(2026, 7, 16 - index, 7),
   settledAt: index === 0 ? null : 1,
-  agentIds: [routine.agentId],
+  botIds: [routine.botId],
 }))
 
 const project: Project = {
@@ -83,7 +83,7 @@ const project: Project = {
   memoryScope: 'project',
 }
 
-const agent: AgentConfig = {
+const bot: BotConfig = {
   id: 'smith',
   name: 'Smith',
   character: '',
@@ -110,7 +110,7 @@ const renderPage = (props: Partial<PageProps> = {}) => {
     histories={{}}
     projects={[project]}
     chats={[]}
-    agents={[agent]}
+    bots={[bot]}
     notice={null}
     requestEvents={requestEvents}
     selectedId={null}
@@ -137,7 +137,7 @@ const renderDetail = (props: Partial<ComponentProps<typeof RoutineDetail>> = {})
     runs={runs}
     history={undefined}
     projects={[project]}
-    agents={[agent]}
+    bots={[bot]}
     notice={null}
     requestEvents={requestEvents}
     onEdit={() => {}}
@@ -155,11 +155,11 @@ const renderDetail = (props: Partial<ComponentProps<typeof RoutineDetail>> = {})
 describe('routine management surfaces', () => {
   it('edits a single routine with model and effort even with no personas', () => {
     const html = renderToStaticMarkup(<RoutineDialog
-      initial={{ ...routine, projectId: null, agentId: '__single__', model: 'gpt-5.6-sol', effort: 'high' }}
-      projects={[]} chats={[]} agents={[]} notice={null} pending={null}
+      initial={{ ...routine, projectId: null, botId: '__single__', model: 'gpt-5.6-sol', effort: 'high' }}
+      projects={[]} chats={[]} bots={[]} notice={null} pending={null}
       onSave={() => true} onDismissNotice={() => {}} onClose={() => {}}
     />)
-    expect(html).toContain('Single agent')
+    expect(html).toContain('Single bot')
     expect(html).toContain('Model')
     expect(html).toContain('Effort')
     expect(html).not.toContain('Persona&#x27;s own')
@@ -170,7 +170,7 @@ describe('routine management surfaces', () => {
   it('edits a one-time DM reminder as a moment, not a repeat', () => {
     const html = renderToStaticMarkup(<RoutineDialog
       initial={{ ...routine, projectId: null, chatId: 'dm-smith', cron: '', runAt: Date.UTC(2026, 8, 28, 8, 0), lateUntil: null, action: 'remind' }}
-      projects={[project]} chats={[]} agents={[agent]} notice={null} pending={null}
+      projects={[project]} chats={[]} bots={[bot]} notice={null} pending={null}
       onSave={() => true} onDismissNotice={() => {}} onClose={() => {}}
     />)
     expect(html).toContain('value="2026-09-28T10:00"')
@@ -344,13 +344,13 @@ describe('routine management surfaces', () => {
     const panel = (routines: Routine[]) => renderToStaticMarkup(
       <ChatRoutines
         chatId="dm-smith"
-        agentId="smith"
+        botId="smith"
         routines={routines}
         loaded
         histories={{}}
         projects={[]}
         chats={[]}
-        agents={[agent]}
+        bots={[bot]}
         notice={null}
         requestEvents={requestEvents}
         onRequestHistory={() => {}}

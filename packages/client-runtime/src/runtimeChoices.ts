@@ -10,7 +10,7 @@ import {
   driverForModel,
   effectiveSpeed,
   supportsFastMode,
-  type AgentConfig,
+  type BotConfig,
   type ChatKind,
   type ChatOverride,
   type DriverName,
@@ -50,7 +50,7 @@ export function singleChatOverride(kind: ChatKind, override: ChatOverride, fallb
 }
 
 /** The anonymous runtime as the existing picker primitives expect to receive it. */
-export function singleRuntimeVoice(runtime: SingleRuntime): AgentConfig {
+export function singleRuntimeVoice(runtime: SingleRuntime): BotConfig {
   return {
     ...SINGLE_CHAT_VOICE,
     color: '',
@@ -134,8 +134,8 @@ export const isAutoOn = (override: ChatOverride, hostAuto: boolean): boolean => 
  * that says `auto: false`, the same value their own picks write. Single can run Auto
  * until the first turn resolves.
  */
-export const isAutoPending = (agent: AgentConfig, override: ChatOverride, hostAuto: boolean): boolean =>
-  isAutoOn(override, hostAuto) && override.autoResolved !== true && agent.driver !== 'mock'
+export const isAutoPending = (bot: BotConfig, override: ChatOverride, hostAuto: boolean): boolean =>
+  isAutoOn(override, hostAuto) && override.autoResolved !== true && bot.driver !== 'mock'
 
 /**
  * Auto leaves runtime pins untouched; the server snapshots settings at the first turn.
@@ -150,8 +150,8 @@ export function withAuto(override: ChatOverride, enabled: boolean): ChatOverride
 export { supportsFastMode }
 
 /** What the chat actually asks for; unsupported stale pins always read as Standard. */
-export function activeSpeed(agent: AgentConfig, override: ChatOverride): RuntimeSpeed {
-  return effectiveSpeed(agent, override) ?? 'standard'
+export function activeSpeed(bot: BotConfig, override: ChatOverride): RuntimeSpeed {
+  return effectiveSpeed(bot, override) ?? 'standard'
 }
 
 /**
@@ -166,12 +166,12 @@ export function activeSpeed(agent: AgentConfig, override: ChatOverride): Runtime
  * merge holds the same rule, where the same pin would otherwise keep suppressing her
  * roster model.
  */
-export const pinnedDriver = (agent: AgentConfig, override: ChatOverride): DriverName | undefined =>
-  override.driver === agent.driver ? undefined : override.driver
+export const pinnedDriver = (bot: BotConfig, override: ChatOverride): DriverName | undefined =>
+  override.driver === bot.driver ? undefined : override.driver
 
 /** The provider this chat runs her on, which every other choice here reads first. */
-export const effectiveDriver = (agent: AgentConfig, override: ChatOverride): DriverName =>
-  override.driver ?? agent.driver
+export const effectiveDriver = (bot: BotConfig, override: ChatOverride): DriverName =>
+  override.driver ?? bot.driver
 
 /**
  * A pinned provider takes the persona's own model with it, exactly as the server's
@@ -180,19 +180,19 @@ export const effectiveDriver = (agent: AgentConfig, override: ChatOverride): Dri
  * model under a pinned provider, or a leftover persona with none, names that
  * driver's default model rather than an unnamed default.
  */
-export const activeModel = (agent: AgentConfig, override: ChatOverride): string | undefined =>
+export const activeModel = (bot: BotConfig, override: ChatOverride): string | undefined =>
   override.model ??
-  (pinnedDriver(agent, override) === undefined ? agent.model : undefined) ??
-  defaultModel(effectiveDriver(agent, override))
+  (pinnedDriver(bot, override) === undefined ? bot.model : undefined) ??
+  defaultModel(effectiveDriver(bot, override))
 
 /**
  * A pinned effort the effective model does not honour is not what will run. Shown as
  * what the CLI will actually do, so the label agrees with the turn rather than with
  * the pick.
  */
-export const activeEffort = (agent: AgentConfig, override: ChatOverride): Effort => {
-  const chosen = override.effort ?? agent.effort
-  const offered = chatEffortsFor(effectiveDriver(agent, override), activeModel(agent, override))
+export const activeEffort = (bot: BotConfig, override: ChatOverride): Effort => {
+  const chosen = override.effort ?? bot.effort
+  const offered = chatEffortsFor(effectiveDriver(bot, override), activeModel(bot, override))
   // An Antigravity model may take only some levels, High not among them.
   return (offered.find((option) => option.value === chosen) ?? offered.find((option) => option.value === 'high') ?? offered[0])?.value ?? 'high'
 }
@@ -208,8 +208,8 @@ export const activeEffort = (agent: AgentConfig, override: ChatOverride): Effort
  * same two rules every label does: a provider pinned without a model is that
  * provider's default window, never the roster model's.
  */
-export const contextWindow = (agent: AgentConfig, override: ChatOverride = {}): number =>
-  contextWindowFor(effectiveDriver(agent, override), activeModel(agent, override))
+export const contextWindow = (bot: BotConfig, override: ChatOverride = {}): number =>
+  contextWindowFor(effectiveDriver(bot, override), activeModel(bot, override))
 
 /**
  * True when this override carries anything at all. Structural, and the question the
@@ -231,34 +231,34 @@ export const isPinned = (override: ChatOverride): boolean =>
  * naming the provider she is already on is a leftover, not a difference, and marking
  * her as off her own settings for it would be a dot pointing at nothing.
  */
-export const differsFromRoster = (agent: AgentConfig, override: ChatOverride): boolean =>
-  pinnedDriver(agent, override) !== undefined ||
+export const differsFromRoster = (bot: BotConfig, override: ChatOverride): boolean =>
+  pinnedDriver(bot, override) !== undefined ||
   override.model !== undefined ||
   override.effort !== undefined ||
-  activeSpeed(agent, override) !== activeSpeed(agent, {})
+  activeSpeed(bot, override) !== activeSpeed(bot, {})
 
 /**
  * What this chat runs her on, kept apart because the interface weights the model
  * and its reasoning/speed qualifiers differently. `RuntimeLabel` renders the parts.
  */
 export function runtimeParts(
-  agent: AgentConfig,
+  bot: BotConfig,
   override: ChatOverride,
   hostAuto: boolean,
 ): { model: string; effort: string; speed?: 'Fast' } {
-  if (isAutoPending(agent, override, hostAuto)) return { model: 'Auto', effort: '' }
-  const effort = activeEffort(agent, override)
-  const speed = activeSpeed(agent, override)
+  if (isAutoPending(bot, override, hostAuto)) return { model: 'Auto', effort: '' }
+  const effort = activeEffort(bot, override)
+  const speed = activeSpeed(bot, override)
   return {
-    model: modelLabel(effectiveDriver(agent, override), activeModel(agent, override)),
+    model: modelLabel(effectiveDriver(bot, override), activeModel(bot, override)),
     effort: EFFORTS.find((option) => option.value === effort)?.label ?? effort,
     ...(speed === 'fast' ? { speed: 'Fast' as const } : {}),
   }
 }
 
 /** The runtime parts as one string for a title or screen reader, with Fast when active. */
-export function runtimeLabel(agent: AgentConfig, override: ChatOverride, hostAuto: boolean): string {
-  const { model, effort, speed } = runtimeParts(agent, override, hostAuto)
+export function runtimeLabel(bot: BotConfig, override: ChatOverride, hostAuto: boolean): string {
+  const { model, effort, speed } = runtimeParts(bot, override, hostAuto)
   return [model, effort, speed].filter((part) => part !== undefined && part !== '').join(', ')
 }
 
@@ -285,10 +285,10 @@ export const sessionRuntimeLabel = ({ driver, model, effort }: SessionRuntime): 
  * to put a live thread on by accident, so it is offered only to a persona who is
  * already on it — where it is the way out of a pin and has to have its row.
  */
-export function providerRowsFor(agent: AgentConfig, override: ChatOverride = {}, off: readonly string[] = []): Option<DriverName>[] {
-  const current = effectiveDriver(agent, override)
+export function providerRowsFor(bot: BotConfig, override: ChatOverride = {}, off: readonly string[] = []): Option<DriverName>[] {
+  const current = effectiveDriver(bot, override)
   return PROVIDERS.filter((option) => option.value === current ||
-    (option.value === 'mock' ? agent.driver === 'mock' : hasModelOn(option.value, off)))
+    (option.value === 'mock' ? bot.driver === 'mock' : hasModelOn(option.value, off)))
 }
 
 /** Whether this provider still has a model on after Settings, Models; a provider without one is not offered. */
@@ -307,18 +307,18 @@ export const hasModelOn = (driver: DriverName, off: readonly string[]): boolean 
  * runs on now: that row stays, marked off, so the menu still says what answers.
  */
 export function modelRowsFor(
-  agent: AgentConfig,
+  bot: BotConfig,
   override: ChatOverride = {},
   off: readonly string[] = [],
-  driver: DriverName = effectiveDriver(agent, override),
+  driver: DriverName = effectiveDriver(bot, override),
 ): ModelRow[] {
   const catalog = MODELS[driver]
-  const active = driver === effectiveDriver(agent, override) ? activeModel(agent, override) : undefined
+  const active = driver === effectiveDriver(bot, override) ? activeModel(bot, override) : undefined
   const models: ModelRow[] = catalog.flatMap((option) => !off.includes(option.value) ? [option]
     : option.value === active ? [{ ...option, off: true as const }] : [])
-  const own = driver === agent.driver ? agent.model : undefined
+  const own = driver === bot.driver ? bot.model : undefined
   if (own !== undefined && !catalog.some((option) => option.value === own)) {
-    return [{ value: own, label: modelLabel(agent.driver, own) }, ...models]
+    return [{ value: own, label: modelLabel(bot.driver, own) }, ...models]
   }
   return models
 }
@@ -347,35 +347,35 @@ export function modelOptionsFor(driver: DriverName, off: readonly string[], curr
  * clamped keeps the stored pin equal to what actually runs.
  */
 export function withModel(
-  agent: AgentConfig,
+  bot: BotConfig,
   override: ChatOverride,
   value: string | undefined,
-  driver: DriverName = effectiveDriver(agent, override),
+  driver: DriverName = effectiveDriver(bot, override),
 ): ChatOverride {
-  const switches = driver !== effectiveDriver(agent, override)
-  const ownModel = driver === agent.driver ? agent.model ?? defaultModel(driver) : undefined
+  const switches = driver !== effectiveDriver(bot, override)
+  const ownModel = driver === bot.driver ? bot.model ?? defaultModel(driver) : undefined
   const remembered = switches ? override.lastOn?.[driver]?.effort : undefined
-  const effort = remembered === undefined ? override.effort : remembered === agent.effort ? undefined : remembered
+  const effort = remembered === undefined ? override.effort : remembered === bot.effort ? undefined : remembered
   const keepsEffort = effort !== undefined && chatEffortsFor(driver, value).some((option) => option.value === effort)
-  const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(driver)
+  const keepsSpeed = activeSpeed(bot, override) === 'fast' && supportsFastMode(driver)
   return {
-    ...(driver === agent.driver ? {} : { driver }),
+    ...(driver === bot.driver ? {} : { driver }),
     ...(value === ownModel || value === undefined ? {} : { model: value }),
     ...(keepsEffort ? { effort } : {}),
-    ...speedPin(agent, keepsSpeed, driver),
-    ...carried(switches ? { ...override, lastOn: leaving(agent, override, driver) } : override),
+    ...speedPin(bot, keepsSpeed, driver),
+    ...carried(switches ? { ...override, lastOn: leaving(bot, override, driver) } : override),
   }
 }
 
 /** The same, for reasoning effort. Drops a leftover provider half the way the others do. */
-export function withEffort(agent: AgentConfig, override: ChatOverride, value: Effort): ChatOverride {
-  const pinned = pinnedDriver(agent, override)
-  const keepsSpeed = activeSpeed(agent, override) === 'fast'
+export function withEffort(bot: BotConfig, override: ChatOverride, value: Effort): ChatOverride {
+  const pinned = pinnedDriver(bot, override)
+  const keepsSpeed = activeSpeed(bot, override) === 'fast'
   return {
     ...(pinned === undefined ? {} : { driver: pinned }),
     ...(override.model === undefined ? {} : { model: override.model }),
-    ...(value === agent.effort ? {} : { effort: value }),
-    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override)),
+    ...(value === bot.effort ? {} : { effort: value }),
+    ...speedPin(bot, keepsSpeed, effectiveDriver(bot, override)),
     ...carried(override),
   }
 }
@@ -387,35 +387,35 @@ const carried = ({ autoResolved, lastOn }: ChatOverride): Pick<ChatOverride, 'au
 })
 
 /** `lastOn` as it reads after a switch to `next`: the provider left is in it, `next` itself is not. */
-function leaving(agent: AgentConfig, override: ChatOverride, next: DriverName): ChatOverride['lastOn'] {
+function leaving(bot: BotConfig, override: ChatOverride, next: DriverName): ChatOverride['lastOn'] {
   const lastOn = { ...override.lastOn }
   delete lastOn[next]
-  const driver = effectiveDriver(agent, override)
-  const model = activeModel(agent, override)
-  if (driver !== next && model !== undefined) lastOn[driver] = { model, effort: activeEffort(agent, override) }
+  const driver = effectiveDriver(bot, override)
+  const model = activeModel(bot, override)
+  if (driver !== next && model !== undefined) lastOn[driver] = { model, effort: activeEffort(bot, override) }
   return Object.keys(lastOn).length === 0 ? undefined : lastOn
 }
 
 /** Standard needs an explicit pin only when the persona defaults to Fast. */
-function speedPin(agent: AgentConfig, fast: boolean, driver: DriverName): Pick<ChatOverride, 'speed'> {
+function speedPin(bot: BotConfig, fast: boolean, driver: DriverName): Pick<ChatOverride, 'speed'> {
   if (!supportsFastMode(driver)) return {}
   if (fast) return { speed: 'fast' }
-  return agent.speed === 'fast' ? { speed: 'standard' } : {}
+  return bot.speed === 'fast' ? { speed: 'standard' } : {}
 }
 
 /** Changes speed without changing the other runtime choices. */
 export function withSpeed(
-  agent: AgentConfig,
+  bot: BotConfig,
   override: ChatOverride,
   value: RuntimeSpeed,
 ): ChatOverride {
-  const pinned = pinnedDriver(agent, override)
-  const keepsSpeed = value === 'fast' && supportsFastMode(effectiveDriver(agent, override))
+  const pinned = pinnedDriver(bot, override)
+  const keepsSpeed = value === 'fast' && supportsFastMode(effectiveDriver(bot, override))
   return {
     ...(pinned === undefined ? {} : { driver: pinned }),
     ...(override.model === undefined ? {} : { model: override.model }),
     ...(override.effort === undefined ? {} : { effort: override.effort }),
-    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override)),
+    ...speedPin(bot, keepsSpeed, effectiveDriver(bot, override)),
     ...carried(override),
   }
 }
@@ -427,12 +427,12 @@ export function withSpeed(
  */
 export function withOverride(
   overrides: Record<string, ChatOverride>,
-  agentId: string,
+  botId: string,
   override: ChatOverride,
 ): Record<string, ChatOverride> {
   const next = { ...overrides }
-  if (isPinned(override)) next[agentId] = override
-  else delete next[agentId]
+  if (isPinned(override)) next[botId] = override
+  else delete next[botId]
   return next
 }
 

@@ -80,7 +80,7 @@ function chat({ id, projectId, title, preview, minutesAgo, settledMinutesAgo = n
     lastMessageAt,
     settledAt: settledMinutesAgo === null ? null : now - settledMinutesAgo * 60_000,
     archivedAt: null,
-    agentIds: memberIds,
+    botIds: memberIds,
     lastTurnEnding: 'finished',
     checkout: { mode: 'current', branch: 'verify' },
   }
@@ -122,7 +122,7 @@ const directory = {
     // A committed Confirm drawn as its tasks card, then a turn working through a plan.
     chat({
       id: 'chat-tasks-card', projectId: 'project-manor',
-      title: 'Takenkaart', preview: 'Working through the plan.', minutesAgo: 0, memberIds: ['agent-marlow'],
+      title: 'Takenkaart', preview: 'Working through the plan.', minutesAgo: 0, memberIds: ['bot-marlow'],
     }),
     chat({
       id: 'chat-mobile-inbox',
@@ -146,7 +146,7 @@ const directory = {
       title: 'Marlow',
       preview: 'Direct fixture.',
       minutesAgo: 40,
-      memberIds: ['agent-marlow'],
+      memberIds: ['bot-marlow'],
     }),
     chat({
       id: 'chat-dm-smith',
@@ -155,7 +155,7 @@ const directory = {
       title: 'Smith',
       preview: 'Export a chat as Markdown',
       minutesAgo: 2,
-      memberIds: ['agent-smith'],
+      memberIds: ['bot-smith'],
     }),
     chat({
       id: 'chat-session-export',
@@ -172,7 +172,7 @@ const directory = {
       title: 'Achtergrondwerk',
       preview: 'Started two helpers and a build in the background.',
       minutesAgo: 1,
-      memberIds: ['agent-marlow'],
+      memberIds: ['bot-marlow'],
     }),
     // One helper came back and woke Marlow; the other still runs after the turn ended.
     chat({
@@ -181,16 +181,16 @@ const directory = {
       title: 'Wekken',
       preview: 'Count the files finished: 4 files.',
       minutesAgo: 0,
-      memberIds: ['agent-marlow'],
+      memberIds: ['bot-marlow'],
     }),
-    // A live session: the turn answered, its agent came back and woke Marlow, its build still runs.
+    // A live session: the turn answered, its bot came back and woke Marlow, its build still runs.
     chat({
       id: 'chat-live-session',
       projectId: 'project-manor',
       title: 'Live sessie',
       preview: 'The audit is back; the tests still run.',
       minutesAgo: 0,
-      memberIds: ['agent-marlow'],
+      memberIds: ['bot-marlow'],
     }),
     // A Codex live session: its rows became background work only at the answer.
     chat({
@@ -199,7 +199,7 @@ const directory = {
       title: 'Codex live sessie',
       preview: 'The dev server runs in the background.',
       minutesAgo: 0,
-      memberIds: ['agent-marlow'],
+      memberIds: ['bot-marlow'],
     }),
     // A DM whose last turn is still running, under one that finished with a trace.
     chat({
@@ -209,7 +209,7 @@ const directory = {
       title: 'Sage',
       preview: 'Sage is working.',
       minutesAgo: 0,
-      memberIds: ['agent-sage'],
+      memberIds: ['bot-sage'],
     }),
     // The project thread (a Single chat) and the session it started, which asks a question.
     { ...chat({
@@ -274,17 +274,17 @@ const directory = {
       title: 'Wren',
       preview: 'An old direct message.',
       minutesAgo: 600,
-      memberIds: ['agent-wren'],
+      memberIds: ['bot-wren'],
     }),
     // The standing pair behind the answered consultation in Marlow's DM; view-only.
     chat({
-      id: 'pair-marlow-agent-sage',
+      id: 'pair-marlow-bot-sage',
       projectId: null,
       kind: 'pair',
       title: 'Marlow and Sage',
       preview: 'Ja, ze zijn klaar.',
       minutesAgo: 1.5,
-      memberIds: ['agent-marlow', 'agent-sage'],
+      memberIds: ['bot-marlow', 'bot-sage'],
     }),
   ],
   workHandoffs: [],
@@ -321,7 +321,7 @@ const GARDEN_NOTE = [
 // transcript holds, then files only the library lists. Nine fall in this week, so Show
 // more appears, and the oldest has lost its bytes. Every other DM answers with no files.
 const dmFileBytes = new Map()
-function dmFile(index, { name, mime, daysAgo, body, agentId, messageId }) {
+function dmFile(index, { name, mime, daysAgo, body, botId, messageId }) {
   const bytes = body === undefined ? undefined : Buffer.from(body)
   const src = `/media/dm-files/${index}/fixture`
   if (bytes !== undefined) dmFileBytes.set(src, { id: `dm-file-${index}`, name, bytes, type: mime.startsWith('text/') ? 'text/plain; charset=utf-8' : mime })
@@ -329,29 +329,29 @@ function dmFile(index, { name, mime, daysAgo, body, agentId, messageId }) {
     id: `dm-file-${index}`, name, mime, ts: now - daysAgo * 86_400_000 - index * 60_000,
     kind: mime.startsWith('image/') ? 'image' : mime === 'application/pdf' ? 'pdf' : 'file',
     size: bytes?.byteLength ?? 48_210,
-    ...(agentId === undefined ? {} : { agentId }), ...(messageId === undefined ? {} : { messageId }), ...(bytes === undefined ? {} : { src }),
+    ...(botId === undefined ? {} : { botId }), ...(messageId === undefined ? {} : { messageId }), ...(bytes === undefined ? {} : { src }),
   }
 }
 const appImage = (name) => readFileSync(new URL(`../../../apps/mobile/assets/images/${name}.png`, import.meta.url))
 const dmFiles = [
   { name: 'icon.png', mime: 'image/png', daysAgo: 0, body: appImage('icon'), messageId: 'mc-image' },
   { name: 'notities.md', mime: 'text/markdown', daysAgo: 0, body: '# Notities\n\nDatumlabels nakijken.\n', messageId: 'mc-reply' },
-  { name: 'splash-icon.png', mime: 'image/png', daysAgo: 1, body: appImage('splash-icon'), agentId: 'agent-marlow', messageId: 'mc-return' },
-  { name: 'release-note.md', mime: 'text/markdown', daysAgo: 2, agentId: 'agent-marlow',
+  { name: 'splash-icon.png', mime: 'image/png', daysAgo: 1, body: appImage('splash-icon'), botId: 'bot-marlow', messageId: 'mc-return' },
+  { name: 'release-note.md', mime: 'text/markdown', daysAgo: 2, botId: 'bot-marlow',
     body: '# Release note\n\nThe export names the file after the chat title.\n\n## Changed\n\n- Date labels follow the phone’s region.\n- A long title no longer pushes the menu off screen.\n\n## Known\n\nAn empty chat exports an empty file.\n' },
-  { name: 'planning.pdf', mime: 'application/pdf', daysAgo: 3, body: '%PDF-1.4\n%%EOF\n', agentId: 'agent-marlow' },
-  { name: 'icon-dark.png', mime: 'image/png', daysAgo: 4, body: appImage('icon-dark'), agentId: 'agent-marlow' },
+  { name: 'planning.pdf', mime: 'application/pdf', daysAgo: 3, body: '%PDF-1.4\n%%EOF\n', botId: 'bot-marlow' },
+  { name: 'icon-dark.png', mime: 'image/png', daysAgo: 4, body: appImage('icon-dark'), botId: 'bot-marlow' },
   { name: 'budget.csv', mime: 'text/csv', daysAgo: 5, body: 'post,amount\nfronts,2400\nworktop,1150\n' },
-  { name: 'garden-plan.md', mime: 'text/markdown', daysAgo: 6, body: GARDEN_NOTE, agentId: 'agent-marlow' },
+  { name: 'garden-plan.md', mime: 'text/markdown', daysAgo: 6, body: GARDEN_NOTE, botId: 'bot-marlow' },
   { name: 'favicon.png', mime: 'image/png', daysAgo: 10, body: appImage('favicon') },
-  { name: 'icon-tinted.png', mime: 'image/png', daysAgo: 12, body: appImage('icon-tinted'), agentId: 'agent-marlow' },
+  { name: 'icon-tinted.png', mime: 'image/png', daysAgo: 12, body: appImage('icon-tinted'), botId: 'bot-marlow' },
   { name: 'contract.pdf', mime: 'application/pdf', daysAgo: 20 },
 ].map((file, index) => dmFile(index + 1, file))
 
 /** A `deliver_file` result in Marlow's DM, reusing the bytes his library serves. */
 function delivered(id, ts, turnId, name) {
   const file = dmFiles.find((entry) => entry.name === name)
-  return { id, ts, type: 'file_delivery', agentId: 'agent-marlow', turnId, file: { id: `${id}-doc`, name, mime: file.mime, size: file.size, src: file.src } }
+  return { id, ts, type: 'file_delivery', botId: 'bot-marlow', turnId, file: { id: `${id}-doc`, name, mime: file.mime, size: file.size, src: file.src } }
 }
 
 // ── Delivered file cards ──────────────────────────────────────────────────────────────
@@ -393,18 +393,18 @@ const CARD_FILES = [
 /** Every seeded card file by its `src` path. */
 const cardFileBytes = new Map()
 /** A finished turn that hands the four files over, each under its own id and link. */
-function fileCardTurn(prefix, ts, agentId) {
+function fileCardTurn(prefix, ts, botId) {
   const turnId = `turn-${prefix}`
   return [
     { id: `${prefix}-ask`, ts, type: 'user_message', text: 'Send me the kitchen files.', mentions: [] },
-    { id: `${prefix}-say`, ts: ts + 1, type: 'agent_message', agentId, turnId, messageId: `${prefix}-m1`, text: 'Here are the invoice, the notes, the floor plan and the photos.' },
+    { id: `${prefix}-say`, ts: ts + 1, type: 'bot_message', botId, turnId, messageId: `${prefix}-m1`, text: 'Here are the invoice, the notes, the floor plan and the photos.' },
     ...CARD_FILES.map(({ name, mime, bytes }, index) => {
       const id = `${prefix}-file-${index}`
       const src = `/media/files/${prefix}/${index}/fixture`
       cardFileBytes.set(src, { id, name, type: mime, bytes })
-      return { id: `${prefix}-f${index}`, ts: ts + 2 + index, type: 'file_delivery', agentId, turnId, file: { id, name, mime, size: bytes.byteLength, src } }
+      return { id: `${prefix}-f${index}`, ts: ts + 2 + index, type: 'file_delivery', botId, turnId, file: { id, name, mime, size: bytes.byteLength, src } }
     }),
-    { id: `${prefix}-result`, ts: ts + 8, type: 'turn_result', agentId, turnId },
+    { id: `${prefix}-result`, ts: ts + 8, type: 'turn_result', botId, turnId },
   ]
 }
 
@@ -581,21 +581,21 @@ function deliveredPage(n, name, viewport) {
   return { id: `page-${n}`, name, mime: 'text/html', size: bytes.byteLength, src, ...(viewport === undefined ? {} : { viewport }) }
 }
 /** A finished turn that hands one page over: the ask, a one-sentence reply, the delivery, the result. */
-function pageTurn(prefix, ts, agentId, ask, say, file) {
+function pageTurn(prefix, ts, botId, ask, say, file) {
   const turnId = `turn-${prefix}`
   return [
     { id: `${prefix}-ask`, ts, type: 'user_message', text: ask, mentions: [] },
-    { id: `${prefix}-say`, ts: ts + 1, type: 'agent_message', agentId, turnId, messageId: `${prefix}-m1`, text: say },
-    { id: `${prefix}-f0`, ts: ts + 2, type: 'file_delivery', agentId, turnId, file },
-    { id: `${prefix}-result`, ts: ts + 3, type: 'turn_result', agentId, turnId },
+    { id: `${prefix}-say`, ts: ts + 1, type: 'bot_message', botId, turnId, messageId: `${prefix}-m1`, text: say },
+    { id: `${prefix}-f0`, ts: ts + 2, type: 'file_delivery', botId, turnId, file },
+    { id: `${prefix}-result`, ts: ts + 3, type: 'turn_result', botId, turnId },
   ]
 }
 // Marlow's newest turn, which his library lists too, as the server lists a delivery:
 // `<event id>:f0`, the turn's last message for Show in chat, and `page: true`.
-const marlowPageTurn = pageTurn('wp', now - 5_000, 'agent-marlow', 'Show me the week as a chart.', 'Here is the week at a glance.', deliveredPage(1, 'week-overview.html'))
+const marlowPageTurn = pageTurn('wp', now - 5_000, 'bot-marlow', 'Show me the week as a chart.', 'Here is the week at a glance.', deliveredPage(1, 'week-overview.html'))
 {
   const { file } = marlowPageTurn[2]
-  dmFiles.unshift({ id: 'wp-f0:f0', name: file.name, mime: file.mime, kind: 'file', size: file.size, ts: marlowPageTurn[2].ts, agentId: 'agent-marlow', messageId: 'wp-say', src: file.src, page: true })
+  dmFiles.unshift({ id: 'wp-f0:f0', name: file.name, mime: file.mime, kind: 'file', size: file.size, ts: marlowPageTurn[2].ts, botId: 'bot-marlow', messageId: 'wp-say', src: file.src, page: true })
 }
 
 // Pictures the `Schermafbeeldingen` reads link to, as the Mac links what a tool call read.
@@ -607,8 +607,8 @@ const tracePictures = new Map(TRACE_PICTURES.map((name, index) => [`/media/trace
 const handoff = {
   id: 'handoff-export', sourceChatId: 'chat-dm-smith', sourceTurnId: 'turn-brief', workChatId: 'chat-session-export',
   projectId: 'project-manor', projectName: 'Manor', title: 'Export a chat as Markdown',
-  authorAgentId: 'agent-smith', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-  supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+  authorBotId: 'bot-smith', leadBotId: 'bot-wren', leadBotName: 'Wren',
+  supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
   version: 4, createdAt: now - 600_000, acceptedAt: now - 590_000, goalReachedAt: now - 60_000,
   goalReport: {
     result: 'Export now names the file after the chat title.', limitations: 'There is no test for an empty chat yet.',
@@ -627,8 +627,8 @@ directory.workHandoffs.push(handoff)
 const blockedMerge = {
   id: 'handoff-shortcut', sourceChatId: 'chat-dm-smith', sourceTurnId: 'turn-shortcut', workChatId: 'chat-session-export',
   projectId: 'project-manor', projectName: 'Manor', title: 'Export shortcut',
-  authorAgentId: 'agent-smith', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-  supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+  authorBotId: 'bot-smith', leadBotId: 'bot-wren', leadBotName: 'Wren',
+  supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
   version: 2, createdAt: now - 500_000, acceptedAt: now - 490_000, goalReachedAt: now - 120_000, goalConfirmedAt: now - 100_000,
   goalReport: { result: 'Cmd+E exports the open chat.' },
   goalCompletion: { status: 'blocked', operation: 'merge', message: 'main has uncommitted edits in export.ts in the linked folder.', repos: [] },
@@ -639,8 +639,8 @@ directory.workHandoffs.push(blockedMerge)
 directory.workHandoffs.push({
   id: 'handoff-thread-export', sourceChatId: 'chat-thread-manor', sourceTurnId: 'turn-thread-brief', workChatId: 'chat-thread-session',
   projectId: 'project-manor', projectName: 'Manor', title: 'Exportknop',
-  authorAgentId: 'agent-wren', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-  supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+  authorBotId: 'bot-wren', leadBotId: 'bot-wren', leadBotName: 'Wren',
+  supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
   version: 1, createdAt: now - 300_000, acceptedAt: now - 290_000,
 })
 
@@ -648,8 +648,8 @@ directory.workHandoffs.push({
 directory.workHandoffs.push({
   id: 'handoff-notes-menu', sourceChatId: 'chat-thread-notes', sourceTurnId: 'turn-tn', workChatId: 'chat-notes-session',
   projectId: 'project-notes', projectName: 'Notities', title: 'Weekmenu',
-  authorAgentId: '__single__', leadAgentId: '__single__', leadAgentName: 'Single',
-  supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+  authorBotId: '__single__', leadBotId: '__single__', leadBotName: 'Single',
+  supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
   version: 1, createdAt: now - 4 * 60_000, acceptedAt: now - 4 * 60_000,
 })
 
@@ -658,8 +658,8 @@ directory.workHandoffs.push({
 const proposal = (id, title, minutesAgo) => ({
   id, sourceChatId: 'chat-dm-marlow', sourceTurnId: `turn-${id}`, workChatId: null,
   projectId: 'project-manor', projectName: 'Manor', title, task: `${title}.`,
-  authorAgentId: 'agent-marlow', leadAgentId: 'agent-marlow', leadAgentName: 'Marlow',
-  supportingAgentIds: ['agent-sage'], supportingAgentNames: ['Sage'], state: 'active', result: null, resultAt: null,
+  authorBotId: 'bot-marlow', leadBotId: 'bot-marlow', leadBotName: 'Marlow',
+  supportingBotIds: ['bot-sage'], supportingBotNames: ['Sage'], state: 'active', result: null, resultAt: null,
   version: 1, createdAt: now - minutesAgo * 60_000, acceptedAt: null,
 })
 const proposals = [proposal('handoff-labels', 'Fix the date labels', 6), { ...proposal('handoff-notes', 'Draft the release note with the changelog', 4), revision: 2 }]
@@ -676,8 +676,8 @@ const notesSession = (id, title, minutesAgo, extra = {}) => ({
   id, sourceChatId: 'chat-thread-notes', sourceTurnId: `turn-${id}`, workChatId: `chat-${id}`,
   projectId: 'project-notes', projectName: 'Notities', title, task: `${title}.`,
   // A project thread writes its cards as the Single voice, which keeps them Single only.
-  authorAgentId: '__single__', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-  supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+  authorBotId: '__single__', leadBotId: 'bot-wren', leadBotName: 'Wren',
+  supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
   version: 1, createdAt: now - minutesAgo * 60_000, acceptedAt: now - minutesAgo * 60_000 + 10_000, ...extra,
 })
 const notesSessions = [
@@ -716,7 +716,7 @@ directory.backgroundWork = { ...directory.backgroundWork, 'chat-notes-build': [{
 const LOGS_ROLE = 'You are a skeptical, read-only log reader. Do not edit files, do not start subagents.'
 const LOGS_TASK = 'Read the logs of the last seven days in the git worktree at /tmp/manor-mobile-verify/worktree. Group the errors by service, count each group, and report the three most frequent ones with one example line each. Then compare each count with the week before and note anything that is new. List every file you read so the lead can check your sources, keep each example line to one sentence, and mark any group you could not read completely. Do not modify any file.'
 const childOf = (id, toolCallId, title, parentChatId, turnId, depth, rest) => ({
-  id, parentChatId, title, toolCallId, turnId, depth, agentId: 'agent-marlow', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', startedAt: Date.now() - 89_000, ...rest,
+  id, parentChatId, title, toolCallId, turnId, depth, botId: 'bot-marlow', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', startedAt: Date.now() - 89_000, ...rest,
 })
 directory.subagents = [
   childOf('child-count', 'subagent_count', 'Count the files', 'chat-background-wake', 'turn-k1', 1, { state: 'done', endedAt: Date.now() - 40_000 }),
@@ -729,31 +729,31 @@ directory.subagents = [
 
 const note = (id, minutesAgo, text, extra) => ({ id, ts: now - minutesAgo * 60_000, type: 'system_note', kind: 'info', text, ...extra })
 // Plain back and forth after the cards, so they sit above the screen when the chat opens.
-const chatter = (prefix, agentId, minutesAgo, count) => Array.from({ length: count }, (_, index) => {
+const chatter = (prefix, botId, minutesAgo, count) => Array.from({ length: count }, (_, index) => {
   const ts = now - minutesAgo * 60_000 + index * 1_000
   return [
     { id: `${prefix}-u${index}`, ts, type: 'user_message', text: `Nog een vraag tussendoor, nummer ${index + 1}.`, mentions: [] },
-    { id: `${prefix}-a${index}`, ts: ts + 1, type: 'agent_message', turnId: `turn-${prefix}-${index}`, agentId, messageId: `${prefix}-m${index}`,
+    { id: `${prefix}-a${index}`, ts: ts + 1, type: 'bot_message', turnId: `turn-${prefix}-${index}`, botId, messageId: `${prefix}-m${index}`,
       text: 'Helder, dat pak ik mee. Verder geen nieuws.' },
-    { id: `${prefix}-r${index}`, ts: ts + 2, type: 'turn_result', turnId: `turn-${prefix}-${index}`, agentId },
+    { id: `${prefix}-r${index}`, ts: ts + 2, type: 'turn_result', turnId: `turn-${prefix}-${index}`, botId },
   ]
 }).flat()
-// One message_agent turn, in Wren's DM unless `agentId` says otherwise; without `ack` it ends
+// One message_bot turn, in Wren's DM unless `botId` says otherwise; without `ack` it ends
 // silent, the way a model sometimes does. `memory` is a line the turn wrote to memory, which
 // the long-press sheet of its reply reaches.
-const consultation = (prefix, minutesAgo, peerAgentId, question, ack, { memory, agentId = 'agent-wren' } = {}) => {
+const consultation = (prefix, minutesAgo, peerBotId, question, ack, { memory, botId = 'bot-wren' } = {}) => {
   const ts = now - minutesAgo * 60_000
   const turnId = `turn-${prefix}`
-  const pairChatId = `pair-${agentId.replace('agent-', '')}-${peerAgentId}`
+  const pairChatId = `pair-${botId.replace('bot-', '')}-${peerBotId}`
   return [
     { id: `${prefix}-u`, ts, type: 'user_message', text: question, mentions: [] },
-    ...(ack === undefined ? [] : [{ id: `${prefix}-ack`, ts: ts + 1, type: 'agent_message', agentId, turnId, messageId: `${prefix}-m1`, text: ack }]),
-    { id: `${prefix}-tool`, ts: ts + 2, type: 'tool_use', agentId, turnId, toolCallId: `${prefix}-call`, tool: 'message_agent' },
-    { id: `${prefix}-sent`, ts: ts + 3, type: 'agent_relay', agentId, peerAgentId, pairChatId,
+    ...(ack === undefined ? [] : [{ id: `${prefix}-ack`, ts: ts + 1, type: 'bot_message', botId, turnId, messageId: `${prefix}-m1`, text: ack }]),
+    { id: `${prefix}-tool`, ts: ts + 2, type: 'tool_use', botId, turnId, toolCallId: `${prefix}-call`, tool: 'message_bot' },
+    { id: `${prefix}-sent`, ts: ts + 3, type: 'bot_relay', botId, peerBotId, pairChatId,
       turnId, relayId: `relay-${prefix}`, phase: 'sent', preview: question },
-    { id: `${prefix}-done`, ts: ts + 4, type: 'tool_result', agentId, turnId, toolCallId: `${prefix}-call`, outcome: 'success' },
-    { id: `${prefix}-result`, ts: ts + 5, type: 'turn_result', agentId, turnId,
-      ...(memory === undefined ? {} : { memoryChanges: [{ path: `/fixture/notes/memory/agents/${agentId}.md`, lines: [{ kind: 'added', text: memory }] }] }) },
+    { id: `${prefix}-done`, ts: ts + 4, type: 'tool_result', botId, turnId, toolCallId: `${prefix}-call`, outcome: 'success' },
+    { id: `${prefix}-result`, ts: ts + 5, type: 'turn_result', botId, turnId,
+      ...(memory === undefined ? {} : { memoryChanges: [{ path: `/fixture/notes/memory/agents/${botId}.md`, lines: [{ kind: 'added', text: memory }] }] }) },
   ]
 }
 const snapshots = {
@@ -761,7 +761,7 @@ const snapshots = {
   // a failed command with its reason, and enough rows that the opened run folds its oldest.
   'chat-mobile-inbox': (() => {
     const t = now - 30 * 60_000
-    const a = { turnId: 'turn-trace', agentId: '__single__' }
+    const a = { turnId: 'turn-trace', botId: '__single__' }
     const calls = [
       ['Read', { detail: 'apps/server/src/drivers/codexDriver.ts', targets: ['apps/server/src/drivers/codexDriver.ts'] }],
       ['Read', { detail: 'apps/server/src/drivers/edits.ts', targets: ['apps/server/src/drivers/edits.ts'] }],
@@ -785,20 +785,20 @@ const snapshots = {
     ]
     return [
       { id: 'mt-u', ts: t, type: 'user_message', text: 'Draai de review-probe.', mentions: [] },
-      { id: 'mt-m1', ts: t + 1_000, type: 'agent_message', ...a, messageId: 'mt-m1', text: 'Ik draai de review-probe en kijk naar de capping.' },
+      { id: 'mt-m1', ts: t + 1_000, type: 'bot_message', ...a, messageId: 'mt-m1', text: 'Ik draai de review-probe en kijk naar de capping.' },
       ...calls.flatMap(([tool, fields, error], index) => [
         { id: `mt-c${index}`, ts: t + 2_000 + index * 2, type: 'tool_use', ...a, toolCallId: `mt-call-${index}`, tool, ...fields },
         { id: `mt-r${index}`, ts: t + 2_001 + index * 2, type: 'tool_result', ...a, toolCallId: `mt-call-${index}`,
           outcome: error === undefined ? 'success' : 'error', ...(error === undefined ? {} : { error }) },
       ]),
-      { id: 'mt-m2', ts: t + 60_000, type: 'agent_message', ...a, messageId: 'mt-m2', text: 'De probe stond nog niet op disk; de tests zijn groen.' },
+      { id: 'mt-m2', ts: t + 60_000, type: 'bot_message', ...a, messageId: 'mt-m2', text: 'De probe stond nog niet op disk; de tests zijn groen.' },
       // A table wider than the screen (three capped columns), then one that fits.
-      { id: 'mt-m3', ts: t + 60_002, type: 'agent_message', ...a, messageId: 'mt-m3', text: [
+      { id: 'mt-m3', ts: t + 60_002, type: 'bot_message', ...a, messageId: 'mt-m3', text: [
         '| Project | Wat het doet | Waarom relevant voor Manor |',
         '| --- | --- | --- |',
         '| Aster | Visuele editor voor Next.js en Tailwind in de browser | Koppelt elk element in de preview aan de code die het tekent |',
         '| Brandwerk | Klein project voor losse HTML bestanden | Injecteert een script om elementen te kiezen zonder build |',
-        '| Cobalt | Agent in de browser voor Next.js, Astro en Vite | Je klikt een element en de agent past de bron aan |',
+        '| Cobalt | Bot in de browser voor Next.js, Astro en Vite | Je klikt een element en de bot past de bron aan |',
         '',
         'Daarna een korte tabel:',
         '',
@@ -819,10 +819,10 @@ const snapshots = {
     note('b1', 9, 'Session proposed.', { workHandoffId: blockedMerge.id, workHandoffVersion: 1, workHandoffPhase: 'created' }),
     note('b2', 2, 'Cmd+E exports the open chat.', { workHandoffId: blockedMerge.id, workHandoffVersion: 2 }),
     note('r4', 1, 'Export now names the file after the chat title.\nThere is no test for an empty chat yet.', { workHandoffId: handoff.id, workHandoffVersion: 4 }),
-    ...chatter('s', 'agent-smith', 0.5, 3),
+    ...chatter('s', 'bot-smith', 0.5, 3),
     // Web links read as sources: an icon inline, site icons as Sources bullets, a globe where a site has none.
     { id: 'ws1', ts: now - 12_000, type: 'user_message', text: 'Welke bronnen heb je?', mentions: [] },
-    { id: 'ws2', ts: now - 10_000, type: 'agent_message', agentId: 'agent-smith', turnId: 'turn-ws', messageId: 'ws-m1', text: [
+    { id: 'ws2', ts: now - 10_000, type: 'bot_message', botId: 'bot-smith', turnId: 'turn-ws', messageId: 'ws-m1', text: [
       'Vooral E. coli en virussen ([Columbia-studie](https://www.cuimc.columbia.edu/news/x), [Healio](https://www.healio.com/news/x)). '
         + 'Een kapotte site ([geen icoon](https://no-icon.invalid/x)) toont de wereldbol; [mail](mailto:a@example.nl) blijft een link.',
       '',
@@ -835,9 +835,9 @@ const snapshots = {
     ].join('\n') },
     // Inline pills on the tinted bubble (quote, destination, code, a file path by its name) take its wash.
     { id: 'wq1', ts: now - 8_000, type: 'user_message', mentions: [], text: 'Maakt voor nu niet uit [Quote #1], open @browser en draai `pnpm test` op `apps/mobile/src/components/Markdown.tsx`.',
-      quotes: [{ kind: 'message', eventId: 'ws2', agentId: 'agent-smith', text: 'controle is onvolledig' }] },
+      quotes: [{ kind: 'message', eventId: 'ws2', botId: 'bot-smith', text: 'controle is onvolledig' }] },
     // A table wider than the screen inside a bubble: it scrolls sideways and fades where columns hide; the rest of the bubble still swipes to reply.
-    { id: 'wt1', ts: now - 6_000, type: 'agent_message', agentId: 'agent-smith', turnId: 'turn-wt', messageId: 'wt-m1', text: [
+    { id: 'wt1', ts: now - 6_000, type: 'bot_message', botId: 'bot-smith', turnId: 'turn-wt', messageId: 'wt-m1', text: [
       'Drie tools in een tabel:',
       '',
       '| Project | Wat het doet | Waarom relevant voor Manor |',
@@ -852,8 +852,8 @@ const snapshots = {
     // A DM brief handed to the thread at Accept: the phone shows its task as the kickoff card.
     { id: 'th-brief', ts: now - 5 * 60_000, type: 'user_message', source: 'project_thread', threadReason: 'brief', mentions: [],
       text: '[Manor] Smith handed this brief over from a DM, and Sam already accepted it there. Call start_work in this turn.\nTitle: Fix the date labels\nFirst executor: Smith\nTask:\n## Outcome\nThe date labels in the transcript read wrong across midnight and in other time zones, so a message sent at 23:58 shows tomorrow\'s date for a moment.\n\n## Scope\nWeb and phone transcripts, the sidebar ages and the Session overview rows. No server change.\n\n## Done when\nA test covers the midnight and DST cases, and the spike shows the right labels.' },
-    { id: 'th-voice', ts: now - 4 * 60_000, type: 'agent_message', turnId: 'turn-th-voice', agentId: '__single__', messageId: 'th-voice-m1', text: 'The export Session is ready to start.' },
-    { id: 'th-voice-result', ts: now - 4 * 60_000 + 1, type: 'turn_result', turnId: 'turn-th-voice', agentId: '__single__', reportedModel: 'gpt-6.1-sol' },
+    { id: 'th-voice', ts: now - 4 * 60_000, type: 'bot_message', turnId: 'turn-th-voice', botId: '__single__', messageId: 'th-voice-m1', text: 'The export Session is ready to start.' },
+    { id: 'th-voice-result', ts: now - 4 * 60_000 + 1, type: 'turn_result', turnId: 'turn-th-voice', botId: '__single__', reportedModel: 'gpt-6.1-sol' },
     note('th-write', 3, 'Manor saved 1 line to notes.md: Export is in progress.', {
       projectFileWrite: { action: 'add', file: 'notes.md', line: 'Export is in progress.', by: 'Project thread' },
     }),
@@ -861,15 +861,15 @@ const snapshots = {
       sessionQuestion: {
         sessionChatId: 'chat-thread-session',
         requestId: 'request-thread-1',
-        agentId: 'agent-wren',
+        botId: 'bot-wren',
         title: 'Exportknop',
         questions: EXPORT_QUESTIONS,
       },
     }),
     // The thread's advice on it: no turn in the thread, a line on the question card.
     { id: 'th-wake', ts: now - 2 * 60_000 + 1, type: 'user_message', source: 'project_thread', threadReason: 'question', threadDelivered: ['th-question'], text: '[Manor] The session is waiting on a question.', mentions: [] },
-    { id: 'th-advice', ts: now - 2 * 60_000 + 2, type: 'agent_message', turnId: 'turn-th-advice', agentId: '__single__', messageId: 'th-advice-m1', text: 'Ik zou de eerste optie kiezen: die sluit aan bij hoe de rest van het menu werkt.' },
-    { id: 'th-advice-result', ts: now - 2 * 60_000 + 3, type: 'turn_result', turnId: 'turn-th-advice', agentId: '__single__', reportedModel: 'gpt-6.1-sol' },
+    { id: 'th-advice', ts: now - 2 * 60_000 + 2, type: 'bot_message', turnId: 'turn-th-advice', botId: '__single__', messageId: 'th-advice-m1', text: 'Ik zou de eerste optie kiezen: die sluit aan bij hoe de rest van het menu werkt.' },
+    { id: 'th-advice-result', ts: now - 2 * 60_000 + 3, type: 'turn_result', turnId: 'turn-th-advice', botId: '__single__', reportedModel: 'gpt-6.1-sol' },
   ],
   // A Single context reading on each: the thread rolls over like a DM and shows no ring,
   // the ordinary Single Session shows 88k of 400k.
@@ -878,83 +878,83 @@ const snapshots = {
       { workHandoffId: session.id, workHandoffVersion: 1, workHandoffPhase: 'created' })),
     // One reply that wrote three lines: the thread folds them under it as footnotes.
     { id: 'tw-u', ts: now - 6 * 60_000, type: 'user_message', text: 'Onthoud dat hoeken rond zijn en lijstrijen één scheidingslijn houden.', mentions: [] },
-    { id: 'tw-a', ts: now - 6 * 60_000 + 1, type: 'agent_message', turnId: 'turn-tw', agentId: '__single__', messageId: 'tw-m1', text: 'Vastgelegd in de voorkeuren en de notities.' },
+    { id: 'tw-a', ts: now - 6 * 60_000 + 1, type: 'bot_message', turnId: 'turn-tw', botId: '__single__', messageId: 'tw-m1', text: 'Vastgelegd in de voorkeuren en de notities.' },
     ...[['tw-1', 'preferences.md', 'Corners are always round'], ['tw-2', 'preferences.md', 'List rows keep one hairline divider'], ['tw-3', 'notes.md', 'Export shipped in 0.9']]
       .map(([id, file, line], index) => ({ id, ts: now - 6 * 60_000 + 2 + index, type: 'system_note', kind: 'info', text: line,
         projectFileWrite: { file, action: 'add', line, by: 'Project thread', turnId: 'turn-tw' } })),
-    { id: 'tw-r', ts: now - 6 * 60_000 + 10, type: 'turn_result', turnId: 'turn-tw', agentId: '__single__' },
+    { id: 'tw-r', ts: now - 6 * 60_000 + 10, type: 'turn_result', turnId: 'turn-tw', botId: '__single__' },
     { id: 'tn1', ts: now - 5 * 60_000, type: 'user_message', text: 'Zet alles klaar.', mentions: [] },
-    { id: 'tn2', ts: now - 4 * 60_000, type: 'agent_message', turnId: 'turn-tn', agentId: '__single__', messageId: 'tn-m1', text: 'Alles staat klaar.' },
-    { id: 'tn3', ts: now - 4 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tn', agentId: '__single__', contextTokens: 120_000, contextWindow: 400_000 },
+    { id: 'tn2', ts: now - 4 * 60_000, type: 'bot_message', turnId: 'turn-tn', botId: '__single__', messageId: 'tn-m1', text: 'Alles staat klaar.' },
+    { id: 'tn3', ts: now - 4 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tn', botId: '__single__', contextTokens: 120_000, contextWindow: 400_000 },
     // The user's message the thread sent on to its Session: "Sent to" under their bubble, the Session under the reply.
     { id: 'tn4', ts: now - 3 * 60_000, type: 'user_message', text: 'Zet ook pasta op het weekmenu.', mentions: [] },
-    note('tn5', 3 - 1 / 60_000, 'Sent to “Weekmenu”.', { hintFor: 'tn4', sessionForward: { sessionChatId: 'chat-notes-session', title: 'Weekmenu', turnId: 'turn-tn-forward', agentId: '__single__' } }),
-    { id: 'tn6', ts: now - 3 * 60_000 + 2, type: 'agent_message', turnId: 'turn-tn-forward', agentId: '__single__', messageId: 'tn-m2', text: 'Doorgestuurd naar Weekmenu. Die meldt zich hier als het klaar is.' },
-    { id: 'tn7', ts: now - 3 * 60_000 + 3, type: 'turn_result', turnId: 'turn-tn-forward', agentId: '__single__', contextTokens: 121_000, contextWindow: 400_000 },
+    note('tn5', 3 - 1 / 60_000, 'Sent to “Weekmenu”.', { hintFor: 'tn4', sessionForward: { sessionChatId: 'chat-notes-session', title: 'Weekmenu', turnId: 'turn-tn-forward', botId: '__single__' } }),
+    { id: 'tn6', ts: now - 3 * 60_000 + 2, type: 'bot_message', turnId: 'turn-tn-forward', botId: '__single__', messageId: 'tn-m2', text: 'Doorgestuurd naar Weekmenu. Die meldt zich hier als het klaar is.' },
+    { id: 'tn7', ts: now - 3 * 60_000 + 3, type: 'turn_result', turnId: 'turn-tn-forward', botId: '__single__', contextTokens: 121_000, contextWindow: 400_000 },
     // A finished turn that delivered four files, each a card with its own preview.
     ...fileCardTurn('tf', now - 2 * 60_000, '__single__'),
     // A finished turn that delivered an HTML page, the last before the turn still running.
     ...pageTurn('tp', now - 60_000, '__single__', 'Put the week in a chart.', 'Here is the week as a chart.', deliveredPage(2, 'week-overview.html')),
     // A turn still running with a tool call: the phone shows the working face and no tool row.
     { id: 'tr-u', ts: now - 20_000, type: 'user_message', text: 'Werk de notities bij.', mentions: [] },
-    { id: 'tr-tool', ts: now - 19_000, type: 'tool_use', turnId: 'turn-tr', agentId: '__single__', toolCallId: 'tr-read', tool: 'Read', subject: 'notes.md', detail: 'notes.md' },
+    { id: 'tr-tool', ts: now - 19_000, type: 'tool_use', turnId: 'turn-tr', botId: '__single__', toolCallId: 'tr-read', tool: 'Read', subject: 'notes.md', detail: 'notes.md' },
   ],
   // The Session holds the forwarded message as the user's own, attributed to the Notities thread.
   'chat-notes-session': [
     { id: 'wm1', ts: now - 4 * 60_000, type: 'user_message', source: 'work_handoff', mentions: [],
-      workAuthorAgentId: '__single__', workTargetLeadId: '__single__', text: 'Weekmenu\n\nMaak het weekmenu voor deze week.' },
+      workAuthorBotId: '__single__', workTargetLeadId: '__single__', text: 'Weekmenu\n\nMaak het weekmenu voor deze week.' },
     { id: 'wm2', ts: now - 3 * 60_000 + 4, type: 'user_message', text: 'Zet ook pasta op het weekmenu.', mentions: [],
       forwardedFrom: { threadChatId: 'chat-thread-notes', eventId: 'tn4' } },
-    { id: 'wm3', ts: now - 2 * 60_000, type: 'agent_message', turnId: 'turn-wm', agentId: '__single__', messageId: 'wm-m1', text: 'Pasta staat op donderdag.' },
-    { id: 'wm4', ts: now - 2 * 60_000 + 1, type: 'turn_result', turnId: 'turn-wm', agentId: '__single__' },
+    { id: 'wm3', ts: now - 2 * 60_000, type: 'bot_message', turnId: 'turn-wm', botId: '__single__', messageId: 'wm-m1', text: 'Pasta staat op donderdag.' },
+    { id: 'wm4', ts: now - 2 * 60_000 + 1, type: 'turn_result', turnId: 'turn-wm', botId: '__single__' },
   ],
   'chat-tasks-card': [
     // A plan finished in full: its header mark is a check, not a closed ring.
-    { id: 'tc0', ts: now - 6 * 60_000 - 1, type: 'todo_update', turnId: 'turn-tc1', agentId: 'agent-marlow', todos: [
+    { id: 'tc0', ts: now - 6 * 60_000 - 1, type: 'todo_update', turnId: 'turn-tc1', botId: 'bot-marlow', todos: [
       { text: 'Find the date labels', status: 'completed' },
       { text: 'Fix the date format', status: 'completed' },
       { text: 'Check the labels in the list', status: 'completed' },
     ] },
-    { id: 'tc1', ts: now - 6 * 60_000, type: 'agent_message', turnId: 'turn-tc1', agentId: 'agent-marlow', messageId: 'tc-m1', text: 'Done: the date labels ship.' },
-    { id: 'tc2', ts: now - 6 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tc1', agentId: 'agent-marlow' },
+    { id: 'tc1', ts: now - 6 * 60_000, type: 'bot_message', turnId: 'turn-tc1', botId: 'bot-marlow', messageId: 'tc-m1', text: 'Done: the date labels ship.' },
+    { id: 'tc2', ts: now - 6 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tc1', botId: 'bot-marlow' },
     // An ended turn whose plan stopped before its last two steps: they read as skipped, not to do.
     { id: 'tp1', ts: now - 5.8 * 60_000, type: 'user_message', text: 'Ruim de exportcode op.', mentions: [] },
-    { id: 'tp2', ts: now - 5.7 * 60_000, type: 'todo_update', turnId: 'turn-tp', agentId: 'agent-marlow', todos: [
+    { id: 'tp2', ts: now - 5.7 * 60_000, type: 'todo_update', turnId: 'turn-tp', botId: 'bot-marlow', todos: [
       { text: 'Remove the old exporter', status: 'completed' },
       { text: 'Rename the export helpers', status: 'in_progress' },
       { text: 'Update the export docs', status: 'pending' },
     ] },
-    { id: 'tp3', ts: now - 5.6 * 60_000, type: 'agent_message', turnId: 'turn-tp', agentId: 'agent-marlow', messageId: 'tp-m1', text: 'De oude exporter is weg.' },
-    { id: 'tp4', ts: now - 5.6 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tp', agentId: 'agent-marlow' },
-    { id: 'tc3', ts: now - 5 * 60_000, type: 'user_message', mentions: ['agent-marlow'], confirmRequest: { variant: 'checkout', worktrees: [] },
+    { id: 'tp3', ts: now - 5.6 * 60_000, type: 'bot_message', turnId: 'turn-tp', botId: 'bot-marlow', messageId: 'tp-m1', text: 'De oude exporter is weg.' },
+    { id: 'tp4', ts: now - 5.6 * 60_000 + 1, type: 'turn_result', turnId: 'turn-tp', botId: 'bot-marlow' },
+    { id: 'tc3', ts: now - 5 * 60_000, type: 'user_message', mentions: ['bot-marlow'], confirmRequest: { variant: 'checkout', worktrees: [] },
       text: "[Manor] Sam confirmed the ready result, and that is their approval to commit. @Marlow, commit this Session's reviewed changes now: stage only the files this Session changed, leave other chats' changes out, and do not push." },
-    { id: 'tc4', ts: now - 5 * 60_000 + 500, type: 'agent_message', turnId: 'turn-tc2', agentId: 'agent-marlow', messageId: 'tc-m2', text: 'Committed the result.' },
-    { id: 'tc5', ts: now - 5 * 60_000 + 501, type: 'turn_result', turnId: 'turn-tc2', agentId: 'agent-marlow' },
+    { id: 'tc4', ts: now - 5 * 60_000 + 500, type: 'bot_message', turnId: 'turn-tc2', botId: 'bot-marlow', messageId: 'tc-m2', text: 'Committed the result.' },
+    { id: 'tc5', ts: now - 5 * 60_000 + 501, type: 'turn_result', turnId: 'turn-tc2', botId: 'bot-marlow' },
     { id: 'tc6', ts: now - 60_000, type: 'user_message', text: 'Maak de exportknop af.', mentions: [] },
-    { id: 'tc7', ts: now - 55_000, type: 'todo_update', turnId: 'turn-tc3', agentId: 'agent-marlow', todos: [
+    { id: 'tc7', ts: now - 55_000, type: 'todo_update', turnId: 'turn-tc3', botId: 'bot-marlow', todos: [
       { text: 'Reproduce the export bug', status: 'completed' },
       { text: 'Add the CSV writer', status: 'in_progress' },
       { text: 'Wire the download button', status: 'pending' },
       { text: 'Add an export test, final run', status: 'pending' },
     ] },
-    { id: 'tc8', ts: now - 50_000, type: 'tool_use', turnId: 'turn-tc3', agentId: 'agent-marlow', tool: 'Read', toolCallId: 'tc-read', detail: 'exportChat.ts' },
+    { id: 'tc8', ts: now - 50_000, type: 'tool_use', turnId: 'turn-tc3', botId: 'bot-marlow', tool: 'Read', toolCallId: 'tc-read', detail: 'exportChat.ts' },
   ],
   'chat-inline-steer': [
     { id: 'is1', ts: now - 60_000, type: 'user_message', text: 'Bekijk de bestanden.', mentions: [] },
-    { id: 'is2', ts: now - 55_000, type: 'reasoning', turnId: 'turn-inline', agentId: '__single__', text: 'I will inspect the files.' },
+    { id: 'is2', ts: now - 55_000, type: 'reasoning', turnId: 'turn-inline', botId: '__single__', text: 'I will inspect the files.' },
     { id: 'is3', ts: now - 40_000, type: 'user_message', text: 'Waar kijk je allemaal naar?', mentions: [], steersTurnId: 'turn-inline',
       steerAfter: { messageId: 'inline-message', textOffset: 'Ik bekijk de bestanden. '.length } },
-    { id: 'is4', ts: now - 30_000, type: 'agent_message', turnId: 'turn-inline', agentId: '__single__', messageId: 'inline-message', text: 'Ik bekijk de bestanden. Ik controleer ook de berichtvolgorde.' },
-    { id: 'is5', ts: now - 20_000, type: 'tool_use', turnId: 'turn-inline', agentId: '__single__', tool: 'Read', toolCallId: 'inline-read', detail: 'transcriptState.ts' },
-    { id: 'is6', ts: now - 19_000, type: 'tool_result', turnId: 'turn-inline', agentId: '__single__', toolCallId: 'inline-read', outcome: 'success' },
-    { id: 'is7', ts: now - 10_000, type: 'agent_message', turnId: 'turn-inline', agentId: '__single__', text: 'De volgorde klopt. Je toevoeging staat tussen het eerdere en latere werk.' },
-    { id: 'is8', ts: now - 9_000, type: 'turn_result', turnId: 'turn-inline', agentId: '__single__' },
+    { id: 'is4', ts: now - 30_000, type: 'bot_message', turnId: 'turn-inline', botId: '__single__', messageId: 'inline-message', text: 'Ik bekijk de bestanden. Ik controleer ook de berichtvolgorde.' },
+    { id: 'is5', ts: now - 20_000, type: 'tool_use', turnId: 'turn-inline', botId: '__single__', tool: 'Read', toolCallId: 'inline-read', detail: 'transcriptState.ts' },
+    { id: 'is6', ts: now - 19_000, type: 'tool_result', turnId: 'turn-inline', botId: '__single__', toolCallId: 'inline-read', outcome: 'success' },
+    { id: 'is7', ts: now - 10_000, type: 'bot_message', turnId: 'turn-inline', botId: '__single__', text: 'De volgorde klopt. Je toevoeging staat tussen het eerdere en latere werk.' },
+    { id: 'is8', ts: now - 9_000, type: 'turn_result', turnId: 'turn-inline', botId: '__single__' },
   ],
   // Four files: a two-hunk edit with a long line, a new file on a long home path, a
   // deletion and a one-line edit. The pill above the composer opens the sheet on them.
   'chat-diff-files': (() => {
     const turnId = 'turn-diff'
-    const agentId = '__single__'
+    const botId = '__single__'
     const sheet = 'apps/mobile/src/components/DiffSheet.tsx'
     const files = [
       { id: 'df-sheet', tool: 'Edit', edits: [
@@ -966,7 +966,7 @@ const snapshots = {
           after: 'function Hunk({ edit, labelled }: { edit: FileEdit; labelled: boolean }) {\n  const rows = useMemo(() => numberedDiff(collapseContext(editLines(edit)), edit.offset), [edit])\n' },
       ] },
       { id: 'df-brief', tool: 'Write', edits: [
-        { path: '/Users/sam/.manor/scratch/example-briefs/research/slices/desktop-workspace-and-persistent-agents/common-instructions.txt', created: true,
+        { path: '/Users/sam/.manor/scratch/example-briefs/research/slices/desktop-workspace-and-persistent-bots/common-instructions.txt', created: true,
           after: 'You are reading one slice of the open-source project "Example", a local-first Electron desktop workspace for persistent AI agents.\n\nPurpose: a research report for a designer who builds a similar app.\n\nHard rules:\n- Read only. Do not install, build, run, or execute anything from the repo.\n- Every claim needs file:line evidence (path relative to the repo root, plus line number or range).\n' },
       ] },
       { id: 'df-old', tool: 'Bash', edits: [
@@ -982,22 +982,22 @@ const snapshots = {
     return [
       { id: 'df0', ts: ts - 60_000, type: 'user_message', text: 'Maak het wijzigingenoverzicht op de telefoon rustiger.', mentions: [] },
       ...files.flatMap((file, index) => [
-        { id: `${file.id}-u`, ts: ts - 50_000 + index * 2, type: 'tool_use', turnId, agentId, toolCallId: file.id, tool: file.tool, detail: file.edits[0].path, edits: file.edits },
-        { id: `${file.id}-r`, ts: ts - 50_000 + index * 2 + 1, type: 'tool_result', turnId, agentId, toolCallId: file.id, outcome: 'success' },
+        { id: `${file.id}-u`, ts: ts - 50_000 + index * 2, type: 'tool_use', turnId, botId, toolCallId: file.id, tool: file.tool, detail: file.edits[0].path, edits: file.edits },
+        { id: `${file.id}-r`, ts: ts - 50_000 + index * 2 + 1, type: 'tool_result', turnId, botId, toolCallId: file.id, outcome: 'success' },
       ]),
-      { id: 'df1', ts, type: 'agent_message', turnId, agentId, messageId: 'df-m1', text: 'Vier bestanden aangepast.' },
-      { id: 'df2', ts: ts + 1, type: 'turn_result', turnId, agentId },
+      { id: 'df1', ts, type: 'bot_message', turnId, botId, messageId: 'df-m1', text: 'Vier bestanden aangepast.' },
+      { id: 'df2', ts: ts + 1, type: 'turn_result', turnId, botId },
     ]
   })(),
   // Three runs of reads: one picture, four pictures (two thumbnails and +2), then a turn
   // that reads the picture the user attached, which carries no link, beside one that does.
   'chat-trace-images': (() => {
-    const agentId = '__single__'
+    const botId = '__single__'
     const dir = '/tmp/manor-mobile-verify/Manor/.cursor/skills/verify-manor/evidence/trace'
     const picture = (index) => ({ target: `${dir}/shot-${index}.png`, src: `/media/trace/${index}/fixture` })
     const step = (id, ts, turnId, use) => [
-      { id: `${id}-u`, ts, type: 'tool_use', turnId, agentId, toolCallId: id, ...use },
-      { id: `${id}-r`, ts: ts + 1, type: 'tool_result', turnId, agentId, toolCallId: id, outcome: 'success' },
+      { id: `${id}-u`, ts, type: 'tool_use', turnId, botId, toolCallId: id, ...use },
+      { id: `${id}-r`, ts: ts + 1, type: 'tool_result', turnId, botId, toolCallId: id, outcome: 'success' },
     ]
     const shoot = (id, ts, turnId) => step(id, ts, turnId, { tool: 'Bash', command: 'node shoot.mjs', detail: 'Capture the screenshots' })
     const read = (id, ts, turnId, image, target = image.target) =>
@@ -1006,20 +1006,20 @@ const snapshots = {
     const attached = '/tmp/manor-mobile-verify/scratch/chat-trace-images/attachments/ti-u2-0.png'
     return [
       { id: 'ti-u1', ts: ts - 60_000, type: 'user_message', text: 'Controleer de schermen.', mentions: [] },
-      { id: 'ti-n1', ts: ts - 59_000, type: 'agent_message', turnId: 'turn-ti1', agentId, messageId: 'ti-m1', text: 'Eerst het werkscherm.' },
+      { id: 'ti-n1', ts: ts - 59_000, type: 'bot_message', turnId: 'turn-ti1', botId, messageId: 'ti-m1', text: 'Eerst het werkscherm.' },
       ...shoot('ti-c1', ts - 58_000, 'turn-ti1'),
       ...read('ti-r1', ts - 57_000, 'turn-ti1', picture(1)),
-      { id: 'ti-n2', ts: ts - 56_000, type: 'agent_message', turnId: 'turn-ti1', agentId, messageId: 'ti-m2', text: 'Dan de vier afgeronde schermen.' },
+      { id: 'ti-n2', ts: ts - 56_000, type: 'bot_message', turnId: 'turn-ti1', botId, messageId: 'ti-m2', text: 'Dan de vier afgeronde schermen.' },
       ...shoot('ti-c2', ts - 55_000, 'turn-ti1'),
       ...[2, 3, 4, 5].flatMap((index) => read(`ti-r${index}`, ts - 54_000 + index * 2, 'turn-ti1', picture(index))),
-      { id: 'ti-n3', ts: ts - 50_000, type: 'agent_message', turnId: 'turn-ti1', agentId, messageId: 'ti-m3', text: 'De schermen kloppen.' },
-      { id: 'ti-e1', ts: ts - 49_999, type: 'turn_result', turnId: 'turn-ti1', agentId },
+      { id: 'ti-n3', ts: ts - 50_000, type: 'bot_message', turnId: 'turn-ti1', botId, messageId: 'ti-m3', text: 'De schermen kloppen.' },
+      { id: 'ti-e1', ts: ts - 49_999, type: 'turn_result', turnId: 'turn-ti1', botId },
       { id: 'ti-u2', ts: ts - 40_000, type: 'user_message', text: 'Zo ziet [Image #1] er nu uit.', mentions: [], images: [{ name: 'scherm.png', src: '/media/trace/0/fixture', width: 1024, height: 1024 }] },
       ...shoot('ti-c3', ts - 39_000, 'turn-ti2'),
       ...read('ti-r6', ts - 38_000, 'turn-ti2', {}, attached),
       ...read('ti-r7', ts - 37_000, 'turn-ti2', picture(1)),
-      { id: 'ti-n4', ts: ts - 36_000, type: 'agent_message', turnId: 'turn-ti2', agentId, messageId: 'ti-m4', text: 'Jouw scherm en het werkscherm komen overeen.' },
-      { id: 'ti-e2', ts: ts - 35_999, type: 'turn_result', turnId: 'turn-ti2', agentId },
+      { id: 'ti-n4', ts: ts - 36_000, type: 'bot_message', turnId: 'turn-ti2', botId, messageId: 'ti-m4', text: 'Jouw scherm en het werkscherm komen overeen.' },
+      { id: 'ti-e2', ts: ts - 35_999, type: 'turn_result', turnId: 'turn-ti2', botId },
       // Two marked pictures from the Mac; their unmarked originals ride at the end and the bubble hides them.
       { id: 'ti-u3', ts: ts - 30_000, type: 'user_message', text: 'Kijk naar [Image #1] en [Image #2].', mentions: [], images: [
         { name: 'werk.png', src: '/media/trace/1/fixture', width: 1024, height: 1024, annotation: { original: 2, pins: [{ x: 0.5, y: 0.4, comment: 'Te druk' }], shapes: [] } },
@@ -1027,17 +1027,17 @@ const snapshots = {
         { name: 'werk.png', src: '/media/trace/3/fixture', width: 1024, height: 1024 },
         { name: 'klaar.png', src: '/media/trace/4/fixture', width: 1024, height: 1024 },
       ] },
-      { id: 'ti-n5', ts: ts - 29_000, type: 'agent_message', turnId: 'turn-ti3', agentId, messageId: 'ti-m5', text: 'Gezien.' },
-      { id: 'ti-e3', ts: ts - 28_999, type: 'turn_result', turnId: 'turn-ti3', agentId },
+      { id: 'ti-n5', ts: ts - 29_000, type: 'bot_message', turnId: 'turn-ti3', botId, messageId: 'ti-m5', text: 'Gezien.' },
+      { id: 'ti-e3', ts: ts - 28_999, type: 'turn_result', turnId: 'turn-ti3', botId },
       // Four reads of its own pictures, then the page: the page stands alone, without thumbnails.
       { id: 'ti-u4', ts: ts - 20_000, type: 'user_message', text: 'Maak er een pagina van.', mentions: [] },
       ...shoot('ti-c4', ts - 19_000, 'turn-ti4'),
       ...[2, 3, 4, 5].flatMap((index) => read(`ti-p${index}`, ts - 18_000 + index * 2, 'turn-ti4', picture(index))),
-      { id: 'ti-n6', ts: ts - 17_000, type: 'agent_message', turnId: 'turn-ti4', agentId, messageId: 'ti-m6', text: 'Hier is de pagina.' },
-      { id: 'ti-f4', ts: ts - 16_000, type: 'file_delivery', turnId: 'turn-ti4', agentId, file: deliveredPage(9, 'week-overview.html') },
+      { id: 'ti-n6', ts: ts - 17_000, type: 'bot_message', turnId: 'turn-ti4', botId, messageId: 'ti-m6', text: 'Hier is de pagina.' },
+      { id: 'ti-f4', ts: ts - 16_000, type: 'file_delivery', turnId: 'turn-ti4', botId, file: deliveredPage(9, 'week-overview.html') },
       // Its own screenshots, collected from the work folder: the reply leaves them out too.
-      { id: 'ti-a4', ts: ts - 16_000, type: 'agent_message', turnId: 'turn-ti4', agentId, messageId: 'turn-ti4:attachments', text: '', images: [2, 3].map((index) => ({ name: `shot-${index}.png`, src: picture(index).src, width: 1024, height: 1024 })) },
-      { id: 'ti-e4', ts: ts - 15_999, type: 'turn_result', turnId: 'turn-ti4', agentId },
+      { id: 'ti-a4', ts: ts - 16_000, type: 'bot_message', turnId: 'turn-ti4', botId, messageId: 'turn-ti4:attachments', text: '', images: [2, 3].map((index) => ({ name: `shot-${index}.png`, src: picture(index).src, width: 1024, height: 1024 })) },
+      { id: 'ti-e4', ts: ts - 15_999, type: 'turn_result', turnId: 'turn-ti4', botId },
     ]
   })(),
   // Six pages, one per turn, oldest first: each its own file and link, for the frames' memory.
@@ -1054,46 +1054,46 @@ const snapshots = {
   // Three mail cards in three turns: an open draft with a Cc line, Sent with the
   // persona's confirmation below it, and Discarded last, so the folds fill the first screen. Send and Discard are only acked here.
   'chat-mail-drafts': (() => {
-    const agentId = '__single__'
+    const botId = '__single__'
     const mail = (id, extra) => ({ draftId: id, channel: 'gmail', to: 'info@example.com', from: 'you@example.com', subject: 'Portfolio', body: 'Hi, here is the portfolio link you asked for.', ...extra })
     const turn = (n, minutesAgo, ask, draft, after) => {
       const ts = now - minutesAgo * 60_000
       const turnId = `turn-mail-${n}`
       return [
         { id: `md${n}-u`, ts, type: 'user_message', text: ask, mentions: [] },
-        { id: `md${n}-d`, ts: ts + 1, type: 'outbound_draft', turnId, agentId, ...draft },
-        { id: `md${n}-m`, ts: ts + 2, type: 'agent_message', turnId, agentId, messageId: `md${n}-m`, text: 'Here is the mail. Check it and send it when it reads right.' },
-        { id: `md${n}-r`, ts: ts + 3, type: 'turn_result', turnId, agentId },
+        { id: `md${n}-d`, ts: ts + 1, type: 'outbound_draft', turnId, botId, ...draft },
+        { id: `md${n}-m`, ts: ts + 2, type: 'bot_message', turnId, botId, messageId: `md${n}-m`, text: 'Here is the mail. Check it and send it when it reads right.' },
+        { id: `md${n}-r`, ts: ts + 3, type: 'turn_result', turnId, botId },
         ...after(ts, turnId),
       ]
     }
-    const closed = (id, ts, turnId, draft, extra) => ({ id, ts, type: 'outbound_draft_closed', turnId, agentId, draftId: draft.draftId, channel: 'gmail', to: draft.to, subject: draft.subject, body: draft.body, ...extra })
+    const closed = (id, ts, turnId, draft, extra) => ({ id, ts, type: 'outbound_draft_closed', turnId, botId, draftId: draft.draftId, channel: 'gmail', to: draft.to, subject: draft.subject, body: draft.body, ...extra })
     const sent = mail('draft-sent', { cc: 'sam@example.com' })
     const dropped = mail('draft-dropped', { subject: 'Thursday', body: 'Can we move Thursday to ten?' })
     return [
       ...turn(1, 8, 'Draft a thank-you to info@example.com, cc Sam.', mail('draft-open', { subject: 'Thank you', cc: 'sam@example.com', body: 'Thanks for the call today. I will send the case study by Friday.' }), () => []),
       ...turn(2, 5, 'Mail info@example.com the portfolio link, cc Sam.', sent, (ts, turnId) => [
         closed('md2-c', ts + 30_000, turnId, sent, { outcome: 'submitted', delivery: 'delivered', cc: sent.cc }),
-        { id: 'md2-s', ts: ts + 30_001, type: 'agent_message', turnId, agentId, messageId: 'md2-s', text: 'Sent to info@example.com.' },
+        { id: 'md2-s', ts: ts + 30_001, type: 'bot_message', turnId, botId, messageId: 'md2-s', text: 'Sent to info@example.com.' },
       ]),
       ...turn(3, 2, 'Ask info@example.com to move Thursday.', dropped, (ts, turnId) => [closed('md3-c', ts + 20_000, turnId, dropped, { outcome: 'discarded' })]),
     ]
   })(),
   'chat-single-notes': [
     { id: 'sn1', ts: now - 2 * 60_000, type: 'user_message', text: 'Zet de notities klaar.', mentions: [] },
-    { id: 'sn2', ts: now - 60_000, type: 'agent_message', turnId: 'turn-sn', agentId: '__single__', messageId: 'sn-m1', text: 'De notities staan klaar.' },
+    { id: 'sn2', ts: now - 60_000, type: 'bot_message', turnId: 'turn-sn', botId: '__single__', messageId: 'sn-m1', text: 'De notities staan klaar.' },
     // Claude-shaped usage with a one-hour cache write, so the ring card's cache line reads warm.
-    { id: 'sn3', ts: now - 60_000 + 1, type: 'turn_result', turnId: 'turn-sn', agentId: '__single__', contextTokens: 88_000, contextWindow: 400_000,
+    { id: 'sn3', ts: now - 60_000 + 1, type: 'turn_result', turnId: 'turn-sn', botId: '__single__', contextTokens: 88_000, contextWindow: 400_000,
       driver: 'claude', reportedModel: 'claude-opus-5-5',
       usage: { inputTokens: 88_000, outputTokens: 900, breakdown: { freshInputTokens: 12, cacheWrite5mTokens: 0, cacheWrite1hTokens: 4_188, cacheReadTokens: 83_800, apiPricedInputEquivalent: 16_768 } } },
     // The same pills on a plain Session bubble, where the quote stays blue.
     { id: 'sn4', ts: now - 30_000, type: 'user_message', mentions: [], text: 'Maakt voor nu niet uit [Quote #1], open @browser en draai `pnpm test` op `apps/mobile/src/components/Markdown.tsx`.',
-      quotes: [{ kind: 'message', eventId: 'sn2', agentId: '__single__', text: 'controle is onvolledig' }] },
+      quotes: [{ kind: 'message', eventId: 'sn2', botId: '__single__', text: 'controle is onvolledig' }] },
   ],
   // Blocked on a secret card. The fixture counts a submitted value and never keeps it.
   'chat-secret-token': [
     { id: 'sc1', ts: now - 3 * 60_000, type: 'user_message', text: 'Deploy de site.', mentions: [] },
-    { id: 'sc2', ts: now - 2 * 60_000, type: 'user_input_request', turnId: 'turn-secret-1', agentId: '__single__', requestId: 'request-secret-1', questions: [{
+    { id: 'sc2', ts: now - 2 * 60_000, type: 'user_input_request', turnId: 'turn-secret-1', botId: '__single__', requestId: 'request-secret-1', questions: [{
       id: 'secret', header: 'Vercel token', question: 'Needed to deploy the site.', options: [{ label: 'Enter it' }, { label: 'Decline' }],
       optionsOnly: true, desktopOnly: true, secret: { target: 'command', command: 'vercel deploy --token "$VERCEL_TOKEN"', env: 'VERCEL_TOKEN' },
     }] },
@@ -1101,24 +1101,24 @@ const snapshots = {
   // The session's turn runs and is blocked on the same question (see activeTurns).
   'chat-thread-session': [
     { id: 'ts1', ts: now - 290_000, type: 'user_message', source: 'work_handoff', mentions: [],
-      workProjectName: 'Manor', workAuthorAgentId: 'agent-wren', workTargetLeadId: 'agent-wren', text: 'Exportknop\n\nVoeg een exportknop toe aan het chatmenu.' },
-    { id: 'ts2', ts: now - 2 * 60_000, type: 'user_input_request', turnId: 'turn-thread-1', agentId: 'agent-wren', requestId: 'request-thread-1',
+      workProjectName: 'Manor', workAuthorBotId: 'bot-wren', workTargetLeadId: 'bot-wren', text: 'Exportknop\n\nVoeg een exportknop toe aan het chatmenu.' },
+    { id: 'ts2', ts: now - 2 * 60_000, type: 'user_input_request', turnId: 'turn-thread-1', botId: 'bot-wren', requestId: 'request-thread-1',
       questions: EXPORT_QUESTIONS },
   ],
   'chat-dm-marlow': [
     // A day ago, then hours of a relay line and a system line with no message between them:
     // no time line of their own, one time line above the next bubble.
     { id: 'y1', ts: now - 26 * 60 * 60_000, type: 'user_message', text: 'Wat staat er morgen op de planning?', mentions: [] },
-    { id: 'y2', ts: now - 26 * 60 * 60_000 + 1, type: 'agent_message', turnId: 'turn-y', agentId: 'agent-marlow', messageId: 'y-m', text: 'Twee afspraken en de release.' },
-    { id: 'y3', ts: now - 26 * 60 * 60_000 + 2, type: 'turn_result', turnId: 'turn-y', agentId: 'agent-marlow' },
-    { id: 'y-relay', ts: now - 24 * 60 * 60_000, type: 'agent_relay', agentId: 'agent-marlow', peerAgentId: 'agent-sage', pairChatId: 'pair-marlow-agent-sage',
+    { id: 'y2', ts: now - 26 * 60 * 60_000 + 1, type: 'bot_message', turnId: 'turn-y', botId: 'bot-marlow', messageId: 'y-m', text: 'Twee afspraken en de release.' },
+    { id: 'y3', ts: now - 26 * 60 * 60_000 + 2, type: 'turn_result', turnId: 'turn-y', botId: 'bot-marlow' },
+    { id: 'y-relay', ts: now - 24 * 60 * 60_000, type: 'bot_relay', botId: 'bot-marlow', peerBotId: 'bot-sage', pairChatId: 'pair-marlow-bot-sage',
       turnId: 'turn-y-sage', relayId: 'relay-y', phase: 'received', preview: 'Even ter info.' },
     note('y-note', 20 * 60, 'Marlow stopped.'),
     // Three bubble lengths, for a long reply's bottom padding against a short and a medium one.
-    { id: 'ml-short', ts: now - 62 * 60_000, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-ml', text: 'Klaar, de build staat.' },
-    { id: 'ml-medium', ts: now - 61 * 60_000, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-ml',
+    { id: 'ml-short', ts: now - 62 * 60_000, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-ml', text: 'Klaar, de build staat.' },
+    { id: 'ml-medium', ts: now - 61 * 60_000, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-ml',
       text: 'De release note staat klaar. Sage keek de datumlabels na en vond er nog twee die in het Engels stonden, die heb ik meteen aangepast.' },
-    { id: 'ml-long', ts: now - 60 * 60_000, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-ml',
+    { id: 'ml-long', ts: now - 60 * 60_000, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-ml',
       text: [
         'Hier is het overzicht van vandaag, op volgorde van de dag. De ochtend liep rustig, de middag had meer onderbrekingen dan gepland.',
         [
@@ -1140,7 +1140,7 @@ const snapshots = {
           '- 07:51 ochtendbuild, maar 30 tests, en daarna weigerde de runner verder.',
         ].join('\n'),
       ].join('\n\n') },
-    { id: 'ml-long-result', ts: now - 60 * 60_000 + 1, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-ml' },
+    { id: 'ml-long-result', ts: now - 60 * 60_000 + 1, type: 'turn_result', botId: 'bot-marlow', turnId: 'turn-ml' },
     { id: 'p1', ts: now - 7 * 60_000, type: 'user_message', text: 'Zet de datumlabels en de release note klaar.', mentions: [] },
     note('p-handoff-labels', 6, 'Session proposed.', { workHandoffId: 'handoff-labels', workHandoffVersion: 1, workHandoffPhase: 'created' }),
     note('p-handoff-notes-v1', 5, 'Session proposed.', { workHandoffId: 'handoff-notes-v1', workHandoffVersion: 1, workHandoffPhase: 'created' }),
@@ -1148,22 +1148,22 @@ const snapshots = {
     note('p-handoff-notes', 4, 'Session proposed.', { workHandoffId: 'handoff-notes', workHandoffVersion: 1, workHandoffPhase: 'created' }),
     note('p-handoff-notes-v1-settled', 4, 'Session proposal “Draft the release note” was replaced by v2.', { workHandoffId: 'handoff-notes-v1', workHandoffVersion: 2, workHandoffPhase: 'settled' }),
     { id: 'p2', ts: now - 3.5 * 60_000, type: 'user_message', text: 'Hoe staat het met de rest?', mentions: [] },
-    { id: 'p3', ts: now - 3.5 * 60_000 + 1, type: 'agent_message', turnId: 'turn-p3', agentId: 'agent-marlow', messageId: 'p-m3', text: 'Beide voorstellen wachten op je Accept. Verder loopt alles.' },
-    { id: 'p4', ts: now - 3.5 * 60_000 + 2, type: 'turn_result', turnId: 'turn-p3', agentId: 'agent-marlow' },
-    ...chatter('m', 'agent-marlow', 3, 3),
+    { id: 'p3', ts: now - 3.5 * 60_000 + 1, type: 'bot_message', turnId: 'turn-p3', botId: 'bot-marlow', messageId: 'p-m3', text: 'Beide voorstellen wachten op je Accept. Verder loopt alles.' },
+    { id: 'p4', ts: now - 3.5 * 60_000 + 2, type: 'turn_result', turnId: 'turn-p3', botId: 'bot-marlow' },
+    ...chatter('m', 'bot-marlow', 3, 3),
     // A consultation that also wrote memory: the mark is in the reply's long-press sheet, never a row.
     // Its send and reply merge into one "2 messages with Sage" line that opens the pair.
-    ...consultation('mc', 2, 'agent-sage', 'Vraag Sage of de datumlabels klaar zijn.', 'Ik vraag het Sage; haar antwoord volgt.',
-      { memory: '- Date labels go past Sage first.', agentId: 'agent-marlow' }),
-    { id: 'mc-received', ts: now - 1.5 * 60_000, type: 'agent_relay', agentId: 'agent-marlow', peerAgentId: 'agent-sage', pairChatId: 'pair-marlow-agent-sage',
+    ...consultation('mc', 2, 'bot-sage', 'Vraag Sage of de datumlabels klaar zijn.', 'Ik vraag het Sage; haar antwoord volgt.',
+      { memory: '- Date labels go past Sage first.', botId: 'bot-marlow' }),
+    { id: 'mc-received', ts: now - 1.5 * 60_000, type: 'bot_relay', botId: 'bot-marlow', peerBotId: 'bot-sage', pairChatId: 'pair-marlow-bot-sage',
       turnId: 'turn-mc', relayId: 'relay-mc', phase: 'received', preview: 'Ja, ze zijn klaar.' },
-    { id: 'mc-return', ts: now - 1.5 * 60_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-mc-return', messageId: 'mc-m2', text: 'Sage zegt dat de datumlabels klaar zijn.' },
-    { id: 'mc-return-result', ts: now - 1.5 * 60_000 + 2, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-mc-return' },
+    { id: 'mc-return', ts: now - 1.5 * 60_000 + 1, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-mc-return', messageId: 'mc-m2', text: 'Sage zegt dat de datumlabels klaar zijn.' },
+    { id: 'mc-return-result', ts: now - 1.5 * 60_000 + 2, type: 'turn_result', botId: 'bot-marlow', turnId: 'turn-mc-return' },
     // A send still waiting on its reply keeps its own "Messaged" line.
-    ...consultation('ms', 1.3, 'agent-smith', 'Vraag Smith naar de review.', 'Ik vraag het Smith; zijn antwoord volgt.', { agentId: 'agent-marlow' }),
+    ...consultation('ms', 1.3, 'bot-smith', 'Vraag Smith naar de review.', 'Ik vraag het Smith; zijn antwoord volgt.', { botId: 'bot-marlow' }),
     // Bubble chips: a reply row plus a file, and a picture with text. The picture sits above the bubble.
     { id: 'mc-reply', ts: now - 60_000, type: 'user_message', mentions: [], text: 'Dit moeten wij dus ook hebben?',
-      replyTo: { turnId: 'turn-mc-return', agentId: 'agent-marlow', text: 'Sage zegt dat de datumlabels klaar zijn.' },
+      replyTo: { turnId: 'turn-mc-return', botId: 'bot-marlow', text: 'Sage zegt dat de datumlabels klaar zijn.' },
       files: [{ name: 'notities.md', mime: 'text/markdown', content: '# Notities\n\nDatumlabels nakijken.\n' }] },
     { id: 'mc-image', ts: now - 30_000, type: 'user_message', mentions: [], text: 'Zo ziet [Image #1] er nu uit.',
       images: [{ name: evidence[0].name, src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }] },
@@ -1171,70 +1171,70 @@ const snapshots = {
     // Pictures show as pictures without a row, and a press opens the viewer over that
     // message's. Open on the note reads it in the viewer; Open on the PDF takes the browser.
     { id: 'wd-ask', ts: now - 25_000, type: 'user_message', text: 'Stuur de twee icoonvarianten.', mentions: [] },
-    { id: 'wd-say', ts: now - 25_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-wd', text: 'Hier zijn ze, donker en getint.' },
+    { id: 'wd-say', ts: now - 25_000 + 1, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-wd', text: 'Hier zijn ze, donker en getint.' },
     ...['icon-dark.png', 'icon-tinted.png'].map((name, index) => delivered(`wd-f${index}`, now - 25_000 + 2 + index, 'turn-wd', name)),
-    { id: 'wd-result', ts: now - 25_000 + 5, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-wd' },
+    { id: 'wd-result', ts: now - 25_000 + 5, type: 'turn_result', botId: 'bot-marlow', turnId: 'turn-wd' },
     { id: 'we-ask', ts: now - 20_000, type: 'user_message', text: 'En het splash-icoon met de planning?', mentions: [] },
-    { id: 'we-say', ts: now - 20_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-we', text: 'Het icoon en de planning als PDF.' },
+    { id: 'we-say', ts: now - 20_000 + 1, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-we', text: 'Het icoon en de planning als PDF.' },
     ...['splash-icon.png', 'planning.pdf', 'release-note.md'].map((name, index) => delivered(`we-f${index}`, now - 20_000 + 2 + index, 'turn-we', name)),
-    { id: 'we-result', ts: now - 20_000 + 5, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-we' },
+    { id: 'we-result', ts: now - 20_000 + 5, type: 'turn_result', botId: 'bot-marlow', turnId: 'turn-we' },
     // A turn that delivered, asked, and went on after the answer: the PDF stays above the
     // question it came with, the picture delivered after the answer stands under the reply.
     { id: 'wf-ask', ts: now - 15_000, type: 'user_message', text: 'Welke planning kies ik?', mentions: [] },
     delivered('wf-f0', now - 15_000 + 1, 'turn-wf', 'planning.pdf'),
-    { id: 'wf-q', ts: now - 15_000 + 2, type: 'user_input_request', agentId: 'agent-marlow', turnId: 'turn-wf', requestId: 'request-wf',
+    { id: 'wf-q', ts: now - 15_000 + 2, type: 'user_input_request', botId: 'bot-marlow', turnId: 'turn-wf', requestId: 'request-wf',
       questions: [{ id: 'plan', question: 'Welke planning?', options: [{ label: 'Kort' }, { label: 'Lang' }] }] },
-    { id: 'wf-a', ts: now - 15_000 + 3, type: 'user_input_response', agentId: 'agent-marlow', turnId: 'turn-wf', requestId: 'request-wf', answers: { plan: 'Kort' } },
+    { id: 'wf-a', ts: now - 15_000 + 3, type: 'user_input_response', botId: 'bot-marlow', turnId: 'turn-wf', requestId: 'request-wf', answers: { plan: 'Kort' } },
     delivered('wf-f1', now - 15_000 + 4, 'turn-wf', 'favicon.png'),
-    { id: 'wf-say', ts: now - 15_000 + 5, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-wf', text: 'De korte planning, met het icoon erbij.' },
-    { id: 'wf-result', ts: now - 15_000 + 6, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-wf' },
+    { id: 'wf-say', ts: now - 15_000 + 5, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-wf', text: 'De korte planning, met het icoon erbij.' },
+    { id: 'wf-result', ts: now - 15_000 + 6, type: 'turn_result', botId: 'bot-marlow', turnId: 'turn-wf' },
     // A short sent line led by a quote pill, for the pill's centre against the words.
     { id: 'wq-short', ts: now - 10_000, type: 'user_message', mentions: [], text: '[Quote #1] al gedaan',
-      quotes: [{ kind: 'message', eventId: 'we-say', agentId: 'agent-marlow', text: 'Het icoon en de planning als PDF.' }] },
+      quotes: [{ kind: 'message', eventId: 'we-say', botId: 'bot-marlow', text: 'Het icoon en de planning als PDF.' }] },
     // Four files, each a card with its own preview, just above the newest turn.
-    ...fileCardTurn('wc', now - 8_000, 'agent-marlow'),
+    ...fileCardTurn('wc', now - 8_000, 'bot-marlow'),
     // The newest turn hands over an HTML page, so its chart is on screen when the DM opens.
     ...marlowPageTurn,
   ],
   'chat-background-wait': [
     { id: 'b1', ts: now - 60_000, type: 'user_message', text: 'Run background helpers, please.', mentions: [] },
-    { id: 'b2', ts: now - 58_000, type: 'tool_use', turnId: 'turn-bg', agentId: 'agent-marlow', toolCallId: 'bg-figure', tool: 'Agent',
+    { id: 'b2', ts: now - 58_000, type: 'tool_use', turnId: 'turn-bg', botId: 'bot-marlow', toolCallId: 'bg-figure', tool: 'Agent',
       subject: 'Build the trust figure', background: true, subagent: { title: 'Build the trust figure', prompt: 'Build the trust figure.' } },
-    { id: 'b3', ts: now - 57_000, type: 'tool_use', turnId: 'turn-bg', agentId: 'agent-marlow', toolCallId: 'bg-receipt', tool: 'Agent',
+    { id: 'b3', ts: now - 57_000, type: 'tool_use', turnId: 'turn-bg', botId: 'bot-marlow', toolCallId: 'bg-receipt', tool: 'Agent',
       subject: 'Check the receipt', background: true, subagent: { title: 'Check the receipt', prompt: 'Check the receipt.' } },
-    { id: 'b4', ts: now - 56_000, type: 'tool_use', turnId: 'turn-bg', agentId: 'agent-marlow', toolCallId: 'bg-build', tool: 'Bash',
+    { id: 'b4', ts: now - 56_000, type: 'tool_use', turnId: 'turn-bg', botId: 'bot-marlow', toolCallId: 'bg-build', tool: 'Bash',
       command: 'pnpm build', detail: 'pnpm build', background: true },
-    { id: 'b5', ts: now - 55_000, type: 'agent_message', turnId: 'turn-bg', agentId: 'agent-marlow', messageId: 'bg-m1',
+    { id: 'b5', ts: now - 55_000, type: 'bot_message', turnId: 'turn-bg', botId: 'bot-marlow', messageId: 'bg-m1',
       text: 'Started two helpers and a build in the background. I will report back.' },
   ],
   'child-count': [
-    { id: 'cc1', ts: now - 89_000, type: 'user_message', source: 'subagent_task', authorAgentId: 'agent-marlow', mentions: [], text: 'Count the files.' },
-    { id: 'cc2', ts: now - 60_000, type: 'tool_use', turnId: 'turn-count', agentId: 'agent-marlow', toolCallId: 'count-ls', tool: 'Bash', command: 'ls | wc -l', detail: 'ls | wc -l' },
-    { id: 'cc3', ts: now - 59_000, type: 'tool_result', turnId: 'turn-count', agentId: 'agent-marlow', toolCallId: 'count-ls', outcome: 'success', output: '4' },
-    { id: 'cc4', ts: now - 41_000, type: 'agent_message', turnId: 'turn-count', agentId: 'agent-marlow', messageId: 'cc-m1', text: 'There are 4 files.' },
-    { id: 'cc5', ts: now - 40_000, type: 'turn_result', turnId: 'turn-count', agentId: 'agent-marlow' },
+    { id: 'cc1', ts: now - 89_000, type: 'user_message', source: 'subagent_task', authorBotId: 'bot-marlow', mentions: [], text: 'Count the files.' },
+    { id: 'cc2', ts: now - 60_000, type: 'tool_use', turnId: 'turn-count', botId: 'bot-marlow', toolCallId: 'count-ls', tool: 'Bash', command: 'ls | wc -l', detail: 'ls | wc -l' },
+    { id: 'cc3', ts: now - 59_000, type: 'tool_result', turnId: 'turn-count', botId: 'bot-marlow', toolCallId: 'count-ls', outcome: 'success', output: '4' },
+    { id: 'cc4', ts: now - 41_000, type: 'bot_message', turnId: 'turn-count', botId: 'bot-marlow', messageId: 'cc-m1', text: 'There are 4 files.' },
+    { id: 'cc5', ts: now - 40_000, type: 'turn_result', turnId: 'turn-count', botId: 'bot-marlow' },
   ],
   'child-logs': [
-    { id: 'cl1', ts: now - 88_000, type: 'user_message', source: 'subagent_task', authorAgentId: 'agent-marlow', mentions: [], text: LOGS_TASK },
-    { id: 'cl2', ts: now - 80_000, type: 'tool_use', turnId: 'turn-logs', agentId: 'agent-marlow', toolCallId: 'subagent_grep', tool: 'spawn_subagent',
+    { id: 'cl1', ts: now - 88_000, type: 'user_message', source: 'subagent_task', authorBotId: 'bot-marlow', mentions: [], text: LOGS_TASK },
+    { id: 'cl2', ts: now - 80_000, type: 'tool_use', turnId: 'turn-logs', botId: 'bot-marlow', toolCallId: 'subagent_grep', tool: 'spawn_subagent',
       subject: 'Search the errors', subagent: { title: 'Search the errors', prompt: 'Search the errors.', model: 'gpt-6.1-sol', effort: 'high', driver: 'codex', childChatId: 'child-grep' } },
-    { id: 'cl3', ts: now - 60_000, type: 'tool_result', turnId: 'turn-logs', agentId: 'agent-marlow', toolCallId: 'subagent_grep', outcome: 'error', output: 'The provider dropped the connection.' },
-    { id: 'cl4', ts: now - 50_000, type: 'agent_message', turnId: 'turn-logs', agentId: 'agent-marlow', messageId: 'cl-m1', text: 'The search failed, so I will read them myself. Which range do you want?' },
-    { id: 'cl5', ts: now - 49_000, type: 'turn_result', turnId: 'turn-logs', agentId: 'agent-marlow' },
+    { id: 'cl3', ts: now - 60_000, type: 'tool_result', turnId: 'turn-logs', botId: 'bot-marlow', toolCallId: 'subagent_grep', outcome: 'error', output: 'The provider dropped the connection.' },
+    { id: 'cl4', ts: now - 50_000, type: 'bot_message', turnId: 'turn-logs', botId: 'bot-marlow', messageId: 'cl-m1', text: 'The search failed, so I will read them myself. Which range do you want?' },
+    { id: 'cl5', ts: now - 49_000, type: 'turn_result', turnId: 'turn-logs', botId: 'bot-marlow' },
   ],
   'child-grep': [
-    { id: 'cg1', ts: now - 80_000, type: 'user_message', source: 'subagent_task', authorAgentId: 'agent-marlow', mentions: [], text: 'Search the errors.' },
+    { id: 'cg1', ts: now - 80_000, type: 'user_message', source: 'subagent_task', authorBotId: 'bot-marlow', mentions: [], text: 'Search the errors.' },
     { id: 'cg2', ts: now - 60_000, type: 'system_note', kind: 'error', text: 'The subagent failed: The provider dropped the connection.' },
   ],
   'chat-background-wake': [
     { id: 'k1', ts: now - 90_000, type: 'user_message', text: 'Count the files and read the logs in the background.', mentions: [] },
-    { id: 'k2', ts: now - 89_000, type: 'tool_use', turnId: 'turn-k1', agentId: 'agent-marlow', toolCallId: 'subagent_count', tool: 'spawn_subagent',
+    { id: 'k2', ts: now - 89_000, type: 'tool_use', turnId: 'turn-k1', botId: 'bot-marlow', toolCallId: 'subagent_count', tool: 'spawn_subagent',
       subject: 'Count the files', subagent: { title: 'Count the files', prompt: 'Count the files.', model: 'gpt-6.1-sol', effort: 'high', driver: 'codex', childChatId: 'child-count' } },
-    { id: 'k3', ts: now - 88_000, type: 'tool_use', turnId: 'turn-k1', agentId: 'agent-marlow', toolCallId: 'subagent_logs', tool: 'spawn_subagent',
+    { id: 'k3', ts: now - 88_000, type: 'tool_use', turnId: 'turn-k1', botId: 'bot-marlow', toolCallId: 'subagent_logs', tool: 'spawn_subagent',
       subject: 'Read the logs', subagent: { title: 'Read the logs', prompt: LOGS_TASK, role: LOGS_ROLE, model: 'gpt-6.1-sol', effort: 'high', driver: 'codex', childChatId: 'child-logs' } },
-    { id: 'k4', ts: now - 87_000, type: 'agent_message', turnId: 'turn-k1', agentId: 'agent-marlow', messageId: 'k-m1', text: 'Started two helpers in the background.' },
-    { id: 'k5', ts: now - 87_000, type: 'turn_result', turnId: 'turn-k1', agentId: 'agent-marlow' },
-    { id: 'k6', ts: now - 40_000, type: 'tool_result', turnId: 'turn-k1', agentId: 'agent-marlow', toolCallId: 'subagent_count', outcome: 'success', output: 'There are 4 files.' },
+    { id: 'k4', ts: now - 87_000, type: 'bot_message', turnId: 'turn-k1', botId: 'bot-marlow', messageId: 'k-m1', text: 'Started two helpers in the background.' },
+    { id: 'k5', ts: now - 87_000, type: 'turn_result', turnId: 'turn-k1', botId: 'bot-marlow' },
+    { id: 'k6', ts: now - 40_000, type: 'tool_result', turnId: 'turn-k1', botId: 'bot-marlow', toolCallId: 'subagent_count', outcome: 'success', output: 'There are 4 files.' },
     { id: 'k7', ts: now - 40_000, type: 'user_message', source: 'background_wake', mentions: [],
       text: 'Background work you started has ended. Sam has not sent anything new.',
       wakeItems: [
@@ -1243,47 +1243,47 @@ const snapshots = {
         { toolCallId: 'bash-retry', title: 'Retry the phone launch until the port is free', state: 'done' },
         { toolCallId: 'bash-loop', title: 'for i in $(seq 1 360); do out=$(node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs launch 2>&1); if echo "$out" | grep -q "is held"; then sleep 5; fi; done', state: 'done' },
       ] },
-    { id: 'k8', ts: now - 38_000, type: 'agent_message', turnId: 'turn-k2', agentId: 'agent-marlow', messageId: 'k-m2', text: 'Count the files finished: 4 files. The logs are still being read.' },
-    { id: 'k9', ts: now - 38_000, type: 'turn_result', turnId: 'turn-k2', agentId: 'agent-marlow' },
+    { id: 'k8', ts: now - 38_000, type: 'bot_message', turnId: 'turn-k2', botId: 'bot-marlow', messageId: 'k-m2', text: 'Count the files finished: 4 files. The logs are still being read.' },
+    { id: 'k9', ts: now - 38_000, type: 'turn_result', turnId: 'turn-k2', botId: 'bot-marlow' },
   ],
   'chat-live-session': [
     { id: 'l1', ts: now - 120_000, type: 'user_message', text: 'Audit the repo and run the tests in the background.', mentions: [] },
-    { id: 'l2', ts: now - 119_000, type: 'tool_use', turnId: 'turn-l1', agentId: 'agent-marlow', toolCallId: 'native-audit', tool: 'Agent',
+    { id: 'l2', ts: now - 119_000, type: 'tool_use', turnId: 'turn-l1', botId: 'bot-marlow', toolCallId: 'native-audit', tool: 'Agent',
       subject: 'Audit the repo', agentType: 'general-purpose', background: true, subagent: { title: 'Audit the repo', prompt: 'Audit the repo.' } },
-    { id: 'l3', ts: now - 118_000, type: 'tool_use', turnId: 'turn-l1', agentId: 'agent-marlow', toolCallId: 'native-tests', tool: 'Bash',
+    { id: 'l3', ts: now - 118_000, type: 'tool_use', turnId: 'turn-l1', botId: 'bot-marlow', toolCallId: 'native-tests', tool: 'Bash',
       command: 'pnpm test', detail: 'pnpm test', background: true },
-    { id: 'l4', ts: now - 117_000, type: 'agent_message', turnId: 'turn-l1', agentId: 'agent-marlow', messageId: 'l-m1', text: 'The audit and the tests run in the background.' },
-    { id: 'l5', ts: now - 117_000, type: 'turn_result', turnId: 'turn-l1', agentId: 'agent-marlow' },
-    { id: 'l6', ts: now - 50_000, type: 'tool_result', turnId: 'turn-l1', agentId: 'agent-marlow', toolCallId: 'native-audit', outcome: 'success', output: 'Nothing surprising.' },
+    { id: 'l4', ts: now - 117_000, type: 'bot_message', turnId: 'turn-l1', botId: 'bot-marlow', messageId: 'l-m1', text: 'The audit and the tests run in the background.' },
+    { id: 'l5', ts: now - 117_000, type: 'turn_result', turnId: 'turn-l1', botId: 'bot-marlow' },
+    { id: 'l6', ts: now - 50_000, type: 'tool_result', turnId: 'turn-l1', botId: 'bot-marlow', toolCallId: 'native-audit', outcome: 'success', output: 'Nothing surprising.' },
     { id: 'l7', ts: now - 50_000, type: 'user_message', source: 'background_wake', mentions: [],
       text: 'Background work you started has ended. Sam has not sent anything new.\n- \u201cAudit the repo\u201d finished.',
       wakeItems: [{ toolCallId: 'native-audit', title: 'Audit the repo', state: 'done', driver: 'claude', model: 'claude-opus-4-6' }] },
-    { id: 'l8', ts: now - 48_000, type: 'agent_message', turnId: 'turn-l2', agentId: 'agent-marlow', messageId: 'l-m2', text: 'The audit is back: nothing surprising. The tests still run.' },
-    { id: 'l9', ts: now - 48_000, type: 'turn_result', turnId: 'turn-l2', agentId: 'agent-marlow' },
+    { id: 'l8', ts: now - 48_000, type: 'bot_message', turnId: 'turn-l2', botId: 'bot-marlow', messageId: 'l-m2', text: 'The audit is back: nothing surprising. The tests still run.' },
+    { id: 'l9', ts: now - 48_000, type: 'turn_result', turnId: 'turn-l2', botId: 'bot-marlow' },
   ],
   // Codex announces a row as background at its turn's answer. The dev server still runs;
   // the lint run ended before that announcement reached the store and stays ended.
   'chat-codex-live': [
     { id: 'x1', ts: now - 90_000, type: 'user_message', text: 'Start the dev server and lint in the background.', mentions: [] },
-    { id: 'x2', ts: now - 89_000, type: 'tool_use', turnId: 'turn-x1', agentId: 'agent-marlow', toolCallId: 'shell-dev', tool: 'Bash',
+    { id: 'x2', ts: now - 89_000, type: 'tool_use', turnId: 'turn-x1', botId: 'bot-marlow', toolCallId: 'shell-dev', tool: 'Bash',
       command: 'pnpm dev', detail: 'pnpm dev' },
-    { id: 'x3', ts: now - 89_000, type: 'tool_use', turnId: 'turn-x1', agentId: 'agent-marlow', toolCallId: 'shell-lint', tool: 'Bash',
+    { id: 'x3', ts: now - 89_000, type: 'tool_use', turnId: 'turn-x1', botId: 'bot-marlow', toolCallId: 'shell-lint', tool: 'Bash',
       command: 'pnpm lint', detail: 'pnpm lint' },
-    { id: 'x4', ts: now - 88_000, type: 'agent_message', turnId: 'turn-x1', agentId: 'agent-marlow', messageId: 'x-m1', text: 'The dev server and lint run in the background.' },
-    { id: 'x5', ts: now - 88_000, type: 'tool_result', turnId: 'turn-x1', agentId: 'agent-marlow', toolCallId: 'shell-lint', outcome: 'success' },
-    { id: 'x6', ts: now - 88_000, type: 'tool_use', turnId: 'turn-x1', agentId: 'agent-marlow', toolCallId: 'shell-dev', tool: 'Bash',
+    { id: 'x4', ts: now - 88_000, type: 'bot_message', turnId: 'turn-x1', botId: 'bot-marlow', messageId: 'x-m1', text: 'The dev server and lint run in the background.' },
+    { id: 'x5', ts: now - 88_000, type: 'tool_result', turnId: 'turn-x1', botId: 'bot-marlow', toolCallId: 'shell-lint', outcome: 'success' },
+    { id: 'x6', ts: now - 88_000, type: 'tool_use', turnId: 'turn-x1', botId: 'bot-marlow', toolCallId: 'shell-dev', tool: 'Bash',
       command: 'pnpm dev', detail: 'pnpm dev', background: true },
-    { id: 'x7', ts: now - 88_000, type: 'tool_use', turnId: 'turn-x1', agentId: 'agent-marlow', toolCallId: 'shell-lint', tool: 'Bash',
+    { id: 'x7', ts: now - 88_000, type: 'tool_use', turnId: 'turn-x1', botId: 'bot-marlow', toolCallId: 'shell-lint', tool: 'Bash',
       command: 'pnpm lint', detail: 'pnpm lint', background: true },
-    { id: 'x8', ts: now - 88_000, type: 'turn_result', turnId: 'turn-x1', agentId: 'agent-marlow' },
+    { id: 'x8', ts: now - 88_000, type: 'turn_result', turnId: 'turn-x1', botId: 'bot-marlow' },
   ],
   'chat-dm-sage': [
     { id: 'g1', ts: now - 5 * 60_000, type: 'user_message', text: 'Lees de release note even na.', mentions: [] },
-    { id: 'g2', ts: now - 5 * 60_000 + 1, type: 'tool_use', turnId: 'turn-g1', agentId: 'agent-sage', toolCallId: 'g-read', tool: 'Read',
+    { id: 'g2', ts: now - 5 * 60_000 + 1, type: 'tool_use', turnId: 'turn-g1', botId: 'bot-sage', toolCallId: 'g-read', tool: 'Read',
       subject: 'release-notes.md', detail: 'release-notes.md' },
-    { id: 'g3', ts: now - 5 * 60_000 + 2, type: 'tool_result', turnId: 'turn-g1', agentId: 'agent-sage', toolCallId: 'g-read', outcome: 'success' },
-    { id: 'g4', ts: now - 5 * 60_000 + 3, type: 'agent_message', turnId: 'turn-g1', agentId: 'agent-sage', messageId: 'g-m1', text: 'Gelezen. De changelog mist nog een regel over de datumlabels.' },
-    { id: 'g5', ts: now - 5 * 60_000 + 4_000, type: 'turn_result', turnId: 'turn-g1', agentId: 'agent-sage' },
+    { id: 'g3', ts: now - 5 * 60_000 + 2, type: 'tool_result', turnId: 'turn-g1', botId: 'bot-sage', toolCallId: 'g-read', outcome: 'success' },
+    { id: 'g4', ts: now - 5 * 60_000 + 3, type: 'bot_message', turnId: 'turn-g1', botId: 'bot-sage', messageId: 'g-m1', text: 'Gelezen. De changelog mist nog een regel over de datumlabels.' },
+    { id: 'g5', ts: now - 5 * 60_000 + 4_000, type: 'turn_result', turnId: 'turn-g1', botId: 'bot-sage' },
     // Sent messages written in markdown, in a DM with no proposal dock in front of
     // them: a heading, bold, a list, a mention, a destination pill and two
     // typed lines in the tinted bubble, then a code fence and a table.
@@ -1292,27 +1292,27 @@ const snapshots = {
     { id: 'w-md-blocks', ts: now - 3 * 60_000, type: 'user_message', mentions: [],
       text: '```\npnpm verify\n```\n\n| Kolom | Waarde |\n| --- | --- |\n| inkt | bubbel |' },
     { id: 'g-quote', ts: now - 2 * 60_000, type: 'user_message', mentions: [], text: 'Maakt voor nu niet uit [Quote #1], open @browser en draai `pnpm test` op `apps/mobile/src/components/Markdown.tsx`.',
-      quotes: [{ kind: 'message', eventId: 'g4', agentId: 'agent-sage', text: 'controle is onvolledig' }] },
+      quotes: [{ kind: 'message', eventId: 'g4', botId: 'bot-sage', text: 'controle is onvolledig' }] },
     { id: 'g6', ts: now - 30_000, type: 'user_message', text: 'Voeg die regel dan toe.', mentions: [] },
-    { id: 'g7', ts: now - 29_000, type: 'tool_use', turnId: 'turn-g2', agentId: 'agent-sage', toolCallId: 'g-edit', tool: 'Edit',
+    { id: 'g7', ts: now - 29_000, type: 'tool_use', turnId: 'turn-g2', botId: 'bot-sage', toolCallId: 'g-edit', tool: 'Edit',
       subject: 'release-notes.md', detail: 'release-notes.md' },
   ],
   'chat-dm-wren': [
     { id: 'w1', ts: now - 600 * 60_000, type: 'user_message', text: 'Hoi Wren, dit is een oud DM-bericht.', mentions: [] },
-    { id: 'w2', ts: now - 599 * 60_000, type: 'agent_message', agentId: 'agent-wren', turnId: 'turn-old', text: 'Oud antwoord van Wren.' },
+    { id: 'w2', ts: now - 599 * 60_000, type: 'bot_message', botId: 'bot-wren', turnId: 'turn-old', text: 'Oud antwoord van Wren.' },
     // Two consultations: one the turn announced and Sage answered, then one that ended
     // silent with its reply still out, which draws its marker alone.
-    ...consultation('wa', 598, 'agent-sage', 'Klopt de release note met de changelog?', 'Ik vraag Sage of de release note klopt; haar antwoord volgt.'),
-    { id: 'wa-received', ts: now - 597 * 60_000, type: 'agent_relay', agentId: 'agent-wren', peerAgentId: 'agent-sage', pairChatId: 'pair-wren-agent-sage',
+    ...consultation('wa', 598, 'bot-sage', 'Klopt de release note met de changelog?', 'Ik vraag Sage of de release note klopt; haar antwoord volgt.'),
+    { id: 'wa-received', ts: now - 597 * 60_000, type: 'bot_relay', botId: 'bot-wren', peerBotId: 'bot-sage', pairChatId: 'pair-wren-bot-sage',
       turnId: 'turn-wa', relayId: 'relay-wa', phase: 'received', preview: 'Ja, op de datumlabels na.' },
-    { id: 'wa-return', ts: now - 597 * 60_000 + 1, type: 'agent_message', agentId: 'agent-wren', turnId: 'turn-wa-return', messageId: 'wa-m2', text: 'Sage zegt dat hij klopt, op de datumlabels na.' },
-    { id: 'wa-return-result', ts: now - 597 * 60_000 + 2, type: 'turn_result', agentId: 'agent-wren', turnId: 'turn-wa-return' },
-    ...consultation('wb', 596, 'agent-smith', 'Welke spacing krijgen de consultatieregels in het transcript?'),
+    { id: 'wa-return', ts: now - 597 * 60_000 + 1, type: 'bot_message', botId: 'bot-wren', turnId: 'turn-wa-return', messageId: 'wa-m2', text: 'Sage zegt dat hij klopt, op de datumlabels na.' },
+    { id: 'wa-return-result', ts: now - 597 * 60_000 + 2, type: 'turn_result', botId: 'bot-wren', turnId: 'turn-wa-return' },
+    ...consultation('wb', 596, 'bot-smith', 'Welke spacing krijgen de consultatieregels in het transcript?'),
   ],
-  'pair-marlow-agent-sage': [
-    { id: 'pm-ask', ts: now - 2 * 60_000 + 3, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-mc', messageId: 'pm-m1', text: 'Vraag Sage of de datumlabels klaar zijn.' },
-    { id: 'pm-answer', ts: now - 1.5 * 60_000 - 1, type: 'agent_message', agentId: 'agent-sage', turnId: 'turn-pm-sage', messageId: 'pm-m2', text: 'Ja, ze zijn klaar.' },
-    { id: 'pm-result', ts: now - 1.5 * 60_000, type: 'turn_result', agentId: 'agent-sage', turnId: 'turn-pm-sage' },
+  'pair-marlow-bot-sage': [
+    { id: 'pm-ask', ts: now - 2 * 60_000 + 3, type: 'bot_message', botId: 'bot-marlow', turnId: 'turn-mc', messageId: 'pm-m1', text: 'Vraag Sage of de datumlabels klaar zijn.' },
+    { id: 'pm-answer', ts: now - 1.5 * 60_000 - 1, type: 'bot_message', botId: 'bot-sage', turnId: 'turn-pm-sage', messageId: 'pm-m2', text: 'Ja, ze zijn klaar.' },
+    { id: 'pm-result', ts: now - 1.5 * 60_000, type: 'turn_result', botId: 'bot-sage', turnId: 'turn-pm-sage' },
   ],
 }
 
@@ -1320,12 +1320,12 @@ const snapshots = {
 // the changes pill and the jump in one row above the result card.
 snapshots['chat-notes-pdf'] = (() => {
   const turnId = 'turn-pdf'
-  const agentId = 'agent-wren'
+  const botId = 'bot-wren'
   const ts = now - 10 * 60_000
   const edit = (id, file, before, after, index) => [
-    { id: `${id}-u`, ts: ts + index * 2, type: 'tool_use', turnId, agentId, toolCallId: id, tool: 'Edit', detail: file,
+    { id: `${id}-u`, ts: ts + index * 2, type: 'tool_use', turnId, botId, toolCallId: id, tool: 'Edit', detail: file,
       edits: [{ path: `/tmp/manor-mobile-verify/Notities/${file}`, panelPath: file, offset: { before: 10, after: 10 }, before, after }] },
-    { id: `${id}-r`, ts: ts + index * 2 + 1, type: 'tool_result', turnId, agentId, toolCallId: id, outcome: 'success' },
+    { id: `${id}-r`, ts: ts + index * 2 + 1, type: 'tool_result', turnId, botId, toolCallId: id, outcome: 'success' },
   ]
   const paragraph = 'Every page now renders through the same layout pass as the screen, so headings, lists and tables keep their spacing in the file.'
   return [
@@ -1333,9 +1333,9 @@ snapshots['chat-notes-pdf'] = (() => {
     ...edit('pdf-e1', 'src/export/pdf.ts', 'export function toPdf() {\n  return null\n}\n', 'export function toPdf(chat: Chat) {\n  return renderPages(chat)\n}\n', 0),
     ...edit('pdf-e2', 'src/export/pages.ts', 'const PAGE = 800\n', 'const PAGE = 842\nconst MARGIN = 48\n', 1),
     ...edit('pdf-e3', 'src/export/menu.ts', "items: ['Markdown']\n", "items: ['Markdown', 'PDF']\n", 2),
-    { id: 'pdf-m', ts: ts + 10, type: 'agent_message', turnId, agentId, messageId: 'pdf-m1',
+    { id: 'pdf-m', ts: ts + 10, type: 'bot_message', turnId, botId, messageId: 'pdf-m1',
       text: Array.from({ length: 6 }, (_, index) => `${index + 1}. ${paragraph}`).join('\n\n') },
-    { id: 'pdf-end', ts: ts + 11, type: 'turn_result', turnId, agentId },
+    { id: 'pdf-end', ts: ts + 11, type: 'turn_result', turnId, botId },
   ]
 })()
 
@@ -1368,14 +1368,14 @@ for (const session of stilteSessions.slice(0, 2)) {
 }
 const quiet = (id, minutesAgo, text) => ({ id, ts: now - minutesAgo * 60_000, type: 'user_message', source: 'project_thread', threadReason: 'question', text, mentions: [] })
 const spoken = (id, minutesAgo, text) => [
-  { id: `${id}-a`, ts: now - minutesAgo * 60_000, type: 'agent_message', turnId: `turn-${id}`, agentId: '__single__', messageId: `${id}-m`, text },
-  { id: `${id}-r`, ts: now - minutesAgo * 60_000 + 1, type: 'turn_result', turnId: `turn-${id}`, agentId: '__single__', reportedModel: 'gpt-6.1-sol' },
+  { id: `${id}-a`, ts: now - minutesAgo * 60_000, type: 'bot_message', turnId: `turn-${id}`, botId: '__single__', messageId: `${id}-m`, text },
+  { id: `${id}-r`, ts: now - minutesAgo * 60_000 + 1, type: 'turn_result', turnId: `turn-${id}`, botId: '__single__', reportedModel: 'gpt-6.1-sol' },
 ]
 snapshots['chat-thread-stilte'] = [
   { id: 'sx-u1', ts: now - 14 * 60_000, type: 'user_message', text: 'Hoeken zijn altijd rond. Onthoud dat.', mentions: [] },
   ...spoken('sx1', 14, 'Vastgelegd in de voorkeuren.'),
   note('sx-q1', 12, 'Exportknop toevoegen asks Stilte: Ronde of vierkante hoeken?', {
-    sessionQuestion: { sessionChatId: 'chat-stilte-export', requestId: 'request-stilte-1', agentId: 'agent-wren', title: 'Exportknop toevoegen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
+    sessionQuestion: { sessionChatId: 'chat-stilte-export', requestId: 'request-stilte-1', botId: 'bot-wren', title: 'Exportknop toevoegen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
   }),
   // Its advice stands with the question's answer in Updates, not as a reply of its own.
   { ...quiet('sx-w1', 12, '[Manor] The session is waiting on a question.'), threadDelivered: ['sx-q1'] },
@@ -1458,7 +1458,7 @@ snapshots['chat-thread-webshop'] = [
   { id: 'ws-u2', ts: now - 5 * 60_000, type: 'user_message', text: 'Mooi. Hoeken zijn overal rond.', mentions: [] },
   ...spoken('ws2', 5 - 1 / 60, 'Dat houd ik aan.'),
   note('ws-q1', 4, 'Donkere modus voor de instellingen asks Webshop: Ronde of vierkante hoeken?', {
-    sessionQuestion: { sessionChatId: 'chat-webshop-dark', requestId: 'request-webshop-2', agentId: '__single__', title: 'Donkere modus voor de instellingen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
+    sessionQuestion: { sessionChatId: 'chat-webshop-dark', requestId: 'request-webshop-2', botId: '__single__', title: 'Donkere modus voor de instellingen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
   }),
   note('ws-a1', 3.9, 'Answered from preferences.md: Rond', {
     sessionAnswer: { sessionChatId: 'chat-webshop-dark', requestId: 'request-webshop-2', answers: { corners: 'Rond' }, by: 'thread', preference: 'Hoeken zijn altijd rond' },
@@ -1517,10 +1517,10 @@ snapshots['chat-thread-wachtrij'] = [
 ]
 
 // A group chat, so a send and its reply can be proven in every room kind.
-directory.chats.push(chat({ id: 'chat-group-huis', projectId: null, kind: 'group', title: 'Huishouden', preview: 'Sage: Dat regel ik.', minutesAgo: 6, memberIds: ['agent-marlow', 'agent-sage'] }))
+directory.chats.push(chat({ id: 'chat-group-huis', projectId: null, kind: 'group', title: 'Huishouden', preview: 'Sage: Dat regel ik.', minutesAgo: 6, memberIds: ['bot-marlow', 'bot-sage'] }))
 snapshots['chat-group-huis'] = [
   { id: 'gh1', ts: now - 7 * 60_000, type: 'user_message', text: 'Wie pakt de release note op?', mentions: [] },
-  ...chatter('gh', 'agent-sage', 6, 4),
+  ...chatter('gh', 'bot-sage', 6, 4),
 ]
 
 /**
@@ -1532,8 +1532,8 @@ snapshots['chat-group-huis'] = [
  * indicator before it.
  */
 const REPLIES = {
-  'chat-dm-marlow': 'agent-marlow',
-  'chat-group-huis': 'agent-sage',
+  'chat-dm-marlow': 'bot-marlow',
+  'chat-group-huis': 'bot-sage',
   'chat-thread-stilte': '__single__',
   'chat-single-notes': '__single__',
 }
@@ -1606,17 +1606,17 @@ function reactionTurn(chatId, target) {
   const id = `reaction-${++replies}`
   const turnId = `turn-${id}`
   const text = REACTION_ANSWERS[replies % REACTION_ANSWERS.length]
-  const { agentId } = target
+  const { botId } = target
   const record = (event) => {
     snapshots[chatId] = [...(snapshots[chatId] ?? []), event]
     broadcast({ type: 'event', chatId, event })
   }
   record({ id: `${id}-u`, ts: Date.now(), type: 'user_message', text: '', mentions: [], instruction: '[Manor] The user reacted 👍 to your last message.', reactionTo: { eventId: target.id, emoji: '👍' } })
-  broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt: Date.now() })
+  broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'running', startedAt: Date.now() })
   setTimeout(() => {
-    record({ id: `${id}-a`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${id}-m`, text })
-    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, agentId })
-    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
+    record({ id: `${id}-a`, ts: Date.now(), type: 'bot_message', turnId, botId, messageId: `${id}-m`, text })
+    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, botId })
+    broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'done' })
   }, 800)
 }
 
@@ -1626,18 +1626,18 @@ const REACTION_ANSWERS = [
   'Top, dan zet ik het ook in je agenda voor vrijdagochtend.',
 ]
 
-/** What a turn sent now runs on: the chat's pin over the agent's own provider and model. */
-function runtimeOf(chatId, agentId) {
-  const pin = overrides.get(chatId)?.[agentId] ?? {}
-  const own = roster.agents.find((agent) => agent.id === agentId) ?? { driver: 'claude', model: 'claude-opus-5-5' }
+/** What a turn sent now runs on: the chat's pin over the bot's own provider and model. */
+function runtimeOf(chatId, botId) {
+  const pin = overrides.get(chatId)?.[botId] ?? {}
+  const own = roster.bots.find((bot) => bot.id === botId) ?? { driver: 'claude', model: 'claude-opus-5-5' }
   return { driver: pin.driver ?? own.driver, model: pin.model ?? own.model }
 }
 
-function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
+function reply(chatId, botId, text, images = [], quotes = [], sessions = []) {
   const id = `reply-${++replies}`
   const turnId = `turn-${id}`
   const messageId = `${id}-m`
-  const runtime = runtimeOf(chatId, agentId)
+  const runtime = runtimeOf(chatId, botId)
   const record = (event) => {
     snapshots[chatId] = [...(snapshots[chatId] ?? []), event]
     broadcast({ type: 'event', chatId, event })
@@ -1657,22 +1657,22 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
   })
   at(100, () => dispatch('started'))
   at(120, () => {
-    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt: Date.now() })
-    broadcast({ type: 'turn_runtime', chatId, turnId, agentId, runtime })
+    broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'running', startedAt: Date.now() })
+    broadcast({ type: 'turn_runtime', chatId, turnId, botId, runtime })
   })
-  // A message that names a reaction gets the agent's 🎉 on it, as the `react` tool puts one there.
+  // A message that names a reaction gets the bot's 🎉 on it, as the `react` tool puts one there.
   if (/\breact\b/i.test(text)) at(1_200, () => {
-    message = { ...message, reaction: { emoji: '🎉', at: Date.now(), agentId } }
+    message = { ...message, reaction: { emoji: '🎉', at: Date.now(), botId } }
     snapshots[chatId] = (snapshots[chatId] ?? []).map((event) => event.id === message.id ? message : event)
     broadcast({ type: 'event', chatId, event: message })
   })
-  // A message that names a status gets one of the agent's own, as long as a status may be,
+  // A message that names a status gets one of the bot's own, as long as a status may be,
   // in place of the fixed words for the read below. It comes the way a real one does, with
   // the opening sentence as a bubble of its own, which lands above the typing dots.
   if (/\bstatus\b/i.test(text)) at(2_000, () => {
     // Only a DM has dots for it to land above.
-    if (chatId.startsWith('chat-dm-')) record({ id: `${id}-open`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${id}-open-m`, text: 'Ik vergelijk de twee vluchten voor je.' })
-    broadcast({ type: 'turn_status', chatId, turnId, agentId, status: { text: 'Comparing flight options', at: Date.now() } })
+    if (chatId.startsWith('chat-dm-')) record({ id: `${id}-open`, ts: Date.now(), type: 'bot_message', turnId, botId, messageId: `${id}-open-m`, text: 'Ik vergelijk de twee vluchten voor je.' })
+    broadcast({ type: 'turn_status', chatId, turnId, botId, status: { text: 'Comparing flight options', at: Date.now() } })
   })
   // A thread message that names a Session by `@` and says `mock read` or `mock send to` gets the
   // turn a real thread runs for it: `read_session`, or `send_to_session` and its `Sent to` note.
@@ -1681,26 +1681,26 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
   const replyText = sessionTool === 'read' ? `Session "${named.title}" is settled and its result is confirmed. No open questions.`
     : sessionTool === 'send' ? `Sent to “${named.title}”.` : mockReplyText(text) ?? REPLY_TEXT
   if (sessionTool === undefined) {
-    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
-    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
+    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, botId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
+    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, botId, toolCallId: `${id}-read`, outcome: 'success' }))
   } else {
     const tool = sessionTool === 'read' ? 'mcp__manor__read_session' : 'mcp__manor__send_to_session'
-    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-session`, tool, subject: named.chatId, detail: named.chatId }))
-    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-session`, outcome: 'success' }))
+    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, botId, toolCallId: `${id}-session`, tool, subject: named.chatId, detail: named.chatId }))
+    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, botId, toolCallId: `${id}-session`, outcome: 'success' }))
     if (sessionTool === 'send') at(1_000, () => record({ id: `${id}-forward`, ts: Date.now(), type: 'system_note', kind: 'info', hintFor: message.id,
-      text: `Sent to ${named.title}.`, sessionForward: { sessionChatId: named.chatId, title: named.title, turnId, agentId } }))
+      text: `Sent to ${named.title}.`, sessionForward: { sessionChatId: named.chatId, title: named.title, turnId, botId } }))
   }
   // The thread and the Single Session both edit a file, so a changed-files pill would show
   // in either: the Session keeps it, the project thread never states one.
   if ((chatId === 'chat-thread-stilte' && sessionTool === undefined) || chatId === 'chat-single-notes') {
-    at(1_000, () => record({ id: `${id}-edit`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-edit`, tool: 'Edit', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md',
+    at(1_000, () => record({ id: `${id}-edit`, ts: Date.now(), type: 'tool_use', turnId, botId, toolCallId: `${id}-edit`, tool: 'Edit', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md',
       edits: [{ path: '/tmp/manor-mobile-verify/Stilte/CHANGELOG.md', before: '# Changelog\n', after: '# Changelog\n\n- Tijdzones toegevoegd\n- Datumlabels rond middernacht\n' }] }))
-    at(1_300, () => record({ id: `${id}-edit-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-edit`, outcome: 'success' }))
+    at(1_300, () => record({ id: `${id}-edit-r`, ts: Date.now(), type: 'tool_result', turnId, botId, toolCallId: `${id}-edit`, outcome: 'success' }))
   }
   // The Single Session's ring follows the turn: it climbs, compacts and drops.
   const live = chatId === 'chat-single-notes'
   if (live) {
-    const context = (ms, state) => at(ms, () => broadcast({ type: 'turn_context', chatId, turnId, agentId, context: { contextWindow: 400_000, ...state } }))
+    const context = (ms, state) => at(ms, () => broadcast({ type: 'turn_context', chatId, turnId, botId, context: { contextWindow: 400_000, ...state } }))
     context(1_500, { contextTokens: 150_000, compacting: false })
     context(3_500, { contextTokens: 230_000, compacting: false })
     context(5_500, { contextTokens: 230_000, compacting: true })
@@ -1712,19 +1712,19 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
   const cut = (step) => Math.ceil((words.length * step) / 6)
   for (let step = 1; step <= 6; step += 1) {
     const chunk = `${step === 1 ? '' : ' '}${words.slice(cut(step - 1), cut(step)).join(' ')}`
-    at(12_000 + step * 300, () => broadcast({ type: 'delta', chatId, turnId, agentId, messageId, text: chunk }))
+    at(12_000 + step * 300, () => broadcast({ type: 'delta', chatId, turnId, botId, messageId, text: chunk }))
   }
   at(14_500, () => {
-    record({ id: `${id}-a`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId, text: replyText })
-    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, agentId, driver: runtime.driver, reportedModel: runtime.model, ...(live ? { contextTokens: 52_000, contextWindow: 400_000 } : {}) })
-    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
+    record({ id: `${id}-a`, ts: Date.now(), type: 'bot_message', turnId, botId, messageId, text: replyText })
+    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, botId, driver: runtime.driver, reportedModel: runtime.model, ...(live ? { contextTokens: 52_000, contextWindow: 400_000 } : {}) })
+    broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'done' })
     dispatch('completed')
   })
   // "mock rule: <line>" in Marlow's DM saves the line to the persona's notes, with the Undo a real `update_notes` carries.
   const rule = /^mock rule:\s*(.+)/i.exec(text)?.[1]?.trim()
   if (rule !== undefined && chatId === 'chat-dm-marlow') {
     at(14_600, () => record({ id: `${id}-memory`, ts: Date.now(), type: 'system_note', kind: 'info', text: rule,
-      projectFileWrite: { file: `${agentId}.md`, action: 'add', line: rule, by: 'Marlow', turnId, agentId, writeId: `${id}-write` } }))
+      projectFileWrite: { file: `${botId}.md`, action: 'add', line: rule, by: 'Marlow', turnId, botId, writeId: `${id}-write` } }))
   }
   // A reply in the Stilte thread proposes a Session, the way a real thread does, so a card
   // arrives while the user sits at the bottom. `kill -HUP` moves it on (see below).
@@ -1738,7 +1738,7 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
  * the screen after about four of them.
  */
 const workOnOpen = new Map()
-function workUntilOverflow(chatId, agentId) {
+function workUntilOverflow(chatId, botId) {
   const turnId = `turn-${chatId}`
   const record = (event) => {
     snapshots[chatId] = [...(snapshots[chatId] ?? []), event]
@@ -1748,22 +1748,22 @@ function workUntilOverflow(chatId, agentId) {
   // Listed while it runs, so a phone that opens the chat again still sees it working.
   setTimeout(() => {
     const startedAt = Date.now()
-    activeTurns[chatId] = { activeTurn: { turnId, agentId, startedAt } }
-    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt })
+    activeTurns[chatId] = { activeTurn: { turnId, botId, startedAt } }
+    broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'running', startedAt })
   }, 300)
   for (let step = 1; step <= steps; step += 1) {
     setTimeout(() => {
       const id = `${turnId}-${step}`
-      record({ id: `${id}-m`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${id}-m`, text: `Step ${step}. Checking the labels in dateLabels${step}.ts around midnight.` })
-      record({ id: `${id}-t`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-c`, tool: 'Read', subject: `dateLabels${step}.ts`, detail: `dateLabels${step}.ts` })
-      setTimeout(() => record({ id: `${id}-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-c`, outcome: 'success' }), 400)
+      record({ id: `${id}-m`, ts: Date.now(), type: 'bot_message', turnId, botId, messageId: `${id}-m`, text: `Step ${step}. Checking the labels in dateLabels${step}.ts around midnight.` })
+      record({ id: `${id}-t`, ts: Date.now(), type: 'tool_use', turnId, botId, toolCallId: `${id}-c`, tool: 'Read', subject: `dateLabels${step}.ts`, detail: `dateLabels${step}.ts` })
+      setTimeout(() => record({ id: `${id}-r`, ts: Date.now(), type: 'tool_result', turnId, botId, toolCallId: `${id}-c`, outcome: 'success' }), 400)
     }, 12_000 + step * 3_000)
   }
   setTimeout(() => {
-    record({ id: `${turnId}-reply`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${turnId}-reply`, text: 'The labels hold across midnight in every file.' })
-    record({ id: `${turnId}-done`, ts: Date.now(), type: 'turn_result', turnId, agentId })
+    record({ id: `${turnId}-reply`, ts: Date.now(), type: 'bot_message', turnId, botId, messageId: `${turnId}-reply`, text: 'The labels hold across midnight in every file.' })
+    record({ id: `${turnId}-done`, ts: Date.now(), type: 'turn_result', turnId, botId })
     delete activeTurns[chatId]
-    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
+    broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'done' })
   }, 12_000 + (steps + 1) * 3_000)
 }
 
@@ -1793,30 +1793,30 @@ process.on('SIGHUP', () => {
 // Turns in flight when a chat opens, the way a reconnecting phone receives them.
 const activeTurns = {
   'chat-tasks-card': {
-    activeTurn: { turnId: 'turn-tc3', agentId: 'agent-marlow', startedAt: now - 60_000 },
+    activeTurn: { turnId: 'turn-tc3', botId: 'bot-marlow', startedAt: now - 60_000 },
   },
   'chat-dm-sage': {
-    activeTurn: { turnId: 'turn-g2', agentId: 'agent-sage', startedAt: now - 30_000 },
+    activeTurn: { turnId: 'turn-g2', botId: 'bot-sage', startedAt: now - 30_000 },
   },
   'chat-thread-notes': {
-    activeTurn: { turnId: 'turn-tr', agentId: '__single__', startedAt: now - 19_000 },
+    activeTurn: { turnId: 'turn-tr', botId: '__single__', startedAt: now - 19_000 },
   },
   'chat-secret-token': {
-    activeTurn: { turnId: 'turn-secret-1', agentId: '__single__', startedAt: now - 2 * 60_000 },
+    activeTurn: { turnId: 'turn-secret-1', botId: '__single__', startedAt: now - 2 * 60_000 },
   },
   'chat-thread-session': {
-    activeTurn: { turnId: 'turn-thread-1', agentId: 'agent-wren', startedAt: now - 290_000 },
+    activeTurn: { turnId: 'turn-thread-1', botId: 'bot-wren', startedAt: now - 290_000 },
   },
   'chat-background-wait': {
-    activeTurn: { turnId: 'turn-bg', agentId: 'agent-marlow', startedAt: now - 60_000, background: { agents: 2, commands: 1 } },
+    activeTurn: { turnId: 'turn-bg', botId: 'agent-marlow', startedAt: now - 60_000, background: { agents: 2, commands: 1 } },
   },
   // Mid-turn on tool calls, so no delta or turn_state reaches a phone that connects now:
   // only the directory's runningTurns says it works.
   'chat-notes-tests': {
-    activeTurn: { turnId: 'turn-notes-tests', agentId: 'agent-wren', startedAt: now - 3 * 60_000 },
+    activeTurn: { turnId: 'turn-notes-tests', botId: 'bot-wren', startedAt: now - 3 * 60_000 },
   },
   'chat-notes-package': {
-    activeTurn: { turnId: 'turn-notes-package', agentId: 'agent-wren', startedAt: now - 2 * 60_000 },
+    activeTurn: { turnId: 'turn-notes-package', botId: 'bot-wren', startedAt: now - 2 * 60_000 },
   },
 }
 // Every turn in flight, as the Mac lists them for a client that connects or reconnects.
@@ -1886,9 +1886,9 @@ const plugins = {
 
 const roster = {
   type: 'roster',
-  agents: [
+  bots: [
     {
-      id: 'agent-marlow',
+      id: 'bot-marlow',
       name: 'Marlow',
       color: '#8AA4B8',
       character: 'Fixture chief of staff for mobile verification.',
@@ -1903,14 +1903,14 @@ const roster = {
       description: 'Receives un-mentioned messages in the fixture.',
       role: 'Chief of staff',
       isCos: true,
-      mentionAllowlist: ['agent-sage'],
+      mentionAllowlist: ['bot-sage'],
       avatarShape: 'round',
       // One persona per face finish but glass, Smith on the default clay; Marlow answers, so his fur also works.
       avatarFinish: 'fluffy',
       dmOnly: false,
     },
     {
-      id: 'agent-sage',
+      id: 'bot-sage',
       name: 'Sage',
       color: '#B7C9B1',
       character: 'Fixture specialist.',
@@ -1929,7 +1929,7 @@ const roster = {
       dmOnly: false,
     },
     {
-      id: 'agent-smith',
+      id: 'bot-smith',
       name: 'Smith',
       color: '#C9A86A',
       character: 'Fixture reviewer.',
@@ -1948,7 +1948,7 @@ const roster = {
       placement: 'chat',
     },
     {
-      id: 'agent-wren',
+      id: 'bot-wren',
       name: 'Wren',
       color: '#7AA2F7',
       character: 'Fixture Session engineer.',
@@ -1976,7 +1976,7 @@ const routines = {
       id: 'routine-morning',
       projectId: 'project-manor',
       chatId: null,
-      agentId: 'agent-marlow',
+      botId: 'bot-marlow',
       name: 'Ochtendbriefing',
       description: 'Fixture routine. Do not run against a live Mac.',
       prompt: 'List open work for today.',
@@ -2015,16 +2015,16 @@ const listings = new Map([
 //   unset  the house above, untouched.
 //   worst  the same house with worst-case strings (long, one-character, CJK, emoji, empty,
 //          unbreakable compounds, newlines) plus extra rows for long lists and counts.
-//   empty  no projects, chats, agents, routines, DM files, plugins or skills: empty states.
+//   empty  no projects, chats, bots, routines, DM files, plugins or skills: empty states.
 //   large  the same house at the size of a long-used install, for speed measurements: about 1,300
 //          settled Sessions with 560 full result cards in the directory, a Session of about
 //          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 13,000 in the
 //          Manor thread (about 8 MB whole, as large as a busy project thread), each shaped like
 //          real turns (tool calls, diffs, usage). `Scrollproef` is a project thread of 120 turns
 //          with code, tables, pictures and cards mixed, ending on a proposal, to time scrolling.
-//   faces  the same house plus one agent per face shape in each finish (60 rows in the Agents
+//   faces  the same house plus one bot per face shape in each finish (60 rows in the Bots
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
-//   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
+//   limited  what a phone paired to one bot receives: only Marlow and Marlow's DM, told
 //          by a `device_scope` frame first, as the Mac sends it to such a device.
 //   quiet  the same house with every Session settled plus 45 older settled ones, every third
 //          without a project: an empty Standalone list and a Settled sheet of three pages.
@@ -2066,7 +2066,7 @@ function applyEmptyData() {
   for (const chatId of Object.keys(snapshots)) delete snapshots[chatId]
   for (const chatId of Object.keys(activeTurns)) delete activeTurns[chatId]
   dmFiles.length = 0
-  roster.agents.length = 0
+  roster.bots.length = 0
   routines.routines.length = 0
   plugins.servers.servers.length = 0
   plugins.skills.skills.length = 0
@@ -2075,7 +2075,7 @@ function applyEmptyData() {
 
 const LIMITED_OWNER = { name: 'Robin' }
 const LIMITED_GUEST = { name: 'Kim', guest: true }
-const LIMITED_SCOPE = { type: 'device_scope', agentId: 'agent-marlow', chatId: 'chat-dm-marlow' }
+const LIMITED_SCOPE = { type: 'device_scope', botId: 'bot-marlow', chatId: 'chat-dm-marlow' }
 
 function applyLimitedData() {
   projects.length = 0
@@ -2085,12 +2085,12 @@ function applyLimitedData() {
   directory.backgroundWork = {}
   directory.awaitingInput = {}
   directory.chats.splice(0, directory.chats.length, ...directory.chats.filter((chat) => chat.id === LIMITED_SCOPE.chatId))
-  roster.agents.splice(0, roster.agents.length, ...roster.agents.filter((agent) => agent.id === LIMITED_SCOPE.agentId))
+  roster.bots.splice(0, roster.bots.length, ...roster.bots.filter((bot) => bot.id === LIMITED_SCOPE.botId))
   for (const chatId of Object.keys(activeTurns)) if (chatId !== LIMITED_SCOPE.chatId) delete activeTurns[chatId]
-  // As the Mac sends them to such a phone: breadcrumbs of asking another agent, unnamed.
+  // As the Mac sends them to such a phone: breadcrumbs of asking another bot, unnamed.
   for (const event of snapshots[LIMITED_SCOPE.chatId]) {
-    if (event.type !== 'agent_relay') continue
-    event.peerAgentId = ''
+    if (event.type !== 'bot_relay') continue
+    event.peerBotId = ''
     event.pairChatId = ''
     delete event.preview
   }
@@ -2104,17 +2104,17 @@ function applySharedDm() {
   const at = (secondsAgo) => Date.now() - secondsAgo * 1_000
   const says = (id, secondsAgo, text, sender, more = {}) => ({ id, ts: at(secondsAgo), type: 'user_message', text, mentions: [], sender, ...more })
   const answers = (id, secondsAgo, text) => [
-    { id, ts: at(secondsAgo), type: 'agent_message', agentId: LIMITED_SCOPE.agentId, turnId: `turn-${id}`, messageId: `${id}-m`, text },
-    { id: `${id}-result`, ts: at(secondsAgo), type: 'turn_result', agentId: LIMITED_SCOPE.agentId, turnId: `turn-${id}` },
+    { id, ts: at(secondsAgo), type: 'bot_message', botId: LIMITED_SCOPE.botId, turnId: `turn-${id}`, messageId: `${id}-m`, text },
+    { id: `${id}-result`, ts: at(secondsAgo), type: 'turn_result', botId: LIMITED_SCOPE.botId, turnId: `turn-${id}` },
   ]
   snapshots[LIMITED_SCOPE.chatId].push(
     says('two-1', 8, 'Wil je de planning van zaterdag maken?', LIMITED_OWNER),
     says('two-2', 7, 'Met de boodschappen erbij, zie https://example.com/lijst en `lijst.md`.', LIMITED_OWNER),
     says('two-3', 6, 'En zet de markt er ook op, zie https://example.com/markt en `markt.md`.', LIMITED_GUEST, {
-      replyTo: { turnId: 'turn-ml', agentId: LIMITED_SCOPE.agentId, text: 'De planning van vorige week' },
+      replyTo: { turnId: 'turn-ml', botId: LIMITED_SCOPE.botId, text: 'De planning van vorige week' },
     }),
     ...answers('two-4', 5, 'Staat erin. Eerst de markt, daarna de boodschappen.'),
-    says('two-5', 4, 'Fijn, dank je!', LIMITED_GUEST, { reaction: { emoji: '👍', at: at(3), agentId: LIMITED_SCOPE.agentId } }),
+    says('two-5', 4, 'Fijn, dank je!', LIMITED_GUEST, { reaction: { emoji: '👍', at: at(3), botId: LIMITED_SCOPE.botId } }),
     says('two-6', 2, 'Top', LIMITED_OWNER),
   )
 }
@@ -2161,12 +2161,12 @@ function applyWorstData() {
     mapStrings(snapshots, rewrite)
   }
 
-  // Agent names: wherever a text names a persona (notes, previews, DM and pair titles, handoff lead names, routine owner).
-  const agentNames = { Marlow: A.marlow.name, Sage: A.sage.name, Smith: A.smith.name, Wren: A.wren.name }
-  const nameAgents = (text) => text.replace(/\b(Marlow|Sage|Smith|Wren)\b/g, (name) => agentNames[name])
-  for (const data of [directory.chats, directory.workHandoffs, directory.subagents, snapshots, roster, routines, plugins]) mapStrings(data, nameAgents)
-  const agent = (id) => roster.agents.find((candidate) => candidate.id === `agent-${id}`)
-  for (const id of Object.keys(A)) Object.assign(agent(id), A[id])
+  // Bot names: wherever a text names a persona (notes, previews, DM and pair titles, handoff lead names, routine owner).
+  const botNames = { Marlow: A.marlow.name, Sage: A.sage.name, Smith: A.smith.name, Wren: A.wren.name }
+  const nameBots = (text) => text.replace(/\b(Marlow|Sage|Smith|Wren)\b/g, (name) => botNames[name])
+  for (const data of [directory.chats, directory.workHandoffs, directory.subagents, snapshots, roster, routines, plugins]) mapStrings(data, nameBots)
+  const bot = (id) => roster.bots.find((candidate) => candidate.id === `bot-${id}`)
+  for (const id of Object.keys(A)) Object.assign(bot(id), A[id])
 
   // Projects. The project thread's chat is titled like its project; `Punt` stays.
   const projectNames = { 'project-manor': P.manor, 'project-notes': P.notes, 'project-stilte': P.stilte }
@@ -2199,7 +2199,7 @@ function applyWorstData() {
   chatById('chat-dm-marlow').lastMessagePreview = 'Ik heb het overleg met de klant voorbereid: de agenda staat klaar, de offerte is nagelopen en de drie openstaande vragen over de planning staan bovenaan. Zeg maar of ik ook de conceptmail moet klaarzetten.'
   chatById('chat-diff-files').lastMessagePreview = 'Zeven bestanden aangepast.\nDe voorbeeldweergave van bijlagen, de diff-sheet en de pad-normalisatie zijn bijgewerkt en de tests draaien groen.'
 
-  // Proposals and handoffs: long titles and task text, supporting agents with the long names, a long runtime reason.
+  // Proposals and handoffs: long titles and task text, supporting bots with the long names, a long runtime reason.
   const proposalText = {
     'handoff-labels': ['Datumlabels in transcript, zijbalk en sessie-overzicht corrigeren rond middernacht, bij zomertijd en in andere tijdzones',
       'De datumlabels in het transcript, de leeftijden in de zijbalk en de rijen in het Session-overzicht lopen rond middernacht en bij de overgang naar zomertijd een uur uit de pas. Zorg dat elke plek dezelfde regels volgt, voeg een test toe voor de randgevallen en controleer het resultaat op de telefoon en op de desktop.'],
@@ -2209,16 +2209,16 @@ function applyWorstData() {
       'Schrijf de release note voor versie 0.9 met de changelog van de afgelopen twee weken en de bekende beperkingen. Houd de samenvatting bovenaan binnen vijf regels.'],
   }
   const supporting = {
-    'handoff-labels': [['agent-sage', A.sage.name], ['agent-wren', A.wren.name]],
-    'handoff-notes': [['agent-smith', A.smith.name], ['agent-wren', A.wren.name]],
-    'handoff-notes-v1': [['agent-smith', A.smith.name], ['agent-wren', A.wren.name]],
+    'handoff-labels': [['bot-sage', A.sage.name], ['bot-wren', A.wren.name]],
+    'handoff-notes': [['bot-smith', A.smith.name], ['bot-wren', A.wren.name]],
+    'handoff-notes-v1': [['bot-smith', A.smith.name], ['bot-wren', A.wren.name]],
   }
   for (const record of proposals.concat(replaced)) {
     const [title, task] = proposalText[record.id]
     Object.assign(record, {
       title, task,
-      supportingAgentIds: supporting[record.id].map(([id]) => id),
-      supportingAgentNames: supporting[record.id].map(([, name]) => name),
+      supportingBotIds: supporting[record.id].map(([id]) => id),
+      supportingBotNames: supporting[record.id].map(([, name]) => name),
       proposedRuntime: { runtime: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' }, reason: LONG_REASON },
     })
   }
@@ -2243,14 +2243,14 @@ function applyWorstData() {
   events('chat-dm-marlow').push({
     id: 'mq-u', ts: now - 20_000, type: 'user_message', mentions: [],
     text: 'Kun je dit voor de klant terugbrengen tot vijf regels?',
-    quotes: [{ kind: 'message', eventId: 'p3', agentId: 'agent-marlow', text: LONG_QUOTE }],
+    quotes: [{ kind: 'message', eventId: 'p3', botId: 'bot-marlow', text: LONG_QUOTE }],
   })
 
   // Changed files: long paths, plus three more files so the pill and sheet count past four.
   const root = `${LONG_PATH_ROOT}/apps/mobile/src/components/conversation/attachments`
   const longPaths = new Map([
     ['/tmp/manor-mobile-verify/Manor/apps/mobile/src/components/DiffSheet.tsx', [`${root}/AttachmentPreviewSheetWithAccessibilityLabels.tsx`, 'apps/mobile/src/components/conversation/attachments/AttachmentPreviewSheetWithAccessibilityLabels.tsx']],
-    ['/Users/sam/.manor/scratch/example-briefs/research/slices/desktop-workspace-and-persistent-agents/common-instructions.txt', [`${LONG_PATH_ROOT}/.manor/scratch/klanttevredenheidsonderzoek-resultatenrapportage-2026/research/slices/desktop-workspace-and-persistent-agents/common-instructions-for-every-research-slice-reader.txt`]],
+    ['/Users/sam/.manor/scratch/example-briefs/research/slices/desktop-workspace-and-persistent-bots/common-instructions.txt', [`${LONG_PATH_ROOT}/.manor/scratch/klanttevredenheidsonderzoek-resultatenrapportage-2026/research/slices/desktop-workspace-and-persistent-bots/common-instructions-for-every-research-slice-reader.txt`]],
     ['/tmp/manor-mobile-verify/Manor/apps/mobile/src/components/OldDiffRows.tsx', [`${root}/DeprecatedLegacyDiffRowsWithoutVirtualization.tsx`, 'apps/mobile/src/components/conversation/attachments/DeprecatedLegacyDiffRowsWithoutVirtualization.tsx']],
     ['/tmp/manor-mobile-verify/Manor/packages/client-runtime/src/changedFiles.ts', [`${LONG_PATH_ROOT}/packages/client-runtime/src/changedFiles/normalizeAbsolutePathsAcrossWorkspaceRoots.ts`, 'packages/client-runtime/src/changedFiles/normalizeAbsolutePathsAcrossWorkspaceRoots.ts']],
   ])
@@ -2273,8 +2273,8 @@ function applyWorstData() {
   events('chat-diff-files').splice(diffIndex, 0, ...extraFiles.flatMap((file, index) => {
     const edit = { path: file.path, panelPath: file.panelPath, offset: { before: 3, after: 3 }, before: 'export const ready = false\n', after: 'export const ready = true\n' }
     return [
-      { id: `${file.id}-u`, ts: diffTs - 900 + index * 2, type: 'tool_use', turnId: 'turn-diff', agentId: '__single__', toolCallId: file.id, tool: 'Edit', detail: file.path, edits: [edit] },
-      { id: `${file.id}-r`, ts: diffTs - 900 + index * 2 + 1, type: 'tool_result', turnId: 'turn-diff', agentId: '__single__', toolCallId: file.id, outcome: 'success' },
+      { id: `${file.id}-u`, ts: diffTs - 900 + index * 2, type: 'tool_use', turnId: 'turn-diff', botId: '__single__', toolCallId: file.id, tool: 'Edit', detail: file.path, edits: [edit] },
+      { id: `${file.id}-r`, ts: diffTs - 900 + index * 2 + 1, type: 'tool_result', turnId: 'turn-diff', botId: '__single__', toolCallId: file.id, outcome: 'success' },
     ]
   }))
   eventById('chat-diff-files', 'df1').text = 'Zeven bestanden aangepast.'
@@ -2313,7 +2313,7 @@ function applyWorstData() {
     'Offerte benedenwoning nalopen', 'Inbox opruimen', 'Review van de migratie naar Expo 56', 'Q4 planning', 'Fix: lege staat bij zoeken',
     'Waarom crasht de upload op iOS 17?', 'Changelog 0.9', 'Onboarding teksten herschrijven', 'Notificaties groeperen per project', 'Dark mode contrast',
     'VPN-verbinding stabiliseren', 'Reminders synchroniseren', 'Feedback van de pilotgebruikers', 'Sprint retro voorbereiden', 'Factuur 2026-0418 controleren',
-    'Spacing in de tabbalk', 'Agent geheugen opschonen', 'Bestandsbrowser sorteren op datum', 'Exportknop voor PDF', 'Privacyverklaring bijwerken',
+    'Spacing in de tabbalk', 'Bot geheugen opschonen', 'Bestandsbrowser sorteren op datum', 'Exportknop voor PDF', 'Privacyverklaring bijwerken',
     'Offerte voor de website van de bakker', 'Taalkeuze in instellingen', 'Slack-draft met bijlage', 'Mijn week in vogelvlucht', 'Dubbele meldingen uitzoeken',
     'Prototype voor de agenda-widget', 'Testplan voor release', 'Beheerders uitnodigen', 'Kleurenpalet checken', 'Laatste puntjes op de i',
   ]
@@ -2327,15 +2327,15 @@ function applyWorstData() {
     directory.workHandoffs.push({
       id: `handoff-${id}`, sourceChatId: 'chat-thread-manor', sourceTurnId: 'turn-thread-brief', workChatId: id,
       projectId: 'project-manor', projectName: 'Manor', title,
-      authorAgentId: 'agent-wren', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [], state: 'active', result: null, resultAt: null,
+      authorBotId: 'bot-wren', leadBotId: 'bot-wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null,
       version: 1, createdAt: now - minutesAgo * 60_000, acceptedAt: now - minutesAgo * 60_000,
     })
     const ts = now - minutesAgo * 60_000
     snapshots[id] = [
       { id: `${id}-u`, ts, type: 'user_message', text: title, mentions: [] },
-      { id: `${id}-a`, ts: ts + 1_000, type: 'agent_message', turnId: `turn-${id}`, agentId: '__single__', messageId: `${id}-m`, text: preview },
-      { id: `${id}-r`, ts: ts + 1_001, type: 'turn_result', turnId: `turn-${id}`, agentId: '__single__' },
+      { id: `${id}-a`, ts: ts + 1_000, type: 'bot_message', turnId: `turn-${id}`, botId: '__single__', messageId: `${id}-m`, text: preview },
+      { id: `${id}-r`, ts: ts + 1_001, type: 'turn_result', turnId: `turn-${id}`, botId: '__single__' },
     ]
   })
 }
@@ -2350,10 +2350,10 @@ function applyLargeData() {
   }
   const code = (seed) => Array.from({ length: 22 }, (_, line) => `  const value${line} = compute(${seed + line}, '${words[(seed + line) % words.length]}')`).join('\n')
   // `replyChars` lengthens each turn's closing reply, to reach a real thread's bytes as well as its events.
-  const turns = (prefix, agentId, count, startTs, replyChars = 300) => Array.from({ length: count }, (_, index) => {
+  const turns = (prefix, botId, count, startTs, replyChars = 300) => Array.from({ length: count }, (_, index) => {
     const ts = startTs + index * 600_000
     const turnId = `turn-${prefix}-${index}`
-    const a = { agentId, turnId }
+    const a = { botId, turnId }
     const calls = Array.from({ length: 8 }, (_, call) => {
       const toolCallId = `${prefix}-call-${index}-${call}`
       const shell = call % 2 === 0
@@ -2372,10 +2372,10 @@ function applyLargeData() {
     })) : undefined
     return [
       { id: `${prefix}-u${index}`, ts, type: 'user_message', text: prose(index, 1_200), mentions: [] },
-      { id: `${prefix}-m${index}a`, ts: ts + 1_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}a`,
+      { id: `${prefix}-m${index}a`, ts: ts + 1_000, type: 'bot_message', ...a, messageId: `${prefix}-m${index}a`,
         text: `${prose(index + 1, 260)}\n\n- ${prose(index + 2, 60)}\n- ${prose(index + 3, 60)}\n\n\`\`\`ts\n${code(index).split('\n').slice(0, 4).join('\n')}\n\`\`\`` },
       ...calls,
-      { id: `${prefix}-m${index}b`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}b`, text: prose(index + 4, replyChars) },
+      { id: `${prefix}-m${index}b`, ts: ts + 60_000, type: 'bot_message', ...a, messageId: `${prefix}-m${index}b`, text: prose(index + 4, replyChars) },
       { id: `${prefix}-t${index}`, ts: ts + 60_001, type: 'turn_result', ...a, usage: { inputTokens: 120_000 + index, outputTokens: 2_400 },
         contextTokens: 80_000 + index, ...(fileChanges === undefined ? {} : { fileChanges, fileChangeRoots: ['/tmp/manor-mobile-verify/Manor'] }) },
     ]
@@ -2383,7 +2383,7 @@ function applyLargeData() {
   const longAgo = now - 400 * 86_400_000
 
   // Long chats: older history in front of what each room already shows.
-  snapshots['chat-dm-smith'].unshift(...turns('lsm', 'agent-smith', 380, longAgo))
+  snapshots['chat-dm-smith'].unshift(...turns('lsm', 'bot-smith', 380, longAgo))
   snapshots['chat-thread-manor'].unshift(...turns('lth', '__single__', 650, longAgo, 3_300))
   directory.chats.push({ ...chat({ id: 'chat-long-session', projectId: 'project-manor', title: 'Lange sessie', preview: 'Klaar. De tests draaien groen.', minutesAgo: 3 }), mode: 'single' })
   snapshots['chat-long-session'] = turns('lss', '__single__', 190, now - 190 * 600_000 - 300_000)
@@ -2405,7 +2405,7 @@ function applyLargeData() {
   ][index % 4]
   snapshots['chat-thread-scroll'] = Array.from({ length: 120 }, (_, index) => {
     const ts = now - (130 - index) * 600_000
-    const a = { agentId: '__single__', turnId: `turn-scroll-${index}` }
+    const a = { botId: '__single__', turnId: `turn-scroll-${index}` }
     const card = index % 6 === 5 ? scrollCard(index, {
       createdAt: ts + 70_000, acceptedAt: ts + 80_000, state: 'settled', goalReachedAt: ts + 90_000, goalConfirmedAt: ts + 95_000,
       goalReport: { result: prose(index, 120), points: [prose(index, 50), prose(index + 1, 50)] },
@@ -2415,7 +2415,7 @@ function applyLargeData() {
     return [
       { id: `scroll-u${index}`, ts, type: 'user_message', text: prose(index + 7, index % 3 === 0 ? 220 : 60), mentions: [],
         ...(index % 5 === 2 ? { images: [{ name: 'scherm.png', src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }] } : {}) },
-      { id: `scroll-a${index}`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `scroll-a${index}`, text: scrollBody(index) },
+      { id: `scroll-a${index}`, ts: ts + 60_000, type: 'bot_message', ...a, messageId: `scroll-a${index}`, text: scrollBody(index) },
       { id: `scroll-t${index}`, ts: ts + 60_001, type: 'turn_result', ...a },
       ...(card === undefined ? [] : [{ id: `scroll-c${index}`, ts: ts + 70_000, type: 'system_note', kind: 'info', text: 'Session proposed.', workHandoffId: card.id, workHandoffVersion: 1, workHandoffPhase: 'created' }]),
     ]
@@ -2448,8 +2448,8 @@ function applyLargeData() {
     directory.workHandoffs.push({
       id: `handoff-large-${index}`, sourceChatId: threadId, sourceTurnId: `turn-large-${index}`, workChatId: id,
       projectId, projectName, title, task: prose(index + 9, 2_200),
-      authorAgentId: '__single__', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [], state: 'settled', result: prose(index + 3, 140), resultAt: completedAt,
+      authorBotId: '__single__', leadBotId: 'bot-wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [], state: 'settled', result: prose(index + 3, 140), resultAt: completedAt,
       version: 6, createdAt: now - minutesAgo * 60_000, acceptedAt: now - minutesAgo * 60_000 + 10_000,
       goalReachedAt: completedAt - 60_000, goalConfirmedAt: completedAt,
       goalReport: { result: prose(index + 6, 160), points: [prose(index, 50), prose(index + 1, 50)], limitations: prose(index + 2, 90) },
@@ -2461,24 +2461,24 @@ function applyLargeData() {
 }
 
 /**
- * One agent per face shape in each finish, the triangle and the fur first, after the house's own
- * agents, then a portrait, a long name and a short one. Each has a DM (`chat-dm-face-clay-round`,
+ * One bot per face shape in each finish, the triangle and the fur first, after the house's own
+ * bots, then a portrait, a long name and a short one. Each has a DM (`chat-dm-face-clay-round`,
  * `chat-dm-face-portrait`) that answers, with enough history to lie under its header.
  */
 function applyFacesData() {
   // Plain Node cannot load the shape catalogue (the face library imports without extensions), so the ids are repeated here.
   const shapes = ['triangle', 'round', 'organic', 'boxy', 'capsule', 'nub', 'cloud', 'droplet', 'hexagon', 'sun', 'clover', 'flower', 'star', 'heart', 'ghost']
-  const smith = roster.agents.find((agent) => agent.id === 'agent-smith')
+  const smith = roster.bots.find((bot) => bot.id === 'bot-smith')
   const add = (key, name, look) => {
-    const id = `agent-face-${key}`
+    const id = `bot-face-${key}`
     const chatId = `chat-dm-face-${key}`
-    roster.agents.push({ ...smith, id, name, role: 'Face', description: name, color: '#EBD03B', avatarTone: 0.9, ...look })
+    roster.bots.push({ ...smith, id, name, role: 'Face', description: name, color: '#EBD03B', avatarTone: 0.9, ...look })
     directory.chats.push(chat({ id: chatId, projectId: null, kind: 'dm', title: name, preview: 'Face fixture.', minutesAgo: 5_000, memberIds: [id] }))
     snapshots[chatId] = Array.from({ length: 12 }, (_, index) => {
       const at = { id: `${key}-${index}`, ts: now - (5_012 - index) * 60_000 }
       return index % 3 === 0
         ? { ...at, type: 'user_message', text: 'Which train do I take on Friday, and is there a seat left?', mentions: [] }
-        : { ...at, type: 'agent_message', agentId: id, turnId: `turn-${key}-${index}`, text: 'The 9.14 from platform three still has seats. It is a quarter of an hour slower than the one after it, but you do not change on the way.' }
+        : { ...at, type: 'bot_message', botId: id, turnId: `turn-${key}-${index}`, text: 'The 9.14 from platform three still has seats. It is a quarter of an hour slower than the one after it, but you do not change on the way.' }
     })
     REPLIES[chatId] = id
   }
@@ -2614,7 +2614,7 @@ function answerBench(request, response) {
     }
     benchInjected += 1
     const id = `bench-reply-${benchInjected}`
-    const event = { id, ts: Date.now(), type: 'agent_message', agentId: 'agent-marlow', turnId: `turn-${id}`, messageId: id, text: `Benchmark reply ${benchInjected}.` }
+    const event = { id, ts: Date.now(), type: 'bot_message', botId: 'bot-marlow', turnId: `turn-${id}`, messageId: id, text: `Benchmark reply ${benchInjected}.` }
     events.push(event)
     broadcast({ type: 'event', chatId, event })
     json({ id })
@@ -2740,7 +2740,7 @@ const http = createServer((request, response) => {
 })
 /** The fixture vault: what Knowledge lists and what a note search finds. */
 const VAULT_NOTES = {
-  'Projects/Manor.md': '# Manor\n\nThe phone gets a native tab bar: Agents, Sessions, Knowledge and Search.\n\n![[icon.png|240]]\n\nOpen question: does the inbox need its own tab?',
+  'Projects/Manor.md': '# Manor\n\nThe phone gets a native tab bar: Bots, Sessions, Knowledge and Search.\n\n![[icon.png|240]]\n\nOpen question: does the inbox need its own tab?',
   'Projects/garden-plan.md': GARDEN_NOTE,
   'people/robin-example.md': '---\ntype: person\n---\n\n# Robin Example\n\nLikes beans. Works on the [[garden-plan|garden plan]].',
   'Daily/2026-11-16.md': '# 2026-11-16\n\n- Tab bar spike on the simulator\n- Inbox cleanup after lunch',
@@ -2784,9 +2784,9 @@ http.listen(PORT, HOST)
 
 server.on('connection', (socket, request) => {
   if (DATA_VARIANT === 'limited') {
-    // A phone limited to one agent hears its scope first, then only these frames, as from the Mac.
+    // A phone limited to one bot hears its scope first, then only these frames, as from the Mac.
     send(socket, LIMITED_SCOPE)
-    send(socket, { type: 'host_capabilities', externalBrowser: null })
+    send(socket, { type: 'host_capabilities', wire: 2, externalBrowser: null })
     send(socket, roster)
     send(socket, named(directory))
   } else {
@@ -2799,7 +2799,7 @@ server.on('connection', (socket, request) => {
     send(socket, routines)
     send(socket, plugins.servers)
     send(socket, plugins.skills)
-    send(socket, { type: 'host_capabilities', externalBrowser: null })
+    send(socket, { type: 'host_capabilities', wire: 2, externalBrowser: null })
     send(socket, providerUsage)
     for (const status of hostStatuses()) send(socket, status)
   }
@@ -2815,8 +2815,8 @@ server.on('connection', (socket, request) => {
     if (message.type === 'search' && typeof message.query === 'string') {
       const needle = message.query.trim().toLowerCase()
       const messages = Object.entries(snapshots).flatMap(([chatId, events]) => events
-        .filter((event) => (event.type === 'user_message' || event.type === 'agent_message') && typeof event.text === 'string' && event.text.toLowerCase().includes(needle))
-        .map((event) => ({ chatId, eventId: event.id, ...(event.agentId === undefined ? {} : { agentId: event.agentId }), ts: event.ts, snippet: event.text.slice(0, 160), phrase: true })))
+        .filter((event) => (event.type === 'user_message' || event.type === 'bot_message') && typeof event.text === 'string' && event.text.toLowerCase().includes(needle))
+        .map((event) => ({ chatId, eventId: event.id, ...(event.botId === undefined ? {} : { botId: event.botId }), ts: event.ts, snippet: event.text.slice(0, 160), phrase: true })))
         .slice(0, 20)
       const notes = Object.entries(VAULT_NOTES)
         .filter(([path, body]) => `${path}\n${body}`.toLowerCase().includes(needle))
@@ -2917,21 +2917,21 @@ server.on('connection', (socket, request) => {
         : { type: 'ack', requestId: message.requestId })
       return
     }
-    // The agent overview renames an agent or changes her title: store, broadcast the roster, ack.
-    if (message.type === 'save_agent' && message.agent.id !== undefined) {
-      const agent = roster.agents.find((candidate) => candidate.id === message.agent.id)
-      // The server refuses a name another agent already has; the fixture does too, so a refusal can be driven.
-      const taken = roster.agents.some((candidate) => candidate.id !== message.agent.id && candidate.name.toLowerCase() === message.agent.name.trim().toLowerCase())
+    // The bot overview renames a bot or changes her title: store, broadcast the roster, ack.
+    if (message.type === 'save_bot' && message.bot.id !== undefined) {
+      const bot = roster.bots.find((candidate) => candidate.id === message.bot.id)
+      // The server refuses a name another bot already has; the fixture does too, so a refusal can be driven.
+      const taken = roster.bots.some((candidate) => candidate.id !== message.bot.id && candidate.name.toLowerCase() === message.bot.name.trim().toLowerCase())
       if (taken) {
-        send(socket, { type: 'notice', kind: 'error', text: `Another agent is already called ${message.agent.name}.`, requestId: message.requestId })
+        send(socket, { type: 'notice', kind: 'error', text: `Another bot is already called ${message.bot.name}.`, requestId: message.requestId })
         return
       }
-      if (agent !== undefined) {
-        Object.assign(agent, message.agent)
+      if (bot !== undefined) {
+        Object.assign(bot, message.bot)
         broadcast(roster)
       }
-      send(socket, agent === undefined
-        ? { type: 'notice', kind: 'error', text: 'That agent no longer exists.', requestId: message.requestId }
+      send(socket, bot === undefined
+        ? { type: 'notice', kind: 'error', text: 'That bot no longer exists.', requestId: message.requestId }
         : { type: 'ack', requestId: message.requestId })
       return
     }
@@ -2944,21 +2944,21 @@ server.on('connection', (socket, request) => {
     }
     // A model pick replaces that persona's pin and comes back as the chat's whole set, as the server sends it.
     if (message.type === 'set_chat_override') {
-      const perAgent = { ...(overrides.get(message.chatId) ?? {}), [message.agentId]: message.override }
-      overrides.set(message.chatId, perAgent)
+      const perBot = { ...(overrides.get(message.chatId) ?? {}), [message.botId]: message.override }
+      overrides.set(message.chatId, perBot)
       for (const client of server.clients) {
-        if (client.readyState === client.OPEN) send(client, { type: 'chat_overrides', chatId: message.chatId, perAgent })
+        if (client.readyState === client.OPEN) send(client, { type: 'chat_overrides', chatId: message.chatId, perBot })
       }
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
     if (message.type === 'answer_secret_request' && message.requestId === 'request-secret-1') {
-      const event = { id: `sc-${Date.now()}`, ts: Date.now(), type: 'user_input_response', turnId: 'turn-secret-1', agentId: '__single__', requestId: 'request-secret-1',
+      const event = { id: `sc-${Date.now()}`, ts: Date.now(), type: 'user_input_response', turnId: 'turn-secret-1', botId: '__single__', requestId: 'request-secret-1',
         answers: { secret: message.value === undefined ? 'Declined' : 'Used once' } }
       snapshots['chat-secret-token'].push(event)
       directory.awaitingInput['chat-secret-token'] = []
       broadcast({ type: 'event', chatId: 'chat-secret-token', event })
-      broadcast({ type: 'turn_state', chatId: 'chat-secret-token', turnId: 'turn-secret-1', agentId: '__single__', state: 'done' })
+      broadcast({ type: 'turn_state', chatId: 'chat-secret-token', turnId: 'turn-secret-1', botId: '__single__', state: 'done' })
       delete activeTurns['chat-secret-token']
     }
     if (message.type === 'ping') {
@@ -2977,10 +2977,10 @@ server.on('connection', (socket, request) => {
       // A client that takes a long thread newest first gets its newest stretch, as the Mac sends it (threadPages.ts).
       const start = held || message.newestFirst !== true ? 0 : stretchStart(events, events.length, NEWEST_BYTES)
       send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events.slice(start), ...(held ? { after: message.after } : {}), ...(start > 0 || (held && base > 0) ? { older: true } : {}), ...(BENCH ? { sync: { epoch: 'fixture', rev: 0 } } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
-      const agentId = workOnOpen.get(message.chatId)
-      if (agentId !== undefined) {
+      const botId = workOnOpen.get(message.chatId)
+      if (botId !== undefined) {
         workOnOpen.delete(message.chatId)
-        workUntilOverflow(message.chatId, agentId)
+        workUntilOverflow(message.chatId, botId)
       }
       return
     }
@@ -3048,14 +3048,14 @@ server.on('connection', (socket, request) => {
       const preamble = message.mode === 'single' ? '[Manor] Session accepted as Single with claude-opus-5-5. Complete the task below in this session.\n\n' : ''
       snapshots[workChatId] = [{
         id: `${workChatId}-kickoff`, ts: Date.now(), type: 'user_message', source: 'work_handoff', mentions: [],
-        workAuthorAgentId: proposed.authorAgentId, workTargetLeadId: proposed.leadAgentId,
+        workAuthorBotId: proposed.authorBotId, workTargetLeadId: proposed.leadBotId,
         text: `${preamble}${proposed.title}\n\n## Outcome\n\nRender **markdown** and \`code\` in the kickoff.\n\n- first item\n- ask @Sage to check\n- keep ~/Library/Mobile Documents/com~apple~CloudDocs/Manor as plain text\n\n## Done when\n\nThe card folds to its opening lines and Show more opens the rest.`,
       }]
       proposed.acceptedAt = Date.now()
       proposed.workChatId = workChatId
       send(socket, named(directory))
       send(socket, { type: 'ack', requestId: message.requestId, workChatId })
-      if (proposed.id === 'handoff-labels') workOnOpen.set(workChatId, message.mode === 'single' ? '__single__' : proposed.leadAgentId)
+      if (proposed.id === 'handoff-labels') workOnOpen.set(workChatId, message.mode === 'single' ? '__single__' : proposed.leadBotId)
       return
     }
     if (message.type === 'reject_work_handoff') {
@@ -3083,11 +3083,11 @@ server.on('connection', (socket, request) => {
       snapshots[message.chatId] = snapshots[message.chatId].map((event) => event === write ? undone : event)
       broadcast({ type: 'event', chatId: message.chatId, event: undone })
     }
-    // The user's reaction on an agent message: stored on it and broadcast as its patched copy.
+    // The user's reaction on a bot message: stored on it and broadcast as its patched copy.
     if (message.type === 'set_reaction') {
-      const target = (snapshots[message.chatId] ?? []).find((event) => event.id === message.eventId && event.type === 'agent_message')
+      const target = (snapshots[message.chatId] ?? []).find((event) => event.id === message.eventId && event.type === 'bot_message')
       if (target === undefined) {
-        send(socket, { type: 'notice', kind: 'info', text: 'You can react only to an agent message in a direct chat.', requestId: message.requestId })
+        send(socket, { type: 'notice', kind: 'info', text: 'You can react only to a bot message in a direct chat.', requestId: message.requestId })
         return
       }
       const { reaction: _removed, ...bare } = target
@@ -3095,7 +3095,7 @@ server.on('connection', (socket, request) => {
       snapshots[message.chatId] = snapshots[message.chatId].map((event) => event === target ? patched : event)
       broadcast({ type: 'event', chatId: message.chatId, event: patched })
       console.log(`set_reaction ${message.chatId} ${message.eventId} ${message.emoji ?? 'removed'}`)
-      const newest = snapshots[message.chatId].findLast((event) => event.type === 'agent_message')
+      const newest = snapshots[message.chatId].findLast((event) => event.type === 'bot_message')
       // Like the server: only a reaction still standing after a short wait reaches him.
       if (message.chatId === 'chat-dm-marlow' && message.emoji === '👍' && newest === patched) {
         setTimeout(() => {
@@ -3137,7 +3137,7 @@ process.on('SIGUSR2', () => {
 let puntTurn = null
 process.on('SIGUSR1', () => {
   const turnId = puntTurn ?? `turn-punt-${Date.now()}`
-  const base = { type: 'turn_state', chatId: 'chat-punt-session', turnId, agentId: 'agent-wren' }
+  const base = { type: 'turn_state', chatId: 'chat-punt-session', turnId, botId: 'bot-wren' }
   broadcast(puntTurn === null ? { ...base, state: 'running', startedAt: Date.now() } : { ...base, state: 'done' })
   console.log(`Stipproef turn ${puntTurn === null ? 'running' : 'done'}`)
   puntTurn = puntTurn === null ? turnId : null

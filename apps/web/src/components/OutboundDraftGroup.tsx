@@ -7,7 +7,7 @@ interface OutboundDraftGroupProps {
   color: string
   connected?: boolean
   actions?: DraftActions
-  /** A DM caps the card at the agent bubble's width; elsewhere it spans the column. */
+  /** A DM caps the card at the bot bubble's width; elsewhere it spans the column. */
   bubble?: boolean
 }
 

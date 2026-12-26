@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AgentConfig, Chat, Project, Routine } from '@manor/contracts'
+import type { BotConfig, Chat, Project, Routine } from '@manor/contracts'
 import type { WorkspaceView } from './components/Sidebar'
 import { desktopNotify } from './desktopBrowser'
 import { inboxSettleLanding, isHomeRoom, type InboxChat } from './state'
@@ -58,7 +58,7 @@ export function locationOf(
 interface WorkspaceNavInput {
   projects: readonly Project[]
   chats: readonly Chat[]
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   routines: readonly Routine[]
   hasDirectory: boolean
   hasRoster: boolean
@@ -107,7 +107,7 @@ interface WorkspaceNavInput {
 export function useWorkspaceNav({
   projects,
   chats,
-  agents,
+  bots,
   routines,
   hasDirectory,
   hasRoster,
@@ -170,7 +170,7 @@ export function useWorkspaceNav({
 
   /**
    * Sessions left on its New session stage comes back to that stage, not to the thread
-   * the draft was started over. Leaving the stage for another rail door or the Agents
+   * the draft was started over. Leaving the stage for another rail door or the Bots
    * list keeps the mark; leaving it inside Sessions (a row, a closed draft pane) drops
    * it for the thread now on the stage, which may be the very one under the draft and
    * so never re-announces itself as a new selection.
@@ -278,15 +278,15 @@ export function useWorkspaceNav({
    */
   const openDm = useCallback(
     // `beside` keeps the sidebar list: a DM draft dropped into a Sessions split stays there.
-    (agentId: string, beside = false) => {
+    (botId: string, beside = false) => {
       if (!beside) showSidebarView('chats')
-      const existing = chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)
+      const existing = chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)
       if (existing !== undefined) {
         openChat(existing.id)
         return
       }
       dismissNotice()
-      beginDraft({ kind: 'dm', agentId })
+      beginDraft({ kind: 'dm', botId })
       setActiveView('new-chat')
     },
     [chats, showSidebarView, openChat, dismissNotice, beginDraft],
@@ -457,16 +457,16 @@ export function useWorkspaceNav({
         return
       }
     } else {
-      const firstAgent = agents[0]
-      if (firstAgent !== undefined) {
-        openDm(firstAgent.id)
+      const firstBot = bots[0]
+      if (firstBot !== undefined) {
+        openDm(firstBot.id)
         return
       }
     }
     clearDraft()
     setActiveView('chat')
     showSidebarView(next)
-  }, [chats, agents, newChatProject, inboxReturnId, openChat, newChat, openDm, showSidebarView, clearDraft])
+  }, [chats, bots, newChatProject, inboxReturnId, openChat, newChat, openDm, showSidebarView, clearDraft])
 
   const switchSidebarView = useCallback(() => {
     showSidebarDestination(sidebarView === 'inbox' ? 'chats' : 'inbox')
@@ -485,7 +485,7 @@ export function useWorkspaceNav({
           return
         case 'new-chat':
           if (location.target.kind === 'project') newChat(location.target.projectId)
-          else openDm(location.target.agentId)
+          else openDm(location.target.botId)
           return
         case 'skills':
           openSkills()
@@ -565,7 +565,7 @@ export function useWorkspaceNav({
         : target !== null
           ? target.kind === 'project'
             ? isHomeRoom(target.projectId) || projects.some((project) => project.id === target.projectId)
-            : agents.some((agent) => agent.id === target.agentId)
+            : bots.some((bot) => bot.id === target.botId)
           : location.kind === 'knowledge' ? hasVault
             : location.kind === 'reminders' ? hasReminders
             : location.kind === 'mail' ? hasMail
@@ -580,7 +580,7 @@ export function useWorkspaceNav({
     }
     showSidebarDestination(sidebarView)
   }, [activeView, selectedChat, draftTarget, hasDirectory, hasRoster, hasRoutines, hasVaultStatus, hasArtifactsStatus, hasMail, hasMailStatus,
-    chats, projects, agents, routines, hasVault, hasReminders, hasArtifacts, hasBrowser, showSidebarView, applyLocation, showSidebarDestination, sidebarView])
+    chats, projects, bots, routines, hasVault, hasReminders, hasArtifacts, hasBrowser, showSidebarView, applyLocation, showSidebarDestination, sidebarView])
 
   useEffect(() => {
     if (stageLocation === null || pendingReload.current !== null) return

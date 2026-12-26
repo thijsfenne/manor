@@ -5,7 +5,7 @@ import {
   searchMatchKind,
   searchMatches,
   searchWords,
-  type AgentConfig,
+  type BotConfig,
   type Chat,
   type SearchMessageHit,
   type SearchNoteHit,
@@ -39,7 +39,7 @@ interface SearchDialogProps {
   /** Each project's thread, which a query finds by the project's name. */
   threadRows: ProjectThreadRow[]
   runs: Record<string, Chat[]>
-  agents: AgentConfig[]
+  bots: BotConfig[]
   reminders: RemindersState
   /** Live means the host answers message and note searches. */
   connected: boolean
@@ -74,7 +74,7 @@ export function SearchDialog({
   searchInbox,
   threadRows,
   runs,
-  agents,
+  bots,
   reminders,
   connected,
   search,
@@ -168,7 +168,7 @@ export function SearchDialog({
   const activeIndex = Math.min(active, Math.max(0, rowCount - 1))
   const optionId = (index: number) => `${listId}-${index}`
   // Named the way the transcript names the same message, a Single Session's voice included.
-  const authorOf = (agentId: string | undefined) => (agentId === undefined ? 'You' : personaOf(agents, agentId).name)
+  const authorOf = (botId: string | undefined) => (botId === undefined ? 'You' : personaOf(bots, botId).name)
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -304,7 +304,7 @@ export function SearchDialog({
                   <ResultRow
                     result={result}
                     words={words}
-                    author={result.kind === 'message' ? authorOf(result.agentId) : ''}
+                    author={result.kind === 'message' ? authorOf(result.botId) : ''}
                   />
                 </button>
               ))}

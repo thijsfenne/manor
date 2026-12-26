@@ -1,4 +1,4 @@
-import type { AgentConfig, LiveContext, RuntimeEvent, ServerMessage } from '@manor/contracts'
+import type { BotConfig, LiveContext, RuntimeEvent, ServerMessage } from '@manor/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveContext, LIVE_CONTEXT_INTERVAL_MS } from '../src/liveContext.js'
 import { createTurnStream } from '../src/turnStream.js'
@@ -76,7 +76,7 @@ describe('turn stream live context', () => {
     const stream = createTurnStream({
       chatId: 'chat-1',
       turnId: 'turn-1',
-      agent: { id: 'single', name: 'Single' } as AgentConfig,
+      bot: { id: 'single', name: 'Single' } as BotConfig,
       liveMessages: new Map(),
       append: async () => undefined,
       emit: (message) => { emitted.push(message) },
@@ -92,9 +92,9 @@ describe('turn stream live context', () => {
     const outcome = await stream.consume({ events: source(), stop: () => undefined }, 'attempt-1')
     expect(outcome).toMatchObject({ kind: 'result', contextTokens: 40_000 })
     expect(emitted.filter((message) => message.type === 'turn_context')).toEqual([
-      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', agentId: 'single', context: { contextTokens: 120_000, compacting: false } },
-      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', agentId: 'single', context: { contextTokens: 120_000, compacting: true } },
-      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', agentId: 'single', context: { contextTokens: 40_000, compacting: false, compacted: true } },
+      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', botId: 'single', context: { contextTokens: 120_000, compacting: false } },
+      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', botId: 'single', context: { contextTokens: 120_000, compacting: true } },
+      { type: 'turn_context', chatId: 'chat-1', turnId: 'turn-1', botId: 'single', context: { contextTokens: 40_000, compacting: false, compacted: true } },
     ])
     expect(snapshot).toEqual({ contextTokens: 40_000, compacting: false, compacted: true })
   })
@@ -106,7 +106,7 @@ describe('turn stream live context', () => {
       const stream = createTurnStream({
         chatId: 'chat-1',
         turnId: 'turn-1',
-        agent: { id: 'single', name: 'Single' } as AgentConfig,
+        bot: { id: 'single', name: 'Single' } as BotConfig,
         liveMessages: new Map(),
         append: async () => undefined,
         emit: (message) => { emitted.push(message) },

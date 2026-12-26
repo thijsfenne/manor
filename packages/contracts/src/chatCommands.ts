@@ -170,5 +170,5 @@ export const summaryInContext = <S extends { throughEventId: string }>(
 
 /** Whether a model holds anything since the newest `/clear`. */
 export const hasConversation = (events: readonly (BoundaryEvent & { dispatchState?: string | undefined })[]): boolean =>
-  contextEvents(events).some((event) => event.type === 'agent_message' ||
+  contextEvents(events).some((event) => event.type === 'bot_message' ||
     (event.type === 'user_message' && event.dispatchState !== 'pending'))

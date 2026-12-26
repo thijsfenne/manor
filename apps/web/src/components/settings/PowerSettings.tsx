@@ -5,7 +5,7 @@ import { SettingsGroup, SettingsRow } from './SettingsLayout'
 
 const KEEP_AWAKE_OPTIONS: readonly SelectOption<KeepAwakeMode>[] = [
   { value: 'off', label: 'Never' },
-  { value: 'working', label: 'While agents work' },
+  { value: 'working', label: 'While bots work' },
   { value: 'always', label: 'Always' },
 ]
 

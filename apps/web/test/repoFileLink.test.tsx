@@ -1,17 +1,17 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AgentBubble } from '../src/components/Bubbles'
+import { BotBubble } from '../src/components/Bubbles'
 import { RepoFileLinkProvider } from '../src/components/RepoFileLink'
 
-const ROSTER: AgentConfig[] = []
+const ROSTER: BotConfig[] = []
 
 const LISTING = ['Manor/apps/server/src/repoFiles.ts', 'Manor/apps/web/src/App.tsx', 'Manor/README.md']
 
 const render = (text: string, files: readonly string[] = LISTING) =>
   renderToStaticMarkup(
     <RepoFileLinkProvider files={files} open={() => {}}>
-      <AgentBubble color="#3b82f6" text={text} agents={ROSTER} />
+      <BotBubble color="#3b82f6" text={text} bots={ROSTER} />
     </RepoFileLinkProvider>,
   )
 
@@ -25,7 +25,7 @@ describe('a filename written in a reply', () => {
     expect(render('Doe dit in [`repoFiles.ts`](repoFiles.ts).')).toContain('<button')
   })
 
-  it('is recognised by the path an agent writes, line number and all', () => {
+  it('is recognised by the path a bot writes, line number and all', () => {
     expect(render('Zie [App.tsx](./apps/web/src/App.tsx:42).')).toContain('<button')
   })
 
@@ -50,7 +50,7 @@ describe('a filename written in a reply', () => {
     expect(
       renderToStaticMarkup(
         <RepoFileLinkProvider open={() => {}}>
-          <AgentBubble color="#3b82f6" text="Doe dit in [`repoFiles.ts`](repoFiles.ts)." agents={ROSTER} />
+          <BotBubble color="#3b82f6" text="Doe dit in [`repoFiles.ts`](repoFiles.ts)." bots={ROSTER} />
         </RepoFileLinkProvider>,
       ),
     ).not.toContain('<button')

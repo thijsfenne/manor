@@ -1,10 +1,10 @@
 import type { PredictionTarget } from '../useContextSuggestion'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import { ArrowUp01Icon, Attachment01Icon, BotIcon, BoxIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
-import { DEFAULT_HOUSE_SETTINGS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_QUOTES, MAX_MESSAGE_SESSIONS, MAX_PAGE_CONTEXT_ATTACHMENTS, addsAgentMention, compactQuoteRefs, compactSessionRefs, formatImageRef, imageRefSpans, quoteRefSpans, renumberImageRefs, sessionRefSpans, snapRefDeletion } from '@manor/contracts'
+import { DEFAULT_HOUSE_SETTINGS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_QUOTES, MAX_MESSAGE_SESSIONS, MAX_PAGE_CONTEXT_ATTACHMENTS, addsBotMention, compactQuoteRefs, compactSessionRefs, formatImageRef, imageRefSpans, quoteRefSpans, renumberImageRefs, sessionRefSpans, snapRefDeletion } from '@manor/contracts'
 import { activeSessionMention, insertSessionRef, matchSessions, type SessionMentionRow } from '@manor/client-runtime/session-mentions'
 import { insertQuote } from '@manor/client-runtime/message-quotes'
-import type { AgentConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SessionMention, SkillConfig } from '@manor/contracts'
+import type { BotConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SessionMention, SkillConfig } from '@manor/contracts'
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from 'motion/react'
 import { accentStyle } from '../accent'
 import {
@@ -18,7 +18,7 @@ import {
   composerRecipients,
   eligibleSkills,
   insertTrigger,
-  matchAgents,
+  matchBots,
   matchesBrowserMention,
   matchesWorkMention,
   matchFiles,
@@ -66,8 +66,8 @@ import { MiddleCut } from './MiddleCut'
 const MAX_TEXTAREA_PX = 200
 /** A one-row card is a pill. `rounded-full` is also what opts a corner out of the squircle. */
 const PILL = 'rounded-full'
-const NO_MENTIONABLE_AGENTS: AgentConfig[] = []
-const NO_RECIPIENTS: AgentConfig[] = []
+const NO_MENTIONABLE_BOTS: BotConfig[] = []
+const NO_RECIPIENTS: BotConfig[] = []
 const NO_FILES: string[] = []
 const NO_SKILLS: SkillConfig[] = []
 const NO_QUOTES: InlineQuote[] = []
@@ -78,7 +78,7 @@ const NO_OVERRIDES: Record<string, ChatOverride> = {}
 
 /** One mention menu names every target this composer can reach. */
 export function plusMentionLabel(
-  canMentionAgents: boolean,
+  canMentionBots: boolean,
   hasFiles: boolean,
   extras: { browser?: boolean; computer?: boolean; work?: boolean } = {},
 ): string | null {
@@ -86,25 +86,25 @@ export function plusMentionLabel(
   const computer = extras.computer === true
   const work = extras.work === true
   if (computer) {
-    const targets = [canMentionAgents && 'agent', hasFiles && 'file', browser && 'browser', 'computer', work && 'Sessions'].filter((part): part is string => Boolean(part))
+    const targets = [canMentionBots && 'bot', hasFiles && 'file', browser && 'browser', 'computer', work && 'Sessions'].filter((part): part is string => Boolean(part))
     return `Mention ${targets.slice(0, -1).join(', ')} or ${targets[targets.length - 1]}`
   }
-  if (!canMentionAgents && !hasFiles) {
+  if (!canMentionBots && !hasFiles) {
     if (browser && work) return 'Use the Manor browser or send to Sessions'
     if (browser) return 'Use the Manor browser'
     if (work) return 'Send to Sessions'
     return null
   }
-  if (!canMentionAgents) {
+  if (!canMentionBots) {
     if (work && !browser) return 'Reference a file or send to Sessions'
     if (browser && work) return 'Reference a file, browser or Sessions'
     if (browser) return 'Reference a file or browser'
     return 'Reference a file'
   }
   const rest = [hasFiles && 'file', browser && 'browser', work && 'Sessions'].filter((part): part is string => Boolean(part))
-  if (rest.length === 0) return 'Mention an agent'
-  if (rest.length === 1) return `Mention an agent or ${rest[0]}`
-  return `Mention an agent, ${rest.slice(0, -1).join(', ')} or ${rest[rest.length - 1]}`
+  if (rest.length === 0) return 'Mention a bot'
+  if (rest.length === 1) return `Mention a bot or ${rest[0]}`
+  return `Mention a bot, ${rest.slice(0, -1).join(', ')} or ${rest[rest.length - 1]}`
 }
 
 type AnnotatingPicture = { index: number | null; image: ImageAttachment; marks: ImageMarks }
@@ -114,7 +114,7 @@ type MentionRow =
   | { kind: 'browser' }
   | { kind: 'computer' }
   | { kind: 'work' }
-  | { kind: 'agent'; agent: AgentConfig }
+  | { kind: 'bot'; bot: BotConfig }
   | { kind: 'file'; path: string }
   | { kind: 'skill'; skill: SkillConfig }
   | { kind: 'image'; number: number }
@@ -124,14 +124,14 @@ type MentionRow =
 interface ComposerProps {
   prediction?: PredictionTarget | undefined
   /** The personas this room can seat: the `@` picker offers these. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Read only when a draft opens with `/`, because it walks the transcript. Absent sends commands unchecked. */
   commandContext?: (() => ChatCommandContext) | undefined
   /**
    * The whole roster typed names are read against, as the server reads them. A name
-   * outside `agents` is a mention that reaches nobody, not a fall back. Defaults to `agents`.
+   * outside `bots` is a mention that reaches nobody, not a fall back. Defaults to `bots`.
    */
-  household?: AgentConfig[]
+  household?: BotConfig[]
   /**
    * This chat's pins, so a mention row names the model the turn will actually run
    * on rather than the persona's saved one. Absent means no pins, not no chat.
@@ -145,7 +145,7 @@ interface ComposerProps {
   files?: string[]
   /** The server's cap cut the file list, which the menu says out loud. */
   filesTruncated?: boolean
-  /** Imported skills. Agent attachment decides which ones the `$` menu offers. */
+  /** Imported skills. Bot attachment decides which ones the `$` menu offers. */
   skills?: SkillConfig[]
   /** A project thread's own Sessions, which its `@` names by title. Absent everywhere else. */
   sessionMentions?: readonly SessionMentionRow[]
@@ -154,10 +154,10 @@ interface ComposerProps {
    * target — so the `$` menu offers that persona's skills. Absent means the chief
    * of staff, the server's last fallback.
    */
-  fallbackTargets?: AgentConfig[]
-  allowAgentMentions?: boolean
+  fallbackTargets?: BotConfig[]
+  allowBotMentions?: boolean
   /**
-   * A DM's mentions: the `@` menu offers `agents` and the draft draws their chips, but
+   * A DM's mentions: the `@` menu offers `bots` and the draft draws their chips, but
    * a DM has a fixed recipient, so nothing they name changes who the draft reaches or
    * which skills it offers. The server parses none there either.
    */
@@ -166,8 +166,8 @@ interface ComposerProps {
    * The draft just gained a persona tag it did not have. The new-session stage uses
    * it to leave Single for Multiple; everywhere else it stays unset.
    */
-  onAgentMention?: () => void
-  /** Work is a DM-only destination, separate from addressing another agent. */
+  onBotMention?: () => void
+  /** Work is a DM-only destination, separate from addressing another bot. */
   allowWorkDestination?: boolean
   /** Tool-free side chats cannot target the integrated browser. */
   allowBrowserMentions?: boolean
@@ -207,11 +207,11 @@ interface ComposerProps {
    */
   recipientsUnknown?: boolean
   /**
-   * The one agent a message sent now would steer: exactly one turn runs in this chat and
-   * the draft addresses no one else. Names that agent where an unknown follow-up target
+   * The one bot a message sent now would steer: exactly one turn runs in this chat and
+   * the draft addresses no one else. Names that bot where an unknown follow-up target
    * would otherwise read "…". Absent keeps the "…".
    */
-  steeredAgent?: AgentConfig
+  steeredBot?: BotConfig
   /** Contextual copy. A DM names its recipient and deliberately omits the `@` hint. */
   placeholder?: string
   /**
@@ -335,7 +335,7 @@ interface ComposerProps {
 const CARD_REACH = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:12px]'
 const CARD_REACH_DENSE = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:8px]'
 
-export function Composer({ prediction, agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
+export function Composer({ prediction, bots, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowBotMentions = true, referenceMentions = false, onBotMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredBot, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
   const hostAuto = useHostAuto()
   const canMentionComputer = (allowComputerMentions ?? desktopComputer() !== undefined) && !touchMode
   const reduceMotion = useReducedMotion()
@@ -535,37 +535,37 @@ export function Composer({ prediction, agents, commandContext, household, overri
         : commandQuery === null ? null : { kind: 'command' as const, query: commandQuery, start: 0 }
   // Personas first and always: the roster is short, it is the reason `@` exists, and
   // a file list arriving later must never push a persona off the top of the menu.
-  const mentionableAgents = allowAgentMentions ? agents : NO_MENTIONABLE_AGENTS
-  const parsedAgents = allowAgentMentions && !referenceMentions ? household ?? agents : NO_MENTIONABLE_AGENTS
+  const mentionableBots = allowBotMentions ? bots : NO_MENTIONABLE_BOTS
+  const parsedBots = allowBotMentions && !referenceMentions ? household ?? bots : NO_MENTIONABLE_BOTS
   // Compared against the previous value rather than hooked into the menu pick, so a
   // name typed out in full or pasted in counts the same as one picked from the list.
   const previousValue = useRef(value)
   useEffect(() => {
     const before = previousValue.current
     previousValue.current = value
-    if (onAgentMention !== undefined && addsAgentMention(before, value, mentionableAgents)) onAgentMention()
-  }, [value, mentionableAgents, onAgentMention])
+    if (onBotMention !== undefined && addsBotMention(before, value, mentionableBots)) onBotMention()
+  }, [value, mentionableBots, onBotMention])
   useEffect(() => setCommandNote(null), [value])
-  const agentRows = completion?.kind === 'mention'
-    ? matchAgents(mentionableAgents, completion.query)
-      .filter((agent) => memberIds === undefined || memberIds.includes(agent.id))
+  const botRows = completion?.kind === 'mention'
+    ? matchBots(mentionableBots, completion.query)
+      .filter((bot) => memberIds === undefined || memberIds.includes(bot.id))
     : []
   const fileRows = completion?.kind === 'mention' ? matchFiles(files, completion.query) : []
-  // A DM's `agents` are only the others it may reference; a reply there still reaches its own agent.
-  const effectiveFallbackTargets = referenceMentions ? fallbackTargets : replyFallbackTargets(replyTo, agents, fallbackTargets, memberIds)
-  // Read off `parsedAgents`, which is empty where mentions do not route: in a DM the
+  // A DM's `bots` are only the others it may reference; a reply there still reaches its own bot.
+  const effectiveFallbackTargets = referenceMentions ? fallbackTargets : replyFallbackTargets(replyTo, bots, fallbackTargets, memberIds)
+  // Read off `parsedBots`, which is empty where mentions do not route: in a DM the
   // server parses none (`isSoloRoom`), so `@Smith $` there addresses the DM's persona
   // and must offer that persona's skills. Parsing the roster would offer Smith's.
   const availableSkills = allSkillsAvailable
     ? skills
-    : eligibleSkills(value, parsedAgents, skills, effectiveFallbackTargets, memberIds, mentionableAgents)
+    : eligibleSkills(value, parsedBots, skills, effectiveFallbackTargets, memberIds, mentionableBots)
   const skillRows = completion?.kind === 'skill' ? matchSkills(availableSkills, completion.query) : []
   /**
    * Who the draft reaches, for the label next to the plus. Parsed like the server
-   * (`parsedAgents`, empty in a DM), then limited to who this room can seat.
+   * (`parsedBots`, empty in a DM), then limited to who this room can seat.
    */
   const reached = showRecipients
-    ? composerRecipients(value, parsedAgents, { fallback: effectiveFallbackTargets, memberIds, seats: mentionableAgents, busy: recipientsUnknown, replying: replyTo !== undefined })
+    ? composerRecipients(value, parsedBots, { fallback: effectiveFallbackTargets, memberIds, seats: mentionableBots, busy: recipientsUnknown, replying: replyTo !== undefined })
     : NO_RECIPIENTS
   const followUpUnknown = reached === 'unknown'
   const recipients = reached === 'unknown' ? NO_RECIPIENTS : reached
@@ -576,7 +576,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
     : completion?.kind === 'image'
     ? matchImageRefs(images.length, completion.query).map((number): MentionRow => ({ kind: 'image', number }))
     : [
-        ...agentRows.map((agent): MentionRow => ({ kind: 'agent', agent })),
+        ...botRows.map((bot): MentionRow => ({ kind: 'bot', bot })),
         ...sessionRows.map((session): MentionRow => ({ kind: 'session', session })),
         ...(allowBrowserMentions && completion?.kind === 'mention' && matchesBrowserMention(completion.query) ? [{ kind: 'browser' as const }] : []),
         ...(canMentionComputer && completion?.kind === 'mention' && 'computer'.includes(completion.query.toLowerCase()) ? [{ kind: 'computer' as const }] : []),
@@ -584,7 +584,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
         ...fileRows.map((path): MentionRow => ({ kind: 'file', path })),
       ]
   // A `$` menu with no eligible rows still opens. Silence reads as a broken trigger;
-  // the empty state can instead point to the missing import or agent attachment.
+  // the empty state can instead point to the missing import or bot attachment.
   const menuOpen = completion !== null && (matches.length > 0 || completion.kind === 'skill') && completion.start !== dismissedAt
   const index = Math.min(activeIndex, Math.max(matches.length - 1, 0))
 
@@ -752,7 +752,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
       ? applySkill(value, caret, completion.start, row.skill.id)
       : row.kind === 'image'
         ? applyImageRef(value, caret, completion.start, row.number)
-        : applyMention(value, caret, completion.start, row.kind === 'agent' ? row.agent.name : row.kind === 'file' ? row.path : row.kind)
+        : applyMention(value, caret, completion.start, row.kind === 'bot' ? row.bot.name : row.kind === 'file' ? row.path : row.kind)
     pendingSelection.current = { start: next.caret, end: next.caret }
     setValue(next.text)
     setCaret(next.caret)
@@ -930,20 +930,20 @@ export function Composer({ prediction, agents, commandContext, household, overri
   }
 
   /** The room's seated personas in roster order, as the `@` menu lists them. */
-  const seatedAgents = matchAgents(mentionableAgents, '').filter((agent) => memberIds === undefined || memberIds.includes(agent.id))
+  const seatedBots = matchBots(mentionableBots, '').filter((bot) => memberIds === undefined || memberIds.includes(bot.id))
 
   /**
    * The recipient menu's pick: the same `@Name ` the `@` menu writes, put at the head of
    * the draft, so `draftRecipients` stays the one reader of who the message reaches.
    */
-  const addressTo = (agent: AgentConfig) => {
+  const addressTo = (bot: BotConfig) => {
     setRecipientMenuOpen(false)
-    const named = parseMentions(value, parsedAgents)
-    if (named.length === 1 && named[0] === agent.id) {
+    const named = parseMentions(value, parsedBots)
+    if (named.length === 1 && named[0] === bot.id) {
       focusDraft()
       return
     }
-    const next = addressDraft(value, parsedAgents, agent.name)
+    const next = addressDraft(value, parsedBots, bot.name)
     // The caret keeps its place in the words after the mention it replaced.
     const at = value.trim() === '' ? next.caret : Math.max(next.caret, caret + next.text.length - value.length)
     pendingSelection.current = { start: at, end: at }
@@ -952,8 +952,8 @@ export function Composer({ prediction, agents, commandContext, household, overri
     setDismissedAt(null)
   }
 
-  const canMentionAgents = allowAgentMentions && mentionableAgents.length > 0
-  const mentionLabel = plusMentionLabel(canMentionAgents, files.length > 0, {
+  const canMentionBots = allowBotMentions && mentionableBots.length > 0
+  const mentionLabel = plusMentionLabel(canMentionBots, files.length > 0, {
     browser: allowBrowserMentions,
     computer: canMentionComputer,
     work: allowWorkDestination,
@@ -1001,7 +1001,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
         ) : null}
         {mentionLabel !== null ? (
           <MenuItem
-            icon={canMentionAgents ? BotIcon : files.length > 0 ? File01Icon : allowBrowserMentions ? Globe02Icon : MessageMultiple01Icon}
+            icon={canMentionBots ? BotIcon : files.length > 0 ? File01Icon : allowBrowserMentions ? Globe02Icon : MessageMultiple01Icon}
             trailing="@"
             onClick={() => typeTrigger('@')}
           >
@@ -1045,7 +1045,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
       title={mentionLabel}
       onClick={() => typeTrigger('@')}
     >
-      <Icon icon={canMentionAgents ? BotIcon : files.length > 0 ? File01Icon : allowBrowserMentions ? Globe02Icon : MessageMultiple01Icon} size={17} />
+      <Icon icon={canMentionBots ? BotIcon : files.length > 0 ? File01Icon : allowBrowserMentions ? Globe02Icon : MessageMultiple01Icon} size={17} />
       <span className="font-mono text-[13px] font-medium">@</span>
     </button>
   )
@@ -1060,32 +1060,32 @@ export function Composer({ prediction, agents, commandContext, household, overri
    * target yet, so it says so instead of naming yesterday's speaker.
    */
   // While a turn runs and no one is mentioned, the draft joins the running turn: the one
-  // agent it steers is named, and with none or several known the label stays "…".
-  const shownRecipients = followUpUnknown ? (steeredAgent === undefined ? null : [steeredAgent]) : recipients
+  // bot it steers is named, and with none or several known the label stays "…".
+  const shownRecipients = followUpUnknown ? (steeredBot === undefined ? null : [steeredBot]) : recipients
   const recipientChips = shownRecipients === null ? (
     <span>…</span>
   ) : shownRecipients.length === 0 ? (
     <span>no one</span>
   ) : (
-    shownRecipients.map((agent) => (
+    shownRecipients.map((bot) => (
       <span
-        key={agent.id}
+        key={bot.id}
         className="flex min-w-0 items-center gap-1 text-[color:var(--accent)]"
-        style={accentStyle(agent.color)}
+        style={accentStyle(bot.color)}
       >
-        <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={16} />
-        <span className="max-w-[120px] truncate py-px font-medium">{agent.name}</span>
+        <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={16} />
+        <span className="max-w-[120px] truncate py-px font-medium">{bot.name}</span>
       </span>
     ))
   )
   const recipientTitle = shownRecipients === null
     ? 'Who receives this depends on the turn still in progress.'
     : shownRecipients.length === 0
-      ? 'No one receives this message. @mention an agent to summon one.'
+      ? 'No one receives this message. @mention a bot to summon one.'
       : followUpUnknown
         ? `Joins ${shownRecipients[0]?.name}'s running turn`
-        : `Sends to ${shownRecipients.map((agent) => agent.name).join(', ')}`
-  // Without its own placeholder, a composer that names one recipient asks for a message to that agent.
+        : `Sends to ${shownRecipients.map((bot) => bot.name).join(', ')}`
+  // Without its own placeholder, a composer that names one recipient asks for a message to that bot.
   const shownPlaceholder = placeholder ?? (showRecipients && shownRecipients?.length === 1 ? `Message ${shownRecipients[0]!.name}` : 'Ask anything…')
 
   /** Arrow keys walk the menu's rows with focus, which is what makes each one a real stop. */
@@ -1107,7 +1107,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
   }
 
   const recipientLabel = showRecipients ? (
-    seatedAgents.length === 0 ? (
+    seatedBots.length === 0 ? (
       <div className="flex min-w-0 flex-none items-center gap-1.5 text-[12px] text-dim" title={recipientTitle}>
         <span aria-hidden="true">to</span>
         <span className="sr-only">This message goes to</span>
@@ -1146,18 +1146,18 @@ export function Composer({ prediction, agents, commandContext, household, overri
           aria-label="Send to"
         >
           <div role="none" onKeyDown={walkRecipients}>
-            {seatedAgents.map((agent) => (
+            {seatedBots.map((bot) => (
               <button
-                key={agent.id}
+                key={bot.id}
                 type="button"
                 role="menuitem"
                 className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-label text-text outline-none hover:bg-user-bg focus-visible:bg-user-bg"
-                {...(shownRecipients?.some((recipient) => recipient.id === agent.id) === true ? { 'data-current': '' } : {})}
-                onClick={() => addressTo(agent)}
+                {...(shownRecipients?.some((recipient) => recipient.id === bot.id) === true ? { 'data-current': '' } : {})}
+                onClick={() => addressTo(bot)}
               >
-                <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={20} />
-                <span className="min-w-0 flex-1 truncate font-medium">{agent.name}</span>
-                {agent.role === '' ? null : <span className="min-w-0 flex-none truncate text-meta text-dim">{agent.role}</span>}
+                <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={20} />
+                <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>
+                {bot.role === '' ? null : <span className="min-w-0 flex-none truncate text-meta text-dim">{bot.role}</span>}
               </button>
             ))}
           </div>
@@ -1342,7 +1342,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
             {skills.length === 0
               ? 'No skills imported. Import one under Plugins → Skills.'
               : availableSkills.length === 0
-                ? 'No shared skills for the addressed agent. Attach them under Agents.'
+                ? 'No shared skills for the addressed bot. Attach them under Bots.'
                 : 'No skill matches this search.'}
           </li>
         ) : null}
@@ -1352,7 +1352,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
             ? 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]'
             : 'bg-transparent'
           const secondary = selected ? 'text-text/75' : 'text-dim'
-          // No `items-*` here: an agent row is two lines and a file row is one, so
+          // No `items-*` here: a bot row is two lines and a file row is one, so
           // each picks its own alignment. Tailwind resolves a duplicated property by
           // stylesheet order, not by which class was appended last.
           const shell = `flex w-full cursor-pointer gap-2 rounded-md border-0 px-[9px] py-1.5 text-left text-[13px] text-text [font:inherit] ${highlight}`
@@ -1382,35 +1382,35 @@ export function Composer({ prediction, agents, commandContext, household, overri
             )
           }
 
-          if (row.kind === 'agent') {
-            const { agent } = row
+          if (row.kind === 'bot') {
+            const { bot } = row
             return (
-              <li key={`agent:${agent.id}`}>
+              <li key={`bot:${bot.id}`}>
                 <button
                   type="button"
                   role="option"
                   aria-selected={selected}
                   className={`${shell} items-center`}
-                  style={accentStyle(agent.color)}
+                  style={accentStyle(bot.color)}
                   // The sentence the title is short for, for whoever wants it.
-                  title={agent.description}
+                  title={bot.description}
                   onMouseDown={grab}
                   onMouseEnter={() => setActiveIndex(position)}
                 >
                   <span className="flex min-w-0 flex-none items-center gap-1.5">
-                    <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={20} />
+                    <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={20} />
                     {/* Name capped rather than shrinking, so a long one eats itself
                         instead of squeezing the title next to it down to nothing. */}
-                    <span className="max-w-[140px] flex-none truncate">{agent.name}</span>
+                    <span className="max-w-[140px] flex-none truncate">{bot.name}</span>
                   </span>
                   {/* What this persona does, in the words a person scans for. */}
-                  <span className={`min-w-0 flex-1 truncate text-meta ${secondary}`}>{agent.role}</span>
+                  <span className={`min-w-0 flex-1 truncate text-meta ${secondary}`}>{bot.role}</span>
                   {/* The runtime this mention will actually run on, pins included. */}
-                  {isAutoPending(agent, overrides[agent.id] ?? {}, hostAuto) ? null : (
-                    <ProviderMark driver={effectiveDriver(agent, overrides[agent.id] ?? {})} size={12} />
+                  {isAutoPending(bot, overrides[bot.id] ?? {}, hostAuto) ? null : (
+                    <ProviderMark driver={effectiveDriver(bot, overrides[bot.id] ?? {})} size={12} />
                   )}
                   <RuntimeLabel
-                    {...runtimeParts(agent, overrides[agent.id] ?? {}, hostAuto)}
+                    {...runtimeParts(bot, overrides[bot.id] ?? {}, hostAuto)}
                     className="max-w-[150px] flex-none text-meta"
                   />
                 </button>
@@ -1725,7 +1725,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
           {replyTo === undefined ? null : (
             <div className="mb-2 flex min-w-0">
               <ReplyContextChip
-                agents={agents}
+                bots={bots}
                 reply={replyTo}
                 appearance="composer"
                 {...(onRemoveReply === undefined ? {} : { onRemove: onRemoveReply })}
@@ -1777,7 +1777,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
               images.length + textFiles.length + documents.length + pageContexts.length + quotes.length + sessions.length === 0 &&
               replyTo === undefined && heldKey === draftKey ? prediction : undefined}
             caret={caret}
-            agents={mentionableAgents}
+            bots={mentionableBots}
             skills={allowSkills ? skills : []}
             allowBrowser={allowBrowserMentions}
             allowComputer={canMentionComputer}

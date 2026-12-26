@@ -34,7 +34,7 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Long thread', memberIds: [], mode: 'single' })
 
       // Append enough turns to exceed NEWEST_BYTES (64 KB) so the snapshot is genuinely partial.
@@ -48,16 +48,16 @@ describe('server memory, DB, and latency optimizations', () => {
           ...(i === 0 ? { images: [{ name: 'pic.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }] } : {}),
         })
         await store.appendEvent(chat.id, {
-          type: 'agent_message',
+          type: 'bot_message',
           turnId,
-          agentId: agent!.id,
+          botId: bot!.id,
           messageId: `m_${i}`,
           text: `${i}: ${bigBody}`,
         })
         await store.appendEvent(chat.id, {
           type: 'turn_result',
           turnId,
-          agentId: agent!.id,
+          botId: bot!.id,
           usage: { inputTokens: 100, outputTokens: 50, costUsd: 0.01 },
         })
       }
@@ -76,7 +76,7 @@ describe('server memory, DB, and latency optimizations', () => {
         })
         const chatModule = new ChatModule({
           store: cold,
-          agents: () => [agent!],
+          bots: () => [bot!],
           orchestrator: {
             activeChatIds: () => [],
             activeGroupRouterThreadIds: () => [],
@@ -148,7 +148,7 @@ describe('server memory, DB, and latency optimizations', () => {
       const sent: ServerMessage[] = []
       const projects = new ProjectModule({
         store,
-        agents: () => [],
+        bots: () => [],
         orchestrator: {
           activeTurn: () => undefined,
           backgroundChatIds: () => [],
@@ -252,7 +252,7 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Large resumed', memberIds: [], mode: 'single' })
 
       // Append > 250 events so loadNewestThread(200) has `more: true` and exceeds the tail window.
@@ -260,8 +260,8 @@ describe('server memory, DB, and latency optimizations', () => {
       for (let i = 0; i < 90; i += 1) {
         const turnId = `t_${i}`
         await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${i}`, mentions: [] })
-        await store.appendEvent(chat.id, { type: 'agent_message', turnId, agentId: agent!.id, messageId: `m_${i}`, text: `Reply ${i}` })
-        const res = await store.appendEvent(chat.id, { type: 'turn_result', turnId, agentId: agent!.id })
+        await store.appendEvent(chat.id, { type: 'bot_message', turnId, botId: bot!.id, messageId: `m_${i}`, text: `Reply ${i}` })
+        const res = await store.appendEvent(chat.id, { type: 'turn_result', turnId, botId: bot!.id })
         if (i === 88) seededThroughEventId = res.id
       }
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
@@ -270,14 +270,14 @@ describe('server memory, DB, and latency optimizations', () => {
       const cold = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: false })
       try {
         const loadEventsSpy = vi.spyOn(cold, 'loadEvents')
-        const turnContext = createTurnContext({ store: cold, agents: () => [agent!] })
+        const turnContext = createTurnContext({ store: cold, bots: () => [bot!] })
         const room = await cold.getChat(chat.id)
 
         const over = await turnContext.sessionIsOverCeiling(
           chat.id,
           room,
-          { sessionId: 'sess_1', driver: agent!.driver, seededThroughEventId },
-          { agentId: agent!.id, driver: agent!.driver, model: agent!.model },
+          { sessionId: 'sess_1', driver: bot!.driver, seededThroughEventId },
+          { botId: bot!.id, driver: bot!.driver, model: bot!.model },
           true,
         )
         expect(over).toBe(false)
@@ -285,8 +285,8 @@ describe('server memory, DB, and latency optimizations', () => {
 
         const prepared = await turnContext.prepareAttempt({
           chatId: chat.id,
-          agentId: agent!.id,
-          driver: agent!.driver,
+          botId: bot!.id,
+          driver: bot!.driver,
           sessionId: 'sess_1',
           room,
           cwd: dir,
@@ -311,22 +311,22 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Tool heavy', memberIds: [], mode: 'single' })
       for (let turn = 0; turn < 4; turn += 1) {
         const turnId = `t_${turn}`
         await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${turn}`, mentions: [] })
         for (let call = 0; call < 120; call += 1) {
-          await store.appendEvent(chat.id, { type: 'tool_use', turnId, agentId: agent!.id, toolCallId: `c_${turn}_${call}`, tool: 'Read', subject: 'a.ts' })
+          await store.appendEvent(chat.id, { type: 'tool_use', turnId, botId: bot!.id, toolCallId: `c_${turn}_${call}`, tool: 'Read', subject: 'a.ts' })
           // Accepted while that turn worked and never answered, so the next one has to hear it.
           if (turn === 3 && call === 5) await store.appendEvent(chat.id, { type: 'user_message', text: 'Early addition', mentions: [], dispatchState: 'started' })
-          await store.appendEvent(chat.id, { type: 'tool_result', turnId, agentId: agent!.id, toolCallId: `c_${turn}_${call}`, outcome: 'success' })
+          await store.appendEvent(chat.id, { type: 'tool_result', turnId, botId: bot!.id, toolCallId: `c_${turn}_${call}`, outcome: 'success' })
         }
-        await store.appendEvent(chat.id, { type: 'turn_result', turnId, agentId: agent!.id })
+        await store.appendEvent(chat.id, { type: 'turn_result', turnId, botId: bot!.id })
       }
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
-      const prepare = async (from: typeof store) => createTurnContext({ store: from, agents: () => [agent!] }).prepareAttempt({
-        chatId: chat.id, agentId: agent!.id, driver: agent!.driver, sessionId: 'sess_1', room: await from.getChat(chat.id), cwd: dir,
+      const prepare = async (from: typeof store) => createTurnContext({ store: from, bots: () => [bot!] }).prepareAttempt({
+        chatId: chat.id, botId: bot!.id, driver: bot!.driver, sessionId: 'sess_1', room: await from.getChat(chat.id), cwd: dir,
       })
       const loadEvents = vi.spyOn(store, 'loadEvents')
       const tail = await prepare(store)
@@ -345,15 +345,15 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Long gap', memberIds: [], mode: 'single' })
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Start', mentions: [] })
-      await store.appendEvent(chat.id, { type: 'turn_result', turnId: 't_0', agentId: agent!.id })
+      await store.appendEvent(chat.id, { type: 'turn_result', turnId: 't_0', botId: bot!.id })
       for (let i = 0; i < 220; i += 1) await store.appendEvent(chat.id, { type: 'user_message', text: `Line ${i}`, mentions: [] })
-      await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't_sent', agentId: agent!.id, text: 'Sent' })
+      await store.appendEvent(chat.id, { type: 'bot_message', turnId: 't_sent', botId: bot!.id, text: 'Sent' })
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
-      const prepared = await createTurnContext({ store, agents: () => [agent!] }).prepareAttempt({
-        chatId: chat.id, agentId: agent!.id, driver: agent!.driver, sessionId: 'sess_1', room: await store.getChat(chat.id), cwd: dir,
+      const prepared = await createTurnContext({ store, bots: () => [bot!] }).prepareAttempt({
+        chatId: chat.id, botId: bot!.id, driver: bot!.driver, sessionId: 'sess_1', room: await store.getChat(chat.id), cwd: dir,
       })
       expect(prepared.catchUp).toHaveLength(222)
     } finally {
@@ -366,7 +366,7 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Patch test', memberIds: [], mode: 'single' })
       const imgUser = await store.appendEvent(chat.id, {
         type: 'user_message',
@@ -378,7 +378,7 @@ describe('server memory, DB, and latency optimizations', () => {
       const turnRes = await store.appendEvent(chat.id, {
         type: 'turn_result',
         turnId: 't_1',
-        agentId: agent!.id,
+        botId: bot!.id,
         usage: { inputTokens: 100, outputTokens: 25 },
       })
       store.close()
@@ -394,12 +394,12 @@ describe('server memory, DB, and latency optimizations', () => {
         // Patching turn_result without changing usage must NOT wipe metadata.usage.
         await cold.patchEvent(chat.id, turnRes.id, (ev) =>
           ev.type === 'turn_result' ? { ...ev, memoryTrace: { reads: [], summary: { status: 'not_read', derivation: 'none' } } } : undefined)
-        expect(await cold.loadChatUsage(chat.id)).toEqual({ [agent!.id]: { inputTokens: 100, outputTokens: 25 } })
+        expect(await cold.loadChatUsage(chat.id)).toEqual({ [bot!.id]: { inputTokens: 100, outputTokens: 25 } })
 
         // Actually changing usage invalidates and recomputes cleanly.
         await cold.patchEvent(chat.id, turnRes.id, (ev) =>
           ev.type === 'turn_result' ? { ...ev, usage: { inputTokens: 200, outputTokens: 50 } } : undefined)
-        expect(await cold.loadChatUsage(chat.id)).toEqual({ [agent!.id]: { inputTokens: 200, outputTokens: 50 } })
+        expect(await cold.loadChatUsage(chat.id)).toEqual({ [bot!.id]: { inputTokens: 200, outputTokens: 50 } })
 
         // Verify metadata still holds userImageRefs directly in SQLite (was never deleted).
         const metaRow = cold.db.prepare("SELECT value FROM records WHERE collection = 'transcriptMetadata' AND key = ?").get(chat.id) as { value: string }
@@ -417,12 +417,12 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Stretch test', memberIds: [], mode: 'single' })
       const chunk = 'x'.repeat(2_000)
       for (let i = 0; i < 60; i += 1) {
         await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${i}`, mentions: [] })
-        await store.appendEvent(chat.id, { type: 'agent_message', turnId: `t_${i}`, agentId: agent!.id, text: chunk })
+        await store.appendEvent(chat.id, { type: 'bot_message', turnId: `t_${i}`, botId: bot!.id, text: chunk })
       }
       store.close()
 
@@ -436,9 +436,9 @@ describe('server memory, DB, and latency optimizations', () => {
 
         // Active turn that spans past budget pulls all of its own events plus its opening user message.
         await cold.appendEvent(chat.id, { type: 'user_message', text: 'Big live turn', mentions: [] })
-        const firstLive = await cold.appendEvent(chat.id, { type: 'agent_message', turnId: 't_live', agentId: agent!.id, text: chunk })
+        const firstLive = await cold.appendEvent(chat.id, { type: 'bot_message', turnId: 't_live', botId: bot!.id, text: chunk })
         for (let i = 0; i < 15; i += 1) {
-          await cold.appendEvent(chat.id, { type: 'agent_message', turnId: 't_live', agentId: agent!.id, text: chunk })
+          await cold.appendEvent(chat.id, { type: 'bot_message', turnId: 't_live', botId: bot!.id, text: chunk })
         }
         const liveStretch = await cold.loadNewestStretch(chat.id, 10_000, 200_000, 't_live')
         expect(liveStretch.events.some((ev) => ev.id === firstLive.id)).toBe(true)
@@ -464,21 +464,21 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: dbPath, seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Steered live turn', memberIds: [], mode: 'single' })
       const chunk = 's'.repeat(2_000)
       for (let i = 0; i < 20; i += 1) {
         await store.appendEvent(chat.id, { type: 'user_message', text: `History ${i}`, mentions: [] })
-        await store.appendEvent(chat.id, { type: 'agent_message', turnId: `t_hist_${i}`, agentId: agent!.id, text: chunk })
+        await store.appendEvent(chat.id, { type: 'bot_message', turnId: `t_hist_${i}`, botId: bot!.id, text: chunk })
       }
 
       // Active turn starts, user steers mid-turn (interleaved user_message without turnId),
       // then the same turn writes well over `budget` bytes.
       const openingUser = await store.appendEvent(chat.id, { type: 'user_message', text: 'Opening prompt', mentions: [] })
-      const firstLive = await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't_steered', agentId: agent!.id, text: chunk })
+      const firstLive = await store.appendEvent(chat.id, { type: 'bot_message', turnId: 't_steered', botId: bot!.id, text: chunk })
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Steer mid-turn', mentions: [] })
       for (let i = 0; i < 12; i += 1) {
-        await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't_steered', agentId: agent!.id, text: chunk })
+        await store.appendEvent(chat.id, { type: 'bot_message', turnId: 't_steered', botId: bot!.id, text: chunk })
       }
 
       // 1. Very first read on the writer store (no prior noticeOutsideWrites call).
@@ -488,17 +488,17 @@ describe('server memory, DB, and latency optimizations', () => {
 
       // 2. Active turn whose only durable event sits behind > budget bytes of another turn.
       const otherTurnOpening = await store.appendEvent(chat.id, { type: 'user_message', text: 'Other prompt', mentions: [] })
-      const buriedLive = await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't_buried', agentId: agent!.id, text: chunk })
+      const buriedLive = await store.appendEvent(chat.id, { type: 'bot_message', turnId: 't_buried', botId: bot!.id, text: chunk })
       for (let i = 0; i < 12; i += 1) {
         await store.appendEvent(chat.id, { type: 'user_message', text: `Later ${i}`, mentions: [] })
-        await store.appendEvent(chat.id, { type: 'agent_message', turnId: `t_later_${i}`, agentId: agent!.id, text: chunk })
+        await store.appendEvent(chat.id, { type: 'bot_message', turnId: `t_later_${i}`, botId: bot!.id, text: chunk })
       }
       store.close()
 
       // 3. Cold reopen + appending another event for `t_steered` before reading must not poison first seq.
       const cold = createSqliteStore({ filename: dbPath, seed: false })
       try {
-        await cold.appendEvent(chat.id, { type: 'agent_message', turnId: 't_steered', agentId: agent!.id, text: chunk })
+        await cold.appendEvent(chat.id, { type: 'bot_message', turnId: 't_steered', botId: bot!.id, text: chunk })
         const afterReopen = await cold.loadNewestStretch(chat.id, 10_000, 400_000, 't_steered')
         expect(afterReopen.events[0]?.id).toBe(openingUser.id)
         expect(afterReopen.events.some((ev) => ev.id === firstLive.id)).toBe(true)
@@ -519,13 +519,13 @@ describe('server memory, DB, and latency optimizations', () => {
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
       const [project] = await store.listProjects()
-      const [agent] = await store.loadRoster()
+      const [bot] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Reopen test', memberIds: [], mode: 'single' })
       const chunk = 'r'.repeat(2_000)
       const ids: string[] = []
       for (let i = 0; i < 40; i += 1) {
         const u = await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${i}`, mentions: [] })
-        const a = await store.appendEvent(chat.id, { type: 'agent_message', turnId: `t_${i}`, agentId: agent!.id, text: chunk })
+        const a = await store.appendEvent(chat.id, { type: 'bot_message', turnId: `t_${i}`, botId: bot!.id, text: chunk })
         ids.push(u.id, a.id)
       }
       store.close()
@@ -536,7 +536,7 @@ describe('server memory, DB, and latency optimizations', () => {
         const loadThreadSpy = vi.spyOn(cold, 'loadThread')
         const chatModule = new ChatModule({
           store: cold,
-          agents: () => [agent!],
+          bots: () => [bot!],
           orchestrator: {
             activeChatIds: () => [],
             activeGroupRouterThreadIds: () => [],

@@ -6,7 +6,7 @@ import { afterAll, afterEach } from 'vitest'
 
 /**
  * Shared real-Git fixture for `workCompletion.test.ts` and `workCompletionMerge.test.ts`.
- * `GIT_EDITOR: 'true'` keeps `rebase --continue` immune to agent shells that export `GIT_EDITOR=false`.
+ * `GIT_EDITOR: 'true'` keeps `rebase --continue` immune to bot shells that export `GIT_EDITOR=false`.
  * `maintenance.auto` is off because each commit otherwise starts a detached repack that can race the
  * next one. `gc.auto=0` does not stop it: Git 2.54 repacks geometrically by default.
  */

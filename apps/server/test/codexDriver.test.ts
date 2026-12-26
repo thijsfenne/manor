@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import type { AgentConfig, LiveSessionEvent, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
+import type { BotConfig, LiveSessionEvent, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
@@ -25,13 +25,13 @@ import {
   PERSISTENT_IDLE_TIMEOUT_MS,
 } from '../src/drivers/codexDriver.js'
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage', name: 'Sage', color: '#6FA8A0', driver: 'codex', effort: 'high',
   allowedTools: [], mcpServers: [], memoryScope: false, role: 'Generalist',
   description: '', isCos: false, character: 'You are Sage.',
 }
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   ...sage, id: 'smith', name: 'Smith', model: 'gpt-5.6-sol',
   allowedTools: ['Read', 'Bash'], character: 'You are Smith.',
 }
@@ -76,12 +76,12 @@ afterAll(() => {
   else process.env.MANOR_CODEX_SANDBOX = previousSandbox
 })
 
-function turnInput(agent: AgentConfig, overrides: Partial<TurnInput> = {}): TurnInput {
+function turnInput(bot: BotConfig, overrides: Partial<TurnInput> = {}): TurnInput {
   return {
-    agent, threadId: 'main', cwd: scratch,
+    bot, threadId: 'main', cwd: scratch,
     catchUp: [{
       id: 'evt_000001', ts: 1, type: 'user_message',
-      text: 'What should we build first?', mentions: [agent.id],
+      text: 'What should we build first?', mentions: [bot.id],
     }],
     isFullCatchUp: true, repoPaths: [], ...overrides,
   }
@@ -99,7 +99,7 @@ const notification = (method: string, params: unknown): string => JSON.stringify
 
 it('fails the turn when child stdin breaks without crashing the process', async () => {
   const { events } = await run({
-    agent: sage,
+    bot: sage,
     onReady: async (_handle, child) => {
       child.stdin.emit('error', Object.assign(new Error('broken pipe'), { code: 'EPIPE' }))
     },
@@ -143,7 +143,7 @@ interface RunResult {
 }
 
 async function run(options: {
-  agent: AgentConfig
+  bot: BotConfig
   input?: Partial<TurnInput>
   notifications?: string[]
   stderr?: string
@@ -160,7 +160,7 @@ async function run(options: {
   let spawnedResolve: () => void = () => undefined
   const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
   const driver = createCodexDriver({
-    agents: () => [sage, smith], personalSkillManifests: async () => [],
+    bots: () => [sage, smith], personalSkillManifests: async () => [],
     spawnFn: (_command, args, spawnOptions) => {
       seen = { args: [...args], env: spawnOptions.env, cwd: spawnOptions.cwd }
       spawnedResolve()
@@ -168,7 +168,7 @@ async function run(options: {
     },
     timeoutMs: 5_000,
   })
-  const handle = driver.startTurn(turnInput(options.agent, options.input))
+  const handle = driver.startTurn(turnInput(options.bot, options.input))
   const collected = drain(handle.events)
   await spawned
   await tick()
@@ -180,7 +180,7 @@ async function run(options: {
       id: 1,
       result: {
         thread: { id: options.input?.sessionId ?? 'thread-1' },
-        model: options.agent.model ?? 'gpt-5.6-sol',
+        model: options.bot.model ?? 'gpt-5.6-sol',
         serviceTier: options.threadServiceTier ?? null,
       },
     })}\n`)
@@ -214,7 +214,7 @@ async function run(options: {
 describe('Codex app-server requests', () => {
   it('fails a synchronous E2BIG spawn and clears its idle clock', async () => {
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 1_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 1_000,
       spawnFn: () => { throw Object.assign(new Error('argument list too long'), { code: 'E2BIG' }) },
     })
     const events = await drain(driver.startTurn(turnInput(sage)).events)
@@ -222,7 +222,7 @@ describe('Codex app-server requests', () => {
   })
 
   it('delivers a standalone consultation as tool output and keeps mixed human input explicit', () => {
-    const evidence: TurnInput['catchUp'] = [{ type: 'agent_message', id: 'reply', ts: 2, turnId: 'consult', agentId: 'smith', text: 'Research result' }]
+    const evidence: TurnInput['catchUp'] = [{ type: 'bot_message', id: 'reply', ts: 2, turnId: 'consult', botId: 'smith', text: 'Research result' }]
     const request = buildCodexTurnRequest(turnInput(sage, { catchUp: evidence, sessionId: 'existing' }), scratch, 'Labelled research', 'existing')
     expect(request.params).toMatchObject({ input: [], toolOutput: { name: 'manor_household', output: 'Labelled research' } })
     const mixed = buildCodexTurnRequest(turnInput(sage, { catchUp: [...turnInput(sage).catchUp, ...evidence] }), scratch, 'Human task and labelled history', 'thread')
@@ -231,7 +231,7 @@ describe('Codex app-server requests', () => {
   })
 
   it('binds concurrent additions to separate acknowledgements without interrupting the turn', async () => {
-    await run({ agent: sage, onReady: async (handle, process) => {
+    await run({ bot: sage, onReady: async (handle, process) => {
       const ids: number[] = []
       process.stdin.on('data', (chunk: Buffer) => {
         const request = JSON.parse(chunk.toString()) as { id: number; method: string }
@@ -247,7 +247,7 @@ describe('Codex app-server requests', () => {
   })
 
   it.each(['completion', 'stop'] as const)('does not guess acceptance when %s wins an outstanding steering request', async (ending) => {
-    await run({ agent: sage, onReady: async (handle, process) => {
+    await run({ bot: sage, onReady: async (handle, process) => {
       const delivery = handle.steer?.({ type: 'user_message', id: 'racing', ts: 1, text: 'Correction', mentions: [] })
       await tick()
       if (ending === 'stop') {
@@ -293,7 +293,7 @@ describe('Codex app-server requests', () => {
   })
 
   it('steers the active turn in order with text, source attachments and materialised images', async () => {
-    const { requests, child } = await run({ agent: sage, onReady: async (handle, process) => {
+    const { requests, child } = await run({ bot: sage, onReady: async (handle, process) => {
       process.stdin.on('data', (chunk: Buffer) => {
         const request = JSON.parse(chunk.toString()) as { id: number; method: string }
         if (request.method === 'turn/steer') process.stdout.write(`${JSON.stringify({ id: request.id, result: { turnId: 'turn-1' } })}\n`)
@@ -317,7 +317,7 @@ describe('Codex app-server requests', () => {
 
   it.each([false, true])('pins house style on a steer only outside Single (single: %s)', async (singleSession) => {
     // Single turns always carry a model; its helper config names it.
-    const { requests } = await run({ agent: { ...sage, model: 'gpt-5.6-sol' }, input: { singleSession }, onReady: async (handle, process) => {
+    const { requests } = await run({ bot: { ...sage, model: 'gpt-5.6-sol' }, input: { singleSession }, onReady: async (handle, process) => {
       process.stdin.on('data', (chunk: Buffer) => {
         const request = JSON.parse(chunk.toString()) as { id: number; method: string }
         if (request.method === 'turn/steer') process.stdout.write(`${JSON.stringify({ id: request.id, result: { turnId: 'turn-1' } })}\n`)
@@ -329,7 +329,7 @@ describe('Codex app-server requests', () => {
   })
 
   it.each(['refused', 'uncertain'] as const)('keeps %s steering distinct from accepted delivery', async (expected) => {
-    await run({ agent: sage, onReady: async (handle, process) => {
+    await run({ bot: sage, onReady: async (handle, process) => {
       process.stdin.on('data', (chunk: Buffer) => {
         const request = JSON.parse(chunk.toString()) as { id: number; method: string }
         if (request.method !== 'turn/steer') return
@@ -342,7 +342,7 @@ describe('Codex app-server requests', () => {
   })
 
   it('settles an unanswered steering request as uncertain when the process closes', async () => {
-    await run({ agent: sage, onReady: async (handle, process) => {
+    await run({ bot: sage, onReady: async (handle, process) => {
       const delivery = handle.steer?.({ id: 'addition', ts: 1, type: 'user_message', text: 'Correction', mentions: [] })
       await tick()
       process.emit('close', 1)
@@ -377,7 +377,7 @@ describe('Codex app-server requests', () => {
     expect(args).toContain('web_search="disabled"')
     expect(args).toContain('agents.enabled=false')
     expect(buildCodexThreadRequest(input, scratch).params).toMatchObject({
-      sandbox: 'read-only', environments: [], baseInstructions: input.agent.character,
+      sandbox: 'read-only', environments: [], baseInstructions: input.bot.character,
     })
   })
 
@@ -402,8 +402,8 @@ describe('Codex app-server requests', () => {
   })
 
   it.each(['gpt-6-astra', 'future-codex-model', undefined])('sends Fast for %s on fresh and resumed sessions', (model) => {
-    const agent: AgentConfig = { ...sage, ...(model === undefined ? {} : { model }) }
-    const input = turnInput(agent, { speed: 'fast' })
+    const bot: BotConfig = { ...sage, ...(model === undefined ? {} : { model }) }
+    const input = turnInput(bot, { speed: 'fast' })
     expect(buildCodexAppServerArgs(input)).toEqual(
       expect.arrayContaining(['--enable', 'fast_mode']),
     )
@@ -416,7 +416,7 @@ describe('Codex app-server requests', () => {
     expect(buildCodexTurnRequest(input, '/work', 'Hello', 'thread-1')).toMatchObject({
       params: { serviceTier: 'fast' },
     })
-    expect(buildCodexTurnRequest(turnInput(agent), '/work', 'Hello', 'thread-1')).toMatchObject({
+    expect(buildCodexTurnRequest(turnInput(bot), '/work', 'Hello', 'thread-1')).toMatchObject({
       params: { serviceTier: null },
     })
   })
@@ -519,7 +519,7 @@ describe('createCodexDriver', () => {
     const installation = { ensure: () => new Promise((resolve) => setTimeout(() => resolve(active), 120)) } as unknown as CodexInstallation
     vi.stubEnv('MANOR_CODEX_COMMAND', '')
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000, idleTimeoutMs: 40, installation,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000, idleTimeoutMs: 40, installation,
       spawnFn: (spawnedCommand) => {
         command = spawnedCommand
         queueMicrotask(() => child.emit('close', 0))
@@ -547,14 +547,14 @@ describe('createCodexDriver', () => {
     let spawnedResolve: () => void = () => undefined
     const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
       spawnFn: () => {
         spawnedResolve()
         return child
       },
     })
     const handle = driver.compactSession!({
-      agent: sage,
+      bot: sage,
       sessionId: 'thread-old',
       threadId: 'main',
       cwd: '/tmp/manor-scratch/main',
@@ -586,7 +586,7 @@ describe('createCodexDriver', () => {
   it('performs the JSON-RPC handshake and streams an answer with exact usage', async () => {
     const socket = process.env.SSH_AUTH_SOCK
     process.env.SSH_AUTH_SOCK = '/tmp/manor-test-agent.sock'
-    const { events, requests, env, cwd } = await run({ agent: sage }).finally(() => {
+    const { events, requests, env, cwd } = await run({ bot: sage }).finally(() => {
       if (socket === undefined) delete process.env.SSH_AUTH_SOCK
       else process.env.SSH_AUTH_SOCK = socket
     })
@@ -615,7 +615,7 @@ describe('createCodexDriver', () => {
   it('reports a native helper’s observed model and effort from its own rollout', async () => {
     const childId = 'child-observed-metadata'
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       onReady: async () => {
         const dir = path.join(codexHome, 'sessions', '2026', '09', '25')
         await mkdir(dir, { recursive: true })
@@ -644,7 +644,7 @@ describe('createCodexDriver', () => {
 
   it('attaches the rollout window even when the stream already named the fill', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       beforeClose: async ({ env }) => {
         const home = env['CODEX_HOME']
         if (home === undefined) throw new Error('no CODEX_HOME')
@@ -674,8 +674,8 @@ describe('createCodexDriver', () => {
   })
 
   it('reports Fast only when the thread response proves priority', async () => {
-    const proven = await run({ agent: smith, input: { speed: 'fast' }, threadServiceTier: 'priority' })
-    const unproven = await run({ agent: smith, input: { speed: 'fast' }, threadServiceTier: 'fast' })
+    const proven = await run({ bot: smith, input: { speed: 'fast' }, threadServiceTier: 'priority' })
+    const unproven = await run({ bot: smith, input: { speed: 'fast' }, threadServiceTier: 'fast' })
     expect(proven.events.at(-1)).toMatchObject({ type: 'result', observedSpeed: 'fast' })
     expect(unproven.events.at(-1)).not.toHaveProperty('observedSpeed')
   })
@@ -695,7 +695,7 @@ describe('createCodexDriver', () => {
       }),
       completedTurn(),
     ]
-    const { events } = await run({ agent: smith, notifications: updates })
+    const { events } = await run({ bot: smith, notifications: updates })
     expect(events.at(-1)).toMatchObject({
       type: 'result',
       usage: {
@@ -718,7 +718,7 @@ describe('createCodexDriver', () => {
       }],
     }
     const { events, cwd } = await run({
-      agent: smith,
+      bot: smith,
       notifications: [
         notification('item/started', { item: command }),
         notification('item/completed', { item: { ...command, status: 'completed', exitCode: 0 } }),
@@ -746,7 +746,7 @@ describe('createCodexDriver', () => {
 
   it('publishes plans and reasoning in provider order', async () => {
     const { events } = await run({
-      agent: smith,
+      bot: smith,
       notifications: [
         notification('turn/plan/updated', { plan: [
           { step: 'Inspect', status: 'completed' }, { step: 'Fix', status: 'inProgress' },
@@ -767,7 +767,7 @@ describe('createCodexDriver', () => {
 
   it('keeps persona instructions and linked working copies separated', async () => {
     const repo = mkdtempSync(path.join(os.tmpdir(), 'manor-codex-repo-'))
-    const { requests, cwd } = await run({ agent: smith, input: { repoPaths: [repo] } })
+    const { requests, cwd } = await run({ bot: smith, input: { repoPaths: [repo] } })
     expect(cwd).toBe(path.join(scratch, 'smith'))
     expect(await readFile(path.join(cwd, 'AGENTS.md'), 'utf8')).toBe('You are Smith.\n')
     expect(requests[3]).toMatchObject({ params: { sandboxPolicy: { type: 'dangerFullAccess' } } })
@@ -777,7 +777,7 @@ describe('createCodexDriver', () => {
   it('emits images generated in the session directory before the result', async () => {
     const bytes = Buffer.from('generated diagram')
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       beforeClose: async ({ env }) => {
         const dir = path.join(env['CODEX_HOME']!, 'generated_images', 'thread-1')
         await mkdir(dir, { recursive: true })
@@ -796,7 +796,7 @@ describe('createCodexDriver', () => {
     const bytes = Buffer.from('saved image')
     await writeFile(savedPath, bytes)
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       notifications: [
         notification('item/completed', {
           item: { type: 'imageGeneration', id: 'image-1', status: 'completed', savedPath },
@@ -812,7 +812,7 @@ describe('createCodexDriver', () => {
 
   it('routes a rejected resume through the existing clear-and-retry path', async () => {
     const { events, requests } = await run({
-      agent: sage, input: { sessionId: 'missing-thread' }, threadError: 'thread not found', exitCode: 1,
+      bot: sage, input: { sessionId: 'missing-thread' }, threadError: 'thread not found', exitCode: 1,
     })
     expect(requests[2]).toMatchObject({ method: 'thread/resume', params: { threadId: 'missing-thread' } })
     const error = events.at(-1)
@@ -822,7 +822,7 @@ describe('createCodexDriver', () => {
 
   it('keeps a post-init thread error as an ordinary turn failure', async () => {
     const { events } = await run({
-      agent: sage, input: { sessionId: 'live-thread' }, notifications: [],
+      bot: sage, input: { sessionId: 'live-thread' }, notifications: [],
       stderr: 'thread tool failed', exitCode: 1,
     })
     expect(events.at(-1)).toEqual({ type: 'error', message: 'thread tool failed' })
@@ -832,13 +832,13 @@ describe('createCodexDriver', () => {
     process.env.MANOR_TEST_CAPABILITY = 'capability-secret'
     try {
       const protocol = await run({
-        agent: sage, input: { mcpServers: attachedMcpServers },
+        bot: sage, input: { mcpServers: attachedMcpServers },
         notifications: [completedTurn('failed', { message: 'provider rejected capability-secret' })],
         exitCode: 1,
       })
       expect(protocol.events).toContainEqual({ type: 'error', message: 'provider rejected [redacted]' })
       const stderr = await run({
-        agent: sage, input: { mcpServers: attachedMcpServers },
+        bot: sage, input: { mcpServers: attachedMcpServers },
         notifications: [], stderr: 'provider rejected capability-secret', exitCode: 1,
       })
       expect(stderr.events).toEqual([{ type: 'error', message: 'provider rejected [redacted]' }])
@@ -850,7 +850,7 @@ describe('createCodexDriver', () => {
   it('marks a canceled HTTP/2 turn as safe to resume with its thread and usage', async () => {
     const message = 'RetriableError: [canceled] http/2 stream closed with error code CANCEL (0x8)'
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       notifications: [
         notification('thread/tokenUsage/updated', {
           threadId: 'thread-1', turnId: 'turn-1',
@@ -875,7 +875,7 @@ describe('createCodexDriver', () => {
 
   it('settles a message-less failed turn instead of waiting for app-server to exit', async () => {
     const { events, child } = await run({
-      agent: sage, notifications: [completedTurn('failed')], exitCode: 1,
+      bot: sage, notifications: [completedTurn('failed')], exitCode: 1,
     })
     expect(events).toContainEqual({ type: 'error', message: 'the CLI reported a failed turn' })
     expect(child.signals).toContain('SIGTERM')
@@ -888,7 +888,7 @@ describe('createCodexDriver', () => {
     let spawnedResolve: () => void = () => undefined
     const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
       spawnFn: () => { spawnedResolve(); return child },
     })
     const handle = driver.startTurn(turnInput(sage))
@@ -920,7 +920,7 @@ describe('createCodexDriver', () => {
     let spawnedResolve: () => void = () => undefined
     const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
       interruptTimeoutMs: 10,
       spawnFn: () => { spawnedResolve(); return child },
     })
@@ -948,7 +948,7 @@ describe('createCodexDriver', () => {
       let spawnedResolve: () => void = () => undefined
       const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
       const driver = createCodexDriver({
-        agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 500, idleTimeoutMs: 20,
+        bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 500, idleTimeoutMs: 20,
         spawnFn: () => { spawnedResolve(); return child },
       })
       const events = drain(driver.startTurn(turnInput(sage)).events)
@@ -980,7 +980,7 @@ describe('background work outliving the main turn', () => {
     let spawnedResolve: () => void = () => undefined
     const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000,
       spawnFn: () => { spawnedResolve(); return child }, ...options,
     })
     const handle = driver.startTurn(turnInput(sage, input))
@@ -1122,7 +1122,7 @@ describe('background work outliving the main turn', () => {
   })
 
   it('sends Persistent to Codex and gives its silent thinking longer', async () => {
-    const { child, events, requests } = await start({ idleTimeoutMs: 20, timeoutMs: 0 }, { agent: { ...sage, model: 'gpt-6.3-astra', effort: 'persistent' } })
+    const { child, events, requests } = await start({ idleTimeoutMs: 20, timeoutMs: 0 }, { bot: { ...sage, model: 'gpt-6.3-astra', effort: 'persistent' } })
     expect(requests().find((request) => request.method === 'turn/start')?.params).toMatchObject({ model: 'gpt-6.3-astra', effort: 'persistent' })
     expect(await settledWithin(events, PERSISTENT_IDLE_TIMEOUT_MS - 1_000)).toBe(false)
     await elapse(1_000)
@@ -1261,7 +1261,7 @@ describe('live sessions', () => {
     const reported: LiveSessionEvent[] = []
     const rekeys: [string, string][] = []
     const driver = createCodexDriver({
-      agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000, idleTimeoutMs: 1_000,
+      bots: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000, idleTimeoutMs: 1_000,
       spawnFn: () => { spawns += 1; return child },
       onLiveSession: (event) => reported.push(event),
       rekeyCapability: (from, to) => { rekeys.push([from, to]); return rekey(from, to) },
@@ -1315,8 +1315,8 @@ describe('live sessions', () => {
     await firstEvents
     await write(shellDone('shell-1', 'npm run build -- --token held-secret'))
     expect(reported).toEqual([
-      { type: 'row', threadId: 'main', agentId: sage.id, event: { type: 'tool_result', toolCallId: 'shell-1', outcome: 'success' } },
-      { type: 'wake', threadId: 'main', agentId: sage.id, ended: [{ toolCallId: 'shell-1', title: 'npm run build -- --token [redacted]', state: 'done' }] },
+      { type: 'row', threadId: 'main', botId: sage.id, event: { type: 'tool_result', toolCallId: 'shell-1', outcome: 'success' } },
+      { type: 'wake', threadId: 'main', botId: sage.id, ended: [{ toolCallId: 'shell-1', title: 'npm run build -- --token [redacted]', state: 'done' }] },
     ])
     // Codex never starts a turn by itself, and neither does the driver.
     expect(requests().filter((request) => request.method === 'turn/start')).toHaveLength(1)
@@ -1421,8 +1421,8 @@ describe('live sessions', () => {
     expect(closing.driver.closeLiveSession?.('main')).toEqual(['npm run build -- --token [redacted]'])
     expect(closing.child.signals).toEqual(['SIGTERM'])
     expect(closing.reported).toEqual([
-      { type: 'row', threadId: 'main', agentId: sage.id, event: { type: 'tool_result', toolCallId: 'shell-1', outcome: 'stopped' } },
-      { type: 'closed', threadId: 'main', agentId: sage.id },
+      { type: 'row', threadId: 'main', botId: sage.id, event: { type: 'tool_result', toolCallId: 'shell-1', outcome: 'stopped' } },
+      { type: 'closed', threadId: 'main', botId: sage.id },
     ])
     expect(closing.driver.liveSession?.('main', sage.id)).toBeUndefined()
 
@@ -1432,7 +1432,7 @@ describe('live sessions', () => {
     await until(() => exiting.reported, 2)
     expect(exiting.reported).toEqual([
       expect.objectContaining({ type: 'row', event: expect.objectContaining({ toolCallId: 'shell-1', outcome: 'stopped' }) }),
-      { type: 'closed', threadId: 'main', agentId: sage.id },
+      { type: 'closed', threadId: 'main', botId: sage.id },
     ])
     expect(exiting.driver.liveSession?.('main', sage.id)).toBeUndefined()
   })
@@ -1441,7 +1441,7 @@ describe('live sessions', () => {
     const { driver, firstEvents } = await parkedSession()
     await firstEvents
     const compact = driver.compactSession?.({
-      agent: sage, sessionId: 'thread-1', threadId: 'main', cwd: scratch, repoPaths: [],
+      bot: sage, sessionId: 'thread-1', threadId: 'main', cwd: scratch, repoPaths: [],
     })
     const seen = compact === undefined ? [] : await drain(compact.events)
     expect(seen).toEqual([{ type: 'error', message: 'This session is still running background work; it cannot be compacted now.' }])

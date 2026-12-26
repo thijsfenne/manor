@@ -72,8 +72,8 @@ describe('pre-commit affected-test selector coverage', () => {
     const currentContracts = readFileSync(path.join(repoRoot, 'packages/contracts/src/index.ts'), 'utf8')
     // Simulated small edit: only `writtenFileName` changed compared to HEAD.
     const headWithOldHelper = currentContracts.replace(
-      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>\n  write.agentId === undefined ? write.file : 'its notes'",
-      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>\n  write.agentId === undefined ? write.file : 'notes'",
+      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'botId'>): string =>\n  write.botId === undefined ? write.file : 'its notes'",
+      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'botId'>): string =>\n  write.botId === undefined ? write.file : 'notes'",
     )
     expect(headWithOldHelper).not.toBe(currentContracts)
     const narrowed = planAffectedTests(repoRoot, ['packages/contracts/src/index.ts'], {
@@ -86,7 +86,7 @@ describe('pre-commit affected-test selector coverage', () => {
     expect(byDir.get('apps/server')?.mode).toBe('files')
     expect(byDir.get('apps/server')?.files).toContain('test/projectThreads.test.ts')
     expect(byDir.get('apps/web')?.mode).toBe('files')
-    expect(byDir.get('apps/web')?.files).toContain('test/agentMentionChips.test.tsx')
+    expect(byDir.get('apps/web')?.files).toContain('test/botMentionChips.test.tsx')
     expect((byDir.get('apps/web')?.files.length ?? 999)).toBeLessThan(25)
     expect(byDir.get('apps/desktop')).toBeUndefined()
 
@@ -286,13 +286,13 @@ describe('pre-commit affected-test selector coverage', () => {
     ]))
   })
 
-  it('triggers static.test.ts when apps/web/index.html changes and agentConfig.test.ts when reviewer.md changes', async () => {
+  it('triggers static.test.ts when apps/web/index.html changes and botConfig.test.ts when reviewer.md changes', async () => {
     const { planAffectedTests } = await loadSelector()
     const cspPlan = planAffectedTests(repoRoot, ['apps/web/index.html'])
     expect(cspPlan.packages.find((pkg) => pkg.dir === 'apps/server')?.files).toContain('test/static.test.ts')
 
     const reviewerPlan = planAffectedTests(repoRoot, ['.claude/agents/reviewer.md'])
-    expect(reviewerPlan.packages.find((pkg) => pkg.dir === 'apps/server')?.files).toContain('test/agentConfig.test.ts')
+    expect(reviewerPlan.packages.find((pkg) => pkg.dir === 'apps/server')?.files).toContain('test/botConfig.test.ts')
   })
 
   it('falls back to full suites on lockfile or package manifest changes', async () => {

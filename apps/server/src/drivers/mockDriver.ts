@@ -1,4 +1,4 @@
-import { REASONING_LIMIT, apiPricedInputEquivalent, modelTextOf, type AgentConfig, type AttachedMcpServer, type Driver, type LiveSessionEvent, type LiveSessionInfo, type MailLabel, type ProviderUsage, type RuntimeEvent, type Usage, type TurnHandle, type TurnInput } from '@manor/contracts'
+import { REASONING_LIMIT, apiPricedInputEquivalent, modelTextOf, type BotConfig, type AttachedMcpServer, type Driver, type LiveSessionEvent, type LiveSessionInfo, type MailLabel, type ProviderUsage, type RuntimeEvent, type Usage, type TurnHandle, type TurnInput } from '@manor/contracts'
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -13,7 +13,7 @@ import { describeTool, errorLine } from './toolActivity.js'
 import { memoryRoot, resolveMemoryTarget } from '../memoryTarget.js'
 import { parseOutboundDraftIntent } from '../outboundDraftIntent.js'
 import { gitBinary } from '../gitBinary.js'
-import { NOTE_EDIT_AGENT_ID, noteEditParts } from '../noteEdit.js'
+import { NOTE_EDIT_BOT_ID, noteEditParts } from '../noteEdit.js'
 import { DM_ROUTINE_PUBLISH_MARKER } from '../composer.js'
 import { REACTION_QUIET_MARKER } from '../reactions.js'
 import { MAIL_DRAFT_THREAD_PREFIX, MAIL_REVISION_MARK, MAIL_TRIAGE_THREAD_PREFIX, untrustedMailPayload } from '../mailPrompt.js'
@@ -31,7 +31,7 @@ export interface MockDriverOptions {
    * to delegate to. Read per turn, not captured: a persona added while the server runs
    * is delegatable on the very next turn.
    */
-  agents?: () => readonly AgentConfig[]
+  bots?: () => readonly BotConfig[]
   /** Injectable only so the scripted relay can be proved without opening a port. */
   request?: typeof fetch
   /**
@@ -64,7 +64,7 @@ function nativeBackgroundFor(input: TurnInput): { seconds: number; title: string
  * something to show on the spike: Claude reports a fill and the compaction point Manor
  * passed in, Codex reports a fill and its own window. The other providers get none here.
  */
-function mockContextReading(driver: AgentConfig['driver']): Pick<Extract<RuntimeEvent, { type: 'result' }>, 'contextTokens' | 'contextWindow' | 'autoCompactTokens'> {
+function mockContextReading(driver: BotConfig['driver']): Pick<Extract<RuntimeEvent, { type: 'result' }>, 'contextTokens' | 'contextWindow' | 'autoCompactTokens'> {
   if (driver === 'claude') return { contextTokens: 138_000, autoCompactTokens: 300_000 }
   if (driver === 'codex') return { contextTokens: 44_000, contextWindow: 258_000 }
   return {}
@@ -117,10 +117,10 @@ const SOURCES_REPLY = [
  */
 const BROKER_PATHS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   builtin_manor: {
-    '--broker-url': '/internal/user-input', '--relay-url': '/internal/agent-relay', '--subagent-url': '/internal/subagent',
+    '--broker-url': '/internal/user-input', '--relay-url': '/internal/bot-relay', '--subagent-url': '/internal/subagent',
     '--deliver-url': '/internal/deliver-file', '--goal-url': '/internal/goal-claims', '--secret-url': '/internal/secret-request',
     '--react-url': '/internal/react', '--draft-url': '/internal/outbound-draft', '--project-url': '/internal/project-thread',
-    '--instructions-url': '/internal/agent-instructions',
+    '--instructions-url': '/internal/bot-instructions',
   },
   builtin_work: { '--broker-url': '/internal/work-tool' },
   builtin_browser: { '--broker-url': '/internal/browser-tool' },
@@ -216,7 +216,7 @@ function mockMailDraft(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, delayM
       if (stopped) return
       queue.push({ type: 'delta', messageId: 'message_1', text: word })
     }
-    queue.push({ type: 'result', text, usage: mockUsage(input.agent, Math.ceil(text.length / 4)), sessionId: sessionIdFor(input) })
+    queue.push({ type: 'result', text, usage: mockUsage(input.bot, Math.ceil(text.length / 4)), sessionId: sessionIdFor(input) })
     queue.close()
   })()
   return {
@@ -283,7 +283,7 @@ function mockMailTriage(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, reque
       queue.push({ type: 'tool_result', toolCallId, outcome: ok ? 'success' : 'error' })
     }
     const text = `Labelled ${labelled} of ${entries.length} mails.`
-    queue.push({ type: 'result', text, usage: mockUsage(input.agent, 12), sessionId: sessionIdFor(input) })
+    queue.push({ type: 'result', text, usage: mockUsage(input.bot, 12), sessionId: sessionIdFor(input) })
     queue.close()
   })()
   return {
@@ -296,7 +296,7 @@ function mockMailTriage(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, reque
 }
 
 /**
- * A reply that skips the scripted run. "mock question: <text>" makes the agent ask exactly
+ * A reply that skips the scripted run. "mock question: <text>" makes the bot ask exactly
  * that. The user's reaction notice gets a yes to a question answered on a 👍, and the quiet line
  * for any other reaction on an idle turn. Undefined for any other turn.
  * A message (or Manor's instruction plus message) that is a key of `mock-replies.json` in the
@@ -307,7 +307,7 @@ function shortReplyFor(input: TurnInput): string | undefined {
   if (last?.type !== 'user_message') return undefined
   const scripted = scriptedReply(last.text.trim()) ?? scriptedReply(modelTextOf(last).trim())
   if (scripted !== undefined) return scripted
-  if (input.agent.id === 'manor-reply-predictor') return 'NONE'
+  if (input.bot.id === 'manor-reply-predictor') return 'NONE'
   const question = /^mock question:\s*(.+)$/is.exec(last.text.trim())
   if (question !== null) return question[1]!
   if (last.reactionTo === undefined) return undefined
@@ -366,8 +366,8 @@ function lastUserLine(input: TurnInput): string {
  * separate session for each provider, the way the real CLIs do.
  */
 function sessionIdFor(input: TurnInput): string {
-  const { agent } = input
-  return input.sessionId ?? `mock-${input.threadId}-${agent.id}${agent.driver === 'mock' ? '' : `-${agent.driver}`}`
+  const { bot } = input
+  return input.sessionId ?? `mock-${input.threadId}-${bot.id}${bot.driver === 'mock' ? '' : `-${bot.driver}`}`
 }
 
 /**
@@ -377,7 +377,7 @@ function sessionIdFor(input: TurnInput): string {
 function resumedLine(input: TurnInput): string {
   const missed = input.catchUp.flatMap((event) =>
     event.type === 'user_message' ? [`"${modelTextOf(event).slice(0, 60)}"`]
-      : event.type === 'agent_message' ? [`${event.agentId}'s reply`]
+      : event.type === 'bot_message' ? [`${event.botId}'s reply`]
         : [])
   return `Resumed ${input.sessionId} and caught up on what I missed: ${missed.join(', ')}. `
 }
@@ -385,7 +385,7 @@ function resumedLine(input: TurnInput): string {
 /** Everything said in this catch-up, for the scripted delegation trigger. */
 function catchUpText(input: TurnInput): string {
   return input.catchUp
-    .map((event) => (event.type === 'user_message' ? modelTextOf(event) : event.type === 'agent_message' ? event.text : ''))
+    .map((event) => (event.type === 'user_message' ? modelTextOf(event) : event.type === 'bot_message' ? event.text : ''))
     .join('\n')
 }
 
@@ -403,7 +403,7 @@ function mailReportReply(input: TurnInput): string | undefined {
 }
 
 interface MockConsultation {
-  target: AgentConfig
+  target: BotConfig
   brokerUrl: string
   capability: string
   text: string
@@ -414,13 +414,13 @@ interface MockConsultation {
 }
 
 /** A deliberate dev-only phrase that exercises the real relay broker end to end. */
-function consultationFor(input: TurnInput, roster: readonly AgentConfig[]): MockConsultation | undefined {
+function consultationFor(input: TurnInput, roster: readonly BotConfig[]): MockConsultation | undefined {
   const message = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
-  if (message?.type !== 'user_message' || message.source === 'agent_relay') return undefined
+  if (message?.type !== 'user_message' || message.source === 'bot_relay') return undefined
   const words = message.text.toLocaleLowerCase()
   const passOn = message.source === 'routine' ? /\bpass to (\S+?):\s*(.+)/i.exec(message.text) : null
   const target = roster.find((candidate) => {
-    if (candidate.id === input.agent.id) return false
+    if (candidate.id === input.bot.id) return false
     const names = [candidate.id, candidate.name].map((value) => value.toLocaleLowerCase())
     if (passOn !== null) return names.includes(passOn[1]!.toLocaleLowerCase())
     return names.some((name) => words.includes(`ask ${name}`) || words.includes(`consult ${name}`))
@@ -429,8 +429,8 @@ function consultationFor(input: TurnInput, roster: readonly AgentConfig[]): Mock
   const attachment = input.mcpServers?.find(
     ({ server, disabledTools }) =>
       server.id === 'builtin_manor' &&
-      server.tools.includes('message_agent') &&
-      !disabledTools.includes('message_agent'),
+      server.tools.includes('message_bot') &&
+      !disabledTools.includes('message_bot'),
   )
   if (attachment === undefined) return undefined
   const brokerUrl = brokerFlag(attachment, '--relay-url')
@@ -440,7 +440,7 @@ function consultationFor(input: TurnInput, roster: readonly AgentConfig[]): Mock
     target,
     brokerUrl,
     capability,
-    text: (passOn === null ? `Give ${input.agent.name} a concise answer to this question from the user: ${message.text}` : passOn[2]!).slice(0, 8_000),
+    text: (passOn === null ? `Give ${input.bot.name} a concise answer to this question from the user: ${message.text}` : passOn[2]!).slice(0, 8_000),
     silent: words.includes('silently'),
     handoff: passOn !== null,
   }
@@ -499,7 +499,7 @@ function leaseCardFor(input: TurnInput): { connector: string; capability: string
 /**
  * Spike-only. "mock fill login" (or "mock fill login as <username>") calls the real
  * browser broker's browser_fill_login with this turn's browser capability, the way
- * the browser MCP does, and answers with what the agent would hear back.
+ * the browser MCP does, and answers with what the bot would hear back.
  */
 function loginFillFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
   const match = /\bmock fill login(?: as (\S+))?/i.exec(lastUserLine(input))
@@ -554,7 +554,7 @@ function browseFor(input: TurnInput, request: typeof fetch): MockWorkStep | unde
 /**
  * Spike-only. "mock canvas <tool> <arguments as JSON>" calls the real canvas broker with
  * this turn's capability, the way the canvas MCP server does, and answers with what the
- * agent would hear back. Without arguments the tool gets none, as in "mock canvas read_canvas".
+ * bot would hear back. Without arguments the tool gets none, as in "mock canvas read_canvas".
  */
 function canvasCallFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
   const match = /\bmock canvas (\w+)\s*(\{.*\})?/i.exec(lastUserLine(input))
@@ -625,7 +625,7 @@ function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_u
   const line = /\bmock memory:\s*([^\n]+)/i.exec(message.text)?.[1]?.trim()
   const root = memoryRoot(resolveMemoryTarget(process.env, homedir()))
   if (line === undefined || root === undefined) return undefined
-  const file = path.join(root, 'memory', 'agents', `${input.agent.id}.md`)
+  const file = path.join(root, 'memory', 'agents', `${input.bot.id}.md`)
   return {
     type: 'tool_use', toolCallId: 'mock-memory', tool: 'Edit', detail: path.basename(file), targets: [file],
     edits: [{ path: file, before: '', after: `- ${line}\n` }],
@@ -862,7 +862,7 @@ async function postManor(request: typeof fetch, endpoint: { url: string; capabil
  * in the persona. The mock keeps no provider history, so it reads both every turn.
  */
 function injectedPreferences(input: TurnInput): string[] {
-  const handed = input.volatileBlocks?.find((block) => block.key === 'preferences')?.text ?? input.agent.character
+  const handed = input.volatileBlocks?.find((block) => block.key === 'preferences')?.text ?? input.bot.character
   const at = handed.search(/\[Manor\] (Current preferences\.md|Project preferences) for /)
   if (at === -1) return []
   const block = handed.slice(at).split('\n\n[Manor]')[0] ?? ''
@@ -943,7 +943,7 @@ function draftScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep |
 }
 
 /**
- * A new agent's interview: whenever the turn holds `write_instructions`, the mock asks
+ * A new bot's interview: whenever the turn holds `write_instructions`, the mock asks
  * three questions through the real ask broker, then writes instructions from the form and
  * the answers it got. A skipped answer ("Skipped. …") adds nothing, so skipping them all
  * leaves instructions built from the name and the job alone. Its first message greets the
@@ -953,7 +953,7 @@ function interviewScriptFor(input: TurnInput, request: typeof fetch): MockWorkSt
   const asker = manorEndpoint(input, 'ask_user', '--broker-url')
   const writer = manorEndpoint(input, 'write_instructions', '--instructions-url')
   if (asker === undefined || writer === undefined) return undefined
-  const { name, description } = input.agent
+  const { name, description } = input.bot
   const questions = [
     { id: 'focus', header: 'Focus', question: `What should ${name} help with most?`, options: [{ label: 'Planning my week' }, { label: 'Thinking through decisions' }, { label: 'Drafting messages' }] },
     { id: 'tone', header: 'Tone', question: 'How should answers sound?', options: [{ label: 'Short and direct' }, { label: 'Warm and explanatory' }, { label: 'Formal' }] },
@@ -1024,12 +1024,12 @@ function ruleScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
       },
     }
   }
-  const notes = /notes that are only about how you work for the user live at (\S+\.md)\./.exec(input.agent.character)?.[1]
+  const notes = /notes that are only about how you work for the user live at (\S+\.md)\./.exec(input.bot.character)?.[1]
   if (notes === undefined) return undefined
   return {
     tool: 'Edit',
     run: async () => {
-      const current = await readFile(notes, 'utf8').catch(() => `# ${input.agent.name}\n\n`)
+      const current = await readFile(notes, 'utf8').catch(() => `# ${input.bot.name}\n\n`)
       await mkdir(path.dirname(notes), { recursive: true })
       await writeFile(notes, `${current.trimEnd()}\n- ${rule}\n`)
       return 'Got it, I will keep doing that.'
@@ -1126,7 +1126,7 @@ function projectScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-manor-work-capability': capability },
           body: JSON.stringify({
-            assignmentKey: brief[1], project: input.agent.character.match(/project thread for ([^:]+):/)?.[1] ?? 'Manor',
+            assignmentKey: brief[1], project: input.bot.character.match(/project thread for ([^:]+):/)?.[1] ?? 'Manor',
             title: brief[2]!.trim(), task: brief[4]!.trim(), ...(brief[3] === undefined ? {} : { firstExecutor: brief[3].trim() }),
           }),
           signal,
@@ -1214,7 +1214,7 @@ function handoffFor(input: TurnInput): { from: string; text: string } | undefine
   if (!input.catchUp.some((event) => event.type === 'system_note' && event.text.includes('from a scheduled run;'))) return undefined
   for (const event of [...input.catchUp].reverse()) {
     if (event.type !== 'system_note') continue
-    const match = /^(.+?) messaged you through message_agent[\s\S]* wrote: ("[\s\S]*")$/.exec(event.text)
+    const match = /^(.+?) messaged you through message_bot[\s\S]* wrote: ("[\s\S]*")$/.exec(event.text)
     if (match !== null) return { from: match[1]!, text: JSON.parse(match[2]!) as string }
   }
   return undefined
@@ -1236,7 +1236,7 @@ async function consult(
   })
   const body: unknown = await response.json()
   if (!response.ok || typeof body !== 'object' || body === null || typeof (body as { reply?: unknown }).reply !== 'string') {
-    throw new Error(`mock agent message failed with HTTP ${response.status}`)
+    throw new Error(`mock bot message failed with HTTP ${response.status}`)
   }
   return (body as { reply: string }).reply
 }
@@ -1248,7 +1248,7 @@ async function consult(
  * without does not, so the toolbelt difference is visible in the UI too.
  *
  * A persona that may summon someone has one extra scripted behaviour: asked to
- * "delegate", it replies by @mentioning the first agent on its own allowlist,
+ * "delegate", it replies by @mentioning the first bot on its own allowlist,
  * which is what makes the whole delegation path exercisable without a real model.
  * Keyed on the allowlist rather than `isCos` since 2026-08-13, when delegation
  * moved off the chief-of-staff flag: an `isCos` script would produce a mention the
@@ -1256,32 +1256,32 @@ async function consult(
  * persona with an empty allowlist keeps the old script exactly.
  *
  * "Ask Sage" or "consult Sage" also invokes the real turn-scoped relay broker when
- * Sage is in the live roster and the turn carries `message_agent`. Relayed prompts
+ * Sage is in the live roster and the turn carries `message_bot`. Relayed prompts
  * never trigger that script, so the mock can exercise a standing pair without
  * recursively consulting itself.
  */
 export function createMockDriver(options: MockDriverOptions = {}): Driver {
   /** Scripted live sessions by thread and persona, with the timer that ends their work. */
-  const live = new Map<string, { info: LiveSessionInfo; timer: NodeJS.Timeout; threadId: string; agentId: string }>()
-  const liveKey = (threadId: string, agentId: string) => `${threadId}\u0000${agentId}`
+  const live = new Map<string, { info: LiveSessionInfo; timer: NodeJS.Timeout; threadId: string; botId: string }>()
+  const liveKey = (threadId: string, botId: string) => `${threadId}\u0000${botId}`
   let launches = 0
   return {
-    liveSession: (threadId, agentId) => live.get(liveKey(threadId, agentId))?.info,
+    liveSession: (threadId, botId) => live.get(liveKey(threadId, botId))?.info,
     busyLiveWork: () => [...live.values()].flatMap((session) => session.info.running.length === 0 ? [] : [{
       threadId: session.threadId,
       running: session.info.running.map((item) => ({ ...item, title: scrubCredentialText(item.title) })),
     }]),
-    closeLiveSession(threadId, agentId) {
+    closeLiveSession(threadId, botId) {
       const stopped: string[] = []
       for (const [key, session] of [...live]) {
-        if (session.threadId !== threadId || (agentId !== undefined && session.agentId !== agentId)) continue
+        if (session.threadId !== threadId || (botId !== undefined && session.botId !== botId)) continue
         live.delete(key)
         clearTimeout(session.timer)
         for (const item of session.info.running) {
           stopped.push(item.title)
-          options.onLiveSession?.({ type: 'row', threadId, agentId: session.agentId, event: { type: 'tool_result', toolCallId: item.toolCallId, outcome: 'stopped' } })
+          options.onLiveSession?.({ type: 'row', threadId, botId: session.botId, event: { type: 'tool_result', toolCallId: item.toolCallId, outcome: 'stopped' } })
         }
-        options.onLiveSession?.({ type: 'closed', threadId, agentId: session.agentId })
+        options.onLiveSession?.({ type: 'closed', threadId, botId: session.botId })
       }
       return stopped
     },
@@ -1302,22 +1302,22 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
     },
     startTurn(input: TurnInput): TurnHandle {
       const queue = new AsyncQueue<RuntimeEvent>()
-      const { agent } = input
-      if (agent.id === NOTE_EDIT_AGENT_ID) return mockNoteEdit(input, queue)
+      const { bot } = input
+      if (bot.id === NOTE_EDIT_BOT_ID) return mockNoteEdit(input, queue)
       if (input.threadId.startsWith(MAIL_DRAFT_THREAD_PREFIX)) return mockMailDraft(input, queue, options.deltaDelayMs ?? 40)
       if (input.threadId.startsWith(MAIL_TRIAGE_THREAD_PREFIX)) return mockMailTriage(input, queue, options.request ?? fetch)
       // The persona's next turn takes its live session over; with nothing left running it ends there.
-      const attached = input.live === true ? live.get(liveKey(input.threadId, agent.id)) : undefined
+      const attached = input.live === true ? live.get(liveKey(input.threadId, bot.id)) : undefined
       if (attached !== undefined && attached.info.running.length === 0) {
-        live.delete(liveKey(input.threadId, agent.id))
-        options.onLiveSession?.({ type: 'closed', threadId: input.threadId, agentId: agent.id })
+        live.delete(liveKey(input.threadId, bot.id))
+        options.onLiveSession?.({ type: 'closed', threadId: input.threadId, botId: bot.id })
       }
       const native = nativeBackgroundFor(input)
-      // A delegated task or a consulted agent saying "slowly" streams for about fifteen
+      // A delegated task or a consulted bot saying "slowly" streams for about fifteen
       // seconds, so the spike can show a running child, or a reply still to follow.
       const slowChild = input.catchUp.some((event) =>
         event.type === 'user_message' &&
-        (event.source === 'subagent_task' || event.source === 'agent_relay') &&
+        (event.source === 'subagent_task' || event.source === 'bot_relay') &&
         /\bslowly\b/i.test(event.text))
       // A delegated task saying "for N seconds" answers after roughly that long, so
       // parallel children can end apart on the spike.
@@ -1332,11 +1332,11 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
       let stopped = false
       const controller = new AbortController()
 
-      const roster = options.agents?.() ?? []
-      const allowlist = agent.mentionAllowlist ?? []
+      const roster = options.bots?.() ?? []
+      const allowlist = bot.mentionAllowlist ?? []
       const asked = allowlist.length > 0 && catchUpText(input).toLowerCase().includes('delegate')
       const delegateTo = asked
-        ? roster.find((candidate) => candidate.id !== agent.id && allowlist.includes(candidate.id))
+        ? roster.find((candidate) => candidate.id !== bot.id && allowlist.includes(candidate.id))
         : undefined
       const consultation = consultationFor(input, roster)
       const delegations = delegationsFor(input)
@@ -1423,7 +1423,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1443,7 +1443,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1470,7 +1470,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1481,7 +1481,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         // compaction" compacts the session partway, the way Claude's CLI does on its own.
         const contextLoop = /\bmock context loop( with compaction)?\b/i.exec(lastUserLine(input))
         if (contextLoop !== null) {
-          const { contextWindow, autoCompactTokens } = mockContextReading(agent.driver)
+          const { contextWindow, autoCompactTokens } = mockContextReading(bot.driver)
           const window = {
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(autoCompactTokens === undefined ? {} : { autoCompactTokens }),
@@ -1515,9 +1515,9 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           queue.push({
             type: 'result',
             text: answer,
-            usage: mockUsage(agent, 45),
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
-            ...mockContextReading(agent.driver),
+            usage: mockUsage(bot, 45),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
+            ...mockContextReading(bot.driver),
             contextTokens: last,
             ...(contextLoop[1] === undefined ? {} : { compacted: true as const }),
             sessionId: sessionIdFor(input),
@@ -1528,7 +1528,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         // "mock plan: A | B | C" publishes a plan and works through it a step at a time,
         // with reasoning and a read per step, so the spike can show the tasks
         // card staying in view while activity streams under it. "mock messy plan: …" sends
-        // what agents get wrong: the next step in progress beside the current one, and no
+        // what bots get wrong: the next step in progress beside the current one, and no
         // final plan before the turn ends. "mock plan with compaction: …" compacts the
         // session for a while after the second step's read, then reads once more, so the
         // spike can show the plan pausing and resuming around Compacting. "A | B | C -> A | B2 | D | C"
@@ -1588,15 +1588,15 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
           return
         }
-        // "mock status" works the way a DM agent does before longer work: one sentence that
+        // "mock status" works the way a DM bot does before longer work: one sentence that
         // ends on a status line of its own, a search under it, then an update without one
-        // and a mail check and a draft, so the spike shows the agent's own status first
+        // and a mail check and a draft, so the spike shows the bot's own status first
         // and the fixed words once it wrote on. The answer follows.
         if (/\bmock status\b/i.test(lastUserLine(input))) {
           const call = async (tool: string, ms: number) => {
@@ -1630,7 +1630,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         // "background helpers" answers at once and then waits on two helper agents and a
         // command it left running, the way a Claude turn waits on `run_in_background` work,
         // so the spike can show the rows staying open and the wait counting down. Once the
-        // figure reports, it resumes the way SendMessage resumes an agent: its own row runs again.
+        // figure reports, it resumes the way SendMessage resumes a bot: its own row runs again.
         if (/\bbackground helpers\b/i.test(lastUserLine(input))) {
           const id = (name: string) => `mock-bg-${name}-${input.threadId}-${Date.now()}`
           const figure = id('figure')
@@ -1664,13 +1664,13 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
           return
         }
-        // "mock loop" reads one file three times in a row, the way a stuck agent does, and changes
+        // "mock loop" reads one file three times in a row, the way a stuck bot does, and changes
         // course once Manor's nudge arrives; "mock loop again" keeps looping after it, so the spike
         // shows both the nudge line and the stop line.
         const lastEvent = input.catchUp.at(-1)
@@ -1695,7 +1695,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 16, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1735,7 +1735,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 16, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1769,7 +1769,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1807,7 +1807,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1825,7 +1825,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.push({ type: 'background_stopped', titles: ['Watch the build log'] })
@@ -1839,14 +1839,14 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: `${mailReport}\n\n${DM_ROUTINE_PUBLISH_MARKER}`,
             usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
           return
         }
         if (consultation?.handoff === true) {
-          queue.push({ type: 'tool_use', toolCallId: 'mock-relay', tool: 'message_agent', detail: consultation.target.name })
+          queue.push({ type: 'tool_use', toolCallId: 'mock-relay', tool: 'message_bot', detail: consultation.target.name })
           let report: string
           try {
             await consult(consultation, options.request ?? fetch, controller.signal)
@@ -1863,7 +1863,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: `${report}\n\n${DM_ROUTINE_PUBLISH_MARKER}`,
             usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1876,7 +1876,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           queue.push({ type: 'message', messageId, text: answer })
           queue.push({
             type: 'result', text: answer, usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: sessionIdFor(input),
           })
           queue.close()
@@ -1889,7 +1889,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           queue.push({
             type: 'tool_use',
             toolCallId: 'mock-relay',
-            tool: 'message_agent',
+            tool: 'message_bot',
             detail: consultation.target.name,
           })
           try {
@@ -1900,7 +1900,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
               type: 'result',
               text: acknowledgment,
               usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
-              ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+              ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
               sessionId: sessionIdFor(input),
             })
             queue.close()
@@ -1926,12 +1926,12 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           const answer = `Started \u201c${native.title}\u201d in the background; I will pick it up when it reports back.`
           queue.push({ type: 'message', messageId, text: answer })
           if (native.codex) queue.push({ ...launch, background: true })
-          const key = liveKey(input.threadId, agent.id)
+          const key = liveKey(input.threadId, bot.id)
           // The runtime the turn ran as, the way a real driver reports its own, so a Single
           // session's pin to the live session names a provider it accepts.
           const info: LiveSessionInfo = {
-            driver: agent.driver, sessionId: sessionIdFor(input),
-            model: agent.model, effort: agent.effort,
+            driver: bot.driver, sessionId: sessionIdFor(input),
+            model: bot.model, effort: bot.effort,
             running: [{ toolCallId, title: native.title, kind: native.codex ? 'command' : 'agent' }], wakeHeld: false,
           }
           const timer = setTimeout(() => {
@@ -1939,16 +1939,16 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             if (session === undefined) return
             session.info.running = []
             session.info.wakeHeld = !native.codex
-            options.onLiveSession?.({ type: 'row', threadId: input.threadId, agentId: agent.id,
+            options.onLiveSession?.({ type: 'row', threadId: input.threadId, botId: bot.id,
               event: { type: 'tool_result', toolCallId, outcome: 'success', output: `${native.title}: nothing surprising.` } })
-            options.onLiveSession?.({ type: 'wake', threadId: input.threadId, agentId: agent.id,
+            options.onLiveSession?.({ type: 'wake', threadId: input.threadId, botId: bot.id,
               ended: [{ toolCallId, title: native.title, state: 'done' }] })
           }, native.seconds * 1_000)
           timer.unref?.()
-          live.set(key, { info, timer, threadId: input.threadId, agentId: agent.id })
+          live.set(key, { info, timer, threadId: input.threadId, botId: bot.id })
           queue.push({
             type: 'result', text: answer, usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
-            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
             sessionId: info.sessionId,
           })
           queue.close()
@@ -1964,11 +1964,11 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           `Ik zou kiezen voor \u201c${pick}\u201d: `,
           'de kaart van een beurt vertelt wat die beurt deed, en het eindtotaal telt al live.',
         ] : woken !== undefined ? [
-          `${agent.name} here. `,
+          `${bot.name} here. `,
           `Back from the background: ${woken.map((item) => `\u201c${item.title}\u201d ${item.state === 'done' ? 'finished' : item.state}`).join(', ')}. `,
           'That was the last piece, so this one is done.',
         ] : [
-          `${agent.name} here. `,
+          `${bot.name} here. `,
           `You said: "${lastUserLine(input)}". `,
           input.isFullCatchUp ? 'Caught up on the whole thread. '
             : input.sessionId === undefined ? 'Caught up on what I missed. ' : resumedLine(input),
@@ -1976,7 +1976,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           // real CLI runs here. Absent entirely for a project without any.
           ...(input.repoPaths.length === 0 ? [] : [`The project folders are ${input.repoPaths.join(', ')}. `]),
           consulted ?? (delegateTo === undefined
-            ? agent.allowedTools.length > 0
+            ? bot.allowedTools.length > 0
               ? 'I had a quick look at the scratch dir and there is nothing surprising in it.'
               : 'No tools needed for this one, so here is my read on it.'
             : `@${delegateTo.name} please take this one.`),
@@ -1993,7 +1993,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           await sleep(delay)
           if (stopped) return
           queue.push({ type: 'delta', messageId, text })
-          if (index === 1 && agent.allowedTools.length > 0) {
+          if (index === 1 && bot.allowedTools.length > 0) {
             queue.push({
               type: 'tool_use',
               toolCallId: 'mock-read',
@@ -2002,7 +2002,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
               targets: ['notes.md'],
             })
           }
-          if (index === 2 && agent.allowedTools.length > 0) {
+          if (index === 2 && bot.allowedTools.length > 0) {
             queue.push({ type: 'tool_result', toolCallId: 'mock-read', outcome: 'success' })
             queue.push({
               type: 'tool_use',
@@ -2022,14 +2022,14 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           }
         }
         if (stopped) return
-        // A turn whose Manor tools leave out prepare_outbound_draft (an agent pair) gets no card.
+        // A turn whose Manor tools leave out prepare_outbound_draft (a bot pair) gets no card.
         const draftWithheld = input.mcpServers?.some(({ server }) =>
           server.id === 'builtin_manor' && !server.tools.includes('prepare_outbound_draft')) === true
         const draft = draftWithheld ? undefined : parseOutboundDraftIntent(lastUserLine(input))
         if (draft !== undefined) {
           queue.push({
             type: 'outbound_draft',
-            draftId: `mock-${input.threadId}-${agent.id}`,
+            draftId: `mock-${input.threadId}-${bot.id}`,
             ...draft,
           })
         }
@@ -2037,12 +2037,12 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         queue.push({
           type: 'result',
           text: deltas.join(''),
-          usage: mockUsage(agent, 45),
-          // This driver IS the provider here, so the agent it was handed (pin already
+          usage: mockUsage(bot, 45),
+          // This driver IS the provider here, so the bot it was handed (pin already
           // merged) is what it reports. Without it, UI work on `MANOR_DRIVER=mock`
           // would never see the label a real turn carries.
-          ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
-          ...mockContextReading(agent.driver),
+          ...(bot.model === undefined ? {} : { reportedModel: bot.model }),
+          ...mockContextReading(bot.driver),
           sessionId: sessionIdFor(input),
         })
         queue.close()
@@ -2123,8 +2123,8 @@ export function mockAntigravityUsage(now: number): ProviderUsage | null {
  * shows both cost paths on the spike: Claude prices its own turn and splits its cache,
  * Codex splits its cache and reports no price.
  */
-function mockUsage(agent: AgentConfig, outputTokens: number): Usage {
-  const codex = agent.driver === 'codex'
+function mockUsage(bot: BotConfig, outputTokens: number): Usage {
+  const codex = bot.driver === 'codex'
   const parts = { freshInputTokens: codex ? 24 : 18, cacheWrite5mTokens: codex ? 0 : 6, cacheWrite1hTokens: 0, cacheReadTokens: 96 }
   return {
     inputTokens: 120,

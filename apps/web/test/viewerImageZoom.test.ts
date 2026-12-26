@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampView, doubleClickScale, FIT, panBy, zoomTo, type ZoomMeasure } from '../src/components/agents/imageZoom'
+import { clampView, doubleClickScale, FIT, panBy, zoomTo, type ZoomMeasure } from '../src/components/bots/imageZoom'
 
 /** A 4000×2000 picture fitted into a 1000×800 stage, so its own size is 4× fit. */
 const large: ZoomMeasure = { stage: { width: 1000, height: 800 }, picture: { width: 1000, height: 500 }, natural: { width: 4000, height: 2000 } }

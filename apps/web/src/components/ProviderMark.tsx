@@ -1,4 +1,4 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import antigravityLogomark from '../assets/antigravity-logomark.svg'
 
 /**
@@ -9,7 +9,7 @@ import antigravityLogomark from '../assets/antigravity-logomark.svg'
  * these), and Claude's coral is a brand colour rather than a design token, which is
  * why this file is on the check-colors exempt list. The mock driver gets no mark.
  */
-export function ProviderMark({ driver, size = 13 }: { driver: AgentConfig['driver']; size?: number }) {
+export function ProviderMark({ driver, size = 13 }: { driver: BotConfig['driver']; size?: number }) {
   if (driver === 'claude') return <ClaudeMark size={size} />
   if (driver === 'codex') return <CodexMark size={size} />
   if (driver === 'grok') return <CursorMark size={size} />

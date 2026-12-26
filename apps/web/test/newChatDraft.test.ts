@@ -132,16 +132,16 @@ describe('the new-chat stage setup', () => {
   it('does not put a DM create in flight on the project stage', () => {
     const setup = emptyNewChatDraft({ kind: 'project', projectId: 'project_2' }, runtime)
     holdProjectDraft(setup)
-    const dmInFlight = { ...emptyNewChatDraft({ kind: 'dm', agentId: 'smith' }), submitting: true, sent }
+    const dmInFlight = { ...emptyNewChatDraft({ kind: 'dm', botId: 'smith' }), submitting: true, sent }
 
     expect(reopenDraft({ kind: 'project', projectId: 'project_1' }, dmInFlight, null, projects, runtime)).toBe(setup)
-    expect(reopenDraft({ kind: 'dm', agentId: 'iris' }, dmInFlight, null, projects, runtime).submitting).toBe(false)
+    expect(reopenDraft({ kind: 'dm', botId: 'iris' }, dmInFlight, null, projects, runtime).submitting).toBe(false)
   })
 
   it('puts refused text back only in the stage it was sent from, ahead of what was written there since', () => {
     clearDrafts()
     const project = { kind: 'project' as const, projectId: 'project_1' }
-    const dm = { kind: 'dm' as const, agentId: 'smith' }
+    const dm = { kind: 'dm' as const, botId: 'smith' }
     const image = { name: 'a.png', dataUrl: 'data:image/png;base64,AA' }
     writeDraft(stageDraftKey(dm), { text: 'typed in the DM since', images: [], files: [] })
 
@@ -166,20 +166,20 @@ describe('the new-chat stage setup', () => {
 })
 
 describe('what blocks the new-chat stage from sending', () => {
-  const base = { live: true, starting: false, mode: 'house' as const, seatedAgents: 2 }
+  const base = { live: true, starting: false, mode: 'house' as const, seatedBots: 2 }
 
-  it('blocks a Multiple Session with no Session agent, and says why', () => {
-    expect(draftBlockedNote({ ...base, seatedAgents: 0 })).toBe('Add a session agent to start a Multiple session')
+  it('blocks a Multiple Session with no Session bot, and says why', () => {
+    expect(draftBlockedNote({ ...base, seatedBots: 0 })).toBe('Add a session bot to start a Multiple session')
   })
 
   it('lets Single, a seated Multiple and a DM send', () => {
-    expect(draftBlockedNote({ ...base, mode: 'single', seatedAgents: 0 })).toBe('')
+    expect(draftBlockedNote({ ...base, mode: 'single', seatedBots: 0 })).toBe('')
     expect(draftBlockedNote(base)).toBe('')
-    expect(draftBlockedNote({ ...base, mode: undefined, seatedAgents: 1 })).toBe('')
+    expect(draftBlockedNote({ ...base, mode: undefined, seatedBots: 1 })).toBe('')
   })
 
   it('keeps the connection and starting reasons first', () => {
-    expect(draftBlockedNote({ ...base, seatedAgents: 0, live: false })).toBe('Disconnected, sending is paused')
-    expect(draftBlockedNote({ ...base, seatedAgents: 0, starting: true })).toBe('Starting the chat…')
+    expect(draftBlockedNote({ ...base, seatedBots: 0, live: false })).toBe('Disconnected, sending is paused')
+    expect(draftBlockedNote({ ...base, seatedBots: 0, starting: true })).toBe('Starting the chat…')
   })
 })

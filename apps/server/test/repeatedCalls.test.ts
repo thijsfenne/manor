@@ -9,10 +9,10 @@ import { roster, scratchFor, scripted, seededChat } from './helpers.js'
 type ToolUse = Extract<RuntimeEvent, { type: 'tool_use' }>
 
 async function harness(driver: Driver) {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { chatId } = await seededChat(store)
   const orchestrator = new Orchestrator({
-    agents: () => roster,
+    bots: () => roster,
     store,
     mcpServers: () => [],
     skills: () => [],
@@ -41,7 +41,7 @@ const notes = (events: readonly ThreadEvent[]) =>
   events.flatMap((event) => event.type === 'system_note' ? [event.text] : [])
 
 const replies = (events: readonly ThreadEvent[]) =>
-  events.flatMap((event) => event.type === 'agent_message' ? [event.text] : [])
+  events.flatMap((event) => event.type === 'bot_message' ? [event.text] : [])
 
 describe('repeated tool calls', () => {
   it('fires once, at the limit, for identical calls only', () => {
@@ -51,7 +51,7 @@ describe('repeated tool calls', () => {
     // Same tool, same summary, other arguments: never a loop.
     const differing = createRepeatWatch()
     expect([1, 2, 3, 4].map((uid) => differing.observe(use({ uid })))).toEqual([false, false, false, false])
-    // Waiting on a helper is polling by design, and a helper's own calls are not this agent's.
+    // Waiting on a helper is polling by design, and a helper's own calls are not this bot's.
     const waiting = createRepeatWatch()
     const poll: ToolUse = { type: 'tool_use', ...describeTool('mcp__manor__task_result', { taskId: 't1' }) }
     expect([1, 2, 3].map(() => waiting.observe(poll))).toEqual([false, false, false])
@@ -179,7 +179,7 @@ describe('repeated tool calls', () => {
     expect(events.some((event) => event.type === 'tool_use' && event.toolCallId === 'late')).toBe(false)
     // A call still running when the turn ends does not stay open.
     expect(events.find((event) => event.type === 'tool_result' && event.toolCallId === 'open')).toMatchObject({ outcome: 'stopped' })
-    expect(events.filter((event) => event.type === 'agent_message')).toEqual([])
+    expect(events.filter((event) => event.type === 'bot_message')).toEqual([])
     expect(events.filter((event) => event.type === 'turn_result')).toHaveLength(1)
   })
 

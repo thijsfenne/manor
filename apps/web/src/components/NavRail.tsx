@@ -22,7 +22,7 @@ import {
   PaintBoardIcon as PaintBoardSolidIcon,
   PuzzleIcon as PuzzleSolidIcon,
 } from '@manor/client-runtime/solid-icons'
-import type { AgentConfig, ProviderConnection, ProviderUpdate, ProviderUsage } from '@manor/contracts'
+import type { BotConfig, ProviderConnection, ProviderUpdate, ProviderUsage } from '@manor/contracts'
 import type { NavDestination } from '../navDestination'
 import type { ThemeChoice } from '../useTheme'
 import { INSTANT, SEGMENTED_SLIDE } from '../motion'
@@ -50,7 +50,7 @@ interface RailDoor {
 }
 
 const DOORS: RailDoor[] = [
-  { id: 'chats', label: 'Agents', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon },
+  { id: 'chats', label: 'Bots', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon },
   { id: 'work', label: 'Sessions', icon: CellsIcon, activeIcon: CellsSolidIcon },
   { id: 'browser', label: 'Browser', icon: Globe02Icon, activeIcon: Globe02SolidIcon },
   { id: 'mail', label: 'Mail', icon: Mail01Icon, activeIcon: Mail01SolidIcon },
@@ -85,7 +85,7 @@ const DOOR_DOT: Record<Exclude<DoorAttention, null>, string> = {
 /** A persona the user pinned, under the doors with her DM's standing and its sidebar line. */
 export interface RailPin {
   chatId?: string | null
-  agent: AgentConfig
+  bot: BotConfig
   unread: boolean
   running: boolean
   waiting: boolean
@@ -107,17 +107,17 @@ interface NavRailProps {
   /** A mail in one of the Mail tabs is unread. Shown wherever the stage is. */
   mailAttention?: boolean
   /** A chat asking for the user outranks one that is merely unread. Shown while another door is open. */
-  agentsAttention: DoorAttention
+  botsAttention: DoorAttention
   /** A finished run nobody has opened, shown on the Routines door wherever the stage is. */
   routineAttention: boolean
   /** Same reading for sessions, where a finished unread one is `done`. */
   sessionsAttention: DoorAttention
-  /** The house has no Composio key, so no agent reaches an app; shown until the key is saved. */
+  /** The house has no Composio key, so no bot reaches an app; shown until the key is saved. */
   pluginsAttention?: boolean
   /** Pinned personas, chief first: a door each to their DM below the destinations. */
   pins: RailPin[]
-  /** The persona whose DM is on the stage; her face wears the edge pill, Agents keeps the fill. */
-  stageAgentId: string | null
+  /** The persona whose DM is on the stage; her face wears the edge pill, Bots keeps the fill. */
+  stageBotId: string | null
   providerUsage: ProviderUsage[]
   /** Provider sign-in rows; the Usage dialog leaves out a provider that is not connected. */
   providerConnections: readonly ProviderConnection[]
@@ -138,7 +138,7 @@ interface NavRailProps {
   /** The rings' pop-up came on screen. */
   onUsageOpened: () => void
   onOpenSettings: () => void
-  onOpenPin: (agentId: string) => void
+  onOpenPin: (botId: string) => void
 }
 
 /**
@@ -154,12 +154,12 @@ function NavRailDoors({
   hasBrowser,
   hasMail = false,
   mailAttention = false,
-  agentsAttention,
+  botsAttention,
   routineAttention,
   sessionsAttention,
   pluginsAttention = false,
   pins,
-  stageAgentId,
+  stageBotId,
   providerUsage,
   providerConnections,
   usageActive,
@@ -192,10 +192,10 @@ function NavRailDoors({
   // One card for all faces, so moving to the next face swaps it without the open delay.
   const { anchorRef: previewAnchorRef, card: previewCard, show, hide, dismiss, scheduleShow, scheduleHide } = useHoverCard<HTMLButtonElement>()
   const [previewId, setPreviewId] = useState<string | null>(null)
-  const previewPin = pins.find((pin) => pin.agent.id === previewId)
-  const peek = (agentId: string, anchor: HTMLButtonElement) => {
+  const previewPin = pins.find((pin) => pin.bot.id === previewId)
+  const peek = (botId: string, anchor: HTMLButtonElement) => {
     previewAnchorRef.current = anchor
-    setPreviewId(agentId)
+    setPreviewId(botId)
   }
 
   useEffect(() => {
@@ -237,7 +237,7 @@ function NavRailDoors({
               ? mailAttention ? 'unread' : null
               : current
                 ? null
-                : door.id === 'chats' ? agentsAttention
+                : door.id === 'chats' ? botsAttention
                   : door.id === 'work' ? sessionsAttention
                     : door.id === 'plugins' && pluginsAttention ? 'waiting' : null
           const dot = attention === null ? null : DOOR_DOT[attention]
@@ -278,25 +278,25 @@ function NavRailDoors({
         <>
           <div aria-hidden="true" className="my-2 h-px w-6 flex-none bg-line" />
           <div className="flex flex-col items-center gap-1">
-            {pins.map(({ agent, chatId, unread, running, waiting }) => {
-              const current = agent.id === stageAgentId
+            {pins.map(({ bot, chatId, unread, running, waiting }) => {
+              const current = bot.id === stageBotId
               const standing = `${running && !waiting ? ', working' : ''}${waiting ? ', waiting for you' : unread ? ', unread messages' : ''}`
               return (
                 <button
-                  key={agent.id}
+                  key={bot.id}
                   type="button"
                   className="relative grid cursor-pointer place-items-center rounded-xl border-0 bg-transparent [font:inherit] hover:bg-surface-2"
                   style={{ width: size, height: size }}
                   onPointerDown={(event) => {
                     dismiss()
-                    grab?.({ kind: 'agent', agentId: agent.id }, event)
+                    grab?.({ kind: 'bot', botId: bot.id }, event)
                   }}
                   // The phone drawer has no hover; there the face opens her DM and nothing else.
                   {...(mobile ? {} : {
                     onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => {
                       // A card still fading out would show this face's line where the last face was.
                       if (previewCard !== null && !previewCard.open) dismiss()
-                      peek(agent.id, event.currentTarget)
+                      peek(bot.id, event.currentTarget)
                       if (previewCard?.open === true) show()
                       else scheduleShow(event)
                     },
@@ -307,16 +307,16 @@ function NavRailDoors({
                     onFocus: (event: FocusEvent<HTMLButtonElement>) => {
                       // A click focuses the face too, and that is the pointer's card, not the keyboard's.
                       if (!event.currentTarget.matches(':focus-visible')) return
-                      peek(agent.id, event.currentTarget)
+                      peek(bot.id, event.currentTarget)
                       show()
                     },
                     onBlur: hide,
                   })}
-                  aria-label={`${agent.name}${standing}`}
+                  aria-label={`${bot.name}${standing}`}
                   aria-current={current ? 'true' : undefined}
-                  onClick={() => onOpenPin(agent.id)}
+                  onClick={() => onOpenPin(bot.id)}
                 >
-                  {/* The fill says where you are, and that stays Agents; this pill against
+                  {/* The fill says where you are, and that stays Bots; this pill against
                       the rail's edge says who. It travels between faces like the fill does. */}
                   {current ? (
                     <motion.span
@@ -330,11 +330,11 @@ function NavRailDoors({
                   <span className="relative">
                     <DmAvatar
                       chatId={chatId ?? null}
-                      name={agent.name}
-                      color={agent.color}
-                      src={agent.avatar}
-                      shape={agent.avatarShape}
-                      tone={agent.avatarTone} finish={agent.avatarFinish}
+                      name={bot.name}
+                      color={bot.color}
+                      src={bot.avatar}
+                      shape={bot.avatarShape}
+                      tone={bot.avatarTone} finish={bot.avatarFinish}
                       size={size - 12}
                       working={running && !waiting}
                     />

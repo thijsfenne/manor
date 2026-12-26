@@ -206,7 +206,7 @@ export async function recoverFinishedRoutines(store: Store, now: number = Date.n
     }
     const ownEvents = events.slice(prompt)
     const ownTurn = ownTurnEvents(ownEvents)
-    const answer = resultOf(ownTurn, routine.agentId)
+    const answer = resultOf(ownTurn, routine.botId)
     // A queued message has not begun its own turn and cannot close this run.
     if (answer === undefined && !leaseDead && !ownEvents.slice(1).some(startsAnotherTurn)) continue
     const ok = oneTime ? oneTimeSucceeded(answer, ownTurn, firedName(ownEvents, routine)) : answer !== undefined
@@ -292,15 +292,15 @@ async function publishRecoveredFailure(
   if (alreadyExplainedRoutineFailure(ownTurn, name)) return
   if (routine.chatId !== null) {
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: routine.agentId,
+      type: 'bot_message',
+      botId: routine.botId,
       turnId: turnIdOf(ownTurn) ?? `turn_routine_fail_${routine.id}`,
       text: routineDidNotFinish(name),
     })
     return
   }
   await store.appendEvent(chatId, {
-    type: 'system_note', kind: 'error', agentId: routine.agentId,
+    type: 'system_note', kind: 'error', botId: routine.botId,
     text: `The earlier run of "${routine.name}" ended without a recorded completion. Its running status has been cleared; later replies belong to a separate turn.`,
   })
 }
@@ -376,7 +376,7 @@ async function runRoutine(
       consecutiveFailures: failures,
       disabled,
       disabledReason: disabled
-        ? `${ROUTINE_FAILURE_LIMIT} runs in a row ended without an answer from ${routine.agentId}`
+        ? `${ROUTINE_FAILURE_LIMIT} runs in a row ended without an answer from ${routine.botId}`
         : null,
       contextTokens: null,
       lease,
@@ -391,7 +391,7 @@ async function runRoutine(
   try {
     await options.runTurn(routine, target.id, resume !== undefined)
     ;({ promptId, events: ownTurn } = ownTurnOf(await store.loadEvents(target.id), cursor, routine.id))
-    answer = resultOf(ownTurn, routine.agentId)
+    answer = resultOf(ownTurn, routine.botId)
   } catch {
     // A driver error reaches here as a throw. It is one failure, not a reason to
     // stop the tick: the counter below is what eventually turns the routine off.
@@ -423,7 +423,7 @@ async function runRoutine(
   const failures = ok || oneTime ? 0 : routine.consecutiveFailures + 1
   const disabled = failures >= ROUTINE_FAILURE_LIMIT
   const reason = disabled
-    ? `${ROUTINE_FAILURE_LIMIT} runs in a row ended without an answer from ${routine.agentId}`
+    ? `${ROUTINE_FAILURE_LIMIT} runs in a row ended without an answer from ${routine.botId}`
     : null
   const saved = await store.recordRoutineRun(routine.id, {
     ...(advancesWatermark(answer) ? { lastRunAt: now } : {}),
@@ -452,7 +452,7 @@ async function runRoutine(
         type: 'system_note',
         kind: 'error',
         text: `The routine "${routine.name}" is off: ${ROUTINE_FAILURE_LIMIT} runs in a row ended without an answer. Turn it back on once whatever broke it is fixed.`,
-        agentId: routine.agentId,
+        botId: routine.botId,
       })
       // A note that cannot be written must not swallow the disable that already
       // landed, which is the half that matters.
@@ -509,7 +509,7 @@ async function openTarget(options: RoutineSchedulerOptions, routine: Routine): P
   const created = await store.createChat({
     projectId: routine.projectId,
     kind: 'run',
-    mode: routine.agentId === SINGLE_CHAT_VOICE.id ? 'single' : 'house',
+    mode: routine.botId === SINGLE_CHAT_VOICE.id ? 'single' : 'house',
     routineId: routine.id,
     title: routine.name,
     settled: !routine.notify && routine.runAt === null,
@@ -517,8 +517,8 @@ async function openTarget(options: RoutineSchedulerOptions, routine: Routine): P
   // Only a disposable run thread can take the routine's own pin. A DM uses its
   // existing chat override, so a scheduled turn never mutates later manual turns.
   if (routine.model !== null || routine.effort !== null) {
-    await store.setChatOverride(created.id, routine.agentId, {
-      ...(routine.agentId === SINGLE_CHAT_VOICE.id ? singleRoutineRuntime(routine) : {}),
+    await store.setChatOverride(created.id, routine.botId, {
+      ...(routine.botId === SINGLE_CHAT_VOICE.id ? singleRoutineRuntime(routine) : {}),
       ...(routine.model === null ? {} : { model: routine.model }),
       ...(routine.effort === null ? {} : { effort: routine.effort }),
     })
@@ -582,7 +582,7 @@ async function expireOneTime(
     const text = `"${routine.name}" did not run. It was due ${formatMoment(dueAt, routine.timezone)}, Manor was not running until ${formatMoment(now, routine.timezone)}, and it was only useful until ${formatMoment(routine.lateUntil ?? dueAt, routine.timezone)}.`
     // A line that cannot be written must not undo the ended state that already landed.
     await (options.postNote ?? ((chatId: string, note: string) => options.store
-      .appendEvent(chatId, { type: 'system_note', kind: 'info', text: note, agentId: routine.agentId })
+      .appendEvent(chatId, { type: 'system_note', kind: 'info', text: note, botId: routine.botId })
       .then(() => undefined)))(target.id, text).catch(() => undefined)
   }
   return { kind: 'expired', routine: saved, dueAt }
@@ -603,8 +603,8 @@ function advancesWatermark(answer: ThreadEvent | undefined): boolean {
  * nothing. Its presence is what "the run happened" means; it is handed back rather
  * than reduced to a boolean because the same event carries what the run cost.
  */
-function resultOf(ownTurn: readonly ThreadEvent[], agentId: string): ThreadEvent | undefined {
-  return ownTurn.find((event) => event.type === 'turn_result' && event.agentId === agentId)
+function resultOf(ownTurn: readonly ThreadEvent[], botId: string): ThreadEvent | undefined {
+  return ownTurn.find((event) => event.type === 'turn_result' && event.botId === botId)
 }
 
 /** How a one-time fire ends: expired when its deadline passed while it queued. */
@@ -634,9 +634,9 @@ async function noteExpensiveRun(
   contextTokens: number | null,
 ): Promise<void> {
   if (contextTokens === null) return
-  const agent = (await store.loadRoster()).find((candidate) => candidate.id === routine.agentId)
-  if (agent === undefined) return
-  const window = contextWindowFor(agent.driver, agent.model)
+  const bot = (await store.loadRoster()).find((candidate) => candidate.id === routine.botId)
+  if (bot === undefined) return
+  const window = contextWindowFor(bot.driver, bot.model)
   const limit = window * ROUTINE_CONTEXT_WARN_FRACTION
   if (contextTokens < limit) return
   // Already said on an earlier run, and still true. Read off the row as it stood
@@ -646,8 +646,8 @@ async function noteExpensiveRun(
     .appendEvent(chatId, {
       type: 'system_note',
       kind: 'info',
-      text: `This run of "${routine.name}" used ${compact(contextTokens)} of ${agent.name}'s ${compact(window)} token context. One run, so nothing is accumulating; a reading this high means the instruction is asking for a lot at once and is the thing to narrow.`,
-      agentId: routine.agentId,
+      text: `This run of "${routine.name}" used ${compact(contextTokens)} of ${bot.name}'s ${compact(window)} token context. One run, so nothing is accumulating; a reading this high means the instruction is asking for a lot at once and is the thing to narrow.`,
+      botId: routine.botId,
     })
     // A note that cannot be written must not fail the run it is about.
     .catch(() => undefined)

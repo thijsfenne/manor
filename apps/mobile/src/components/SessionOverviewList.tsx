@@ -6,7 +6,7 @@ import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import HourglassIcon from '@hugeicons/core-free-icons/HourglassIcon'
 import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow, ThreadUpdate } from '@manor/client-runtime/state'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
@@ -40,11 +40,11 @@ const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 
  * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
  * gone quiet without a result stays under Working with the circle check (2026-11-28).
  */
-export function SessionOverviewList({ threadId, overview, agents, updates, changeable, onOpen, onRevealProposal, onChangeAnswer }: {
+export function SessionOverviewList({ threadId, overview, bots, updates, changeable, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
   overview: SessionOverview
   /** Resolves a Multiple session's faces, the way the home list does. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** The thread's small updates, newest first, folded at the very foot; no fold while there are none. */
   updates: readonly ThreadUpdate[]
   /** The answers among them the user may still replace, by note id. */
@@ -91,7 +91,7 @@ export function SessionOverviewList({ threadId, overview, agents, updates, chang
         {/* The runtime mark ends the line, where the Mac's overview puts it. */}
         <View style={styles.lineRow}>
           {entry.line === '' ? null : <Text numberOfLines={1} style={styles.line}>{entry.line}</Text>}
-          {entry.chat === null ? null : <SessionMark agents={agents} chat={entry.chat} />}
+          {entry.chat === null ? null : <SessionMark bots={bots} chat={entry.chat} />}
         </View>
       </Pressable>
     )

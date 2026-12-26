@@ -5,12 +5,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Cancel01Icon, LockIcon } from '@hugeicons/core-free-icons'
 import {
   SINGLE_CHAT_VOICE,
-  dmReferenceAgents,
+  dmReferenceBots,
   isSoloRoom,
   runtimeOn,
-  type AgentConfig,
+  type BotConfig,
   type SecretLoginAnswer,
-  type AgentDraft,
+  type BotDraft,
   type Chat,
   type ChatOverride,
   type InlineQuote,
@@ -27,7 +27,7 @@ import { dmBubbleTints, projectBubbleTint } from '@manor/client-runtime/avatar-b
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
 import { chatSubagents, chatWaitsOnBackground, subagentStateOf, subagentTask } from '../turnTrace'
 import { subagentLevels } from '../subagentLevels'
-import { chatFallbackTargets, composerShowsRecipients, roomAgents } from '../mentions'
+import { chatFallbackTargets, composerShowsRecipients, roomBots } from '../mentions'
 import { usePendingWorkCheckouts } from '../useOpenChatRows'
 import {
   canUnsettle,
@@ -44,13 +44,13 @@ import {
   threadQuestionAdvice,
   sessionLiveOf,
   sessionThreadOf,
-  threadBriefAgentId,
+  threadBriefBotId,
   messageBrief,
   sessionReadyRow,
   repoListingKey,
   roomOf,
   rowsOf,
-  runtimeStartedAgentIds,
+  runtimeStartedBotIds,
   threadOf,
   type QuietWorkspace,
   type ThreadShape,
@@ -83,7 +83,7 @@ import { WorkspaceHeader } from './WorkspaceHeader'
 import { useHostAuto } from '../useHostAuto'
 import { useOffModels } from '../useOffModels'
 
-const NO_AGENTS: AgentConfig[] = []
+const NO_BOTS: BotConfig[] = []
 const NO_IDS: string[] = []
 /** What covers a chat's own transcript and composer while a subagent lies over them. */
 const COVERED = { inert: '' } as const
@@ -127,7 +127,7 @@ interface ChatPaneProps {
   onClose?: () => void
   onFocus: () => void
   onEditProject?: () => void
-  onEditPersona?: (agentId: string) => void
+  onEditPersona?: (botId: string) => void
   /** Undo on a turn's "Updated its notes" line. */
   onUndoMemoryWrite?: (chatId: string, writeId: string, requestId: string) => boolean
   onAcceptWork: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
@@ -143,7 +143,7 @@ interface ChatPaneProps {
   requestEvents: RequestEvents
   /** Find in thread's server search; the answer arrives on `requestEvents`. */
   findInChat: (chatId: string, query: string, requestId: string) => boolean
-  onOpenAgentRelay: (chatId: string) => void
+  onOpenRelay: (chatId: string) => void
   /** Opens a Session at its lead's report, from a result card in this chat. */
   onOpenReport?: (chatId: string) => void
   /** Opens a chat on the stage: a session's project thread, from its waiting line. */
@@ -173,9 +173,9 @@ interface ChatPaneProps {
   answerUserInput: (chatId: string, requestId: string, answers: UserInputAnswers) => boolean
   answerSecretRequest: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   changeSessionAnswer?: (threadChatId: string, requestId: string, answers: UserInputAnswers) => boolean
-  setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
-  /** Saves an agent's own settings: a DM's top-bar model picks land on its agent. */
-  saveAgent: (draft: AgentDraft, requestId: string) => boolean
+  setChatOverride: (botId: string, override: ChatOverride, chatId?: string) => boolean
+  /** Saves a bot's own settings: a DM's top-bar model picks land on its bot. */
+  saveBot: (draft: BotDraft, requestId: string) => boolean
   askCheckoutStatus: (chatId: string) => boolean
   askProjectCheckout?: (projectId: string) => boolean
   listRepoFiles: (projectId: string, chatId?: string) => void
@@ -255,7 +255,7 @@ export function ChatPane({
   askSessionRepo,
   requestEvents,
   findInChat,
-  onOpenAgentRelay,
+  onOpenRelay,
   onOpenReport,
   onOpenProjectThread,
   onOpenFile,
@@ -270,7 +270,7 @@ export function ChatPane({
   answerSecretRequest,
   changeSessionAnswer,
   setChatOverride,
-  saveAgent,
+  saveBot,
   askCheckoutStatus,
   askProjectCheckout,
   listRepoFiles,
@@ -314,9 +314,9 @@ export function ChatPane({
   const workCardsInView = cardsInView?.chatId === chatId ? cardsInView.keys : null
   const footerRef = useRef<HTMLElement>(null)
   const workDockRef = useRef<HTMLDivElement>(null)
-  const dmAgent = chat.kind === 'dm' ? workspace.agents.find((agent) => agent.id === chat.memberIds[0]) : undefined
+  const dmBot = chat.kind === 'dm' ? workspace.bots.find((bot) => bot.id === chat.memberIds[0]) : undefined
   // A Session persona's old DM stays readable; it no longer takes messages.
-  const sessionDm = dmAgent?.placement === 'session'
+  const sessionDm = dmBot?.placement === 'session'
   const composerShape: ComposerShape = chat.kind === 'pair' || sessionDm ? 'locked' : chat.kind === 'dm' ? 'dm' : chat.mode === 'single' ? 'single' : 'room'
   // Read once: the pane lives as long as its chat. The effect below writes the measured
   // height from then on, and a later render must not put back what another pane of the
@@ -371,7 +371,7 @@ export function ChatPane({
     const rawRows = birthPending !== undefined && baseRows.length === 0
       ? rowsOf({ ...source, pending: [{ key: 'pending:new-chat', ...birthPending }] })
       : baseRows
-    return projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive, chat.id)
+    return projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chat.id)
   }
   // Without streamed text: the docks, the question card and Stop read structure only.
   const rows = projectRows(thread)
@@ -392,25 +392,25 @@ export function ChatPane({
   // its turn runner marks steerable (DMs, groups, side and Browser chats, Sessions that are
   // not routine runs). One running turn in a group or such a Session means the composer
   // can say whose it is.
-  const runningAgentId = runningTurnIds.length === 1
-    ? rows.flatMap((row) => row.kind === 'turn' && row.live?.state === 'running' ? [row.agentId] : [])[0]
+  const runningBotId = runningTurnIds.length === 1
+    ? rows.flatMap((row) => row.kind === 'turn' && row.live?.state === 'running' ? [row.botId] : [])[0]
     : undefined
-  const steeredAgent = runningAgentId !== undefined && (chat.kind === 'group' || (chat.kind === 'project' && chat.routineId === null))
-    ? workspace.agents.find((agent) => agent.id === runningAgentId)
+  const steeredBot = runningBotId !== undefined && (chat.kind === 'group' || (chat.kind === 'project' && chat.routineId === null))
+    ? workspace.bots.find((bot) => bot.id === runningBotId)
     : undefined
   // A Session has no card of its own result, so its Ready row comes from the handoff.
-  const sessionReady = sessionReadyRow(chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive)
+  const sessionReady = sessionReadyRow(chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive)
   // A project thread (2026-10-10) holds its sessions' questions; a session it started
   // confirms there and asks there. Its sessions themselves stand in the room's overview.
   const projectThread = isProjectThread(workspace, chat.id)
-  // A brief a DM agent handed the thread reads as her bubble, with her face.
-  const briefAgents = new Map<string, AgentConfig>()
+  // A brief a DM bot handed the thread reads as her bubble, with her face.
+  const briefBots = new Map<string, BotConfig>()
   if (projectThread && chat.projectId !== null) {
     for (const row of rows) {
       if (row.kind !== 'event' || row.event.type !== 'user_message' || row.event.source !== 'project_thread' || row.event.threadReason !== 'brief') continue
-      const agentId = threadBriefAgentId(workspace, chat.projectId, messageBrief(row.event), row.event.ts)
-      const agent = agentId === undefined ? undefined : workspace.agents.find((entry) => entry.id === agentId)
-      if (agent !== undefined) briefAgents.set(row.key, agent)
+      const botId = threadBriefBotId(workspace, chat.projectId, messageBrief(row.event), row.event.ts)
+      const bot = botId === undefined ? undefined : workspace.bots.find((entry) => entry.id === botId)
+      if (bot !== undefined) briefBots.set(row.key, bot)
     }
   }
   // The thread's `@` also names its own Sessions, open ones first.
@@ -460,25 +460,25 @@ export function ChatPane({
   const singleChat = chat.mode === 'single'
   // The word for this room in its own notes: a Session is a piece of work, the thread is the project's standing chat.
   const chatNoun = projectThread ? 'project thread' : chat.kind === 'project' ? 'Session' : 'chat'
-  const singleDefault = defaultSingleRuntime(workspace.agents)
+  const singleDefault = defaultSingleRuntime(workspace.bots)
   const offModels = useOffModels()
   const openSingleOverride = thread.overrides[SINGLE_CHAT_VOICE.id] ?? NO_OVERRIDE
   // Changes only with a new server reading, never with the text streaming beside it.
   const liveContext = liveSessionContext(thread.liveTurns)
   // Single Work's meter only: the project thread rolls over like a DM and, like a DM, has no ring.
-  const contextMeter = singleChat && !projectThread ? singleWorkContext(thread.events, openSingleOverride, workspace.agents, liveContext) : undefined
+  const contextMeter = singleChat && !projectThread ? singleWorkContext(thread.events, openSingleOverride, workspace.bots, liveContext) : undefined
   // A DM fills the user's bubbles with her face's colour and a project thread with the
   // project's icon colour; every other room, its Sessions included, keeps the plain cloud.
   const projectColor = projectThread ? project?.color : undefined
-  const dmTints = dmAgent === undefined ? undefined : dmBubbleTints(dmAgent, chat.shared === true)
-  const userBubbleTint = dmAgent !== undefined ? dmTints?.own : projectColor === undefined ? undefined : projectBubbleTint({ color: projectColor })
-  const pairAgents = chat.kind === 'pair'
+  const dmTints = dmBot === undefined ? undefined : dmBubbleTints(dmBot, chat.shared === true)
+  const userBubbleTint = dmBot !== undefined ? dmTints?.own : projectColor === undefined ? undefined : projectBubbleTint({ color: projectColor })
+  const pairBots = chat.kind === 'pair'
     ? chat.memberIds.flatMap((id) => {
-        const agent = workspace.agents.find((candidate) => candidate.id === id)
-        return agent === undefined ? [] : [agent]
+        const bot = workspace.bots.find((candidate) => candidate.id === id)
+        return bot === undefined ? [] : [bot]
       })
     : []
-  const pairTitle = pairAgents.map((agent) => agent.name).join(' and ')
+  const pairTitle = pairBots.map((bot) => bot.name).join(' and ')
   // A Browser session never runs Auto: it always names one model, the default until
   // picked, so a pin left on Auto from before reads as that concrete model.
   const browserChat = chat.kind === 'browser'
@@ -488,17 +488,17 @@ export function ChatPane({
   const promptCache = singleChat && !projectThread ? latestPromptCache(thread.events, readSingleRuntime(singleOverride, singleDefault)) : undefined
   // No switch on a host without Auto: the picker stays open and names the model.
   const singleCanAuto = hostAuto && !browserChat &&
-    !runtimeStartedAgentIds(thread).includes(SINGLE_CHAT_VOICE.id) && openSingleOverride.autoResolved !== true
+    !runtimeStartedBotIds(thread).includes(SINGLE_CHAT_VOICE.id) && openSingleOverride.autoResolved !== true
   // Mentions offer only who can sit in this room: Session personas in a Session. A DM
-  // offers the other chat personas, as references its agent reads and nobody answers.
-  const composerAgents = singleChat ? NO_AGENTS
-    : dmAgent !== undefined ? dmReferenceAgents(workspace.agents, dmAgent.id)
-      : roomAgents(workspace.agents, chat)
+  // offers the other chat personas, as references its bot reads and nobody answers.
+  const composerBots = singleChat ? NO_BOTS
+    : dmBot !== undefined ? dmReferenceBots(workspace.bots, dmBot.id)
+      : roomBots(workspace.bots, chat)
   const notesActions: NotesActions | undefined = onEditPersona === undefined || onUndoMemoryWrite === undefined ? undefined : {
     requestEvents,
     connected: status === 'live',
     undoWrite: (writeId, requestId) => onUndoMemoryWrite(chat.id, writeId, requestId),
-    editAgent: onEditPersona,
+    editBot: onEditPersona,
   }
   const resultActions: WorkResultActions = {
     requestEvents,
@@ -509,10 +509,10 @@ export function ChatPane({
     approveFix: onApproveMergeFix,
     askCheckout: (chatId) => { askCheckoutStatus(chatId) },
   }
-  const sessionLeadId = workspace.workHandoffs.find((handoff) => handoff.workChatId === chat.id)?.leadAgentId
+  const sessionLeadId = workspace.workHandoffs.find((handoff) => handoff.workChatId === chat.id)?.leadBotId
   const composerFallback = chat.kind === 'dm'
-    ? (dmAgent !== undefined ? [dmAgent] : NO_AGENTS)
-    : chatFallbackTargets(chat, thread.events, workspace.agents, sessionLeadId)
+    ? (dmBot !== undefined ? [dmBot] : NO_BOTS)
+    : chatFallbackTargets(chat, thread.events, workspace.bots, sessionLeadId)
 
   const composerFilesKey = project === undefined ? undefined : repoListingKey(project.id, chat.id)
   const composerFiles = composerFilesKey === undefined ? undefined : workspace.repoFiles[composerFilesKey]
@@ -543,7 +543,7 @@ export function ChatPane({
     !phone && focused,
   )
   const sessionTitle = chat.kind === 'pair' ? pairTitle : withSessionTitle(chat).title
-  const parentTitle = levels.length > 1 ? subagentTask(levels.at(-2)!.subagent.step) : (dmAgent?.name ?? sessionTitle)
+  const parentTitle = levels.length > 1 ? subagentTask(levels.at(-2)!.subagent.step) : (dmBot?.name ?? sessionTitle)
   const footerPadding = phone ? 'px-3 pb-[max(12px,env(safe-area-inset-bottom))]' : split ? 'px-3 pb-3' : 'px-5 pb-3'
 
   const doors = rail === undefined || rail.items.length === 0 ? null : (
@@ -562,7 +562,7 @@ export function ChatPane({
 
   // The runtime row under the box, and the box itself, outside the footer's ternary: there
   // they would share one cache block with the ask dock, which takes the rows a token changes.
-  // A DM has no row: its model is its agent's own, set in Agent settings beside the chat.
+  // A DM has no row: its model is its bot's own, set in Bot settings beside the chat.
   const composerControls = singleChat ? (
     <ComposerAutoRow
       {...(singleCanAuto
@@ -596,21 +596,21 @@ export function ChatPane({
     <Composer
       prediction={phone || waiting || thread.refreshing || thread.pending.length > 0
         ? undefined : predictionTarget(chat.id, thread.events)}
-      agents={composerAgents}
+      bots={composerBots}
       commandContext={() => chatCommandContext(chat, project, thread.events, workspace.workHandoffs,
         runningTurnIds.length > 0 || sessionLive(chat.id).running || waiting || thread.pending.length > 0)}
-      household={workspace.agents}
-      allowAgentMentions={!singleChat && !sessionDm}
+      household={workspace.bots}
+      allowBotMentions={!singleChat && !sessionDm}
       referenceMentions={chat.kind === 'dm'}
       allowWorkDestination={chat.kind === 'dm'}
       allSkillsAvailable={singleChat}
       showRecipients={!singleChat && composerShowsRecipients(chat.kind, thread.events, thread.pending.length)}
       {...(chat.kind === 'group' ? { memberIds: chat.memberIds } : {})}
       recipientsUnknown={runningTurnIds.length > 0 || thread.pending.length > 0}
-      {...(steeredAgent === undefined ? {} : { steeredAgent })}
+      {...(steeredBot === undefined ? {} : { steeredBot })}
       {...(projectThread ? { placeholder: 'Reply…' }
-        : dmAgent === undefined ? {} : { placeholder: `Message ${dmAgent.name}` })}
-      oneRow={dmAgent !== undefined}
+        : dmBot === undefined ? {} : { placeholder: `Message ${dmBot.name}` })}
+      oneRow={dmBot !== undefined}
       touchMode={phone}
       compact={sessionDensity}
       {...(phone ? {} : { heights: 'session' as const })}
@@ -661,20 +661,20 @@ export function ChatPane({
       >
         <WorkspaceHeader
           title={level === undefined ? sessionTitle : subagentTask(level.subagent.step)}
-          persona={covered ? undefined : dmAgent}
-          {...(covered || !namesDmRuntime(dmAgent) ? {} : {
+          persona={covered ? undefined : dmBot}
+          {...(covered || !namesDmRuntime(dmBot) ? {} : {
             runtime: (
               <DmRuntimePicker
-                key={dmAgent.id}
-                agent={dmAgent}
-                {...(thread.overrides[dmAgent.id] === undefined ? {} : { pin: thread.overrides[dmAgent.id] })}
+                key={dmBot.id}
+                bot={dmBot}
+                {...(thread.overrides[dmBot.id] === undefined ? {} : { pin: thread.overrides[dmBot.id] })}
                 disabled={status !== 'live'}
-                onSaveAgent={saveAgent}
-                onClearPin={() => setChatOverride(dmAgent.id, {}, chat.id)}
+                onSaveBot={saveBot}
+                onClearPin={() => setChatOverride(dmBot.id, {}, chat.id)}
               />
             ),
           })}
-          {...(pairAgents.length === 0 || covered ? {} : { pairPersonas: pairAgents })}
+          {...(pairBots.length === 0 || covered ? {} : { pairPersonas: pairBots })}
           project={covered || inRoom || (singleChat && chat.routineId != null) ? undefined : project}
           {...(covered && subagentStage !== undefined
             ? { parent: { label: parentTitle, onClick: subagentStage.back, shrinks: true } }
@@ -705,9 +705,9 @@ export function ChatPane({
             )
           }
           {...(onEditProject === undefined || project === undefined ? {} : { onEditProject })}
-          {...(dmAgent === undefined || onEditPersona === undefined
+          {...(dmBot === undefined || onEditPersona === undefined
             ? {}
-            : { onEditPersona: () => onEditPersona(dmAgent.id) })}
+            : { onEditPersona: () => onEditPersona(dmBot.id) })}
         />
 
         {!covered && sitsSettled(workspace, chat) && canUnsettle(chat) ? (
@@ -746,8 +746,8 @@ export function ChatPane({
             key={chat.id}
             chatId={chat.id}
             liveRows={liveRows}
-            agents={singleChat ? NO_AGENTS : workspace.agents}
-            identityAgents={workspace.agents}
+            bots={singleChat ? NO_BOTS : workspace.bots}
+            identityBots={workspace.bots}
             skills={workspace.skills}
             hasSnapshot={thread.hasSnapshot}
             denseText={sessionDensity}
@@ -755,18 +755,18 @@ export function ChatPane({
             quoteAuthors={quoteNamesAuthor(chat, projectThread)}
             {...(projectThread && project !== undefined ? { threadProject: project } : {})}
             pinPlan={chat.kind === 'project' && !projectThread}
-            emptyNote={`Empty ${chatNoun}.${isSoloRoom(chat) ? '' : ' Mention an agent with @ to start.'}`}
+            emptyNote={`Empty ${chatNoun}.${isSoloRoom(chat) ? '' : ' Mention a bot with @ to start.'}`}
             onAcceptWork={onAcceptWork}
             onRejectWork={onRejectWork}
             {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
             resultActions={resultActions}
-            onOpenAgentRelay={onOpenAgentRelay}
+            onOpenRelay={onOpenRelay}
             {...(onOpenReport === undefined ? {} : { onOpenReport })}
             {...(project === undefined || project.name === '' ? {} : { forwardSource: project.name })}
             showDates={chat.kind === 'pair'}
             chatKind={chat.kind}
             bubbleReplies={chat.kind === 'dm'}
-            {...(dmAgent === undefined ? {} : { dmAgentId: dmAgent.id, runningChatIds })}
+            {...(dmBot === undefined ? {} : { dmBotId: dmBot.id, runningChatIds })}
             {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
             {...(dmTints === undefined ? {} : { otherBubbleTint: dmTints.other })}
             {...(onReply === undefined || (chat.kind !== 'dm' && chat.kind !== 'group') ? {} : { onReply })}
@@ -776,7 +776,7 @@ export function ChatPane({
             {...(canBrowseFiles && composerFiles !== undefined ? { repoFiles: composerFiles.files, onOpenFile } : {})}
             {...(subagentStage === undefined ? {} : { onOpenSubagents: subagentStage.open })}
             {...(isolation === undefined ? {} : { isolation })}
-            {...(briefAgents.size === 0 ? {} : { briefAgents })}
+            {...(briefBots.size === 0 ? {} : { briefBots })}
             held={levels.length > 0}
             connected={status === 'live'}
             draftActions={outboundActions}
@@ -804,7 +804,7 @@ export function ChatPane({
                   inView={workCardsInView}
                   direct={sessionReady !== undefined}
                   footerRef={footerRef}
-                  agents={workspace.agents}
+                  bots={workspace.bots}
                   onAcceptProposal={onAcceptWork}
                   onRejectProposal={onRejectWork}
                   resultActions={resultActions}
@@ -816,7 +816,7 @@ export function ChatPane({
             {chat.kind === 'pair' || sessionDm ? (
               <div className="flex items-center gap-2.5 rounded-lg border border-line bg-surface-2 py-1 pr-1 pl-3 text-[12px] text-muted shadow-pill">
                 <Icon icon={LockIcon} size={14} />
-                <span>{sessionDm ? `${dmAgent?.name ?? chat.title} works in Sessions now` : 'This chat is view-only'}</span>
+                <span>{sessionDm ? `${dmBot?.name ?? chat.title} works in Sessions now` : 'This chat is view-only'}</span>
                 {runningTurnIds.length === 0 ? null : (
                   <button
                     type="button"
@@ -840,7 +840,7 @@ export function ChatPane({
               <>
                 <AskDock
                   rows={rows}
-                  agents={workspace.agents}
+                  bots={workspace.bots}
                   connected={status === 'live'}
                   chatId={chat.id}
                   onAnswer={(requestId, answers) => answerUserInput(chat.id, requestId, answers)}
@@ -872,8 +872,8 @@ export function ChatPane({
               subagent={open.subagent}
               state={subagentStateOf(open.subagent, subagentSummary)}
               summary={childId === undefined ? undefined : subagentSummary(childId)}
-              agents={workspace.agents}
-              starter={singleChat ? undefined : workspace.agents.find((agent) => agent.id === open.subagent.agentId)}
+              bots={workspace.bots}
+              starter={singleChat ? undefined : workspace.bots.find((bot) => bot.id === open.subagent.botId)}
               connected={status === 'live'}
               denseText={sessionDensity}
               footerPadding={footerPadding}

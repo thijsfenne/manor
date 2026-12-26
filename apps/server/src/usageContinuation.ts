@@ -10,7 +10,7 @@ import { PROVIDER_NAME } from '@manor/contracts'
  */
 export interface UsageContinuation {
   chatId: string
-  agentId: string
+  botId: string
   driver: UsageLimitDriver
   /** The turn that stopped. */
   turnId: string
@@ -37,7 +37,7 @@ export const MAX_LIMIT_WAIT_MS = 8 * 24 * 60 * 60_000
 export const MAX_LIMIT_CONTINUATIONS = 3
 
 /** The key one continuation is stored under. Never a NUL separator: SQLite cuts text there. */
-export const continuationKey = (chatId: string, agentId: string): string => JSON.stringify([chatId, agentId])
+export const continuationKey = (chatId: string, botId: string): string => JSON.stringify([chatId, botId])
 
 /** When to continue after a reset, or undefined when the moment cannot be what the provider meant. */
 export function continueAtFor(resetsAt: number | undefined, now: number): number | undefined {

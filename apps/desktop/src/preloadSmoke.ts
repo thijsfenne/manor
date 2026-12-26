@@ -22,7 +22,7 @@ import { FULLSCREEN_CHANNEL, WINDOW_SHOWN_CHANNEL, ZOOM_CHANNEL } from './zoomCh
  * built-ins, so this smoke exists to catch the day one of them gains an import.
  */
 const EXPECTED = [
-  'show', 'hide', 'webviews', 'close', 'endAgentUse', 'interruptAgentInput', 'navigate', 'snapshot', 'click', 'type', 'press', 'scroll',
+  'show', 'hide', 'webviews', 'close', 'endBotUse', 'interruptBotInput', 'navigate', 'snapshot', 'click', 'type', 'press', 'scroll',
   'configure', 'hardReload', 'openDevTools', 'openPreviewWindow', 'clearCookies', 'clearCache', 'setSiteAdblock', 'history', 'bookmarks', 'toggleBookmark', 'onShortcut',
   'screenshot', 'tabs', 'newTab', 'closeTab', 'pinTab', 'goBack', 'goForward', 'reload', 'stopLoading',
   'startPreview', 'stopPreview', 'onPreview', 'clearData', 'browserImportStatus', 'setBrowserImport', 'selectPageContext', 'onState',

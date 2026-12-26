@@ -5,7 +5,7 @@ import {
   MAIL_WATCH_DESCRIPTION_MAX,
   projectFileWriteDetail,
   projectFileWriteLabel,
-  type AgentConfig,
+  type BotConfig,
   type HouseSettings,
   type ProjectFileWrite,
   type ServerMessage,
@@ -27,30 +27,30 @@ export interface MailFilterWriterOptions {
   settings: () => HouseSettings
   /** Takes the saved record as the server's settings and tells every client. */
   saved: (settings: HouseSettings) => void
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   emit: (message: ServerMessage) => void
-  isActiveTurn: (chatId: string, agentId: string, turnId: string) => boolean
+  isActiveTurn: (chatId: string, botId: string, turnId: string) => boolean
 }
 
 /**
- * The mail filter's "What is important", read and replaced by the agent that reports new
+ * The mail filter's "What is important", read and replaced by the bot that reports new
  * mail, only in a turn the user started in its DM. Each change shows there with Undo, the
  * way an `update_notes` line does. It writes the description and nothing else.
  */
 export class MailFilterWriter {
   constructor(private readonly options: MailFilterWriterOptions) {}
 
-  /** The agent whose DM turns may call the tool: the picked reporter while the watch is on. */
-  agentId(): string | null {
+  /** The bot whose DM turns may call the tool: the picked reporter while the watch is on. */
+  botId(): string | null {
     const watch = this.options.settings().mailWatch
-    return watch.on ? watch.reportAgentId : null
+    return watch.on ? watch.reportBotId : null
   }
 
   async call(context: UserInputContext, description?: string): Promise<string> {
-    if (context.mayEditMailFilter !== true || !this.options.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (context.mayEditMailFilter !== true || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a turn the user started in your DM can read or change the mail filter.')
     }
-    if (this.agentId() !== context.agentId) throw new Error('The mail filter is off, or another agent reports new mail.')
+    if (this.botId() !== context.botId) throw new Error('The mail filter is off, or another bot reports new mail.')
     const chat = await this.options.store.getChat(context.chatId)
     if (chat?.kind !== 'dm') throw new Error('You change the mail filter only in your DM with the user.')
     const settings = this.options.settings()
@@ -59,20 +59,20 @@ export class MailFilterWriter {
     if (description === current) return 'That is already the description; nothing changed.'
     const saved = await this.options.store.saveHouseSettings({ ...settings, mailWatch: { ...settings.mailWatch, description } })
     this.options.saved(saved)
-    const agent = this.options.agents().find((candidate) => candidate.id === context.agentId)
+    const bot = this.options.bots().find((candidate) => candidate.id === context.botId)
     const write: ProjectFileWrite = {
       file: MAIL_FILTER_WRITE_FILE,
       action: 'replace',
       line: description,
       ...(current === '' ? {} : { old: current }),
-      by: (agent?.name ?? context.agentId).slice(0, 200),
+      by: (bot?.name ?? context.botId).slice(0, 200),
       turnId: context.turnId,
       writeId: randomUUID(),
     }
     const event = await this.options.store.appendEvent(context.chatId, {
       type: 'system_note',
       kind: 'info',
-      agentId: context.agentId,
+      botId: context.botId,
       text: `${projectFileWriteLabel(write)}: ${projectFileWriteDetail(write) ?? ''}`,
       projectFileWrite: write,
     })

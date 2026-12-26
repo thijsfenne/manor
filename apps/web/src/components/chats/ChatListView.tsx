@@ -1,12 +1,12 @@
 import { useState, type MouseEvent, type PointerEvent } from 'react'
 import { Delete02Icon, LayoutLeftIcon, PinIcon, PinOffIcon, Settings01Icon, UserMultiple02Icon } from '@hugeicons/core-free-icons'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { CHAT_LIST_PIN_LIMIT, chatListPins, personaOf, type ChatListRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
-import { AddAgentIcon } from '../customIcons'
+import { AddBotIcon } from '../customIcons'
 import { DmAvatar } from '../DmAvatar'
 import { DeleteChatConfirm } from '../Confirm'
-import { AgentStack } from '../inbox/AgentStack'
+import { BotStack } from '../inbox/BotStack'
 import { Standing } from '../inbox/Standing'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { EmptyState } from '../ui/EmptyState'
@@ -24,7 +24,7 @@ const PINNED_FACE_SIZE = 56
 interface ChatListViewProps {
   rows: ChatListRow[]
   /** The household, for the faces a group row stacks. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** False until the first directory lands, so "empty" is never guessed. */
   hasDirectory: boolean
   /** A row is only selected while a chat is what the stage is showing. */
@@ -33,7 +33,7 @@ interface ChatListViewProps {
    * The persona an unsent DM on the stage is addressed to. Its row reads as selected
    * even though no chat exists yet, because the stage is that row's.
    */
-  draftAgentId: string | null
+  draftBotId: string | null
   /** DMs in a split on the stage. Each keeps a static fill; the travelling one follows focus. */
   occupiedChatIds?: ReadonlySet<string>
   /** Which row has its delete confirm up, shared with the inbox view beside it. */
@@ -42,36 +42,36 @@ interface ChatListViewProps {
   onOpenChat: (chatId: string) => void
   onPrefetchChat?: (chatId: string) => void
   /** A persona with no DM yet: the stage opens addressed to them, the chat waits. */
-  onOpenDm: (agentId: string) => void
+  onOpenDm: (botId: string) => void
   /** Opens the persona form behind a row, whether or not a chat exists yet. */
-  onEditAgent: (agentId: string) => void
+  onEditBot: (botId: string) => void
   onEditGroup: (chatId: string) => void
   onDeleteChat: (chatId: string) => void
   /** Flips one of a persona's two pins, through the same save as her settings. */
-  onSetPins: (agentId: string, pins: AgentPins) => void
+  onSetPins: (botId: string, pins: BotPins) => void
 }
 
-export type AgentPins = { pinned: boolean } | { railPinned: boolean }
+export type BotPins = { pinned: boolean } | { railPinned: boolean }
 
 /**
  * The two pin toggles a persona's right-click menu leads with, read off the roster
  * the way her settings read them. A full top is refused, never made room for: the
  * user picks who leaves.
  */
-export function pinMenuItems(agent: AgentConfig, agents: readonly AgentConfig[], onSetPins: (agentId: string, pins: AgentPins) => void): ContextMenuItem[] {
-  const pinned = agent.pinned === true
-  const railPinned = agent.railPinned === true
+export function pinMenuItems(bot: BotConfig, bots: readonly BotConfig[], onSetPins: (botId: string, pins: BotPins) => void): ContextMenuItem[] {
+  const pinned = bot.pinned === true
+  const railPinned = bot.railPinned === true
   // Counted over the others, so unpinning and pinning again is always allowed.
-  const topFull = !pinned && agents.filter((each) => each.id !== agent.id && each.pinned === true).length >= CHAT_LIST_PIN_LIMIT
+  const topFull = !pinned && bots.filter((each) => each.id !== bot.id && each.pinned === true).length >= CHAT_LIST_PIN_LIMIT
   return [
     {
       label: pinned ? 'Unpin' : 'Pin to top',
       icon: pinned ? PinOffIcon : PinIcon,
       disabled: topFull,
       ...(topFull ? { hint: `Already ${CHAT_LIST_PIN_LIMIT} pinned there; unpin one first.` } : {}),
-      onSelect: () => onSetPins(agent.id, { pinned: !pinned }),
+      onSelect: () => onSetPins(bot.id, { pinned: !pinned }),
     },
-    { label: railPinned ? 'Remove from rail' : 'Add to rail', icon: LayoutLeftIcon, onSelect: () => onSetPins(agent.id, { railPinned: !railPinned }) },
+    { label: railPinned ? 'Remove from rail' : 'Add to rail', icon: LayoutLeftIcon, onSelect: () => onSetPins(bot.id, { railPinned: !railPinned }) },
   ]
 }
 
@@ -84,17 +84,17 @@ export function pinMenuItems(agent: AgentConfig, agents: readonly AgentConfig[],
  */
 export function ChatListView({
   rows,
-  agents,
+  bots,
   hasDirectory,
   showChatSelection,
-  draftAgentId,
+  draftBotId,
   occupiedChatIds,
   armed,
   onArm,
   onOpenChat,
   onPrefetchChat,
   onOpenDm,
-  onEditAgent,
+  onEditBot,
   onEditGroup,
   onDeleteChat,
   onSetPins,
@@ -104,9 +104,9 @@ export function ChatListView({
   const grab = useSplitDragGrab()
   const occupied = (row: ChatListRow) => row.chat !== null && occupiedChatIds?.has(row.chat.id) === true
   const dragOf = (row: ChatListRow) => {
-    const agentId = row.agentId
-    if (grab === null || agentId === null || row.kind !== 'dm' || occupied(row)) return undefined
-    return (event: PointerEvent<HTMLElement>) => grab({ kind: 'agent', agentId }, event)
+    const botId = row.botId
+    if (grab === null || botId === null || row.kind !== 'dm' || occupied(row)) return undefined
+    return (event: PointerEvent<HTMLElement>) => grab({ kind: 'bot', botId }, event)
   }
   const shown = rows.filter((row) => row.kind !== 'pair')
   // Resolved once for the whole list rather than per row: the travelling fill is a
@@ -114,33 +114,33 @@ export function ChatListView({
   // a chat and a DM draft in the same frame.
   const litKey = shown.find((row) =>
     row.chat === null
-      ? draftAgentId !== null && row.agentId === draftAgentId
+      ? draftBotId !== null && row.botId === draftBotId
       : showChatSelection && row.selected,
   )?.key
   // Whoever the user pinned, at most two, is lifted out of the recency order and given
   // a card above it, the same shape the phone uses. Chief first, then roster order.
-  const heads = chatListPins(agents).flatMap((agent) => {
-    const row = shown.find((candidate) => candidate.kind === 'dm' && candidate.agentId === agent.id)
-    return row === undefined ? [] : [{ agent, row }]
+  const heads = chatListPins(bots).flatMap((bot) => {
+    const row = shown.find((candidate) => candidate.kind === 'dm' && candidate.botId === bot.id)
+    return row === undefined ? [] : [{ bot, row }]
   })
   const headKeys = new Set(heads.map((head) => head.row.key))
   const listRows = shown.filter((row) => !headKeys.has(row.key))
   const armedRow = shown.find((row) => row.key === armed)
   const armedChatId = armedRow?.chat?.id
-  const renderHead = ({ agent, row }: (typeof heads)[number]) => (
+  const renderHead = ({ bot, row }: (typeof heads)[number]) => (
     <HeadCard
       key={row.key}
-      agent={agent}
+      bot={bot}
       row={row}
       compact={heads.length > 1}
       selected={row.key === litKey}
       occupied={occupied(row)}
       onGrab={dragOf(row)}
       onArm={onArm}
-      onOpen={() => (row.chat !== null ? onOpenChat(row.chat.id) : onOpenDm(agent.id))}
+      onOpen={() => (row.chat !== null ? onOpenChat(row.chat.id) : onOpenDm(bot.id))}
       {...(onPrefetchChat === undefined || row.chat === null ? {} : { onPrefetch: () => onPrefetchChat(row.chat!.id) })}
-      pinItems={pinMenuItems(agent, agents, onSetPins)}
-      onEditAgent={() => onEditAgent(agent.id)}
+      pinItems={pinMenuItems(bot, bots, onSetPins)}
+      onEditBot={() => onEditBot(bot.id)}
     />
   )
 
@@ -151,8 +151,8 @@ export function ChatListView({
       ) : shown.length === 0 ? (
         <EmptyState
           compact
-          icon={AddAgentIcon}
-          title="No agents yet"
+          icon={AddBotIcon}
+          title="No bots yet"
         />
       ) : (
         <>
@@ -167,7 +167,7 @@ export function ChatListView({
                 <ChatRow
                   key={row.key}
                   row={row}
-                  agents={agents}
+                  bots={bots}
                   // A DM being written for the first time has no chat to be active, so
                   // the stage's own draft is what lights its row. A project draft lights
                   // nothing here: the stage has left this list entirely.
@@ -179,7 +179,7 @@ export function ChatListView({
                   onOpenChat={onOpenChat}
                   {...(onPrefetchChat === undefined ? {} : { onPrefetchChat })}
                   onOpenDm={onOpenDm}
-                  onEditAgent={onEditAgent}
+                  onEditBot={onEditBot}
                   onEditGroup={onEditGroup}
                   onSetPins={onSetPins}
                 />
@@ -219,7 +219,7 @@ export function ChatListView({
  */
 function HeadCard({
   row,
-  agent,
+  bot,
   compact,
   selected,
   occupied,
@@ -228,10 +228,10 @@ function HeadCard({
   onOpen,
   onPrefetch,
   pinItems,
-  onEditAgent,
+  onEditBot,
 }: {
   row: ChatListRow
-  agent: AgentConfig
+  bot: BotConfig
   /** Sharing the top with pinned personas: a smaller face in an equal share of the width. */
   compact: boolean
   selected: boolean
@@ -241,7 +241,7 @@ function HeadCard({
   onOpen: () => void
   onPrefetch?: () => void
   pinItems: ContextMenuItem[]
-  onEditAgent: () => void
+  onEditBot: () => void
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const { chat } = row
@@ -269,7 +269,7 @@ function HeadCard({
         }}
         onClick={onOpen}
       >
-        <DmAvatar chatId={row.chat?.id ?? null} name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} working={row.running && !row.waiting} />
+        <DmAvatar chatId={row.chat?.id ?? null} name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} working={row.running && !row.waiting} />
         {row.running && !row.waiting ? <span className="sr-only">Working</span> : null}
         <span className="flex max-w-full min-w-0 flex-col items-center gap-1">
           {/* The mark hangs beside the name instead of in its flow, so the name stays centred
@@ -277,13 +277,13 @@ function HeadCard({
               which keeps a long name truncating short of it. */}
           <span className={`flex max-w-full min-w-0 justify-center ${row.waiting ? 'px-[3.375rem]' : 'px-[1.375rem]'}`}>
             <span className="relative flex min-w-0">
-              <span className="min-w-0 truncate text-[15px] font-medium text-text">{agent.name}</span>
+              <span className="min-w-0 truncate text-[15px] font-medium text-text">{bot.name}</span>
               <span className="absolute left-full top-1/2 ml-1.5 flex -translate-y-1/2">
                 <Standing waiting={row.waiting} unread={row.unread} running={false} lastMessageAt={null} now={0} />
               </span>
             </span>
           </span>
-          {agent.role || agent.isCos ? <RoleBadge label={agent.role || 'Default agent'} /> : null}
+          {bot.role || bot.isCos ? <RoleBadge label={bot.role || 'Default bot'} /> : null}
         </span>
       </button>
       {menu === null ? null : (
@@ -292,7 +292,7 @@ function HeadCard({
           y={menu.y}
           items={[
             ...pinItems,
-            { label: 'Agent settings', icon: Settings01Icon, onSelect: onEditAgent },
+            { label: 'Bot settings', icon: Settings01Icon, onSelect: onEditBot },
             // Nothing to delete before her first message, the same as any other DM.
             ...(chat === null ? [] : [{ label: 'Delete chat', icon: Delete02Icon, tone: 'danger' as const, separatorBefore: true, onSelect: () => onArm(row.key) }]),
           ]}
@@ -305,7 +305,7 @@ function HeadCard({
 
 interface ChatRowProps {
   row: ChatListRow
-  agents: AgentConfig[]
+  bots: BotConfig[]
   selected: boolean
   occupied: boolean
   onGrab: ((event: PointerEvent<HTMLElement>) => void) | undefined
@@ -314,10 +314,10 @@ interface ChatRowProps {
   onArm: (key: string | null) => void
   onOpenChat: (chatId: string) => void
   onPrefetchChat?: (chatId: string) => void
-  onOpenDm: (agentId: string) => void
-  onEditAgent: (agentId: string) => void
+  onOpenDm: (botId: string) => void
+  onEditBot: (botId: string) => void
   onEditGroup: (chatId: string) => void
-  onSetPins: (agentId: string, pins: AgentPins) => void
+  onSetPins: (botId: string, pins: BotPins) => void
 }
 
 /**
@@ -328,7 +328,7 @@ interface ChatRowProps {
  */
 function ChatRow({
   row,
-  agents,
+  bots,
   selected,
   occupied,
   onGrab,
@@ -337,7 +337,7 @@ function ChatRow({
   onOpenChat,
   onPrefetchChat,
   onOpenDm,
-  onEditAgent,
+  onEditBot,
   onEditGroup,
   onSetPins,
 }: ChatRowProps) {
@@ -347,19 +347,19 @@ function ChatRow({
 
   const open = () => {
     if (chat !== null) onOpenChat(chat.id)
-    else if (row.agentId !== null) onOpenDm(row.agentId)
+    else if (row.botId !== null) onOpenDm(row.botId)
   }
 
-  const agentId = row.agentId
-  const persona = agentId === null ? null : personaOf(agents, agentId)
+  const botId = row.botId
+  const persona = botId === null ? null : personaOf(bots, botId)
   // Beside the name: what she is in the house, or that this row is a room rather than
   // a person. Her own words only, never the driver she runs on: that is a runtime
   // fact, and this list is about who is being talked to.
-  const agent = agentId === null ? undefined : agents.find((candidate) => candidate.id === agentId)
+  const bot = botId === null ? undefined : bots.find((candidate) => candidate.id === botId)
   const badge =
     persona === null
       ? row.kind === 'pair' ? 'View only' : 'Group'
-      : agent?.role || null
+      : bot?.role || null
 
   return (
     <li
@@ -370,7 +370,7 @@ function ChatRow({
       onContextMenu={(event: MouseEvent<HTMLLIElement>) => {
         // A group with no chat behind it does not exist; a persona without one can
         // still be edited.
-        if (chat === null && row.agentId === null) return
+        if (chat === null && row.botId === null) return
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
       }}
@@ -390,7 +390,7 @@ function ChatRow({
           {persona !== null ? (
             <DmAvatar chatId={row.chat?.id ?? null} name={persona.name} color={persona.color} src={persona.avatar} shape={persona.avatarShape} tone={persona.avatarTone} finish={persona.avatarFinish} size={FACE_WIDTH} working={row.running && !row.waiting} />
           ) : (
-            <AgentStack agentIds={row.agentIds} agents={agents} size={GROUP_FACE_SIZE} footprint={FACE_WIDTH} />
+            <BotStack botIds={row.botIds} bots={bots} size={GROUP_FACE_SIZE} footprint={FACE_WIDTH} />
           )}
         </span>
 
@@ -428,8 +428,8 @@ function ChatRow({
           x={menu.x}
           y={menu.y}
           items={[
-            ...(agent === undefined ? [] : pinMenuItems(agent, agents, onSetPins)),
-            ...(agentId === null ? [] : [{ label: 'Agent settings', icon: Settings01Icon, onSelect: () => onEditAgent(agentId) }]),
+            ...(bot === undefined ? [] : pinMenuItems(bot, bots, onSetPins)),
+            ...(botId === null ? [] : [{ label: 'Bot settings', icon: Settings01Icon, onSelect: () => onEditBot(botId) }]),
             ...(chat !== null && row.kind === 'group'
               ? [{ label: 'Edit members…', icon: UserMultiple02Icon, onSelect: () => onEditGroup(chat.id) }]
               : []),

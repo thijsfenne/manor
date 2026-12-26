@@ -20,22 +20,22 @@ vi.mock('../src/components/Modal', () => ({ Modal: ({ children }: { children: Re
 
 const chat = (patch: Partial<Chat>): Chat => ({
   id: 'chat', projectId: 'project', title: 'Session', kind: 'project', routineId: null, parentChatId: null,
-  sideModel: null, sideEffort: null, memberIds: [], agentIds: [], createdAt: 1, lastMessageAt: 1,
+  sideModel: null, sideEffort: null, memberIds: [], botIds: [], createdAt: 1, lastMessageAt: 1,
   lastMessagePreview: null, settledAt: null, archivedAt: null, checkout: CURRENT_CHECKOUT, ...patch,
 })
 const rail = (room: Chat, options: { singleChat: boolean; hasRepo: boolean; hasRoster: boolean; hasHelpers?: boolean }) => chatRailItems(room, {
   phone: false, hasProject: room.projectId !== null, canBrowseFiles: options.hasRepo, hasVault: false, hasBrowser: false,
   ...options,
-}).find((item) => item.id === 'agents')?.label
+}).find((item) => item.id === 'bots')?.label
 
 describe('the Session panel door', () => {
-  it('is named Session where the room has a git folder, Agents or Subagents elsewhere, and absent in a DM', () => {
+  it('is named Session where the room has a git folder, Bots or Subagents elsewhere, and absent in a DM', () => {
     expect(rail(chat({}), { singleChat: false, hasRepo: true, hasRoster: true })).toBe('Session')
     // A Single Session has no roster, and gets the door only for its Changes and Branch.
     expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: true, hasRoster: false })).toBe('Session')
     expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: false, hasRoster: false })).toBeUndefined()
     expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: false, hasRoster: false, hasHelpers: true })).toBe('Subagents')
-    expect(rail(chat({ kind: 'group', projectId: null }), { singleChat: false, hasRepo: false, hasRoster: true })).toBe('Agents')
+    expect(rail(chat({ kind: 'group', projectId: null }), { singleChat: false, hasRepo: false, hasRoster: true })).toBe('Bots')
     expect(rail(chat({ kind: 'dm', projectId: null }), { singleChat: false, hasRepo: false, hasRoster: true })).toBeUndefined()
   })
 

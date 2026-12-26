@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentDraft } from '@manor/contracts'
+import type { BotDraft } from '@manor/contracts'
 import { setExcludedTools, toggleExcludedTool } from '../src/mcp'
 
 /**
@@ -7,8 +7,8 @@ import { setExcludedTools, toggleExcludedTool } from '../src/mcp'
  * touch a server it was not aimed at.
  */
 
-const draft = (mcpServers: AgentDraft['mcpServers']): AgentDraft =>
-  ({ mcpServers }) as AgentDraft
+const draft = (mcpServers: BotDraft['mcpServers']): BotDraft =>
+  ({ mcpServers }) as BotDraft
 
 describe('setExcludedTools', () => {
   it('restores every tool of the named server', () => {
@@ -29,7 +29,7 @@ describe('setExcludedTools', () => {
   })
 
   it('does nothing for a server that is not attached, rather than inventing one', () => {
-    const attachments: AgentDraft['mcpServers'] = [{ serverId: 'a', disabledTools: [] }]
+    const attachments: BotDraft['mcpServers'] = [{ serverId: 'a', disabledTools: [] }]
     expect(setExcludedTools(draft(attachments), 'gone', ['read'])).toEqual(attachments)
   })
 

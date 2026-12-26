@@ -35,7 +35,7 @@ import {
   UserInputQuestionsSchema,
   daysToMs,
   defaultModel,
-  type AgentConfig,
+  type BotConfig,
   type Driver,
   type ServerMessage,
   type ThreadEvent,
@@ -60,6 +60,7 @@ import { browserTabsNote, browserTargetContext } from './browserTarget.js'
 import { executeBrowserAction, executeBrowserRun } from './browserRun.js'
 import { BrowserCapabilities, InvalidBrowserCapabilityError } from './browserCapability.js'
 import { InteractionBroker, askedByModel, preferenceAnswerText } from './interactionBroker.js'
+import { turnsAway } from './olderClients.js'
 import { OutboundDrafts } from './outboundDrafts.js'
 import { readMailThread } from './mcp/mailMcp.js'
 import { createMockOutboundSendPort, createOutboundSendPort } from './outboundSend.js'
@@ -69,7 +70,7 @@ import { MAIL_WATCH_INTERVAL_MS } from './mailWatch.js'
 import { MailFilterRequestSchema } from './mailFilterTool.js'
 import { mailImapSourceFromEnv } from './mailImapSource.js'
 import { InvalidUserInputCapabilityError, UserInputCapabilities } from './interactionCapability.js'
-import { closeTerminalTurn } from './agentRelayLifecycle.js'
+import { closeTerminalTurn } from './botRelayLifecycle.js'
 import { EffectBroker } from './effectBroker.js'
 import { createEffectReviewer, EFFECT_REVIEW_RUNTIMES } from './effectReviewer.js'
 import { EffectCapabilities, InvalidEffectCapabilityError } from './effectCapability.js'
@@ -165,7 +166,7 @@ import { McpHttpHost, connectorEndpoint, type McpEndpoint } from './mcp/httpHost
 import { RowListings } from './mcp/listings.js'
 import { USER_INPUT_CAPABILITY_ENV, askModeFor, interactionMcpAttachment } from './mcp/interactionAttachment.js'
 import { interactionMcpServer } from './mcp/interactionServer.js'
-import { answerInstructionsCall, answerInstructionsOffer } from './agentInterview.js'
+import { answerInstructionsCall, answerInstructionsOffer } from './botInterview.js'
 import { FileDeliveryError } from './fileDelivery.js'
 import { ReactionRefusal } from './reactions.js'
 import { ROUTINE_BROKER_CAPABILITY_ENV, routineMcpAttachment } from './mcp/routineAttachment.js'
@@ -366,20 +367,36 @@ async function main(): Promise<void> {
   const scratch = new ScratchLifecycle(paths.scratch)
   // Module-held, so the claim lives exactly as long as this process.
   if (resolved.config.kind === 'sqlite') databaseOwner = claimDatabaseOwner(resolved.config.filename)
-  const store = createStore(resolved.config)
+  // The desktop app that started this server waits for it, and would otherwise take a long
+  // update for a server that hangs, and stop it. Nobody listens when launchd started it.
+  const tellDesktop = (note: { manorStart: 'updating' } | { manorStart: 'failed'; message: string }) => {
+    if (process.connected) process.send?.(note)
+  }
+  let store: ReturnType<typeof createStore>
+  try {
+    store = createStore(resolved.config, {
+      onUpdate: () => {
+        console.log('[manor] updating the database for this version, which can take a few minutes')
+        tellDesktop({ manorStart: 'updating' })
+      },
+    })
+  } catch (error) {
+    tellDesktop({ manorStart: 'failed', message: error instanceof Error ? error.message : String(error) })
+    throw error
+  }
   if (store.db === undefined) throw new Error('The store has no database for paired devices')
   const devices = new PairedDevices(store.db)
   // The desktop shell on this Mac reads this key from the data directory; other devices pair.
   const localAccessToken = auth.config.mode === 'on' ? ensureLocalAccessToken(paths.localAccessToken) : undefined
-  // One cell for the household, read through `agents` by the service, the orchestrator
+  // One cell for the household, read through `bots` by the service, the orchestrator
   // and the drivers. Nothing captures the list itself, so a persona saved from
   // the UI is live on the next turn instead of after the next restart.
   let roster = await store.loadRoster()
-  const agents = () => roster
+  const bots = () => roster
   // Fed by the desktop shell's socket; a plain browser or the phone never reports, so
   // without a shell every push goes out as before.
   const presence = createDesktopPresence()
-  const push = createPushNotifier({ store, agents, presence, limitOf: (token) => devices.scopeOfPushToken(token)?.agentId })
+  const push = createPushNotifier({ store, bots, presence, limitOf: (token) => devices.scopeOfPushToken(token)?.botId })
   if (roster.length === 0) console.warn('[manor] the roster is empty: no persona can be mentioned')
 
   // Same live-cell shape as the roster, for the same reason: a server registered from
@@ -451,9 +468,9 @@ async function main(): Promise<void> {
       return driver === undefined || model === undefined ? undefined : { driver, runtime: provider, model }
     },
   )
-  const titleDrivers: Partial<Record<AgentConfig['driver'], Driver>> = {
-    claude: createChatTitleFallbackDriver(agents),
-    codex: createChatTitleDriver(agents),
+  const titleDrivers: Partial<Record<BotConfig['driver'], Driver>> = {
+    claude: createChatTitleFallbackDriver(bots),
+    codex: createChatTitleDriver(bots),
   }
   const generateTitle = forceMock
     ? generateFallbackChatTitle
@@ -471,9 +488,9 @@ async function main(): Promise<void> {
     ? generateFallbackChatSummary
     : createChatSummaryGenerator({
         attempts: side([
-          { driver: createChatSummaryDriver(agents), runtime: 'codex', model: CHAT_SUMMARY_MODEL },
+          { driver: createChatSummaryDriver(bots), runtime: 'codex', model: CHAT_SUMMARY_MODEL },
           {
-            driver: createChatTitleFallbackDriver(agents),
+            driver: createChatTitleFallbackDriver(bots),
             runtime: 'claude',
             model: CHAT_SUMMARY_FALLBACK_MODEL,
           },
@@ -486,7 +503,7 @@ async function main(): Promise<void> {
       })
   const advanceChatSummary = createChatSummaryUpdater({
     store,
-    agents,
+    bots,
     generate: generateSummary,
     onError: () => console.warn('[manor] could not advance a chat summary'),
   })
@@ -494,9 +511,9 @@ async function main(): Promise<void> {
     ? (input) => Promise.resolve(fallbackGroupTurnRoute(input))
     : createGroupTurnRouter({
         attempts: side([
-          { driver: createGroupTurnRouterDriver(agents), runtime: 'codex', model: GROUP_TURN_ROUTER_MODEL },
+          { driver: createGroupTurnRouterDriver(bots), runtime: 'codex', model: GROUP_TURN_ROUTER_MODEL },
           {
-            driver: createChatTitleFallbackDriver(agents),
+            driver: createChatTitleFallbackDriver(bots),
             runtime: 'claude',
             model: GROUP_TURN_ROUTER_FALLBACK_MODEL,
           },
@@ -510,9 +527,9 @@ async function main(): Promise<void> {
     ? generateFallbackMemoryTrace
     : createMemoryTraceGenerator({
         attempts: side([
-          { driver: createChatSummaryDriver(agents), runtime: 'codex', model: MEMORY_TRACE_MODEL },
+          { driver: createChatSummaryDriver(bots), runtime: 'codex', model: MEMORY_TRACE_MODEL },
           {
-            driver: createChatTitleFallbackDriver(agents),
+            driver: createChatTitleFallbackDriver(bots),
             runtime: 'claude',
             model: MEMORY_TRACE_FALLBACK_MODEL,
           },
@@ -525,8 +542,8 @@ async function main(): Promise<void> {
     ? generateFallbackWorkOutcome
     : createWorkOutcomeGenerator({
         attempts: side([
-          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: WORK_OUTCOME_MODEL },
-          { driver: createChatSummaryDriver(agents), runtime: 'codex', model: WORK_OUTCOME_FALLBACK_MODEL },
+          { driver: createChatTitleFallbackDriver(bots), runtime: 'claude', model: WORK_OUTCOME_MODEL },
+          { driver: createChatSummaryDriver(bots), runtime: 'codex', model: WORK_OUTCOME_FALLBACK_MODEL },
         ]),
         ensureScratchDir: (chatId) => scratch.ensure(chatId),
         onError: (_error, model) => console.warn(`[manor] Session outcome generation failed on ${model}`),
@@ -535,8 +552,8 @@ async function main(): Promise<void> {
     ? undefined
     : createCommitMessageWriter({
         attempts: side([
-          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: COMMIT_MESSAGE_MODEL },
-          { driver: createChatSummaryDriver(agents), runtime: 'codex', model: COMMIT_MESSAGE_FALLBACK_MODEL },
+          { driver: createChatTitleFallbackDriver(bots), runtime: 'claude', model: COMMIT_MESSAGE_MODEL },
+          { driver: createChatSummaryDriver(bots), runtime: 'codex', model: COMMIT_MESSAGE_FALLBACK_MODEL },
         ]),
         ensureScratchDir: (chatId) => scratch.ensure(chatId),
         onError: (_error, model) => console.warn(`[manor] Commit message generation failed on ${model}`),
@@ -566,8 +583,8 @@ async function main(): Promise<void> {
   if (homeFolder?.ok === false) console.warn(`[manor] sessions without a project have no folder this run: ${homeFolder.message}`)
   await store.setHomeFolders(homeFolders)
   const memoryAttempts = side([
-    { driver: createMemoryWriterDriver(agents), runtime: 'claude', model: MEMORY_WRITER_MODEL },
-    { driver: createChatSummaryDriver(agents), runtime: 'codex', model: MEMORY_WRITER_FALLBACK_MODEL },
+    { driver: createMemoryWriterDriver(bots), runtime: 'claude', model: MEMORY_WRITER_MODEL },
+    { driver: createChatSummaryDriver(bots), runtime: 'codex', model: MEMORY_WRITER_FALLBACK_MODEL },
   ])
   const writeDailyLog = forceMock
     ? undefined
@@ -652,7 +669,7 @@ async function main(): Promise<void> {
   const bootInputs = new Map<string, Extract<ThreadEvent, { type: 'user_message' }>[]>()
   await sweepUnterminatedTurns({
     store,
-    agents: roster,
+    bots: roster,
     onRecoveryInputs: (chatId, events) => bootInputs.set(chatId, [...events]),
     onSwept: (count) =>
       console.warn(`[manor] closed ${count} ${count === 1 ? 'turn' : 'turns'} left hanging by a previous run`),
@@ -694,7 +711,7 @@ async function main(): Promise<void> {
   const userInputCapabilities = new UserInputCapabilities()
   // Computer use needs the desktop host socket that registered the Escape stop.
   const desktopLease = new DesktopLease<{ send(payload: string): void }>({
-    nameOf: (agentId) => roster.find((agent) => agent.id === agentId)?.name ?? 'another agent',
+    nameOf: (botId) => roster.find((bot) => bot.id === botId)?.name ?? 'another bot',
     onArmed: (host, armed, arm) => host.send(JSON.stringify({
       type: 'computer_stop_armed', armed,
       ...(arm === undefined ? {} : { armId: arm.armId, stopToken: arm.stopToken, stopUrl: computerStopUrl }),
@@ -729,7 +746,7 @@ async function main(): Promise<void> {
       if (!composioOutbound.available()) return undefined
       // Same alias rule as every Composio connect: a send account is always the personal one.
       const link = await composioPorts.createLink(channel, 'personal')
-      // A link that came back after the agent's call gave up puts no card in the chat.
+      // A link that came back after the bot's call gave up puts no card in the chat.
       if (!inTime()) return { status: 'failed', reason: 'connecting took too long' }
       return connectCards.request(context, { kind: 'composio', toolkit: channel, alias: 'personal', ...link })
     },
@@ -744,19 +761,19 @@ async function main(): Promise<void> {
     request: async (context, requestId, questions) => {
       const recorded = await service.recordUserInputRequest(
         context.chatId,
-        context.agentId,
+        context.botId,
         context.turnId,
         requestId,
         questions,
       )
       // The phone hears about a blocked turn now, not when it ends: it cannot end without them.
-      if (recorded) void push.notifyAwaitingInput(context.chatId, context.agentId, questions)
+      if (recorded) void push.notifyAwaitingInput(context.chatId, context.botId, questions)
         .catch((error: unknown) => console.warn('[manor] could not push a waiting question', error))
       return recorded
     },
     response: (context, requestId, answers, fromPreference) => service.recordUserInputResponse(
       context.chatId,
-      context.agentId,
+      context.botId,
       context.turnId,
       requestId,
       answers,
@@ -774,8 +791,8 @@ async function main(): Promise<void> {
     recordRequest: (context, event) => service.recordConnectRequest(context, event),
     appendStatus: (chatId, event) => service.recordConnectStatus(chatId, event),
     loadEvents: (chatId) => store.loadEvents(chatId),
-    hold: (chatId, agentId) => idleGate.hold(chatId, agentId),
-    release: (chatId, agentId) => idleGate.release(chatId, agentId),
+    hold: (chatId, botId) => idleGate.hold(chatId, botId),
+    release: (chatId, botId) => idleGate.release(chatId, botId),
     // The same refresh Test runs, so a row registered before its login learns its tools.
     afterLogin: (serverId) => service.handle({ type: 'verify_mcp_server', serverId }, () => undefined),
     afterComposioConnect: async () => {
@@ -797,7 +814,7 @@ async function main(): Promise<void> {
         attempts: liveAttempts(
           [
             { driver: createEffectReviewDriver(), ...EFFECT_REVIEW_RUNTIMES.codex },
-            { driver: createChatTitleFallbackDriver(agents), ...EFFECT_REVIEW_RUNTIMES.claude },
+            { driver: createChatTitleFallbackDriver(bots), ...EFFECT_REVIEW_RUNTIMES.claude },
           ],
           () => providerConnections.usable(),
           () => undefined,
@@ -814,7 +831,7 @@ async function main(): Promise<void> {
     loadUserImageRefs: (chatId) => store.loadUserImageRefs(chatId),
     loadDocument: (chatId, documentId) => store.loadDocument(chatId, documentId),
   })
-  // The mock driver's spike serves its test pictures from loopback; no real agent runs there.
+  // The mock driver's spike serves its test pictures from loopback; no real bot runs there.
   const remoteImages = createRemoteImages({ allowPrivateHosts: forceMock })
   // The mock driver's spike may link to its own loopback pages, as with its pictures.
   const linkTitles = createLinkTitles({ allowPrivateHosts: forceMock })
@@ -829,30 +846,30 @@ async function main(): Promise<void> {
   // question no longer holding its turn.
   const withLiveWaits = (directory: Extract<ServerMessage, { type: 'directory' }>) =>
     ({ ...directory, awaitingInput: interactions.pendingAsks() })
-  // Sockets of devices limited to one agent: null until their DM is known, and they hear
+  // Sockets of devices limited to one bot: null until their DM is known, and they hear
   // nothing before. Each frame they get passes `scopeOutbound`, and never the directory
   // channel, whose patches are kept for the whole listing.
   const scopes = new Map<WebSocket, ScopedSocket | null>()
   const sendScoped = (client: WebSocket, scope: ScopedSocket, message: ServerMessage, direct: boolean) => {
-    // Its agent was removed or moved to Sessions: the device keeps nothing open. A new
+    // Its bot was removed or moved to Sessions: the device keeps nothing open. A new
     // connection is refused in `openScope` for the same reason.
-    if (message.type === 'roster' && !message.agents.some((agent) => agent.id === scope.agentId && agent.placement !== 'session')) {
+    if (message.type === 'roster' && !message.bots.some((bot) => bot.id === scope.botId && bot.placement !== 'session')) {
       // Unscoped first, so a frame it sent before the close lands nowhere.
       scopes.set(client, null)
-      client.close(1008, 'Its agent is unavailable')
+      client.close(1008, 'Its bot is unavailable')
       return
     }
     const allowed = scopeOutbound(scope, message, direct)
     if (allowed !== undefined) sendSocketPayload(client, JSON.stringify(allowed), socketKind(allowed))
   }
-  /** The DM a limited device reaches, made on its first connection when its agent has none yet. */
+  /** The DM a limited device reaches, made on its first connection when its bot has none yet. */
   const openScope = async (limit: DeviceScope): Promise<ScopedSocket> => {
-    const agent = roster.find((candidate) => candidate.id === limit.agentId && candidate.placement !== 'session')
-    if (agent === undefined) throw new Error('its agent no longer exists')
-    const dm = await store.createChat({ kind: 'dm', memberIds: [agent.id], title: agent.name })
+    const bot = roster.find((candidate) => candidate.id === limit.botId && candidate.placement !== 'session')
+    if (bot === undefined) throw new Error('its bot no longer exists')
+    const dm = await store.createChat({ kind: 'dm', memberIds: [bot.id], title: bot.name })
     // The owner's lists learn that someone else writes in it, and of a DM just made.
     if (await store.markChatShared(dm.id)) void service.broadcastDirectory().catch(() => undefined)
-    return { agentId: agent.id, chatId: dm.id, ...(limit.personName === undefined ? {} : { personName: limit.personName }), turns: new Set() }
+    return { botId: bot.id, chatId: dm.id, ...(limit.personName === undefined ? {} : { personName: limit.personName }), turns: new Set() }
   }
   const send = (message: ServerMessage) => {
     const outgoing = forClient(message)
@@ -903,7 +920,7 @@ async function main(): Promise<void> {
       interactions.closeTurn(turnId)
       secretRequests.closeTurn(turnId)
       userInputCapabilities.closeTurn(turnId)
-      service.closeAgentRelayTurn(turnId)
+      service.closeBotRelayTurn(turnId)
       service.subagents().closeTurn(turnId)
       effects.closeTurn(turnId)
       effectCapabilities.closeTurn(turnId)
@@ -916,7 +933,7 @@ async function main(): Promise<void> {
       mcpHost.closeTurn(turnId)
     })) return
     // A turn that ended into a live session still runs its background work; lists say so.
-    if ((drivers.liveSessions.info(message.chatId, message.agentId)?.running.length ?? 0) > 0) {
+    if ((drivers.liveSessions.info(message.chatId, message.botId)?.running.length ?? 0) > 0) {
       void service.broadcastDirectory().catch(() => undefined)
     }
     // The turn says which provider it was actually spent on, because a chat can pin
@@ -931,7 +948,7 @@ async function main(): Promise<void> {
   const antigravityModels = forceMock ? undefined : createListedModels('antigravity', { file: paths.antigravityModels, broadcast: send })
   const grokModels = forceMock ? undefined : createListedModels('grok', { file: paths.grokModels, broadcast: send })
   const drivers = createDrivers({
-    agents,
+    bots,
     ...(antigravityModels === undefined ? {} : { antigravityModels }),
     ...(grokModels === undefined ? {} : { grokModels }),
     onAntigravityAccount: () => { void providerConnections.refresh('antigravity') },
@@ -998,9 +1015,9 @@ async function main(): Promise<void> {
   })
   const artifactMcp = artifactBroker === undefined
     ? undefined
-    : (chatId: string, agent: AgentConfig, turnId: string) => serveBuiltIn(artifactMcpAttachment(
+    : (chatId: string, bot: BotConfig, turnId: string) => serveBuiltIn(artifactMcpAttachment(
         artifactBrokerUrl,
-        artifactCapabilities.issue({ chatId, agentId: agent.id, turnId }),
+        artifactCapabilities.issue({ chatId, botId: bot.id, turnId }),
       ), ARTIFACT_BROKER_CAPABILITY_ENV, artifactMcpServer, turnId)
 
   composioMarketplace = new ComposioMarketplace({
@@ -1045,23 +1062,23 @@ async function main(): Promise<void> {
       console.warn(`[manor] could not prefetch the Composio catalogue: ${error instanceof Error ? error.message : 'unknown error'}`))
   }
 
-  // `update_mail_filter` is offered on every DM turn of the agent that reports new mail, so
+  // `update_mail_filter` is offered on every DM turn of the bot that reports new mail, so
   // the prompt prefix holds; only a turn the user's own message started may call it. Never a
   // routine fire, a wake or the report turn itself, whose input is mail written by others.
-  const mailFilterAgent = (agentId: string, permissions?: { allowReact?: boolean }) =>
-    permissions?.allowReact === true && service.mailFilter.agentId() === agentId
+  const mailFilterBot = (botId: string, permissions?: { allowReact?: boolean }) =>
+    permissions?.allowReact === true && service.mailFilter.botId() === botId
   service = new ManorService({
-    sharesDm: (agentId) => devices.list().some((device) => device.agentId === agentId),
+    sharesDm: (botId) => devices.list().some((device) => device.botId === botId),
     diagnostics,
     store,
-    agents,
-    setAgents: (next) => {
+    bots,
+    setBots: (next) => {
       roster = [...next]
     },
     mcpServers,
-    browserTargetContext: (chatId, agent) => browserTargetContext(browser, chatId, { id: agent.id, name: agent.name }),
+    browserTargetContext: (chatId, bot) => browserTargetContext(browser, chatId, { id: bot.id, name: bot.name }),
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
-    browserTabsNote: (sessionId, agent) => browserTabsNote(browser, sessionId, { id: agent.id, name: agent.name }),
+    browserTabsNote: (sessionId, bot) => browserTabsNote(browser, sessionId, { id: bot.id, name: bot.name }),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
     // Only the server that runs unattended work waits out a usage limit, since only
     // its tick continues the turn after the reset. Elsewhere the stop stays a failure.
@@ -1070,11 +1087,11 @@ async function main(): Promise<void> {
       const usable = providerConnections.usable()
       return providerConnections.message().providers.map((row) => row.provider).filter((provider) => !usable.includes(provider))
     },
-    builtInMcp: (chatId, agent, turnId, canApprove, browserSession, canFillLogin) => serveBuiltIn(browserMcpAttachment(
+    builtInMcp: (chatId, bot, turnId, canApprove, browserSession, canFillLogin) => serveBuiltIn(browserMcpAttachment(
       browserBrokerUrl,
       browserCapabilities.issue(
         chatId,
-        { id: agent.id, name: agent.name },
+        { id: bot.id, name: bot.name },
         undefined,
         { turnId, canApprove, canFillLogin, sessionId: browserSession },
       ),
@@ -1106,11 +1123,11 @@ async function main(): Promise<void> {
       const own = turnConnectorEndpoint(stdioPool.turn(item.server.id, upstream, secrets, context.cwd), effectBrokerUrl)
       return serve(own.endpoint, own.release)
     }),
-    interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => serveBuiltIn(interactionMcpAttachment(
+    interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => serveBuiltIn(interactionMcpAttachment(
       userInputBrokerUrl,
       userInputCapabilities.issue({
         chatId,
-        agentId: agent.id,
+        botId: bot.id,
         turnId,
         canApprove: permissions?.canApprove ?? true,
         ...(permissions?.commandCwd === undefined ? {} : { commandCwd: permissions.commandCwd }),
@@ -1118,7 +1135,7 @@ async function main(): Promise<void> {
         ...(permissions?.mayAnswer === true ? { mayAnswer: true as const } : {}),
         ...(permissions?.allowInstructions === true ? { mayWriteInstructions: true as const } : {}),
         ...(permissions?.allowInstructionsOffer === true ? { mayOfferInstructions: true as const } : {}),
-        ...(allowAsk && permissions?.mayEditMailFilter === true && mailFilterAgent(agent.id, permissions) ? { mayEditMailFilter: true as const } : {}),
+        ...(allowAsk && permissions?.mayEditMailFilter === true && mailFilterBot(bot.id, permissions) ? { mayEditMailFilter: true as const } : {}),
         ...(permissions?.allowRelay === true && permissions.relay !== undefined
           ? { relay: permissions.relay }
           : {}),
@@ -1126,10 +1143,10 @@ async function main(): Promise<void> {
       {
         allowAsk,
         allowSecret: permissions?.allowSecret ?? false,
-        askMode: askModeFor(permissions?.driver ?? agent.driver),
+        askMode: askModeFor(permissions?.driver ?? bot.driver),
         allowDraft: permissions?.allowDraft ?? true,
         allowRelay: permissions?.allowRelay ?? false,
-        ...(permissions?.allowSubagents === true ? { subagents: service.subagentCatalog(agent.id, permissions?.driver ?? agent.driver) } : {}),
+        ...(permissions?.allowSubagents === true ? { subagents: service.subagentCatalog(bot.id, permissions?.driver ?? bot.driver) } : {}),
         allowDeliver: permissions?.allowDeliver ?? false,
         allowReact: permissions?.allowReact ?? false,
         allowGoal: permissions?.allowGoal ?? false,
@@ -1142,33 +1159,33 @@ async function main(): Promise<void> {
         allowSessionStatus: permissions?.allowSessionStatus ?? false,
         allowInstructions: permissions?.allowInstructions ?? false,
         allowInstructionsOffer: permissions?.allowInstructionsOffer ?? false,
-        allowMailFilter: mailFilterAgent(agent.id, permissions),
+        allowMailFilter: mailFilterBot(bot.id, permissions),
         relayMode: permissions?.relay?.handoff === true ? 'handoff' : permissions?.relay?.depth === 0 ? 'async' : 'sync',
       },
     ), USER_INPUT_CAPABILITY_ENV, interactionMcpServer, turnId),
     // A child reaches the user only with a question, which the parent shows and they answer
     // there. Delegating is a separate grant: the subagent tools ride along where allowed.
-    subagentMcp: (chatId, agent, turnId, personaId, tools) => serveBuiltIn(interactionMcpAttachment(
+    subagentMcp: (chatId, bot, turnId, personaId, tools) => serveBuiltIn(interactionMcpAttachment(
       userInputBrokerUrl,
-      userInputCapabilities.issue({ chatId, agentId: agent.id, turnId, canApprove: false }),
+      userInputCapabilities.issue({ chatId, botId: bot.id, turnId, canApprove: false }),
       {
         allowAsk: tools.ask,
         allowDraft: false,
-        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId, agent.driver) } : {}),
+        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId, bot.driver) } : {}),
       },
     ), USER_INPUT_CAPABILITY_ENV, interactionMcpServer, turnId),
-    routineMcp: (chatId, agent, turnId) => serveBuiltIn(routineMcpAttachment(
+    routineMcp: (chatId, bot, turnId) => serveBuiltIn(routineMcpAttachment(
       routineBrokerUrl,
-      routineCapabilities.issue({ chatId, agentId: agent.id, turnId }),
+      routineCapabilities.issue({ chatId, botId: bot.id, turnId }),
     ), ROUTINE_BROKER_CAPABILITY_ENV, routineMcpServer, turnId),
-    canvasMcp: (chatId, agent, turnId) => serveBuiltIn(canvasMcpAttachment(
+    canvasMcp: (chatId, bot, turnId) => serveBuiltIn(canvasMcpAttachment(
       canvasBrokerUrl,
-      canvasCapabilities.issue({ chatId, agentId: agent.id, turnId }),
+      canvasCapabilities.issue({ chatId, botId: bot.id, turnId }),
     ), CANVAS_BROKER_CAPABILITY_ENV, canvasMcpServer, turnId),
     canvasPicture: (frame) => canvasPictures.picture(frame),
-    workMcp: (chatId, agent, turnId, mayPropose = true, fromSession = false) => serveBuiltIn(workMcpAttachment(
+    workMcp: (chatId, bot, turnId, mayPropose = true, fromSession = false) => serveBuiltIn(workMcpAttachment(
       workBrokerUrl,
-      workCapabilities.issue({ chatId, agentId: agent.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }), ...(fromSession ? { fromSession: true as const } : {}) }),
+      workCapabilities.issue({ chatId, botId: bot.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }), ...(fromSession ? { fromSession: true as const } : {}) }),
     ), WORK_BROKER_CAPABILITY_ENV, workMcpServer, turnId),
     generateWorkOutcome,
     ...(writeCommitMessage === undefined ? {} : { writeCommitMessage }),
@@ -1226,8 +1243,8 @@ async function main(): Promise<void> {
     replyPredictions: new ReplyPredictions(store, forceMock
       ? [{ driver: createMockDriver(), runtime: 'mock', model: 'mock' }]
       : side([
-          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: REPLY_PREDICTION_MODEL },
-          { driver: createGroupTurnRouterDriver(agents), runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL },
+          { driver: createChatTitleFallbackDriver(bots), runtime: 'claude', model: REPLY_PREDICTION_MODEL },
+          { driver: createGroupTurnRouterDriver(bots), runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL },
         ]), (id) => scratch.ensure(id)),
     editNote: createNoteEditor({ resolve: drivers.resolve, ensureScratchDir: (threadId) => scratch.ensure(threadId) }),
     onTitleError: () => console.warn('[manor] could not save a generated chat title'),
@@ -1236,7 +1253,7 @@ async function main(): Promise<void> {
     ...(writeDailyLog === undefined ? {} : { writeDailyLog }),
     routeGroupTurn,
     ...(rankStructuredMemory === undefined ? {} : { rankStructuredMemory }),
-    // The live database only: a memory-store run (the spike, the agent test server) never
+    // The live database only: a memory-store run (the spike, the bot test server) never
     // spends on the Auto classifier. And only with its key: without one there is no Auto
     // on this host, which the clients are told so they draw no switch for it.
     ...(forceMock || resolved.config.kind !== 'sqlite' || !process.env.TYPESAFE_API_KEY?.trim()
@@ -1355,7 +1372,7 @@ async function main(): Promise<void> {
     })
   }
 
-  // The database is also written by maintenance tools and, deliberately, by an agent's
+  // The database is also written by maintenance tools and, deliberately, by a bot's
   // own routine capability. Bring those rows through the same live cells and wire
   // messages as an in-app edit, without asking the process to restart.
   // Serialize invalidations: two writes can emit back-to-back, and an older slow
@@ -1596,7 +1613,7 @@ async function main(): Promise<void> {
   const tokenGate = createGate(auth.config, localAccessToken === undefined
     ? {}
     : { verify: (token) => Promise.resolve(isLocalAccessToken(token, localAccessToken) || devices.verify(token) !== undefined) })
-  // Diagnostics describe the whole house, so a device limited to one agent is no owner here.
+  // Diagnostics describe the whole house, so a device limited to one bot is no owner here.
   const ownerGate = createGate(auth.config, localAccessToken === undefined
     ? {}
     : { verify: (token) => {
@@ -1612,7 +1629,7 @@ async function main(): Promise<void> {
     // clients still paired ask for fresh ones.
     onRevoked: () => simulatorProxy.revokeAll(),
     // A DM is the whole of a limited device's reach, and a Session persona has none.
-    agentExists: (agentId) => roster.some((agent) => agent.id === agentId && agent.placement !== 'session'),
+    botExists: (botId) => roster.some((bot) => bot.id === botId && bot.placement !== 'session'),
   })
   const http = createServer((request, response) => {
     if (refusesForwarded(request, { authOff: auth.config.mode === 'off', isMcp: (url) => mcpHost.handles(url) })) {
@@ -1666,8 +1683,8 @@ async function main(): Promise<void> {
       void handleOutboundDraftRequest(request, response, outboundDrafts, userInputCapabilities)
       return
     }
-    if (request.url === '/internal/agent-relay') {
-      void handleAgentRelayRequest(request, response, service, userInputCapabilities, effects, idleGate)
+    if (request.url === '/internal/bot-relay') {
+      void handleBotRelayRequest(request, response, service, userInputCapabilities, effects, idleGate)
       return
     }
     if (request.url === '/internal/deliver-file') {
@@ -1686,7 +1703,7 @@ async function main(): Promise<void> {
       void handleProjectThreadRequest(request, response, service, userInputCapabilities)
       return
     }
-    if (request.url === '/internal/agent-instructions') {
+    if (request.url === '/internal/bot-instructions') {
       void handleInstructionsRequest(request, response, service, userInputCapabilities)
       return
     }
@@ -1847,9 +1864,10 @@ async function main(): Promise<void> {
   const browserReady = new Promise<void>((resolve) => { markBrowserReady = resolve })
 
   wss.on('connection', (socket, request) => {
+    if (turnsAway(socket, request)) return
     directories.connect(socket, request.url)
     const token = new URL(request.url ?? '/', 'http://manor.invalid').searchParams.get('token')
-    // A device limited to one agent hears nothing until its DM is known, then only that
+    // A device limited to one bot hears nothing until its DM is known, then only that
     // DM. Marked before it joins `clients`: attaching it already broadcasts.
     const deviceId = token === null ? undefined : devices.verify(token)
     const limit = deviceId === undefined ? undefined : devices.scope(deviceId)
@@ -1865,8 +1883,8 @@ async function main(): Promise<void> {
           return scope
         })
         .catch((error: unknown) => {
-          console.warn('[manor] a limited device could not reach its agent:', error instanceof Error ? error.message : 'unknown error')
-          socket.close(1008, 'Its agent is unavailable')
+          console.warn('[manor] a limited device could not reach its bot:', error instanceof Error ? error.message : 'unknown error')
+          socket.close(1008, 'Its bot is unavailable')
           return undefined
         })
     }
@@ -1920,10 +1938,10 @@ async function main(): Promise<void> {
     }
 
     if (limit !== undefined) {
-      // Its DM, its agent and nothing of the rest of the house.
+      // Its DM, its bot and nothing of the rest of the house.
       void scopeReady.then((scope) => {
         if (scope === undefined) return
-        reply({ type: 'device_scope', agentId: scope.agentId, chatId: scope.chatId })
+        reply({ type: 'device_scope', botId: scope.botId, chatId: scope.chatId })
         reply(service.hostCapabilities())
         reply(service.roster())
         return service.directory().then(reply)
@@ -2223,7 +2241,7 @@ async function handleBrowserToolRequest(
     const tool = parsedTool.data
     const action = arguments_ as Record<string, unknown>
     if (tool === BROWSER_FILL_LOGIN_TOOL) {
-      // Only the username is the agent's to choose; the server builds every host call.
+      // Only the username is the bot's to choose; the server builds every host call.
       const username = typeof action.username === 'string' && action.username !== '' ? action.username : undefined
       const result = await fillSavedLogin(
         { broker, effects }, { chatId, sessionId, actor, turnId, canApprove: canApprove && canFillLogin }, username,
@@ -2489,7 +2507,7 @@ async function handleSecretRequest(
   }
 }
 
-/** What the agent hears when a draft could not land because nothing can send it yet. */
+/** What the bot hears when a draft could not land because nothing can send it yet. */
 function notConnectedNote(channel: OutboundChannel, result: { notConnected: 'unavailable' | 'pending' | 'failed'; reason?: string }): string {
   const app = channel === 'gmail' ? 'Gmail' : 'Slack'
   switch (result.notConnected) {
@@ -2545,7 +2563,7 @@ async function handleOutboundDraftRequest(
   }
 }
 
-async function handleAgentRelayRequest(
+async function handleBotRelayRequest(
   request: IncomingMessage,
   response: ServerResponse,
   service: ManorService,
@@ -2562,7 +2580,7 @@ async function handleAgentRelayRequest(
     const body = await readJsonBody(request)
     if (!isNonArrayRecord(body) || typeof body.to !== 'string' || typeof body.text !== 'string' ||
       (body.post !== undefined && typeof body.post !== 'boolean')) {
-      throw new Error('Invalid agent message.')
+      throw new Error('Invalid bot message.')
     }
     const provided = Array.isArray(request.headers['x-manor-user-input-capability'])
       ? request.headers['x-manor-user-input-capability'][0]
@@ -2570,14 +2588,14 @@ async function handleAgentRelayRequest(
     const context = capabilities.take(provided, 'relay')
     await effects.authorize({
       chatId: context.chatId,
-      agentId: context.agentId,
+      botId: context.botId,
       turnId: context.turnId,
       canApprove: context.canApprove === true,
-      connector: { id: 'builtin_agent_relay', name: 'manor' },
-      tool: 'message_agent',
-      effect: 'agent_message',
+      connector: { id: 'builtin_bot_relay', name: 'manor' },
+      tool: 'message_bot',
+      effect: 'bot_message',
     })
-    const reply = await service.messageAgent(context, body.to, body.text, body.post === true)
+    const reply = await service.messageBot(context, body.to, body.text, body.post === true)
     if (!response.destroyed) json(response, 200, { reply })
   } catch (error: unknown) {
     if (response.destroyed) return
@@ -2585,7 +2603,7 @@ async function handleAgentRelayRequest(
       json(response, 404, { error: 'Not found.' })
       return
     }
-    json(response, 503, { error: error instanceof Error ? error.message : 'The agent message failed.' })
+    json(response, 503, { error: error instanceof Error ? error.message : 'The bot message failed.' })
   }
 }
 
@@ -2785,11 +2803,11 @@ const GoalReportInputSchema = GoalReportSchema.omit({ evidence: true }).extend({
   limitations: z.string().trim().min(1).max(GOAL_LIMITATIONS_MAX).optional(),
 })
 
-/** The project thread's tools, the report tool and an agent's `update_notes`, one endpoint keyed by `action` (2026-10-10). */
+/** The project thread's tools, the report tool and a bot's `update_notes`, one endpoint keyed by `action` (2026-10-10). */
 const ProjectThreadRequestSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('write'),
-    // A project thread names its file; an agent's `update_notes` has none, its own notes file is implied.
+    // A project thread names its file; a bot's `update_notes` has none, its own notes file is implied.
     file: z.union([ProjectThreadFileSchema, z.string().max(200).regex(PROJECT_CARD_FILE)]).optional(),
     lineAction: z.enum(['add', 'replace', 'remove', 'create']),
     line: z.string().trim().min(1).max(500).optional(),
@@ -2829,7 +2847,7 @@ const ProjectThreadRequestSchema = z.discriminatedUnion('action', [
   MailFilterRequestSchema,
 ])
 
-/** A new agent's `write_instructions`, the interview's one write. */
+/** A new bot's `write_instructions`, the interview's one write. */
 async function handleInstructionsRequest(
   request: IncomingMessage,
   response: ServerResponse,

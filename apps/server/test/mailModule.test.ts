@@ -218,12 +218,12 @@ describe('MailModule', () => {
     expect(card(FIXTURE_THREAD.family)?.projectId).toBe('project-b')
   })
 
-  it('an agent label carries its reason and never replaces a label the user set', async () => {
+  it('a bot label carries its reason and never replaces a label the user set', async () => {
     const { send, card, module } = setup()
     await module.refresh()
     await send({ type: 'mail_set_label', threadId: FIXTURE_THREAD.family, label: 'reply' })
-    expect(module.setAgentLabel(FIXTURE_THREAD.family, 'fyi', 'A family note.')).toBe(false)
-    expect(module.setAgentLabel(FIXTURE_THREAD.digest, 'fyi', 'A weekly digest, nothing to answer.')).toBe(true)
+    expect(module.setBotLabel(FIXTURE_THREAD.family, 'fyi', 'A family note.')).toBe(false)
+    expect(module.setBotLabel(FIXTURE_THREAD.digest, 'fyi', 'A weekly digest, nothing to answer.')).toBe(true)
     await module.broadcastState()
     expect(card(FIXTURE_THREAD.family)).toMatchObject({ label: 'reply' })
     expect(card(FIXTURE_THREAD.digest)).toMatchObject({ label: 'fyi', reason: 'A weekly digest, nothing to answer.' })
@@ -368,10 +368,23 @@ describe('the cache file is disposable', () => {
     expect(second.card(FIXTURE_THREAD.family)?.label).toBe('reply')
   })
 
+  it('a cache from before bots had their name keeps its labels, and theirs are sorted again as before', async () => {
+    const { cacheFile } = await labelledAndClosed()
+    const db = new DatabaseSync(cacheFile)
+    db.exec("UPDATE labels SET set_by = 'agent' WHERE set_by = 'bot'; UPDATE meta SET value = '2' WHERE key = 'triageRules'")
+    const labels = Number(db.prepare('SELECT count(*) AS n FROM labels').get()?.n)
+    db.close()
+    const second = setup({ cacheFile })
+    second.module.cache!.close()
+    const check = new DatabaseSync(cacheFile)
+    expect(check.prepare("SELECT count(*) AS n FROM labels WHERE set_by IN ('outdated', 'user')").get()).toEqual({ n: labels })
+    check.close()
+  })
+
   it('a cache labelled under newer triage rules than this build knows keeps every label', async () => {
     const first = setup()
     await first.module.refresh()
-    first.module.setAgentLabel(FIXTURE_THREAD.receipt, 'other', 'A receipt.')
+    first.module.setBotLabel(FIXTURE_THREAD.receipt, 'other', 'A receipt.')
     first.module.cache!.close()
     const db = new DatabaseSync(first.cacheFile)
     db.exec("UPDATE meta SET value = '99' WHERE key = 'triageRules'")
@@ -383,11 +396,11 @@ describe('the cache file is disposable', () => {
     expect(second.module.cache!.getMeta('triageRules')).toBe('99')
   })
 
-  it('a cache labelled under older triage rules keeps every label in place and offers the agent\'s to be sorted again', async () => {
+  it('a cache labelled under older triage rules keeps every label in place and offers the bot\'s to be sorted again', async () => {
     const first = setup()
     await first.module.refresh()
-    for (const card of first.lastState().cards) first.module.setAgentLabel(card.threadId, 'fyi', 'Sorted under the old rules.')
-    first.module.setAgentLabel(FIXTURE_THREAD.review, 'reply', 'Asks for a rating.')
+    for (const card of first.lastState().cards) first.module.setBotLabel(card.threadId, 'fyi', 'Sorted under the old rules.')
+    first.module.setBotLabel(FIXTURE_THREAD.review, 'reply', 'Asks for a rating.')
     await first.send({ type: 'mail_set_label', threadId: FIXTURE_THREAD.newsletter, label: 'other' })
     first.module.cache!.close()
     const db = new DatabaseSync(first.cacheFile)
@@ -402,7 +415,7 @@ describe('the cache file is disposable', () => {
     expect(second.card(FIXTURE_THREAD.newsletter)?.label).toBe('other')
     expect(await unsorted(second.module)).toHaveLength(10)
     expect(await unsorted(second.module)).not.toContain(FIXTURE_THREAD.newsletter)
-    expect(second.module.setAgentLabel(FIXTURE_THREAD.review, 'other', 'A review request.')).toBe(true)
+    expect(second.module.setBotLabel(FIXTURE_THREAD.review, 'other', 'A review request.')).toBe(true)
     expect(await unsorted(second.module)).not.toContain(FIXTURE_THREAD.review)
     second.module.cache!.close()
 

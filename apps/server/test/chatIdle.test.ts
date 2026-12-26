@@ -7,10 +7,10 @@ import { cosRoster, scratchFor } from './helpers.js'
 /** The quiet re-settle hangs on this: a chat says once its turn queue ran empty, and only then reads idle. */
 describe('chat idle signal', () => {
   it('fires after the errand, when nothing runs or waits in the chat any more', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const idle: { chatId: string; idle: boolean }[] = []
     const orchestrator: Orchestrator = new Orchestrator({
-      agents: () => cosRoster, store, mcpServers: () => [], resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
+      bots: () => cosRoster, store, mcpServers: () => [], resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
       ensureScratchDir: scratchFor, emit: () => undefined,
       onChatIdle: (chatId) => idle.push({ chatId, idle: orchestrator.isIdle(chatId) }),
     })
@@ -24,9 +24,9 @@ describe('chat idle signal', () => {
   })
 
   it('reads busy while a forwarded message prepares its Session, so a quiet re-settle cannot stamp it then', async () => {
-    const store = createMemoryStore({ agents: cosRoster })
+    const store = createMemoryStore({ bots: cosRoster })
     const orchestrator = new Orchestrator({
-      agents: () => cosRoster, store, mcpServers: () => [], resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
+      bots: () => cosRoster, store, mcpServers: () => [], resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
       ensureScratchDir: scratchFor, emit: () => undefined,
     })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })

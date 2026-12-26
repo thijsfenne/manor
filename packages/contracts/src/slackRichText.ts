@@ -89,7 +89,7 @@ type Json = Record<string, unknown>
 const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 // A user element has no code key at all, not even `code: false`.
 const userStyle = ({ code: _code, ...rest }: Json) => rest
-// Agents write `<@U…>` inside text; in a rich_text block Slack shows that literally.
+// Bots write `<@U…>` inside text; in a rich_text block Slack shows that literally.
 // Inline code stays literal, so a code sample never tags anyone.
 const tagMentions = (elements: unknown) => Array.isArray(elements) ? elements.flatMap((item: unknown) =>
   isJson(item) && item['type'] === 'text' && typeof item['text'] === 'string' && item['text'].includes('<@')

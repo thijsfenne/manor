@@ -8,7 +8,7 @@ import {
   modelLabel,
   subagentChoices,
   subagentConcurrentCap,
-  type AgentConfig,
+  type BotConfig,
   type AttachedMcpServer,
   type Chat,
   type DriverName,
@@ -57,7 +57,7 @@ const HUMAN_TEXT_FIELDS = new Set(['title', 'prompt', 'role', 'detail', 'subject
 
 /** The delegating turn's workspace, which a child works in without its transcript. */
 export interface ParentWorkspace {
-  agent: AgentConfig
+  bot: BotConfig
   cwd: string
   repoPaths: string[]
   repoAccess?: TurnInput['repoAccess']
@@ -70,7 +70,7 @@ export interface ParentWorkspace {
 export interface EndedChild {
   taskId: string
   parentChatId: string
-  agentId: string
+  botId: string
   toolCallId: string
   title: string
   driver: DriverName
@@ -140,7 +140,7 @@ export interface SubagentsOptions {
   offModels?: () => readonly string[]
   /** The delegating persona's live turn, or nothing once that turn is over. */
   parent: (context: UserInputContext) => ParentWorkspace | undefined
-  agentName: (agentId: string) => string
+  botName: (botId: string) => string
   startTurn: (input: TurnInput) => TurnHandle
   /** Writes into a chat in its append order and tells every client. */
   append: (chatId: string, draft: DraftEvent) => Promise<void>
@@ -152,10 +152,10 @@ export interface SubagentsOptions {
    * holds the call, and the subagent tools, listing the models the persona the whole
    * tree works for may use, where it may delegate.
    */
-  nestedMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
+  nestedMcp?: (chatId: string, bot: BotConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   waitMs?: number
   /** A waking child ended; a done or failed one's result waits in `unreadFor` until read. */
-  ended?: (parentChatId: string, agentId: string) => void
+  ended?: (parentChatId: string, botId: string) => void
 }
 
 /**
@@ -199,14 +199,14 @@ export class Subagents {
         : 'Subagents may not start their own subagents; Settings has delegation by subagents off.')
     }
     // Narrowing follows the persona the whole tree works for.
-    const personaId = nestedIn === undefined ? context.agentId : this.personaOf(nestedIn)
+    const personaId = nestedIn === undefined ? context.botId : this.personaOf(nestedIn)
     const off = this.options.offModels?.() ?? []
     if (request.review === true && request.advice === true) {
       throw new SubagentRefusal('Set review or advice, not both: a review judges code changes, advice answers a question.')
     }
     const purpose: SubagentPurpose = request.advice === true ? 'advice' : request.review === true ? 'review' : 'work'
     // A child that delegates is a lead on its own provider, not on its persona's.
-    const lead = nestedIn?.child.driver ?? workspace.agent.driver
+    const lead = nestedIn?.child.driver ?? workspace.bot.driver
     const choice = checkSubagentChoice(policy, personaId, request.model, request.effort, off)
     if (!choice.ok) throw new SubagentRefusal(`${choice.reason} ${allowedLine(subagentChoices(policy, personaId, off), lead)}`)
     if (purpose === 'work' && choice.driver !== lead) {
@@ -227,15 +227,15 @@ export class Subagents {
       if (left === 0) this.reserved.delete(rootChatId)
       else this.reserved.set(rootChatId, left)
     }
-    return request.wait === false ? this.report(live) : this.waitFor(live, workspace.agent.driver)
+    return request.wait === false ? this.report(live) : this.waitFor(live, workspace.bot.driver)
   }
 
   /** The current state of one child, waiting for it unless `wait` is false. */
   async result(context: UserInputContext, taskId: string, wait = true): Promise<TaskReport> {
     const live = this.live.get(taskId)
     if (live !== undefined) {
-      this.authorize(context, live.parentChatId, live.child.agentId)
-      return wait ? this.waitFor(live, (this.options.parent(context) ?? live.workspace).agent.driver) : this.report(live)
+      this.authorize(context, live.parentChatId, live.child.botId)
+      return wait ? this.waitFor(live, (this.options.parent(context) ?? live.workspace).bot.driver) : this.report(live)
     }
     const chat = await this.ownedChild(context, taskId)
     this.unread.delete(taskId)
@@ -245,8 +245,8 @@ export class Subagents {
   async cancel(context: UserInputContext, taskId: string): Promise<TaskReport> {
     const live = this.live.get(taskId)
     if (live === undefined) return this.settledReport(await this.ownedChild(context, taskId))
-    this.authorize(context, live.parentChatId, live.child.agentId)
-    this.end(live, `Cancelled by ${this.options.agentName(context.agentId)}.`)
+    this.authorize(context, live.parentChatId, live.child.botId)
+    this.end(live, `Cancelled by ${this.options.botName(context.botId)}.`)
     return live.done
   }
 
@@ -254,12 +254,12 @@ export class Subagents {
   async capabilities(context: UserInputContext): Promise<Record<string, unknown>> {
     const nestedIn = this.liveFor(context)
     const policy = this.options.policy()
-    const personaId = nestedIn === undefined ? context.agentId : this.personaOf(nestedIn)
+    const personaId = nestedIn === undefined ? context.botId : this.personaOf(nestedIn)
     const depth = (nestedIn?.child.depth ?? 0) + 1
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
-    const lead = nestedIn?.child.driver ?? this.options.parent(context)?.agent.driver
+    const lead = nestedIn?.child.driver ?? this.options.parent(context)?.bot.driver
     const children = (await this.options.store.listChats())
-      .filter((chat) => chat.kind === 'subagent' && chat.parentChatId === context.chatId && chat.subagent?.agentId === context.agentId)
+      .filter((chat) => chat.kind === 'subagent' && chat.parentChatId === context.chatId && chat.subagent?.botId === context.botId)
       .slice(0, 10)
     return {
       models: subagentChoices(policy, personaId, this.options.offModels?.() ?? []).map(({ driver, model, label, efforts }) => ({
@@ -298,7 +298,7 @@ export class Subagents {
   /** Stop on the delegating turn takes the children it started with it. */
   stopFromTurn(turnId: string): void {
     for (const live of [...this.live.values()]) {
-      if (live.child.turnId === turnId) this.end(live, `Stopped with ${this.options.agentName(live.child.agentId)}'s turn.`)
+      if (live.child.turnId === turnId) this.end(live, `Stopped with ${this.options.botName(live.child.botId)}'s turn.`)
     }
   }
 
@@ -319,8 +319,8 @@ export class Subagents {
   }
 
   /** Results a persona has not read yet in this chat, oldest end first. */
-  unreadFor(chatId: string, agentId: string): EndedChild[] {
-    return [...this.unread.values()].filter((child) => child.parentChatId === chatId && child.agentId === agentId)
+  unreadFor(chatId: string, botId: string): EndedChild[] {
+    return [...this.unread.values()].filter((child) => child.parentChatId === chatId && child.botId === botId)
   }
 
   /** A wake row now carries these results. */
@@ -329,14 +329,14 @@ export class Subagents {
   }
 
   /** Whether a wake is still coming for this persona: a waking child runs or ended unread. */
-  wakePending(chatId: string, agentId: string): boolean {
-    return this.wakingRunning(chatId, agentId) || this.unreadFor(chatId, agentId).length > 0
+  wakePending(chatId: string, botId: string): boolean {
+    return this.wakingRunning(chatId, botId) || this.unreadFor(chatId, botId).length > 0
   }
 
   /** Whether a waking child of this persona still runs in this chat. */
-  wakingRunning(chatId: string, agentId: string): boolean {
+  wakingRunning(chatId: string, botId: string): boolean {
     for (const live of this.live.values()) {
-      if (live.wakes && live.parentChatId === chatId && live.child.agentId === agentId && live.cancelReason === undefined) return true
+      if (live.wakes && live.parentChatId === chatId && live.child.botId === botId && live.cancelReason === undefined) return true
     }
     return false
   }
@@ -376,7 +376,7 @@ export class Subagents {
     const driver = this.live.get(chatId)?.child.driver ?? turnDriver
     if (driver === undefined) return draft
     this.native.set(nativeKey(chatId, draft.toolCallId), {
-      parentChatId: chatId, agentId: draft.agentId, turnId: draft.turnId, toolCallId: draft.toolCallId, driver,
+      parentChatId: chatId, botId: draft.botId, turnId: draft.turnId, toolCallId: draft.toolCallId, driver,
       title: scrubCredentialText(draft.subagent?.title ?? draft.subject ?? draft.detail ?? 'Subagent').slice(0, SUBAGENT_TITLE_MAX),
       startedAt: Date.now(),
     })
@@ -420,10 +420,10 @@ export class Subagents {
   }
 
   /** Records a child's question in its own thread; the parent shows it from the directory. */
-  async recordAsk(chatId: string, agentId: string, turnId: string, requestId: string, questions: UserInputQuestion[]): Promise<boolean> {
+  async recordAsk(chatId: string, botId: string, turnId: string, requestId: string, questions: UserInputQuestion[]): Promise<boolean> {
     const live = this.live.get(chatId)
-    if (live?.turnId !== turnId || agentId !== SUBAGENT_VOICE.id || live.cancelReason !== undefined) return false
-    const draft = scrubPersistedEvent({ type: 'user_input_request', agentId, turnId, requestId, questions }, (text) => live.redact(text))
+    if (live?.turnId !== turnId || botId !== SUBAGENT_VOICE.id || live.cancelReason !== undefined) return false
+    const draft = scrubPersistedEvent({ type: 'user_input_request', botId, turnId, requestId, questions }, (text) => live.redact(text))
     await this.options.append(chatId, draft)
     live.asks.set(requestId, draft.questions)
     this.options.changed()
@@ -431,11 +431,11 @@ export class Subagents {
   }
 
   /** Persists the answer before the blocked child is released. */
-  async recordAnswer(chatId: string, agentId: string, turnId: string, requestId: string, answers: UserInputAnswers, fromPreference?: PreferenceSource): Promise<boolean> {
+  async recordAnswer(chatId: string, botId: string, turnId: string, requestId: string, answers: UserInputAnswers, fromPreference?: PreferenceSource): Promise<boolean> {
     const live = this.live.get(chatId)
-    if (live?.turnId !== turnId || agentId !== SUBAGENT_VOICE.id || live.cancelReason !== undefined) return false
+    if (live?.turnId !== turnId || botId !== SUBAGENT_VOICE.id || live.cancelReason !== undefined) return false
     await this.appendScrubbed(live, chatId, {
-      type: 'user_input_response', agentId, turnId, requestId, answers,
+      type: 'user_input_response', botId, turnId, requestId, answers,
       ...(fromPreference === undefined ? {} : { fromPreference }),
     })
     live.asks.delete(requestId)
@@ -449,7 +449,7 @@ export class Subagents {
     if (live === undefined) return undefined
     return {
       turnId: live.turnId,
-      agentId: SUBAGENT_VOICE.id,
+      botId: SUBAGENT_VOICE.id,
       startedAt: live.startedAt,
       messages: [...live.liveMessages].map(([messageId, text]) => ({ messageId, text })),
     }
@@ -472,7 +472,7 @@ export class Subagents {
         const closed = events.some((event) => event.type === 'tool_result' && event.toolCallId === chat.subagent?.toolCallId)
         if (!closed) {
           await store.appendEvent(chat.parentChatId, {
-            type: 'tool_result', agentId: chat.subagent.agentId, turnId: chat.subagent.turnId,
+            type: 'tool_result', botId: chat.subagent.botId, turnId: chat.subagent.turnId,
             toolCallId: chat.subagent.toolCallId, outcome: 'stopped',
           })
         }
@@ -502,7 +502,7 @@ export class Subagents {
     // One marker at most, so advice never reads as the code review.
     const marker = purpose === 'review' ? { review: true as const } : purpose === 'advice' ? { advice: true as const } : {}
     const child: SubagentChild = {
-      agentId: context.agentId, turnId: context.turnId, toolCallId, driver, model, effort,
+      botId: context.botId, turnId: context.turnId, toolCallId, driver, model, effort,
       ...marker,
       state: 'running', startedAt, depth,
     }
@@ -518,7 +518,7 @@ export class Subagents {
     this.live.set(chat.id, live)
     try {
       await this.appendScrubbed(live, context.chatId, {
-        type: 'tool_use', agentId: context.agentId, turnId: context.turnId, toolCallId,
+        type: 'tool_use', botId: context.botId, turnId: context.turnId, toolCallId,
         tool: 'spawn_subagent', agentType: modelLabel(driver, model), subject: title,
         subagent: { title, prompt: task, model, effort, driver, childChatId: chat.id, ...marker },
       })
@@ -537,7 +537,7 @@ export class Subagents {
 
   private async run(live: Live): Promise<TaskReport> {
     const { child } = live
-    const agent = this.childAgent(live)
+    const bot = this.childBot(live)
     const draftAppend = (draft: DraftEvent) => this.appendScrubbed(live, live.chatId, draft)
     let state: Exclude<SubagentState, 'running'> = 'failed'
     let reason: string | undefined
@@ -545,22 +545,22 @@ export class Subagents {
     let usage: Extract<DraftEvent, { type: 'tool_result' }>['usage']
     let reportedModel: string | undefined
     const stream = createTurnStream({
-      chatId: live.chatId, turnId: live.turnId, agent, liveMessages: live.liveMessages,
+      chatId: live.chatId, turnId: live.turnId, bot, liveMessages: live.liveMessages,
       append: draftAppend, emit: this.options.emit,
     })
     try {
       await draftAppend({
-        type: 'user_message', text: live.task, mentions: [], source: 'subagent_task', authorAgentId: child.agentId,
+        type: 'user_message', text: live.task, mentions: [], source: 'subagent_task', authorBotId: child.botId,
       })
-      this.options.emit({ type: 'turn_state', chatId: live.chatId, turnId: live.turnId, agentId: agent.id, state: 'running', startedAt: live.startedAt })
+      this.options.emit({ type: 'turn_state', chatId: live.chatId, turnId: live.turnId, botId: bot.id, state: 'running', startedAt: live.startedAt })
       if (live.cancelReason !== undefined) throw new Error(live.cancelReason)
       const tools = { ask: this.mayAsk(child), delegate: this.mayDelegate(child) }
-      const nestedMcp = tools.ask || tools.delegate ? this.options.nestedMcp?.(live.chatId, agent, live.turnId, this.personaOf(live), tools) : undefined
+      const nestedMcp = tools.ask || tools.delegate ? this.options.nestedMcp?.(live.chatId, bot, live.turnId, this.personaOf(live), tools) : undefined
       const catchUp: ThreadEvent = {
-        id: `${live.turnId}:task`, ts: live.startedAt, type: 'user_message', text: live.task, mentions: [], source: 'subagent_task', authorAgentId: child.agentId,
+        id: `${live.turnId}:task`, ts: live.startedAt, type: 'user_message', text: live.task, mentions: [], source: 'subagent_task', authorBotId: child.botId,
       }
       live.handle = this.options.startTurn({
-        agent, threadId: live.chatId, cwd: live.workspace.cwd, repoPaths: live.workspace.repoPaths,
+        bot, threadId: live.chatId, cwd: live.workspace.cwd, repoPaths: live.workspace.repoPaths,
         ...(live.workspace.repoAccess === undefined ? {} : { repoAccess: live.workspace.repoAccess }),
         ...(nestedMcp === undefined ? {} : { mcpServers: [nestedMcp] }),
         catchUp: [catchUp], isFullCatchUp: true, infrastructure: true, delegated: true,
@@ -577,7 +577,7 @@ export class Subagents {
         usage = outcome.usage
         reportedModel = outcome.reportedModel
         await draftAppend({
-          type: 'turn_result', agentId: agent.id, turnId: live.turnId,
+          type: 'turn_result', botId: bot.id, turnId: live.turnId,
           ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
           ...(outcome.contextTokens === undefined ? {} : { contextTokens: outcome.contextTokens }),
           ...(outcome.contextWindow === undefined ? {} : { contextWindow: outcome.contextWindow }),
@@ -598,12 +598,12 @@ export class Subagents {
     if (state !== 'done') {
       await stream.persistInterrupted().catch(() => undefined)
       await draftAppend({
-        type: 'system_note', kind: state === 'cancelled' ? 'aborted' : 'error', agentId: agent.id, turnId: live.turnId,
+        type: 'system_note', kind: state === 'cancelled' ? 'aborted' : 'error', botId: bot.id, turnId: live.turnId,
         text: state === 'cancelled' ? `Cancelled. ${reason ?? ''}`.trim() : `The subagent failed: ${reason ?? 'no reason given'}`,
       }).catch(() => undefined)
     }
     this.options.emit({
-      type: 'turn_state', chatId: live.chatId, turnId: live.turnId, agentId: agent.id,
+      type: 'turn_state', chatId: live.chatId, turnId: live.turnId, botId: bot.id,
       state: state === 'done' ? 'done' : state === 'cancelled' ? 'aborted' : 'error', driver: child.driver,
     })
     // Its own children cannot be collected once it has stopped working.
@@ -612,7 +612,7 @@ export class Subagents {
       state, endedAt: Date.now(), ...(reason === undefined ? {} : { reason: live.redact(reason) }),
     }).then(() => this.stopping.delete(live.chatId), () => undefined)
     await this.appendScrubbed(live, live.parentChatId, {
-      type: 'tool_result', agentId: child.agentId, turnId: child.turnId, toolCallId: child.toolCallId,
+      type: 'tool_result', botId: child.botId, turnId: child.turnId, toolCallId: child.toolCallId,
       outcome: state === 'done' ? 'success' : state === 'cancelled' ? 'stopped' : 'error',
       ...(result === undefined ? {} : { output: result }),
       ...(usage === undefined ? {} : { usage }),
@@ -621,7 +621,7 @@ export class Subagents {
     this.live.delete(live.chatId)
     if (live.wakes && state !== 'cancelled') {
       this.unread.set(live.chatId, {
-        taskId: live.chatId, parentChatId: live.parentChatId, agentId: child.agentId, toolCallId: child.toolCallId,
+        taskId: live.chatId, parentChatId: live.parentChatId, botId: child.botId, toolCallId: child.toolCallId,
         title: live.title, driver: child.driver, model: child.model, state,
         ...(result === undefined ? {} : { result }),
         ...(reason === undefined ? {} : { reason: live.redact(reason) }),
@@ -629,7 +629,7 @@ export class Subagents {
     }
     this.options.changed()
     // A cancelled child brings nothing back, but a wake held for it may now go.
-    if (live.wakes) this.options.ended?.(live.parentChatId, child.agentId)
+    if (live.wakes) this.options.ended?.(live.parentChatId, child.botId)
     return {
       taskId: live.chatId, title: live.title, model: child.model, effort: child.effort, status: state,
       ...(result === undefined ? {} : { result }),
@@ -637,9 +637,9 @@ export class Subagents {
     }
   }
 
-  private childAgent(live: Live): AgentConfig {
+  private childBot(live: Live): BotConfig {
     const { child, workspace } = live
-    const parentName = child.agentId === SUBAGENT_VOICE.id ? 'another subagent' : this.options.agentName(child.agentId)
+    const parentName = child.botId === SUBAGENT_VOICE.id ? 'another subagent' : this.options.botName(child.botId)
     const delegates = this.mayDelegate(child)
     const policy = this.options.policy()
     const choices = subagentChoices(policy, this.personaOf(live), this.options.offModels?.() ?? [])
@@ -647,8 +647,8 @@ export class Subagents {
       id: SUBAGENT_VOICE.id, name: SUBAGENT_VOICE.name, color: SUBAGENT_VOICE.color,
       driver: child.driver, model: child.model, effort: child.effort,
       allowedTools: child.advice === true
-        ? adviserTools(workspace.agent.allowedTools, workspace.repoPaths.length > 0)
-        : childTools(workspace.agent.allowedTools, child.driver),
+        ? adviserTools(workspace.bot.allowedTools, workspace.repoPaths.length > 0)
+        : childTools(workspace.bot.allowedTools, child.driver),
       mcpServers: [], skillIds: [], mentionAllowlist: [], memoryScope: false,
       description: '', role: '', isCos: false,
       character: [
@@ -661,7 +661,7 @@ export class Subagents {
         ...(child.advice === true ? [ADVISER_RULE] : onlyReads(child) ? [READING_REVIEWER_RULE] : []),
         delegates
           ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, choices)}`
-          : 'Do not delegate or start other agents.',
+          : 'Do not delegate or start other subagents.',
         ...(delegates ? [subagentReviewRule(policy.reviewers, choices), SUBAGENT_ADVICE_RULE] : []),
       ].join(' '),
     }
@@ -715,20 +715,20 @@ export class Subagents {
     const status = child.state === 'running' ? 'cancelled' : child.state
     if (status !== 'done') return { ...base, status, ...(child.reason === undefined ? {} : { reason: child.reason }) }
     const answer = [...await this.options.store.loadEvents(chat.id)].reverse()
-      .find((event) => event.type === 'agent_message' && event.agentId === SUBAGENT_VOICE.id)
-    return { ...base, status, result: answer?.type === 'agent_message' ? answer.text.slice(0, SUBAGENT_TEXT_MAX) : '' }
+      .find((event) => event.type === 'bot_message' && event.botId === SUBAGENT_VOICE.id)
+    return { ...base, status, result: answer?.type === 'bot_message' ? answer.text.slice(0, SUBAGENT_TEXT_MAX) : '' }
   }
 
   private async ownedChild(context: UserInputContext, taskId: string): Promise<Chat> {
     const chat = await this.options.store.getChat(taskId)
     if (chat?.kind !== 'subagent' || chat.subagent === undefined) throw new SubagentRefusal(`There is no subagent task ${taskId} in this chat.`)
-    this.authorize(context, chat.parentChatId, chat.subagent.agentId)
+    this.authorize(context, chat.parentChatId, chat.subagent.botId)
     return chat
   }
 
-  private authorize(context: UserInputContext, parentChatId: string | null, agentId: string): void {
-    if (parentChatId !== context.chatId || agentId !== context.agentId) {
-      throw new SubagentRefusal('That task was started by another agent or in another chat.')
+  private authorize(context: UserInputContext, parentChatId: string | null, botId: string): void {
+    if (parentChatId !== context.chatId || botId !== context.botId) {
+      throw new SubagentRefusal('That task was started by another bot or in another chat.')
     }
   }
 
@@ -739,8 +739,8 @@ export class Subagents {
 
   private personaOf(live: Live): string {
     let current: Live | undefined = live
-    while (current !== undefined && current.child.agentId === SUBAGENT_VOICE.id) current = this.live.get(current.parentChatId)
-    return current?.child.agentId ?? live.child.agentId
+    while (current !== undefined && current.child.botId === SUBAGENT_VOICE.id) current = this.live.get(current.parentChatId)
+    return current?.child.botId ?? live.child.botId
   }
 
   private runningIn(rootChatId: string): number {
@@ -785,7 +785,7 @@ export function childTools(parentTools: readonly string[], driver: DriverName): 
  */
 const onlyReads = (child: SubagentChild): boolean => child.review === true && child.driver === 'antigravity'
 
-/** What an adviser reads with. Nothing here writes, runs a command or starts an agent. */
+/** What an adviser reads with. Nothing here writes, runs a command or starts a subagent. */
 const ADVISER_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']
 
 /**
@@ -806,7 +806,7 @@ type ChildChat = Chat & { subagent: SubagentChild; parentChatId: string }
 const isChildChat = (chat: Chat): chat is ChildChat =>
   chat.kind === 'subagent' && chat.subagent !== undefined && chat.parentChatId !== null
 
-/** One child thread as the sidebar and the Agents control describe it. */
+/** One child thread as the sidebar and the Bots control describe it. */
 export function subagentSummary(chat: Chat, ask?: SubagentAsk): SubagentSummary | undefined {
   return isChildChat(chat)
     ? { ...chat.subagent, id: chat.id, parentChatId: chat.parentChatId, title: chat.title, ...(ask === undefined ? {} : { ask }) }
@@ -816,7 +816,7 @@ export function subagentSummary(chat: Chat, ask?: SubagentAsk): SubagentSummary 
 /**
  * The directory's view of every child: all running ones, every finished one a still
  * running parent turn started, and the newest earlier finished ones per parent. The
- * sidebar draws only the running ones; the Agents control reads the rest for its live
+ * sidebar draws only the running ones; the Bots control reads the rest for its live
  * state. A listed child's ancestors are always listed too, so a running grandchild's
  * line reaches the row it hangs off however old its parent is.
  */
@@ -863,7 +863,7 @@ function titleOf(text: string): string {
 
 /** What a refusal names: the lead's own models for work, and the rest as the read-only options. */
 function allowedLine(choices: readonly SubagentChoice[], lead: DriverName): string {
-  if (choices.length === 0) return 'Settings allow no subagent models for this agent.'
+  if (choices.length === 0) return 'Settings allow no subagent models for this bot.'
   const list = (models: readonly SubagentChoice[]) => models.map((choice) => `${choice.model} (${choice.efforts.join(', ')})`).join('; ')
   const own = choices.filter((choice) => choice.driver === lead)
   const others = choices.filter((choice) => choice.driver !== lead)

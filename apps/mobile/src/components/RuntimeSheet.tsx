@@ -5,7 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react-native'
 import {
   NEW_SINGLE_CHAT_DEFAULT,
   runtimeOn,
-  type AgentConfig,
+  type BotConfig,
   type ChatOverride,
   type DriverName,
   type SingleRuntime,
@@ -44,41 +44,41 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
 import { useOffModels } from '@/useOffModels'
 
-type RuntimeDefaults = Pick<AgentConfig, 'driver' | 'model' | 'effort'>
+type RuntimeDefaults = Pick<BotConfig, 'driver' | 'model' | 'effort'>
 
 interface RuntimeSheetProps {
   open: boolean
   onClose: () => void
-  agents: AgentConfig[]
+  bots: BotConfig[]
   overrides: Record<string, ChatOverride>
   /** Who has a seat in the chat. Absent on the new-chat stage, where nobody has yet. */
-  activeAgentIds?: readonly string[]
+  activeBotIds?: readonly string[]
   /** Personas whose first turn in this chat has already started. */
-  startedAgentIds?: readonly string[]
+  startedBotIds?: readonly string[]
   /** True while the socket is down: the values stay readable, the picks do not. */
   disabled?: boolean
-  onChange: (agentId: string, override: ChatOverride) => void
+  onChange: (botId: string, override: ChatOverride) => void
 }
 
 /**
  * The household as a list, and one persona's provider, model and reasoning behind
  * it. The same two views the Mac's roster panel has, in a sheet, so a pin means the
- * same thing on both: this chat only, the Agents section keeps her defaults.
+ * same thing on both: this chat only, the Bots section keeps her defaults.
  */
-export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds, startedAgentIds = [], disabled = false, onChange }: RuntimeSheetProps) {
+export function RuntimeSheet({ open, onClose, bots, overrides, activeBotIds, startedBotIds = [], disabled = false, onChange }: RuntimeSheetProps) {
   const hostAuto = useHostAuto()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const still = useReducedMotion()
-  const selected = agents.find((agent) => agent.id === selectedId) ?? null
-  const active = activeAgentIds === undefined ? null : new Set(activeAgentIds)
-  const started = new Set(startedAgentIds)
-  const canEnableAuto = (agent: AgentConfig) =>
-    !started.has(agent.id) && overrides[agent.id]?.autoResolved !== true
+  const selected = bots.find((bot) => bot.id === selectedId) ?? null
+  const active = activeBotIds === undefined ? null : new Set(activeBotIds)
+  const started = new Set(startedBotIds)
+  const canEnableAuto = (bot: BotConfig) =>
+    !started.has(bot.id) && overrides[bot.id]?.autoResolved !== true
 
-  const enter = (agentId: string) => {
+  const enter = (botId: string) => {
     setDirection('forward')
-    setSelectedId(agentId)
+    setSelectedId(botId)
   }
   const back = () => {
     setDirection('back')
@@ -95,37 +95,37 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
       onBack={selected === null ? undefined : back}
       open={open}
       subtitle={selected === null
-        ? 'This chat only. Agents keeps the default.'
-        : <RuntimeSummary agent={selected} override={overrides[selected.id] ?? {}} />}
-      title={selected === null ? 'Agents' : selected.name}
+        ? 'This chat only. Bots keeps the default.'
+        : <RuntimeSummary bot={selected} override={overrides[selected.id] ?? {}} />}
+      title={selected === null ? 'Bots' : selected.name}
     >
       {selected === null ? (
         <Animated.View entering={still ? undefined : direction === 'back' ? SlideInLeft.duration(220) : FadeIn.duration(120)} exiting={still ? undefined : FadeOut.duration(80)} key="list" style={styles.fill}>
           <ScrimScrollView contentContainerStyle={styles.list}>
             <View style={styles.group}>
-              {agents.map((agent, index) => {
-                const override = overrides[agent.id] ?? {}
-                const seated = active === null || active.has(agent.id)
-                const parts = runtimeParts(agent, override, hostAuto)
+              {bots.map((bot, index) => {
+                const override = overrides[bot.id] ?? {}
+                const seated = active === null || active.has(bot.id)
+                const parts = runtimeParts(bot, override, hostAuto)
                 return (
                   <Pressable
-                    accessibilityLabel={`${agent.name}, ${runtimeLabel(agent, override, hostAuto)}`}
+                    accessibilityLabel={`${bot.name}, ${runtimeLabel(bot, override, hostAuto)}`}
                     accessibilityRole="button"
                     disabled={disabled}
-                    key={agent.id}
-                    onPress={() => enter(agent.id)}
+                    key={bot.id}
+                    onPress={() => enter(bot.id)}
                     style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.disabled]}
                   >
                     <View style={[styles.identity, !seated && styles.unseated]}>
-                      <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} finish={agent.avatarFinish} tone={agent.avatarTone} size={30} src={agent.avatar} />
+                      <Blobatar color={bot.color} name={bot.name} shape={bot.avatarShape} finish={bot.avatarFinish} tone={bot.avatarTone} size={30} src={bot.avatar} />
                       <View style={styles.names}>
-                        <Text numberOfLines={1} style={styles.name}>{agent.name}</Text>
-                        <Text numberOfLines={1} style={styles.role}>{agent.role}</Text>
+                        <Text numberOfLines={1} style={styles.name}>{bot.name}</Text>
+                        <Text numberOfLines={1} style={styles.role}>{bot.role}</Text>
                       </View>
                     </View>
                     <View style={[styles.value, !seated && styles.unseated]}>
-                      {isAutoPending(agent, override, hostAuto) ? null : (
-                        <ProviderMark driver={effectiveDriver(agent, override)} size={13} />
+                      {isAutoPending(bot, override, hostAuto) ? null : (
+                        <ProviderMark driver={effectiveDriver(bot, override)} size={13} />
                       )}
                       <Text numberOfLines={1} style={styles.model}>{parts.model}</Text>
                       <Text numberOfLines={1} style={styles.effort}>{parts.effort}</Text>
@@ -134,7 +134,7 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
                       )}
                     </View>
                     <HugeiconsIcon color={colors.dim} icon={ArrowRight01Icon} size={16} strokeWidth={1.7} />
-                    {index === agents.length - 1 ? null : <View style={styles.line} />}
+                    {index === bots.length - 1 ? null : <View style={styles.line} />}
                   </Pressable>
                 )
               })}
@@ -144,7 +144,7 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
       ) : (
         <Animated.View entering={still ? undefined : SlideInRight.duration(220)} exiting={still ? undefined : FadeOut.duration(80)} key={selected.id} style={styles.fill}>
           <RuntimeSections
-            agent={selected}
+            bot={selected}
             allowAuto={canEnableAuto(selected)}
             disabled={disabled}
             onChange={(next) => onChange(selected.id, next)}
@@ -161,11 +161,11 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
  * One persona's runtime without the roster in front of it, for a DM's model chip:
  * the room has one voice, so the list would be a step with a single row.
  */
-export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, override, allowAuto, allowPersistent = false, disabled = false, onChange }: {
+export function BotRuntimeSheet({ open, onClose, bot, defaults = bot, override, allowAuto, allowPersistent = false, disabled = false, onChange }: {
   open: boolean
   onClose: () => void
-  agent: AgentConfig
-  /** What Default marks, where that is not the agent's own: Single's synthetic voice follows its pin. */
+  bot: BotConfig
+  /** What Default marks, where that is not the bot's own: Single's synthetic voice follows its pin. */
   defaults?: RuntimeDefaults
   override: ChatOverride
   allowAuto: boolean
@@ -175,9 +175,9 @@ export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, over
   onChange: (override: ChatOverride) => void
 }) {
   return (
-    <Sheet onClose={onClose} open={open} subtitle={<RuntimeSummary agent={agent} override={override} />} title="Model">
+    <Sheet onClose={onClose} open={open} subtitle={<RuntimeSummary bot={bot} override={override} />} title="Model">
       <RuntimeSections
-        agent={agent}
+        bot={bot}
         defaults={defaults}
         allowAuto={allowAuto}
         allowPersistent={allowPersistent}
@@ -237,8 +237,8 @@ export function SingleRuntimeSheet({
   }
 
   return (
-    <AgentRuntimeSheet
-      agent={voice}
+    <BotRuntimeSheet
+      bot={voice}
       defaults={{ driver, model, effort: fallback.effort }}
       allowAuto={allowAuto}
       allowPersistent
@@ -251,11 +251,11 @@ export function SingleRuntimeSheet({
   )
 }
 
-function RuntimeSummary({ agent, override }: { agent: AgentConfig; override: ChatOverride }) {
+function RuntimeSummary({ bot, override }: { bot: BotConfig; override: ChatOverride }) {
   const hostAuto = useHostAuto()
-  const parts = runtimeParts(agent, override, hostAuto)
+  const parts = runtimeParts(bot, override, hostAuto)
   return (
-    <View accessibilityLabel={runtimeLabel(agent, override, hostAuto)} accessible style={styles.runtimeSummary}>
+    <View accessibilityLabel={runtimeLabel(bot, override, hostAuto)} accessible style={styles.runtimeSummary}>
       <Text numberOfLines={1} style={styles.runtimeSummaryText}>{[parts.model, parts.effort].filter(Boolean).join(', ')}</Text>
       {parts.speed === undefined ? null : (
         <HugeiconsIcon color={colors.muted} icon={FlashIcon} size={13} strokeWidth={1.8} />
@@ -270,8 +270,8 @@ function RuntimeSummary({ agent, override }: { agent: AgentConfig; override: Cha
  * chat runs, with a dot on its provider, until a model is picked.
  */
 function RuntimeSections({
-  agent,
-  defaults = agent,
+  bot,
+  defaults = bot,
   override,
   disabled,
   onChange,
@@ -279,7 +279,7 @@ function RuntimeSections({
   allowAuto = true,
   allowPersistent = false,
 }: {
-  agent: AgentConfig
+  bot: BotConfig
   defaults?: RuntimeDefaults
   override: ChatOverride
   disabled: boolean
@@ -290,19 +290,19 @@ function RuntimeSections({
 }) {
   const hostAuto = useHostAuto()
   const off = useOffModels()
-  const driver = effectiveDriver(agent, override)
-  const model = activeModel(agent, override)
-  const effort = activeEffort(agent, override)
-  const speed = activeSpeed(agent, override)
+  const driver = effectiveDriver(bot, override)
+  const model = activeModel(bot, override)
+  const effort = activeEffort(bot, override)
+  const speed = activeSpeed(bot, override)
   const fastCapable = supportsFastMode(driver)
   const [looking, setLooking] = useState<DriverName>()
-  const providers = providerRowsFor(agent, override, off)
+  const providers = providerRowsFor(bot, override, off)
   const viewed = providers.find((option) => option.value === looking)?.value ?? driver
   // Under another provider's models, what stays on the model in use says whose it is.
   const inUse = viewed === driver ? '' : ` for ${modelLabel(driver, model)}`
   const pickModel = (value: string | undefined, on: DriverName) => {
     setLooking(undefined)
-    onChange(withModel(agent, override, value, on))
+    onChange(withModel(bot, override, value, on))
   }
 
   return (
@@ -345,7 +345,7 @@ function RuntimeSections({
       </View>
       {MODELS[viewed].length > 0 ? (
         <Section title="Model">
-          {modelRowsFor(agent, override, off, viewed).map((row, index, all) => (
+          {modelRowsFor(bot, override, off, viewed).map((row, index, all) => (
             <MenuRow
               // A row turned off in Settings shows only while this chat still runs on it.
               disabled={disabled || row.off === true}
@@ -368,7 +368,7 @@ function RuntimeSections({
             label={option.label}
             last={index === all.length - 1}
             onSelect={() => {
-              onChange(withEffort(agent, override, option.value))
+              onChange(withEffort(bot, override, option.value))
               if (!fastCapable) onFinalPicked()
             }}
             selected={option.value === effort}
@@ -383,7 +383,7 @@ function RuntimeSections({
             label="Standard"
             last={false}
             onSelect={() => {
-              onChange(withSpeed(agent, override, 'standard'))
+              onChange(withSpeed(bot, override, 'standard'))
               onFinalPicked()
             }}
             selected={speed === 'standard'}
@@ -394,7 +394,7 @@ function RuntimeSections({
             label="Fast"
             last
             onSelect={() => {
-              onChange(withSpeed(agent, override, 'fast'))
+              onChange(withSpeed(bot, override, 'fast'))
               onFinalPicked()
             }}
             selected={speed === 'fast'}

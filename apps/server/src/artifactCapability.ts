@@ -7,7 +7,7 @@ export const ARTIFACT_VIEW_CALL_LIMIT = 4
 
 export interface ArtifactToolContext {
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
 }
 
@@ -45,7 +45,7 @@ export class ArtifactCapabilities {
       }
       capability.views += 1
     }
-    return { chatId: capability.chatId, agentId: capability.agentId, turnId: capability.turnId }
+    return { chatId: capability.chatId, botId: capability.botId, turnId: capability.turnId }
   }
 
   /** Moves this capability to a token a live process holds; see `rekeyEntry`. */

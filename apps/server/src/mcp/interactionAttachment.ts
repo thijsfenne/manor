@@ -4,7 +4,7 @@ import type { SubagentToolCatalog } from './interactionServer.js'
 export const USER_INPUT_CAPABILITY_ENV = 'MANOR_USER_INPUT_CAPABILITY'
 export const BUILT_IN_INTERACTION_MCP_NAME = 'manor'
 export const INTERACTION_TOOL_NAMES = [
-  'ask_user', 'request_secret', 'prepare_outbound_draft', 'message_agent',
+  'ask_user', 'request_secret', 'prepare_outbound_draft', 'message_bot',
   'delegate_task', 'task_result', 'task_cancel', 'subagent_capabilities',
   'deliver_file', 'react', 'goal_reached', 'review_passed',
   'update_project_file', 'update_notes', 'answer_session_question', 'report_to_project', 'send_to_session', 'read_session', 'set_session_status',
@@ -46,7 +46,7 @@ export function interactionMcpAttachment(
      * list withholds only delegate_task, so children already running stay collectable.
      */
     subagents?: SubagentToolCatalog
-    /** Off in agent pairs, where the user would never see the file, and in side chats. */
+    /** Off in bot pairs, where the user would never see the file, and in side chats. */
     allowDeliver?: boolean
     /** Every DM turn; the broker refuses a turn the user's own message did not start. */
     allowReact?: boolean
@@ -56,7 +56,7 @@ export function interactionMcpAttachment(
     allowReview?: boolean
     /** A project thread turn writes its two files (2026-10-10). */
     allowProjectFiles?: boolean
-    /** A DM or group turn of an agent with memory on keeps its own notes with `update_notes`. */
+    /** A DM or group turn of a bot with memory on keeps its own notes with `update_notes`. */
     allowNotes?: boolean
     /** A project thread turn answers its sessions' questions from preferences. */
     allowSessionAnswer?: boolean
@@ -66,17 +66,17 @@ export function interactionMcpAttachment(
     allowProjectReport?: boolean
     /** The goal turn of a Session in a project with a thread writes its own notes.md line. */
     allowSessionStatus?: boolean
-    /** Only a new agent's interview turn writes its instructions, once. */
+    /** Only a new bot's interview turn writes its instructions, once. */
     allowInstructions?: boolean
     /** A memory-off persona's attended turn offers a lasting rule as a line for its instructions. */
     allowInstructionsOffer?: boolean
-    /** The user's own turn in the DM of the agent that reports new mail reads and replaces the filter's description. */
+    /** The user's own turn in the DM of the bot that reports new mail reads and replaces the filter's description. */
     allowMailFilter?: boolean
     relayMode?: 'async' | 'sync' | 'handoff'
   } = {},
 ): AttachedMcpServer {
   const draftUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/outbound-draft')
-  const relayUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-relay')
+  const relayUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/bot-relay')
   const subagentUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/subagent')
   const subagents = runtime.subagents
   const mayStart = subagents !== undefined && subagents.models.length > 0
@@ -85,12 +85,12 @@ export function interactionMcpAttachment(
   const goalUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/goal-claims')
   const secretUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/secret-request')
   const projectUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/project-thread')
-  const instructionsUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-instructions')
+  const instructionsUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/bot-instructions')
   const enabledTools = [
     ...(runtime.allowAsk === false ? [] : ['ask_user']),
     ...(runtime.allowSecret === true ? ['request_secret'] : []),
     ...(runtime.allowDraft === false ? [] : ['prepare_outbound_draft']),
-    ...(runtime.allowRelay === true ? ['message_agent'] : []),
+    ...(runtime.allowRelay === true ? ['message_bot'] : []),
     ...(subagents === undefined ? [] : SUBAGENT_TOOLS.filter((tool) => mayStart || tool !== 'delegate_task')),
     ...(runtime.allowDeliver === true ? ['deliver_file'] : []),
     ...(runtime.allowReact === true ? ['react'] : []),
@@ -140,7 +140,7 @@ export function interactionMcpAttachment(
         ...(runtime.allowAsk === false ? [] : ['Ask the user a short question.']),
         ...(runtime.allowSecret === true ? ['Ask the user for a login, code or token on a private card with request_secret.'] : []),
         ...(runtime.allowDraft === false ? [] : ['Prepare an outbound draft.']),
-        ...(runtime.allowRelay === true ? ['Consult an allowed agent in this workspace with message_agent.'] : []),
+        ...(runtime.allowRelay === true ? ['Consult an allowed bot in this workspace with message_bot.'] : []),
         ...(subagents === undefined ? [] : [mayStart
           ? 'Delegate a task to a subagent on another model with delegate_task.'
           : 'Collect or cancel subagents started earlier with task_result and task_cancel.']),

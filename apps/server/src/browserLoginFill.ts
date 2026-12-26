@@ -7,7 +7,7 @@ import { BUILT_IN_BROWSER_MCP_NAME } from './mcp/browserAttachment.js'
 import type { SecretPage } from './secretRequests.js'
 
 /**
- * What the agent hears back: the site, the username and what happened. The password
+ * What the bot hears back: the site, the username and what happened. The password
  * never reaches this process, because the desktop host keeps it to itself.
  */
 export type LoginFillResult =
@@ -77,9 +77,9 @@ export async function secretPasswordPage(
 }
 
 /**
- * An agent asks to fill a login Manor has saved for the page it is on. The user's click
+ * A bot asks to fill a login Manor has saved for the page it is on. The user's click
  * on the card is the fill; the desktop then insists on the tab and exact origin the
- * card named and on a real password field. The agent's `username` only picks among
+ * card named and on a real password field. The bot's `username` only picks among
  * several saved logins for that origin.
  */
 export async function fillSavedLogin(
@@ -111,7 +111,7 @@ export async function fillSavedLogin(
     try {
       await effects.authorize({
         chatId: context.chatId,
-        agentId: context.actor.id,
+        botId: context.actor.id,
         turnId: context.turnId,
         canApprove: context.canApprove,
         connector: { id: 'builtin_browser', name: BUILT_IN_BROWSER_MCP_NAME },

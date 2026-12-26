@@ -13,7 +13,7 @@ const now = Date.UTC(2026, 9, 17)
 const handoff = (id: string, fields: Partial<WorkHandoff> = {}): WorkHandoff => ({
   id, sourceChatId: 'thread', sourceTurnId: 'proposal', workChatId: `chat-${id}`,
   projectId: 'project', projectName: 'Manor', title: 'Export button',
-  leadAgentId: '__single__', leadAgentName: 'Single', supportingAgentIds: [], supportingAgentNames: [],
+  leadBotId: '__single__', leadBotName: 'Single', supportingBotIds: [], supportingBotNames: [],
   state: 'active', result: null, resultAt: null, version: 1, createdAt: now - 5 * 86_400_000,
   acceptedAt: now - 5 * 86_400_000, ...fields,
 })
@@ -132,8 +132,8 @@ describe('Notes evidence', () => {
   })
 
   it('recovers legacy identity only from a unique successful tool call around the exact write', () => {
-    const use: ThreadEvent = { type: 'tool_use', id: 'use', ts: 10, agentId: '__single__', turnId: 'turn', toolCallId: 'call', tool: 'mcp__manor__set_session_status' }
-    const end: ThreadEvent = { type: 'tool_result', id: 'end', ts: 20, agentId: '__single__', turnId: 'turn', toolCallId: 'call', outcome: 'success' }
+    const use: ThreadEvent = { type: 'tool_use', id: 'use', ts: 10, botId: '__single__', turnId: 'turn', toolCallId: 'call', tool: 'mcp__manor__set_session_status' }
+    const end: ThreadEvent = { type: 'tool_result', id: 'end', ts: 20, botId: '__single__', turnId: 'turn', toolCallId: 'call', outcome: 'success' }
     const write: ThreadEvent = { type: 'system_note', id: 'write', ts: 15, kind: 'info', text: 'Saved',
       projectFileWrite: { file: 'notes.md', action: 'add', by: 'Export button', line: '[ ] Exact row' } }
     const session = { handoff: handoff('source'), events: [use, end] }
@@ -199,8 +199,8 @@ describe('Notes evidence', () => {
     const makeAccepted = async (title: string, workChatId: string, key: string) => {
       const { handoff: created } = await store.reserveWorkHandoff({
         sourceChatId: thread.id, sourceTurnId: `turn_${key}`, assignmentKey: key, projectId: project!.id,
-        projectName: project!.name, title, task: title, leadAgentId: 'sage', leadAgentName: 'Sage',
-        supportingAgentIds: [], supportingAgentNames: [],
+        projectName: project!.name, title, task: title, leadBotId: 'sage', leadBotName: 'Sage',
+        supportingBotIds: [], supportingBotNames: [],
       })
       await store.finalizeWorkHandoff(created.id, workChatId, { type: 'system_note', kind: 'info', text: title, workHandoffId: created.id })
       await store.acceptWorkHandoff(workChatId)
@@ -210,14 +210,14 @@ describe('Notes evidence', () => {
     await makeAccepted('Unrelated task', unrelated.id, 'unrelated')
 
     const callEvent = await store.appendEvent(matched.id, {
-      type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'manor__set_session_status',
+      type: 'tool_use', botId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'manor__set_session_status',
     })
     await store.appendEvent(thread.id, {
       type: 'system_note', kind: 'info', text: 'Updated notes.md',
       projectFileWrite: { file: 'notes.md', action: 'add', line: '[ ] Matched task: in review', by: 'Matched task' },
     })
     await store.appendEvent(matched.id, {
-      type: 'tool_result', agentId: 'sage', turnId: 't1', toolCallId: 'c1', outcome: 'success',
+      type: 'tool_result', botId: 'sage', turnId: 't1', toolCallId: 'c1', outcome: 'success',
     })
     expect(callEvent.ts).toBeGreaterThan(0)
 

@@ -9,8 +9,8 @@ const PLACEHOLDER = /(?<![\p{L}\p{N}_-])(?:@\S|\$\p{L})|\[(?:Image|Quote|Session
 /** Only plain messages the owner sent in this conversation are eligible. */
 export function ownerRequest(event: ThreadEvent): string | null {
   if (event.type !== 'user_message' || event.dispatchState === 'pending') return null
-  // Written by Manor, an agent or a routine, passed on from another chat, or typed by a guest.
-  if (event.source !== undefined || event.authorAgentId !== undefined || event.forwardedFrom !== undefined ||
+  // Written by Manor, a bot or a routine, passed on from another chat, or typed by a guest.
+  if (event.source !== undefined || event.authorBotId !== undefined || event.forwardedFrom !== undefined ||
     event.confirmRequest !== undefined || event.mergeTrouble !== undefined || event.sender?.guest === true) return null
   // `instruction` says nothing here: the owner's own message carries one after a reaction.
   // Before that field existed Manor's wording stood in `text`, always behind this mark.
@@ -33,7 +33,7 @@ export function conversationForPrediction(events: readonly ThreadEvent[], turnId
     const event = events[i]!
     if (event.type === 'system_note' && (event.contextBoundary || event.kind !== 'info')) break
     if (event.type === 'turn_result') break
-    if (event.type === 'agent_message' && !answer) {
+    if (event.type === 'bot_message' && !answer) {
       if (event.turnId !== turnId || event.interrupted || !event.text.trim()) break
       answer = event.text.trim()
     } else if (event.type === 'user_message') {

@@ -143,9 +143,9 @@ describe('cleanScratchFolder', () => {
 describe('sweepSettledScratch', () => {
   const harness = async (driver: Driver = createMockDriver({ deltaDelayMs: 0 })) => {
     const scratchRoot = temp()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
+      store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
       resolveDriver: () => driver, broadcast: () => undefined,
       ensureScratchDir: async (id) => { const dir = path.join(scratchRoot, id); mkdirSync(dir, { recursive: true }); return dir },
     })
@@ -183,7 +183,7 @@ describe('sweepSettledScratch', () => {
     const linked = await session()
     const elsewhere = await session(false)
     const bytes = new TextEncoder().encode('delivered')
-    await store.appendEvent(own, { type: 'agent_message', agentId: roster[0]!.id, turnId: 't1', text: 'Done.' }, [{ id: 'file_1', bytes }])
+    await store.appendEvent(own, { type: 'bot_message', botId: roster[0]!.id, turnId: 't1', text: 'Done.' }, [{ id: 'file_1', bytes }])
     await store.appendEvent(elsewhere, { type: 'user_message', text: `Read /scratch/${linked}/result.pdf first.`, mentions: [] })
     await sweep()
     expect(files(own)).toEqual([])
@@ -195,12 +195,12 @@ describe('sweepSettledScratch', () => {
     const { scratchRoot, store, session, files, sweep } = await harness()
     const id = await session()
     put(path.join(scratchRoot, id), 'own.png', 'child.webp', 'unseen.png')
-    const agentId = roster[0]!.id
+    const botId = roster[0]!.id
     const child = await store.createSubagentChat(id, 'Review', {
-      agentId, turnId: 't1', toolCallId: 'c1', driver: 'mock', model: 'mock', effort: 'high', role: 'Review', state: 'done', startedAt: 1, depth: 1,
+      botId, turnId: 't1', toolCallId: 'c1', driver: 'mock', model: 'mock', effort: 'high', role: 'Review', state: 'done', startedAt: 1, depth: 1,
     })
     for (const [chat, name] of [[id, 'own.png'], [child.id, 'child.webp']] as const) {
-      await store.appendEvent(chat, { type: 'tool_use', agentId, turnId: 't1', toolCallId: name, tool: 'Read', targets: [path.join(scratchRoot, id, name)] })
+      await store.appendEvent(chat, { type: 'tool_use', botId, turnId: 't1', toolCallId: name, tool: 'Read', targets: [path.join(scratchRoot, id, name)] })
     }
     await sweep()
     expect(files(id)).toEqual(['.manor-cleaned', 'child.webp', 'own.png'])

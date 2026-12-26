@@ -16,7 +16,7 @@ const AT = (iso: string) => new Date(iso).getTime()
 async function house(now = '2026-08-14T09:00:00Z') {
   vi.useFakeTimers()
   vi.setSystemTime(AT(now))
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { projectId } = await seededChat(store)
   return { store, projectId }
 }
@@ -46,7 +46,7 @@ async function ran(
 const draft = (projectId: string) => ({
   projectId,
   chatId: null,
-  agentId: 'sage',
+  botId: 'sage',
   name: 'Morning brief',
   description: 'Summarises what changed overnight.',
   prompt: 'What changed overnight?',
@@ -88,7 +88,7 @@ describe('memoryStore, routines', () => {
     const created = await store.saveRoutine(draft(projectId))
     expect(created).toMatchObject({
       projectId,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Morning brief',
       description: 'Summarises what changed overnight.',
       enabled: true,
@@ -136,7 +136,7 @@ describe('memoryStore, routines', () => {
     await expect(store.saveRoutine({ ...draft(projectId), projectId: 'project_gone' })).rejects.toThrow(
       'unknown project',
     )
-    await expect(store.saveRoutine({ ...draft(projectId), agentId: 'nobody' })).rejects.toThrow('unknown agent')
+    await expect(store.saveRoutine({ ...draft(projectId), botId: 'nobody' })).rejects.toThrow('unknown bot')
     await expect(store.saveRoutine({ ...draft(projectId), name: ' ' })).rejects.toThrow('needs a name')
     await expect(store.saveRoutine({ ...draft(projectId), prompt: '' })).rejects.toThrow('needs a prompt')
     await expect(store.saveRoutine({ ...draft(projectId), cron: 'hourly-ish' })).rejects.toThrow('not a cron expression')
@@ -176,10 +176,10 @@ describe('memoryStore, routines', () => {
 
   it('cascades from a deleted persona, taking the routine and its runs', async () => {
     const { store, projectId } = await house()
-    const created = await store.saveRoutine({ ...draft(projectId), agentId: 'smith', name: 'Nightly sweep' })
+    const created = await store.saveRoutine({ ...draft(projectId), botId: 'smith', name: 'Nightly sweep' })
     const run = await store.createChat({ projectId, kind: 'run', routineId: created.id, title: 'Nightly sweep' })
 
-    await store.deleteAgent('smith')
+    await store.deleteBot('smith')
 
     expect(await store.listRoutines()).toEqual([])
     expect(await store.getChat(run.id)).toBeUndefined()

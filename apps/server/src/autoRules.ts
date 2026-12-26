@@ -6,7 +6,7 @@ import { checkoutFile, hasCheckoutServerDir, readBuildInfo, serverFile } from '.
 
 /**
  * The model rules: what Auto classifies against, and what the Session cards of a project
- * thread or a chat agent follow. Edited in Settings, Model rules.
+ * thread or a chat bot follow. Edited in Settings, Model rules.
  * Run from source (or a checkout bundle) it is the file in the package folder. A
  * packaged app bundle is read-only, so there the rules live in the data folder and
  * read as the bundled defaults until the first save.

@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mailContextText, PageContextAttachmentSchema, type AgentConfig, type Chat, type MailThread, type PageContextAttachment } from '@manor/contracts'
+import { mailContextText, PageContextAttachmentSchema, type BotConfig, type Chat, type MailThread, type PageContextAttachment } from '@manor/contracts'
 import { clearDrafts, NEW_CHAT_DRAFT_KEY, readDraft } from '../../composerDrafts'
 import { usePageContexts } from '../../useChatSide'
 import { Avatar } from '../Avatar'
@@ -21,9 +21,9 @@ const thread: MailThread = {
   }],
   reply: { to: 'robin@example.com', cc: '', subject: 'Re: Second round <interview>' },
 }
-const agent = (id: string, name: string, more: Partial<AgentConfig> = {}) =>
-  ({ id, name, color: 'teal', isCos: false, ...more }) as unknown as AgentConfig
-const agents = [agent('writer', 'Writer'), agent('chief', 'Chief', { isCos: true }), agent('builder', 'Builder', { placement: 'session' })]
+const bot = (id: string, name: string, more: Partial<BotConfig> = {}) =>
+  ({ id, name, color: 'teal', isCos: false, ...more }) as unknown as BotConfig
+const bots = [bot('writer', 'Writer'), bot('chief', 'Chief', { isCos: true }), bot('builder', 'Builder', { placement: 'session' })]
 const chat = (id: string, kind: Chat['kind'], memberIds: string[] = []) => ({ id, kind, memberIds, archivedAt: null }) as unknown as Chat
 const chats = [chat('chief-dm', 'dm', ['chief'])]
 
@@ -45,10 +45,10 @@ function Harness({ creating = false, canStartChat = true, onClose, held = {} }: 
     canStartChat,
     stage: (key, context) => { calls.push(['stage', key, context]); sources.addPageContext(key, context) },
     openChat: (chatId) => calls.push(['openChat', chatId]),
-    openDm: (agentId) => calls.push(['openDm', agentId]),
+    openDm: (botId) => calls.push(['openDm', botId]),
     startChat: () => calls.push(['startChat']),
   }
-  return <MailAddToChatDialog thread={thread} agents={agents} chats={chats} door={door} onClose={onClose} />
+  return <MailAddToChatDialog thread={thread} bots={bots} chats={chats} door={door} onClose={onClose} />
 }
 
 const mount = (props: Partial<Parameters<typeof Harness>[0]> = {}) => {
@@ -106,13 +106,13 @@ describe('MailAddToChatDialog', () => {
     expect(readDraft('chief-dm').quotes).toBeUndefined()
   })
 
-  it('offers a new Session, the default agent and the other DMs, with faces and no project thread', () => {
+  it('offers a new Session, the default bot and the other DMs, with faces and no project thread', () => {
     mount()
     expect(names()).toEqual(['New Session', 'Chief, direct message', 'Writer, direct message'])
     // Starting a Session is never the first pick while a DM can take the mail.
     expect(checked()).toBe('Chief, direct message')
     expect(host((node) => node.props['data-mark'] !== undefined).map((node) => node.props['data-mark']))
-      .toEqual(['new', 'agent', 'agent'])
+      .toEqual(['new', 'bot', 'bot'])
     expect(view.root.findAllByType(Avatar).map((node) => node.props.name)).toEqual(['Chief', 'Writer'])
   })
 

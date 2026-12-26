@@ -1,5 +1,5 @@
 /**
- * Fills one run's empty database from the run's setup file: the person, the agent or Session,
+ * Fills one run's empty database from the run's setup file: the person, the bot or Session,
  * the project, connectors, skills and the conversation so far. Uses the store of the Manor
  * source under test, so a schema change there is picked up here.
  *
@@ -7,7 +7,7 @@
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { AgentConfig, Chat, McpServerConfig, ThreadEvent, WorkHandoff } from '@manor/contracts'
+import type { BotConfig, Chat, McpServerConfig, ThreadEvent, WorkHandoff } from '@manor/contracts'
 
 const [run, source] = process.argv.slice(2)
 if (run === undefined || source === undefined) throw new Error('Usage: seed.ts <run folder> <manor source>')
@@ -21,9 +21,9 @@ const setup = JSON.parse(readFileSync(path.join(run, 'setup.json'), 'utf8')) as 
   room: 'dm' | 'session' | 'thread'
   user: string
   records: Record<string, Record<string, unknown>>
-  agents: AgentConfig[]
-  agentId: string
-  runtime: { driver: 'claude'; model: string; effort: AgentConfig['effort'] }
+  bots: BotConfig[]
+  botId: string
+  runtime: { driver: 'claude'; model: string; effort: BotConfig['effort'] }
   project?: { name: string; folder: string }
   connectors: { name: string; description: string; tools: string[]; readOnlyTools: string[]; args: string[] }[]
   conversation: Said[]
@@ -60,10 +60,10 @@ for (const id of statSync(skillsRoot, { throwIfNoEntry: false }) ? readdirSync(s
   skillIds.push(id)
 }
 
-for (const agent of setup.agents) {
-  const acting = agent.id === setup.agentId
-  collection<AgentConfig>('agents').set(agent.id, {
-    ...agent, mcpServers: acting ? servers.map((entry) => ({ serverId: entry.id, disabledTools: [] })) : [],
+for (const bot of setup.bots) {
+  const acting = bot.id === setup.botId
+  collection<BotConfig>('bots').set(bot.id, {
+    ...bot, mcpServers: acting ? servers.map((entry) => ({ serverId: entry.id, disabledTools: [] })) : [],
     skillIds: acting ? skillIds : [], ...(acting ? setup.runtime : {}),
   })
 }
@@ -72,12 +72,12 @@ const projectId = setup.project === undefined ? undefined
   : (await store.createProject(setup.project.name, [setup.project.folder])).id
 
 let chat: Chat | undefined
-if (setup.room === 'dm') chat = await store.createChat({ kind: 'dm', memberIds: [setup.agentId] })
+if (setup.room === 'dm') chat = await store.createChat({ kind: 'dm', memberIds: [setup.botId] })
 const single = '__single__'
 const handoff = (workChatId: string | null): WorkHandoff => ({
   id: 'handoff-1', sourceChatId: chat?.id ?? workChatId ?? 'chat-ask', sourceTurnId: 'turn_ask', assignmentKey: 'task-1',
   task: setup.task!.text, summary: setup.task!.title, workChatId, projectId: projectId!, projectName: setup.project!.name, title: setup.task!.title,
-  leadAgentId: single, leadAgentName: 'Single', supportingAgentIds: [], supportingAgentNames: [],
+  leadBotId: single, leadBotName: 'Single', supportingBotIds: [], supportingBotNames: [],
   state: 'active', result: null, resultAt: null, version: 1, createdAt: Date.now() - 3_600_000, acceptedAt: workChatId === null ? null : Date.now() - 3_500_000,
 } as WorkHandoff)
 if (setup.room === 'thread') {
@@ -104,7 +104,7 @@ if (setup.room === 'session') {
 if (chat !== undefined) {
   const now = Date.now()
   const total = setup.conversation.length
-  const agentId = setup.room === 'dm' ? setup.agentId : single
+  const botId = setup.room === 'dm' ? setup.botId : single
   let turn = 0
   const insert = db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
   let count = 0
@@ -115,7 +115,7 @@ if (chat !== undefined) {
   }
   let open = false
   const close = (ts: number) => {
-    if (open) write({ type: 'turn_result', agentId, turnId: `turn_seed_${turn}`, driver: 'claude', usage: { inputTokens: 1000, outputTokens: 100 } }, ts)
+    if (open) write({ type: 'turn_result', botId, turnId: `turn_seed_${turn}`, driver: 'claude', usage: { inputTokens: 1000, outputTokens: 100 } }, ts)
     open = false
   }
   for (const [index, said] of setup.conversation.entries()) {
@@ -128,10 +128,10 @@ if (chat !== undefined) {
       write({ type: 'user_message', text: said.text ?? '', dispatchState: 'completed', mentions: [] }, ts)
     } else if (said.tool !== undefined) {
       const toolCallId = `toolu_seed_${count}`
-      write({ type: 'tool_use', agentId, turnId: `turn_seed_${turn}`, toolCallId, tool: said.tool, ...(said.detail === undefined ? {} : { detail: said.detail, ...(said.tool === 'Shell' ? { command: said.detail } : {}) }) }, ts)
-      write({ type: 'tool_result', agentId, turnId: `turn_seed_${turn}`, toolCallId, outcome: said.error === undefined ? 'success' : 'error', ...(said.output === undefined ? {} : { output: said.output }), ...(said.error === undefined ? {} : { error: said.error }) }, ts)
+      write({ type: 'tool_use', botId, turnId: `turn_seed_${turn}`, toolCallId, tool: said.tool, ...(said.detail === undefined ? {} : { detail: said.detail, ...(said.tool === 'Shell' ? { command: said.detail } : {}) }) }, ts)
+      write({ type: 'tool_result', botId, turnId: `turn_seed_${turn}`, toolCallId, outcome: said.error === undefined ? 'success' : 'error', ...(said.output === undefined ? {} : { output: said.output }), ...(said.error === undefined ? {} : { error: said.error }) }, ts)
     } else {
-      write({ type: 'agent_message', agentId, turnId: `turn_seed_${turn}`, messageId: `msg_seed_${count}`, text: said.text ?? '' }, ts)
+      write({ type: 'bot_message', botId, turnId: `turn_seed_${turn}`, messageId: `msg_seed_${count}`, text: said.text ?? '' }, ts)
     }
   }
   close(now - 60_000)

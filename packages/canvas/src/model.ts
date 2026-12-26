@@ -1,5 +1,5 @@
 /**
- * The stored form of a design frame. An agent sends HTML once; from then on a frame is
+ * The stored form of a design frame. A bot sends HTML once; from then on a frame is
  * this forest of layers, each with an id that stays the same for the life of the layer.
  * Edits, selection and comments address a layer by that id, and the renderer builds the
  * page from these layers alone, so no HTML string is ever parsed in the app's own page.

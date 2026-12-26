@@ -1,6 +1,6 @@
-# Agent eval
+# Bot eval
 
-Replays situations in which an agent failed in daily use, against a real but throwaway Manor, and checks what the agent did. Use it before and after a change to a prompt, a tool, a skill or an instruction file.
+Replays situations in which a bot failed in daily use, against a real but throwaway Manor, and checks what the bot did. Use it before and after a change to a prompt, a tool, a skill or an instruction file.
 
 ```sh
 cd apps/server/eval
@@ -23,11 +23,11 @@ A case is a folder in `cases/`. Only `case.json`, `grader.mjs` and one of `task.
 | `task.md` | The accepted task of a Session |
 | `message.md` | The user's newest message in a DM or a project thread |
 | `conversation.jsonl` | What was said before, one `{from, text, minutesAgo}` per line |
-| `persona.md` | The instructions of the DM agent |
+| `persona.md` | The instructions of the DM bot |
 | `work/<folder>/` | The project folder, with its own `CLAUDE.md` and `AGENTS.md`. It becomes a git repository |
 | `home/` | The user's home folder, such as `.claude/CLAUDE.md` |
 | `memory/` | The memory folder |
-| `skills/<id>/SKILL.md` | Skills the agent can load |
+| `skills/<id>/SKILL.md` | Skills the bot can load |
 | `tools/<connector>.json` | A stand-in connector, with its tools and their fixed answers |
 | `system-prompt.append.md`, `system-prompt.edits.json`, `system-prompt.md` | Text added to Manor's own system prompt, `[{find, replace}]` in it, or a whole new one |
 | `tool-descriptions.json` | `{server: {tool: description}}`, replacing what Manor says about its own tools |
@@ -46,7 +46,7 @@ A DM's reply style also stands right before the newest message, outside the syst
 
 ## Results
 
-Each run leaves `results/<label>/<case>/<n>/`, with `result.json`, the transcript, every tool call, the files the agent made and the server log. `results/` is not in git. Keep cases from real chats outside the repository as well, and point `--cases` and `--out` there.
+Each run leaves `results/<label>/<case>/<n>/`, with `result.json`, the transcript, every tool call, the files the bot made and the server log. `results/` is not in git. Keep cases from real chats outside the repository as well, and point `--cases` and `--out` there.
 
 ## Rules that keep the score honest
 

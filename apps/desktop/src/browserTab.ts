@@ -1,7 +1,7 @@
 import { webContents, type Session, type WebContents } from 'electron'
 import type { BrowserPageView } from './browserWebviews'
 import { attachContextMenu } from './browserContextMenu'
-import { noPagePasswords, type AgentLoginLookup, type PagePasswords, type SecretFill } from './browserPasswordAutofill'
+import { noPagePasswords, type BotLoginLookup, type PagePasswords, type SecretFill } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import { randomUUID } from 'node:crypto'
 import { humanInterruptGeneration, setBrowserInputScale, stopBrowserInput, withBrowserLayout, withBrowserInput } from './browserInputAction'
@@ -165,7 +165,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
   }
 })()`
 
-const SEALED_PAGE = 'This page received a secret, so agents cannot read it, nor any page it leads to. Go to a new address with browser_navigate to read again.'
+const SEALED_PAGE = 'This page received a secret, so bots cannot read it, nor any page it leads to. Go to a new address with browser_navigate to read again.'
 const SEALED_CONTEXT = 'This page received a secret, so it cannot go into a chat. Go to a new address first.'
 const HELD_SCREENSHOT = 'This page received a saved password, so Manor takes no screenshot of it until it loads another page. Use browser_snapshot.'
 
@@ -334,7 +334,7 @@ const PAGE_CONTEXT_SELECTION_EXPRESSION = `(() => new Promise((resolve) => {
 /**
  * One page. Owns its `BrowserPageView`, its debugger session and its console buffer;
  * knows nothing about panels, chats or which window it currently hangs in. Every
- * agent action lands on exactly one of these, the active one.
+ * bot action lands on exactly one of these, the active one.
  */
 export class BrowserTab {
   readonly id: string
@@ -410,23 +410,23 @@ export class BrowserTab {
     this.passwords.fill(this.loginContents(), loginId)
   }
 
-  /** An agent's fill request reads and fills the same page the user's key would. */
-  findSavedLogin(username?: string): Promise<AgentLoginLookup> {
-    return this.passwords.agentLookup(this.loginContents(), username)
+  /** A bot's fill request reads and fills the same page the user's key would. */
+  findSavedLogin(username?: string): Promise<BotLoginLookup> {
+    return this.passwords.botLookup(this.loginContents(), username)
   }
 
   fillSavedLogin(target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }> {
-    return this.passwords.agentFill(this.loginContents(), target)
+    return this.passwords.botFill(this.loginContents(), target)
   }
 
-  findPasswordField(): Promise<AgentLoginLookup> {
-    return this.passwords.agentField(this.loginContents())
+  findPasswordField(): Promise<BotLoginLookup> {
+    return this.passwords.botField(this.loginContents())
   }
 
   fillSecret(target: SecretFill): Promise<{ saved: boolean }> {
     // A sign-in popup can write to its opener, so a value in the popup can cross into the page.
     const opener = this.popup === null ? undefined : this.view?.webContents
-    return this.passwords.agentFillSecret(this.loginContents(), target, opener)
+    return this.passwords.botFillSecret(this.loginContents(), target, opener)
   }
 
   /** The address and title that may leave this tab: a sealed page's could carry its secret. */
@@ -565,7 +565,7 @@ export class BrowserTab {
       this.settings = next
       await this.applyViewport(view)
       // Native emulation and zoom reach Chromium asynchronously. Let its layout
-      // commit before releasing the next agent's target measurement.
+      // commit before releasing the next bot's target measurement.
       await withBrowserPainting(view.webContents, () => view.webContents.executeJavaScript(SETTLE_VIEWPORT_EXPRESSION))
     })
     this.onChanged()
@@ -1051,7 +1051,7 @@ export class BrowserTab {
     }
   }
 
-  async endAgentUse(): Promise<void> {
+  async endBotUse(): Promise<void> {
     if (this.view !== null) await stopBrowserInput(this.view.webContents)
   }
 
@@ -1215,7 +1215,7 @@ export class BrowserTab {
     })
     view.webContents.on('did-finish-load', () => {
       // A navigation replaces Chromium's render widget and drops native emulation.
-      // Reserve its restoration before the next agent can measure the new document.
+      // Reserve its restoration before the next bot can measure the new document.
       if (this.settings.viewport === null && this.presentation !== 'floating') return
       void withBrowserLayout(view.webContents, async () => {
         await this.applyViewport(view)
@@ -1370,7 +1370,7 @@ export class BrowserTab {
     if (params === undefined) return
     const level = typeof params.type === 'string' ? params.type : 'log'
     // Only what a page complains about. A chatty site's own logging is not something
-    // an agent reading a vacancy should pay for.
+    // a bot reading a vacancy should pay for.
     if (level !== 'error' && level !== 'warning' && level !== 'assert') return
     const args = Array.isArray(params.args) ? params.args : []
     const text = args.map(formatRemoteValue).filter((value) => value !== '').join(' ')
@@ -1703,7 +1703,7 @@ async function evaluateValue(contents: WebContents, expression: string, contextI
 }
 
 /**
- * A file an agent delivered opens as Manor's `?view=1` wrapper, marked with a
+ * A file a bot delivered opens as Manor's `?view=1` wrapper, marked with a
  * `manor-view` meta, whose one child frame is the page itself. Picking page context
  * there must run in that frame, in an isolated world so the page's own scripts never
  * see the picker; any other page picks in its main frame (undefined).

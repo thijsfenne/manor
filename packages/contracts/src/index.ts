@@ -35,6 +35,7 @@ import {
   SetComposioKeyMessageSchema,
 } from './composioApps.js'
 export * from './directoryPatch.js'
+export * from './wireVersion.js'
 export { UrlStringSchema } from './urlString.js'
 import { UrlStringSchema } from './urlString.js'
 import { LINK_TITLE_CHARS, LINK_TITLE_URL_CHARS, LINK_TITLES_PER_REQUEST } from './webLinks.js'
@@ -42,7 +43,7 @@ import { SessionMentionsSchema } from './sessionRefs.js'
 import { SlackRichTextSchema, type SlackRichText } from './slackRichText.js'
 import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
 
-// Agents
+// Bots
 
 /**
  * How hard the model thinks before it answers. Drivers map the first five levels to
@@ -68,7 +69,7 @@ export type TurnRuntime = z.infer<typeof TurnRuntimeSchema>
 /**
  * A provider Manor runs only for the user: its terms are not clear about unattended use
  * and refuse a raw model backend. Such a provider takes no routine, mail, note or side
- * chat work and talks to no other agent. The driver refuses unattended, internal and
+ * chat work and talks to no other bot. The driver refuses unattended, internal and
  * household review turns too; this keeps the choice from being offered. A lead on the
  * user's turn may still start it as a subagent, a code reviewer included, which its
  * terms name as allowed use.
@@ -329,7 +330,7 @@ export const PERSONA_TOOLS: readonly string[] = [
 export const AVATAR_FINISHES = ['clay', 'flat', 'fluffy', 'glass'] as const
 export type AvatarFinish = (typeof AVATAR_FINISHES)[number]
 
-export const AgentConfigSchema = z.object({
+export const BotConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
   // Hex color used by the UI to label this persona's messages.
@@ -368,11 +369,11 @@ export const AgentConfigSchema = z.object({
   // "Engineer" tells the chief of staff far less than the sentence does. Empty is
   // normal and renders as nothing.
   role: z.string().default(''),
-  // The chief of staff: receives un-mentioned messages. At most one agent holds
+  // The chief of staff: receives un-mentioned messages. At most one bot holds
   // this. It answers them itself; free delegation by @mention went out on
   // 2026-08-13, so it summons through `mentionAllowlist` like any persona.
   isCos: z.boolean().default(false),
-  // Agent ids this persona's own replies may summon by @mention (decided
+  // Bot ids this persona's own replies may summon by @mention (decided
   // 2026-08-11 so Smith can tag Argus for review; since 2026-08-13 the only
   // summon path there is, the chief of staff's included). Outside a goal Session,
   // first summons share the per-message delegation budget. A summoned persona that
@@ -407,7 +408,7 @@ export const AgentConfigSchema = z.object({
   // Independent of `pinned`. Absent reads as not pinned.
   railPinned: z.boolean().optional(),
 })
-export type AgentConfig = z.infer<typeof AgentConfigSchema>
+export type BotConfig = z.infer<typeof BotConfigSchema>
 
 /**
  * The usable context window of one model, in tokens, and the provider fallback for
@@ -483,7 +484,7 @@ const MODEL_DRIVERS: Record<string, DriverName> = {
 export const driverForModel = (model: string): DriverName | undefined =>
   MODEL_DRIVERS[model] ?? (model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? 'antigravity' : model.startsWith(GROK_MODEL_PREFIX) ? 'grok' : undefined)
 
-const DEFAULT_CONTEXT_WINDOWS: Record<AgentConfig['driver'], number> = {
+const DEFAULT_CONTEXT_WINDOWS: Record<BotConfig['driver'], number> = {
   claude: 1_000_000,
   codex: 258_000,
   grok: 500_000,
@@ -492,7 +493,7 @@ const DEFAULT_CONTEXT_WINDOWS: Record<AgentConfig['driver'], number> = {
   mock: 1_000_000,
 }
 
-export const contextWindowFor = (driver: AgentConfig['driver'], model: string | undefined): number =>
+export const contextWindowFor = (driver: BotConfig['driver'], model: string | undefined): number =>
   MODEL_CONTEXT_WINDOWS[model ?? ''] ?? listedContextTokens(model ?? '') ?? DEFAULT_CONTEXT_WINDOWS[driver]
 
 /**
@@ -582,18 +583,18 @@ export const AutoRulesDraftSchema = z.record(z.string(), z.object({
 }))
 export type AutoRulesDraft = z.infer<typeof AutoRulesDraftSchema>
 
-/** An agent on its way in. No id yet when it is being created. Its built-in tools are the server's to set. */
-export const AgentDraftSchema = AgentConfigSchema.omit({ id: true, allowedTools: true }).extend({
+/** A bot on its way in. No id yet when it is being created. Its built-in tools are the server's to set. */
+export const BotDraftSchema = BotConfigSchema.omit({ id: true, allowedTools: true }).extend({
   id: z.string().optional(),
 })
-export type AgentDraft = z.infer<typeof AgentDraftSchema>
+export type BotDraft = z.infer<typeof BotDraftSchema>
 
-export { addsAgentMention, hasBrowserMention, hasComputerMention, mentionSpans, parseMentions, type MentionSpan } from './mentions.js'
+export { addsBotMention, hasBrowserMention, hasComputerMention, mentionSpans, parseMentions, type MentionSpan } from './mentions.js'
 
 /**
- * A per-chat, per-agent runtime override, chosen from the composer. It lives for
- * the chat it was set in and never touches the roster: the Agents section stays
- * the default every new chat starts from. An absent field means "the agent's own
+ * A per-chat, per-bot runtime override, chosen from the composer. It lives for
+ * the chat it was set in and never touches the roster: the Bots section stays
+ * the default every new chat starts from. An absent field means "the bot's own
  * configured value"; an empty object clears the override entirely, which is how
  * picking the default back removes it.
  */
@@ -630,9 +631,9 @@ export const ChatOverrideSchema = z.object({
 export type ChatOverride = z.infer<typeof ChatOverrideSchema>
 
 /** Resolve speed once for clients and the runner, including unsupported model switches. */
-export function effectiveSpeed(agent: AgentConfig, override: ChatOverride = {}): 'fast' | undefined {
-  const driver = override.driver ?? agent.driver
-  const speed = override.speed ?? (override.autoResolved ? undefined : agent.speed)
+export function effectiveSpeed(bot: BotConfig, override: ChatOverride = {}): 'fast' | undefined {
+  const driver = override.driver ?? bot.driver
+  const speed = override.speed ?? (override.autoResolved ? undefined : bot.speed)
   return speed === 'fast' && supportsFastMode(driver) ? 'fast' : undefined
 }
 
@@ -666,15 +667,15 @@ export const SingleRuntimeSchema = ChatOverrideSchema.extend({
 export type SingleRuntime = z.infer<typeof SingleRuntimeSchema>
 /** The manual runtime shown when composing a new Single chat. */
 export const NEW_SINGLE_CHAT_DEFAULT = { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as const satisfies SingleRuntime
-export const isSingleDriver = (driver: AgentConfig['driver']): driver is SingleRuntime['driver'] =>
+export const isSingleDriver = (driver: BotConfig['driver']): driver is SingleRuntime['driver'] =>
   SINGLE_DRIVERS.some((candidate) => candidate === driver)
 
 /** Starts a bare session on the house default where that provider supports it. */
-export function defaultSingleRuntime(agents: readonly AgentConfig[]): SingleRuntime {
-  const supported = agents.filter((agent): agent is AgentConfig & { driver: SingleRuntime['driver'] } =>
-    isSingleDriver(agent.driver) && (agent.model ?? defaultModel(agent.driver)) !== undefined,
+export function defaultSingleRuntime(bots: readonly BotConfig[]): SingleRuntime {
+  const supported = bots.filter((bot): bot is BotConfig & { driver: SingleRuntime['driver'] } =>
+    isSingleDriver(bot.driver) && (bot.model ?? defaultModel(bot.driver)) !== undefined,
   )
-  const preferred = supported.find((agent) => agent.isCos) ?? supported[0]
+  const preferred = supported.find((bot) => bot.isCos) ?? supported[0]
   const driver = preferred?.driver ?? 'claude'
   return {
     driver,
@@ -688,8 +689,8 @@ export function defaultSingleRuntime(agents: readonly AgentConfig[]): SingleRunt
  * staff's provider, but on Claude the house Opus default rather than the CoS persona's
  * model. A project thread may propose its own per card (2026-10-11).
  */
-export function workSingleDefault(agents: readonly AgentConfig[], off: readonly string[] = []): SingleRuntime {
-  const runtime = defaultSingleRuntime(agents)
+export function workSingleDefault(bots: readonly BotConfig[], off: readonly string[] = []): SingleRuntime {
+  const runtime = defaultSingleRuntime(bots)
   return runtimeOn(runtime.driver === NEW_SINGLE_CHAT_DEFAULT.driver ? { ...NEW_SINGLE_CHAT_DEFAULT } : runtime, off)
 }
 /**
@@ -1291,7 +1292,7 @@ export type PageContextAttachment = z.infer<typeof PageContextAttachmentSchema>
  */
 export const MessageReplySchema = z.object({
   turnId: z.string().min(1).max(120),
-  agentId: z.string().min(1).max(120),
+  botId: z.string().min(1).max(120),
   text: z.string().min(1),
 })
 export type MessageReply = z.infer<typeof MessageReplySchema>
@@ -1302,7 +1303,7 @@ export const MessageQuoteSchema = z.object({
   eventId: z.string().min(1).max(120),
   text: z.string().max(MAX_MESSAGE_QUOTE_CHARS).refine((text) => text.trim().length > 0, 'quote must not be blank'),
   /** Absent for the user; resolved from the source event by the server on send. */
-  agentId: z.string().min(1).max(120).optional(),
+  botId: z.string().min(1).max(120).optional(),
 })
 export type MessageQuote = z.infer<typeof MessageQuoteSchema>
 
@@ -1319,7 +1320,7 @@ export type NoteQuote = z.infer<typeof NoteQuoteSchema>
 
 /**
  * A layer the user pressed in a frame on this chat's canvas. The ids are a pointer the
- * canvas tools check again, so the agent can edit exactly that layer; `label` says what
+ * canvas tools check again, so the bot can edit exactly that layer; `label` says what
  * kind of layer it is in plain words and `text` holds the words it shows, maybe none.
  */
 export const LayerQuoteSchema = z.object({
@@ -1388,7 +1389,7 @@ export const ConfirmRequestSchema = z.object({
 export type ConfirmRequest = z.infer<typeof ConfirmRequestSchema>
 
 /**
- * Who typed a message in a DM that a phone limited to its agent shares with the user.
+ * Who typed a message in a DM that a phone limited to its bot shares with the user.
  * The name is as it stood when the message was sent. `guest` is the other person.
  */
 export const MessageSenderSchema = z.object({ name: z.string().min(1), guest: z.literal(true).optional() })
@@ -1404,7 +1405,7 @@ const UserMessageEventWireSchema = z.object({
   instruction: z.string().optional(),
   // Set only in a DM two people write in; anywhere else a user message is the user's own.
   sender: MessageSenderSchema.optional(),
-  // Agent ids mentioned via @name, in order of appearance.
+  // Bot ids mentioned via @name, in order of appearance.
   mentions: z.array(z.string()),
   // Imported skills selected for this originating message. Optional for transcripts
   // written before skills existed; absence and an empty list mean the same thing.
@@ -1450,7 +1451,7 @@ const UserMessageEventWireSchema = z.object({
   // thread for a session's question, a DM brief or the seed, while reports and learnings
   // ride along with a turn. `threadReason` says which, and the transcript draws one
   // quiet line that opens onto the prompt.
-  source: z.enum(['routine', 'work_handoff', 'agent_relay', 'subagent_task', 'background_wake', 'project_thread']).optional(),
+  source: z.enum(['routine', 'work_handoff', 'bot_relay', 'subagent_task', 'background_wake', 'project_thread']).optional(),
   threadReason: z.enum(['question', 'report', 'result', 'brief', 'seed']).optional(),
   // The thread notes whose `threadPending` prompt this message carries into its turn.
   // A note named here is delivered and never rides along again, also after a restart.
@@ -1473,35 +1474,35 @@ const UserMessageEventWireSchema = z.object({
   // The kickoff is complete context; the source transcript never follows it.
   workHandoffId: z.string().optional(),
   workSourceChatId: z.string().optional(),
-  workAuthorAgentId: z.string().optional(),
+  workAuthorBotId: z.string().optional(),
   // Display name at kickoff creation, independent of the target room roster.
-  workAuthorAgentName: z.string().optional(),
+  workAuthorBotName: z.string().optional(),
   // Only a project thread kickoff names the project as its source.
   workProjectName: z.string().optional(),
-  workFirstExecutorAgentId: z.string().optional(),
-  workSupportingAgentIds: z.array(z.string()).optional(),
+  workFirstExecutorBotId: z.string().optional(),
+  workSupportingBotIds: z.array(z.string()).optional(),
   workTargetLeadId: z.string().optional(),
   // Set only when another persona wrote this message into a standing pair thread.
   // The author is data rather than inferred from the room: either member may ask,
   // and the receiver needs the exact speaker in catch-up.
-  authorAgentId: z.string().optional(),
+  authorBotId: z.string().optional(),
   originChatId: z.string().optional(),
   originTurnId: z.string().optional(),
   relayId: z.string().optional(),
   relayDepth: z.number().int().nonnegative().optional(),
-  // The DM agent's reaction to this message, set by its `react` tool.
+  // The DM bot's reaction to this message, set by its `react` tool.
   reaction: MessageReactionSchema.optional(),
-  // Set only on Manor's model-only message that tells the agent the user reacted to its message.
+  // Set only on Manor's model-only message that tells the bot the user reacted to its message.
   reactionTo: ReactionPromptSchema.optional(),
 })
 export const UserMessageEventSchema = UserMessageEventWireSchema.refine(hasAtMostMessageAttachments, {
   message: `images and files may contain at most ${MAX_MESSAGE_ATTACHMENTS} attachments combined`,
 })
 
-export const AgentMessageEventSchema = z.object({
+export const BotMessageEventSchema = z.object({
   ...eventBase,
-  type: z.literal('agent_message'),
-  agentId: z.string(),
+  type: z.literal('bot_message'),
+  botId: z.string(),
   turnId: z.string(),
   // One provider-visible assistant message inside a turn. Optional only for
   // transcripts written before message boundaries became first-class.
@@ -1512,7 +1513,7 @@ export const AgentMessageEventSchema = z.object({
   // Kept on the message instead of inferred from the turn note, because the note is
   // turn-wide while a turn may have completed messages before this partial one.
   interrupted: z.boolean().optional(),
-  // Images produced by the agent during this turn. Reusing the durable attachment
+  // Images produced by the bot during this turn. Reusing the durable attachment
   // shape keeps them available after restarts and to later multimodal turns.
   images: z.array(EventImageSchema).max(4).optional(),
   usage: UsageSchema.optional(),
@@ -1592,7 +1593,7 @@ export const SUBAGENT_TEXT_MAX = 20_000
 export const SubagentLaunchSchema = z.object({
   // The card title: the brief's own description, or its first sentence.
   title: z.string().max(200).optional(),
-  // The text the parent wrote. Skill or agent definitions the runtime loads on top
+  // The text the parent wrote. Skill or bot definitions the runtime loads on top
   // are not part of it and never reported here.
   prompt: z.string().optional(),
   model: z.string().max(100).optional(),
@@ -1614,7 +1615,7 @@ export type SubagentLaunch = z.infer<typeof SubagentLaunchSchema>
 export const ToolUseEventSchema = z.object({
   ...eventBase,
   type: z.literal('tool_use'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   // Provider call id when the driver exposes one. Older events and lightweight
   // drivers may omit it; the UI then treats the call as complete with its turn.
@@ -1656,21 +1657,21 @@ export const BackgroundWaitSchema = z.object({
 })
 export type BackgroundWait = z.infer<typeof BackgroundWaitSchema>
 
-/** The most an agent's own status may hold; anything longer never reaches a client. */
-export const AGENT_STATUS_MAX_CHARS = 24
-export const AGENT_STATUS_MAX_WORDS = 3
+/** The most a bot's own status may hold; anything longer never reaches a client. */
+export const BOT_STATUS_MAX_CHARS = 24
+export const BOT_STATUS_MAX_WORDS = 3
 
 /**
- * A DM agent's own words for what it is doing right now, such as "Comparing flights",
+ * A DM bot's own words for what it is doing right now, such as "Comparing flights",
  * without the closing ellipsis. Transient like the background wait: it lives on the
  * running turn and is never stored. `at` is the server's clock, so a client can tell a
  * status that has stood too long from a fresh one.
  */
-export const AgentStatusSchema = z.object({
-  text: z.string().min(1).max(AGENT_STATUS_MAX_CHARS),
+export const BotStatusSchema = z.object({
+  text: z.string().min(1).max(BOT_STATUS_MAX_CHARS),
   at: z.number(),
 })
-export type AgentStatus = z.infer<typeof AgentStatusSchema>
+export type BotStatus = z.infer<typeof BotStatusSchema>
 
 /**
  * A running turn's context window as the CLI reports it between requests. Transient:
@@ -1711,7 +1712,7 @@ export const planProgress = (lines: readonly { status: string }[]): PlanProgress
 export const TodoUpdateEventSchema = z.object({
   ...eventBase,
   type: z.literal('todo_update'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   todos: z.array(TodoItemSchema).max(50),
 })
@@ -1748,7 +1749,7 @@ export const SecretDestinationSchema = z.discriminatedUnion('target', [
     target: z.literal('browser'),
     site: z.string().min(1).max(300),
     /**
-     * A sign-in card: a username field (visible to the agent, filled in from `username`)
+     * A sign-in card: a username field (visible to the bot, filled in from `username`)
      * beside the masked password, and Save in Manor. Absent, the card takes one value for
      * the password field, as for a one-time code.
      */
@@ -1759,10 +1760,10 @@ export type SecretDestination = z.infer<typeof SecretDestinationSchema>
 
 /** What the card says will happen to the value, before the user enters anything. Same words on every client. */
 export const secretCardNote = (destination: SecretDestination): string => destination.target === 'command'
-  ? `This command gets the value as $${destination.env}, once. Check it first: it decides what happens to the value. Manor hides the value from the output the agent reads, and keeps nothing.`
+  ? `This command gets the value as $${destination.env}, once. Check it first: it decides what happens to the value. Manor hides the value from the output the bot reads, and keeps nothing.`
   : destination.login !== undefined
-    ? 'The agent never sees the password.'
-    : `Fills the password field on ${destination.site}, once. The agent never sees it, Manor keeps nothing, and agents cannot read this tab until it goes to a new address.`
+    ? 'The bot never sees the password.'
+    : `Fills the password field on ${destination.site}, once. The bot never sees it, Manor keeps nothing, and bots cannot read this tab until it goes to a new address.`
 
 /** What a sign-in card sends beside its password. */
 export const SecretLoginAnswerSchema = z.object({
@@ -1824,9 +1825,9 @@ export const userInputAnswerText = (answer: UserInputAnswerValue): string =>
   userInputAnswerLines(answer).join(', ')
 
 /**
- * What the agent reads for a question that was passed over. The button says "Skip",
+ * What the bot reads for a question that was passed over. The button says "Skip",
  * which is for the user; this line is for the model, and it has to say carry on without
- * me rather than stop, because an agent that halts leaves them with nothing.
+ * me rather than stop, because a bot that halts leaves them with nothing.
  */
 export const SKIPPED_ANSWER = 'Skipped. Decide this one yourself.'
 
@@ -1843,11 +1844,11 @@ export const UserInputQuestionsSchema = z
     message: 'question ids must be unique',
   })
 
-/** The agent is blocked on this durable question until a matching response lands. */
+/** The bot is blocked on this durable question until a matching response lands. */
 export const UserInputRequestEventSchema = z.object({
   ...eventBase,
   type: z.literal('user_input_request'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   requestId: z.string(),
   questions: UserInputQuestionsSchema,
@@ -1866,12 +1867,12 @@ export type PreferenceSource = z.infer<typeof PreferenceSourceSchema>
 /**
  * What the user answered, append-only so the question remains an honest transcript.
  * `fromPreference` marks an answer Manor gave from the user's standing preferences instead,
- * so the asking agent never reads it as the user's own choice.
+ * so the asking bot never reads it as the user's own choice.
  */
 export const UserInputResponseEventSchema = z.object({
   ...eventBase,
   type: z.literal('user_input_response'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   requestId: z.string(),
   answers: UserInputAnswersSchema,
@@ -1969,7 +1970,7 @@ export const OutboundDraftFieldsSchema = z.object({
 export const OutboundDraftEventSchema = z.object({
   ...eventBase,
   type: z.literal('outbound_draft'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   ...OutboundDraftFieldsSchema.shape,
 })
@@ -2004,8 +2005,8 @@ export const dmFileKind = (mime: string): DmFileKind =>
   mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime === PDF_MIME ? 'pdf' : 'file'
 
 /**
- * One file of a DM, for the Library page of its Agent settings: something the user attached
- * or the agent made (an image in a reply, a delivered file). Listed from the DM's own
+ * One file of a DM, for the Library page of its Bot settings: something the user attached
+ * or the bot made (an image in a reply, a delivered file). Listed from the DM's own
  * transcript, so it holds no bytes; `src` is the same signed link the transcript carries.
  */
 export const DmFileSchema = z.object({
@@ -2016,8 +2017,8 @@ export const DmFileSchema = z.object({
   kind: z.enum(DM_FILE_KINDS),
   size: z.number().int().nonnegative(),
   ts: z.number(),
-  /** The agent that made it. Absent on a file the user attached. */
-  agentId: z.string().optional(),
+  /** The bot that made it. Absent on a file the user attached. */
+  botId: z.string().optional(),
   /** The transcript message Show in chat lands on. Absent when the file's turn said nothing. */
   messageId: z.string().optional(),
   /** Absent when the bytes are gone; the file then lists as unavailable. */
@@ -2124,7 +2125,7 @@ export const CANVAS_PICTURE_MAX_CHARS = 4 * 1024 * 1024
 export const FileDeliveryEventSchema = z.object({
   ...eventBase,
   type: z.literal('file_delivery'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   file: DeliveredFileSchema,
 })
@@ -2133,7 +2134,7 @@ export const FileDeliveryEventSchema = z.object({
 export const CanvasDesignChangeEventSchema = z.object({
   ...eventBase,
   type: z.literal('canvas_design_change'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   designId: z.string().min(1).max(200),
 })
@@ -2142,7 +2143,7 @@ export const CanvasDesignChangeEventSchema = z.object({
 export const OutboundDraftClosedEventSchema = z.object({
   ...eventBase,
   type: z.literal('outbound_draft_closed'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   draftId: z.string().min(1).max(120),
   outcome: z.enum(['submitted', 'discarded', 'snoozed', 'ignored']),
@@ -2170,7 +2171,7 @@ export const OutboundDraftClosedEventSchema = z.object({
 export const OutboundDraftSubmissionEventSchema = z.object({
   ...eventBase,
   type: z.literal('outbound_draft_submission'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   draftId: z.string().min(1).max(120),
   submissionId: z.guid(),
@@ -2191,7 +2192,7 @@ export const OutboundDraftSubmissionEventSchema = z.object({
 export const OutboundDraftReopenedEventSchema = z.object({
   ...eventBase,
   type: z.literal('outbound_draft_reopened'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   draftId: z.string().min(1).max(120),
 })
@@ -2205,7 +2206,7 @@ export const OutboundDraftReopenedEventSchema = z.object({
 export const ReasoningEventSchema = z.object({
   ...eventBase,
   type: z.literal('reasoning'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   parentToolCallId: z.string().optional(),
   text: z.string().max(REASONING_LIMIT),
@@ -2214,7 +2215,7 @@ export const ReasoningEventSchema = z.object({
 export const ToolResultEventSchema = z.object({
   ...eventBase,
   type: z.literal('tool_result'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   toolCallId: z.string(),
   parentToolCallId: z.string().optional(),
@@ -2355,7 +2356,7 @@ export const NotesUpdateSchema = z.object({
 })
 export type NotesUpdate = z.infer<typeof NotesUpdateSchema>
 
-/** The longest line a memory-off agent may offer for its instructions. */
+/** The longest line a memory-off bot may offer for its instructions. */
 export const INSTRUCTIONS_OFFER_MAX = 500
 
 /**
@@ -2436,7 +2437,7 @@ export type PromptFingerprint = z.infer<typeof PromptFingerprintSchema>
 export const TurnResultEventSchema = z.object({
   ...eventBase,
   type: z.literal('turn_result'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   /**
    * The provider this turn ran on, so each of a persona's provider sessions can find
@@ -2517,7 +2518,7 @@ export const TurnResultEventSchema = z.object({
   routineExpired: z.literal(true).optional(),
   /**
    * The turn ended without words on purpose: the user's reaction asked nothing of it, or
-   * the agent's own reaction was the whole answer. Clients draw no row and no silence line.
+   * the bot's own reaction was the whole answer. Clients draw no row and no silence line.
    */
   quiet: z.literal(true).optional(),
   /** What memory was observed and what a separate cheap model inferred from it. */
@@ -2656,7 +2657,7 @@ export const PROJECT_CARD_FILE = /^[a-z0-9][a-z0-9_-]*\.md$/
 export const MAIL_FILTER_WRITE_FILE = 'the mail filter'
 
 // A write to a project thread's own file, a dated line on (or a new) memory card in its
-// folder, a line in an agent's own notes, or the mail filter's description. `restore` is Manor undoing a write by someone
+// folder, a line in a bot's own notes, or the mail filter's description. `restore` is Manor undoing a write by someone
 // else. `by` names the writer.
 export const ProjectFileWriteSchema = z.object({
   file: z.union([ProjectThreadFileSchema, z.string().max(200).regex(PROJECT_CARD_FILE), z.literal(MAIL_FILTER_WRITE_FILE)]),
@@ -2667,8 +2668,8 @@ export const ProjectFileWriteSchema = z.object({
   // The thread turn that wrote it. Clients fold the write into that turn's reply as a
   // footnote; a restore has none and stands as its own line.
   turnId: z.string().max(200).optional(),
-  /** Set when an agent wrote its own notes with `update_notes`; absent for a project's files. */
-  agentId: z.string().max(200).optional(),
+  /** Set when a bot wrote its own notes with `update_notes`; absent for a project's files. */
+  botId: z.string().max(200).optional(),
   /** Names the write for `undo_memory_write`. Absent on a write that cannot be undone. */
   writeId: z.string().max(200).optional(),
   /** The Session a removed Notes row belonged to, so Undo puts it back as that Session's row. */
@@ -2682,9 +2683,9 @@ export const NOTES_LINE_MAX = 200
 /** A Session's `set_session_status` line holds at most this, its title not counted. */
 export const SESSION_STATUS_MAX = 200
 
-/** The file a write names in its label: an agent's notes file is named after the agent, which says nothing. */
-export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>
-  write.agentId === undefined ? write.file : 'its notes'
+/** The file a write names in its label: a bot's notes file is named after the bot, which says nothing. */
+export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'botId'>): string =>
+  write.botId === undefined ? write.file : 'its notes'
 
 const STALL_NUDGE_TAIL = ' stopped after announcing a next step, so Manor continued.'
 export const stallNudgeLine = (name: string): string => `${name}${STALL_NUDGE_TAIL}`
@@ -2719,7 +2720,7 @@ export const workUnpublishedLine = (why: GoalUnpublished): string => ({
 export const isLostConnectionNote = (text: string): boolean => text.endsWith(LOST_CONNECTION_TAIL)
 
 /** The short label a project file write wears in the transcript, e.g. "Saved to preferences.md". */
-export function projectFileWriteLabel(write: Pick<ProjectFileWrite, 'action' | 'file' | 'agentId'>, projectName?: string): string {
+export function projectFileWriteLabel(write: Pick<ProjectFileWrite, 'action' | 'file' | 'botId'>, projectName?: string): string {
   const file = writtenFileName(write)
   if (projectName !== undefined) {
     switch (write.action) {
@@ -2838,7 +2839,7 @@ export const SystemNoteEventSchema = z.object({
   type: z.literal('system_note'),
   kind: z.enum(['error', 'aborted', 'info']),
   text: z.string(),
-  agentId: z.string().optional(),
+  botId: z.string().optional(),
   turnId: z.string().optional(),
   workHandoffId: z.string().optional(),
   workHandoffVersion: z.number().int().nonnegative().optional(),
@@ -2853,7 +2854,7 @@ export const SystemNoteEventSchema = z.object({
   // The `/clear` marker. Models read nothing before it except `keepEventIds`, an open
   // goal's kickoff. Read through `contextEvents`; the transcript itself stays whole.
   contextBoundary: z.object({ keepEventIds: z.array(z.string()) }).optional(),
-  // Bookkeeping about the turn named by `turnId` and `agentId` (a cap, background work
+  // Bookkeeping about the turn named by `turnId` and `botId` (a cap, background work
   // stopped, a problem it carried on from). Clients show it only inside that turn's
   // trace, never as a line in the thread.
   trace: z.literal(true).optional(),
@@ -2883,7 +2884,7 @@ export const SystemNoteEventSchema = z.object({
   sessionQuestion: z.object({
     sessionChatId: z.string(),
     requestId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     title: z.string().max(200),
     questions: UserInputQuestionsSchema,
   }).optional(),
@@ -2904,7 +2905,7 @@ export const SystemNoteEventSchema = z.object({
     sessionChatId: z.string(),
     title: z.string().max(200),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     // The Session was settled and this message opened it again, which the user did not do in it themselves.
     reopened: z.literal(true).optional(),
   }).optional(),
@@ -2923,12 +2924,12 @@ export const SystemNoteEventSchema = z.object({
   threadPending: z.string().max(20_000).optional(),
 })
 
-/** A durable breadcrumb in either participant's DM for one private agent exchange. */
-export const AgentRelayEventSchema = z.object({
+/** A durable breadcrumb in either participant's DM for one private bot exchange. */
+export const BotRelayEventSchema = z.object({
   ...eventBase,
-  type: z.literal('agent_relay'),
-  agentId: z.string(),
-  peerAgentId: z.string(),
+  type: z.literal('bot_relay'),
+  botId: z.string(),
+  peerBotId: z.string(),
   pairChatId: z.string(),
   turnId: z.string(),
   relayId: z.string(),
@@ -2942,7 +2943,7 @@ export const AgentRelayEventSchema = z.object({
 
 const ThreadEventWireSchema = z.discriminatedUnion('type', [
   UserMessageEventWireSchema,
-  AgentMessageEventSchema,
+  BotMessageEventSchema,
   ReasoningEventSchema,
   ToolUseEventSchema,
   TodoUpdateEventSchema,
@@ -2959,7 +2960,7 @@ const ThreadEventWireSchema = z.discriminatedUnion('type', [
   ToolResultEventSchema,
   TurnResultEventSchema,
   SystemNoteEventSchema,
-  AgentRelayEventSchema,
+  BotRelayEventSchema,
 ])
 export const ThreadEventSchema = ThreadEventWireSchema.superRefine((event, context) => {
   if (event.type !== 'user_message' || hasAtMostMessageAttachments(event)) return
@@ -3335,11 +3336,11 @@ export const DEFAULT_SUBAGENT_POLICY: SubagentPolicy = {
 
 /**
  * The user as the app shows them: the rail's face and the popover's header. Display only;
- * the label agents read in their transcripts stays the server's own.
+ * the label bots read in their transcripts stays the server's own.
  */
 export const UserProfileSchema = z.object({
   name: z.string().trim().min(1, 'A name is needed.').max(80),
-  /** A shrunk picture as a data URL, like an agent's. Absent means the bundled photo. */
+  /** A shrunk picture as a data URL, like a bot's. Absent means the bundled photo. */
   avatar: z.string().max(400_000).optional(),
 })
 export type UserProfile = z.infer<typeof UserProfileSchema>
@@ -3414,7 +3415,7 @@ export const HouseSettingsSchema = z.object({
    * archive is a waiting room, not a second inbox.
    */
   archiveRetentionDays: z.number().int().min(3).max(90).default(10),
-  /** Picture copies agents read, and the work folder of a Session settled this long. Null keeps both. */
+  /** Picture copies bots read, and the work folder of a Session settled this long. Null keeps both. */
   attachmentRetentionDays: z.number().int().min(1).max(365).nullable().default(7),
   /** Nightly database copies; the newest weekly full copy stays at any age. Null keeps every copy. */
   backupRetentionDays: z.number().int().min(1).max(365).nullable().default(14),
@@ -3436,8 +3437,8 @@ export const HouseSettingsSchema = z.object({
   noteAiModel: z.string().trim().min(1).max(120).default(NOTE_AI_DEFAULTS.model),
   noteAiEffort: EffortSchema.default(NOTE_AI_DEFAULTS.effort),
   /**
-   * The model and effort that write a reply draft in Mail, in the default agent's
-   * character. Null is the default agent's own model and effort.
+   * The model and effort that write a reply draft in Mail, in the default bot's
+   * character. Null is the default bot's own model and effort.
    */
   mailDraftModel: z.string().trim().min(1).max(120).nullable().default(null),
   mailDraftEffort: EffortSchema.nullable().default(null),
@@ -3448,7 +3449,7 @@ export const HouseSettingsSchema = z.object({
   mailWatch: MailWatchSettingsSchema.prefault({}),
   /**
    * Models turned off in Settings, Models. They leave every picker, Auto skips them and
-   * subagents may not run them; a chat or agent already on one keeps it. Stored as the
+   * subagents may not run them; a chat or bot already on one keeps it. Stored as the
    * off list, so a model the catalogue gains later starts on.
    */
   disabledModels: z.array(z.string().min(1).max(100)).max(200).default([]),
@@ -3607,8 +3608,8 @@ export interface SubagentChoice {
  * The effective set for one persona, in catalog order; a model with no level left is
  * not a choice, and neither is one turned off in Settings, Models (`off`).
  */
-export function subagentChoices(policy: SubagentPolicy, agentId: string, off: readonly string[] = []): SubagentChoice[] {
-  const own = policy.personas[agentId]
+export function subagentChoices(policy: SubagentPolicy, botId: string, off: readonly string[] = []): SubagentChoice[] {
+  const own = policy.personas[botId]
   const efforts = policy.efforts.filter((effort) => own?.efforts === undefined || own.efforts.includes(effort))
   return CATALOG_DRIVERS.flatMap((driver) => MODELS[driver]
     .filter((option) => !off.includes(option.value) && policy.models.includes(option.value) &&
@@ -3687,10 +3688,10 @@ export function reviewerAvailability(
   return { available: true }
 }
 
-/** Allowed, with the provider that runs it, or refused with a reason the calling agent can act on. */
+/** Allowed, with the provider that runs it, or refused with a reason the calling bot can act on. */
 export function checkSubagentChoice(
   policy: SubagentPolicy,
-  agentId: string,
+  botId: string,
   model: string,
   effort: string,
   off: readonly string[] = [],
@@ -3701,9 +3702,9 @@ export function checkSubagentChoice(
   const driver = driverForModel(model)!
   if (off.includes(model)) return { ok: false, reason: `${model} is turned off in Settings, Models.` }
   if (!policy.models.includes(model)) return { ok: false, reason: `${model} is not allowed for subagents in Settings.` }
-  const own = policy.personas[agentId]
+  const own = policy.personas[botId]
   if (own?.models !== undefined && !own.models.includes(model)) {
-    return { ok: false, reason: `${model} is not allowed for this agent's subagents.` }
+    return { ok: false, reason: `${model} is not allowed for this bot's subagents.` }
   }
   const level = EffortSchema.safeParse(effort)
   if (!level.success) return { ok: false, reason: `${effort} is not an effort level; use low, medium, high, xhigh or max.` }
@@ -3713,7 +3714,7 @@ export function checkSubagentChoice(
   }
   if (!policy.efforts.includes(level.data)) return { ok: false, reason: `${effort} effort is not allowed for subagents in Settings.` }
   if (own?.efforts !== undefined && !own.efforts.includes(level.data)) {
-    return { ok: false, reason: `${effort} effort is not allowed for this agent's subagents.` }
+    return { ok: false, reason: `${effort} effort is not allowed for this bot's subagents.` }
   }
   return { ok: true, driver, effort: level.data }
 }
@@ -3725,7 +3726,7 @@ export function checkSubagentChoice(
 export const SubagentChildSchema = z.object({
   // The persona whose turn delegated, and that turn. Only that persona may collect
   // the result or cancel it from a later turn.
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   // The launch row in the parent transcript, which opens this child's view.
   toolCallId: z.string(),
@@ -3765,7 +3766,7 @@ export type SubagentSummary = z.infer<typeof SubagentSummarySchema>
  */
 export const NativeSubagentSchema = SubagentSummarySchema.pick({
   parentChatId: true,
-  agentId: true,
+  botId: true,
   turnId: true,
   toolCallId: true,
   driver: true,
@@ -3825,7 +3826,7 @@ export const isSoloRoom = (chat: { kind: ChatKind; mode?: ChatMode }): boolean =
  * A constant rather than a roster row (decided 2026-08-17, superseding the hidden
  * `aside` persona): the panel is a model with an effort, not a member of the
  * household, so there is nothing to configure per persona and nothing to keep out of
- * the mention menu. The id is what `agent_message.agentId` carries in a panel's
+ * the mention menu. The id is what `bot_message.botId` carries in a panel's
  * transcript; it resolves against no roster, which is why the name and colour live
  * here where the client can read them too.
  */
@@ -3955,7 +3956,7 @@ export const ChatSchema = z.object({
   mode: ChatModeSchema.optional(),
   // Captured once for accepted, unfinished Sessions by the placement migration.
   // No client command can grant or expand this exception.
-  legacySessionAgentIds: z.array(z.string()).optional(),
+  legacySessionBotIds: z.array(z.string()).optional(),
   // Selected provider for a single chat, derived from its runtime pin on listing.
   // Available without opening the transcript; absent for house chats or a missing pin.
   singleDriver: DriverSchema.optional(),
@@ -3977,7 +3978,7 @@ export const ChatSchema = z.object({
   // chat, which keeps deriving its participants from what the transcript shows, and
   // for a side chat, which holds a model rather than a member.
   memberIds: z.array(z.string()).default([]),
-  // Only on a DM that a phone limited to its agent has opened: two people write here. It
+  // Only on a DM that a phone limited to its bot has opened: two people write here. It
   // never goes away again, so the bubbles of both keep their colours after the phone is
   // revoked, and a client needs no older message to know.
   shared: z.literal(true).optional(),
@@ -4022,7 +4023,7 @@ export const ChatSchema = z.object({
   // send it should leave a chat without avatars rather than without a sidebar row.
   // For a dm or a group it is `memberIds` instead: invited beats spoken, so a group's
   // avatars are complete from the moment it is made rather than filling in per reply.
-  agentIds: z.array(z.string()).default([]),
+  botIds: z.array(z.string()).default([]),
   // Derived from `chat_worktrees`. Empty mapping is current checkout. The branch on
   // a worktree row is stored; on current checkout it is the live branch of the first
   // git folder, display only, or null when that has not been read yet.
@@ -4034,40 +4035,40 @@ export type Chat = z.infer<typeof ChatSchema>
  * The persona a project thread proposes as a Session's lead, and the engineer the Auto
  * pin treats as one half of the Session pair, on the install that has it.
  */
-export const SESSION_DEFAULT_AGENT_ID = 'wren'
+export const SESSION_DEFAULT_BOT_ID = 'wren'
 
 /**
  * Who stands in for a Session's missing lead where the chief of staff does not fit:
  * the Session persona (placement `session`) this chat seats. The install's default
- * Session agent (`SESSION_DEFAULT_AGENT_ID`) wins when it qualifies, any other install
+ * Session bot (`SESSION_DEFAULT_BOT_ID`) wins when it qualifies, any other install
  * gets the first in roster order. Server routing and the composer label both read it.
  */
-export function sessionFallbackAgent<T extends AgentConfig>(
-  agents: readonly T[],
-  chat: Pick<Chat, 'kind' | 'mode' | 'legacySessionAgentIds'>,
+export function sessionFallbackBot<T extends BotConfig>(
+  bots: readonly T[],
+  chat: Pick<Chat, 'kind' | 'mode' | 'legacySessionBotIds'>,
 ): T | undefined {
-  const seated = agents.filter((agent) => agent.placement === 'session' && agentFitsChat(agent, chat))
-  return seated.find((agent) => agent.id === SESSION_DEFAULT_AGENT_ID) ?? seated[0]
+  const seated = bots.filter((bot) => bot.placement === 'session' && botFitsChat(bot, chat))
+  return seated.find((bot) => bot.id === SESSION_DEFAULT_BOT_ID) ?? seated[0]
 }
 
 /** Placement only; callers still enforce membership and summon authority. */
-export function agentFitsChat(agent: AgentConfig, chat: Pick<Chat, 'kind' | 'mode' | 'legacySessionAgentIds'>): boolean {
+export function botFitsChat(bot: BotConfig, chat: Pick<Chat, 'kind' | 'mode' | 'legacySessionBotIds'>): boolean {
   if (chat.mode === 'single' || chat.kind === 'side' || chat.kind === 'subagent') return false
   if (chat.kind === 'project') {
-    if (chat.legacySessionAgentIds !== undefined) return chat.legacySessionAgentIds.includes(agent.id)
-    return agent.placement !== 'chat'
+    if (chat.legacySessionBotIds !== undefined) return chat.legacySessionBotIds.includes(bot.id)
+    return bot.placement !== 'chat'
   }
-  return agent.placement !== 'session'
+  return bot.placement !== 'session'
 }
 
 /**
- * Who a DM's `@` may name: the chat personas besides the DM's own agent. In a DM a
- * mention is a reference the DM agent reads, never a summons, so its mention
+ * Who a DM's `@` may name: the chat personas besides the DM's own bot. In a DM a
+ * mention is a reference the DM bot reads, never a summons, so its mention
  * allowlist plays no part. The composers offer these and the server describes them.
  * A persona called Work is left out: `@work` in a DM sends the message to Sessions.
  */
-export function dmReferenceAgents<T extends AgentConfig>(agents: readonly T[], dmAgentId: string): T[] {
-  return agents.filter((agent) => agent.id !== dmAgentId && agent.name.toLowerCase() !== 'work' && agentFitsChat(agent, { kind: 'dm' }))
+export function dmReferenceBots<T extends BotConfig>(bots: readonly T[], dmBotId: string): T[] {
+  return bots.filter((bot) => bot.id !== dmBotId && bot.name.toLowerCase() !== 'work' && botFitsChat(bot, { kind: 'dm' }))
 }
 
 export const WorkHandoffStateSchema = z.enum(['active', 'settled', 'deleted'])
@@ -4107,16 +4108,16 @@ export const WorkHandoffSchema = z.object({
   summary: z.string().optional(),
   // Legacy proposals stored a prewritten kickoff.
   kickoff: z.string().optional(),
-  authorAgentId: z.string().optional(),
+  authorBotId: z.string().optional(),
   workChatId: z.string().nullable(),
   projectId: z.string(),
   projectName: z.string(),
   title: z.string(),
-  leadAgentId: z.string(),
-  leadAgentName: z.string(),
-  firstExecutor: z.object({ agentId: z.string().min(1), agentName: z.string().min(1) }).optional(),
-  supportingAgentIds: z.array(z.string()),
-  supportingAgentNames: z.array(z.string()),
+  leadBotId: z.string(),
+  leadBotName: z.string(),
+  firstExecutor: z.object({ botId: z.string().min(1), botName: z.string().min(1) }).optional(),
+  supportingBotIds: z.array(z.string()),
+  supportingBotNames: z.array(z.string()),
   // The Single runtime a project thread proposed for this card, with its one-line reason
   // (2026-10-11). The card opens on it; the user's choice at Accept still wins.
   proposedRuntime: z.object({ runtime: SingleRuntimeSchema, reason: z.string() }).optional(),
@@ -4187,12 +4188,12 @@ export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
  * nobody, on an install without a default Session persona, stores an empty lead: the
  * card can run as Single only, since Multiple has nobody to start.
  */
-export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadAgentId'>): boolean => handoff.leadAgentId !== ''
+export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadBotId'>): boolean => handoff.leadBotId !== ''
 
 // Routines — a chat turn that fires on a schedule (decided 2026-08-12).
 //
 // A routine is a row, not a subsystem: when it is due the server injects an ordinary
-// user message addressed to `agentId`. A project target gets a new run chat; a direct
+// user message addressed to `botId`. A project target gets a new run chat; a direct
 // message target continues its existing chat and session. Both use the same turn path.
 //
 // A run is its own thread and the routine owns it (changed 2026-08-16). The routine named one chat until then
@@ -4231,11 +4232,11 @@ const RoutineShapeSchema = z.object({
   // The room this routine's runs are created in, or null for a continuing DM target.
   projectId: z.string().nullable(),
   // The continuing direct message this routine appends to, instead of creating a run
-  // thread. Single-agent routines may leave both targets null.
+  // thread. Single-bot routines may leave both targets null.
   chatId: z.string().nullable().default(null),
-  // The addressed persona, or SINGLE_CHAT_VOICE.id for a single-agent run.
+  // The addressed persona, or SINGLE_CHAT_VOICE.id for a single-bot run.
   // Single runs require model and effort; the provider is derived from the model.
-  agentId: z.string(),
+  botId: z.string(),
   // What the row is called in the Routines view and in the transcript line the
   // turn is announced with. Not the prompt: "Morning brief" reads, the prompt does not.
   name: z.string(),
@@ -4341,10 +4342,10 @@ const RoutineShapeSchema = z.object({
 })
 
 const checkRoutineTarget = (
-  routine: { projectId: string | null; chatId: string | null; agentId: string },
+  routine: { projectId: string | null; chatId: string | null; botId: string },
   context: z.RefinementCtx,
 ): void => {
-  if (routine.agentId === SINGLE_CHAT_VOICE.id ? routine.chatId === null :
+  if (routine.botId === SINGLE_CHAT_VOICE.id ? routine.chatId === null :
     (routine.projectId === null) !== (routine.chatId === null)) return
   context.addIssue({
     code: z.ZodIssueCode.custom,
@@ -4477,9 +4478,9 @@ export function epochToWallClock(at: number, timezone: string): string {
  * yet. The service resolves it before a routine reaches a store, so persisted
  * `routines.chat_id` always contains the real chat id.
  */
-export const routineDmTarget = (agentId: string): string => `dm:${agentId}`
-export const isRoutineDmTarget = (target: string, agentId: string): boolean =>
-  target === routineDmTarget(agentId)
+export const routineDmTarget = (botId: string): string => `dm:${botId}`
+export const isRoutineDmTarget = (target: string, botId: string): boolean =>
+  target === routineDmTarget(botId)
 
 /**
  * A routine on its way in. No id yet when it is being created, and none of the
@@ -4748,13 +4749,13 @@ export const FIND_IN_CHAT_LIMIT = 1000
 /**
  * One message whose words matched. `phrase` says the query's words stood together in
  * that order, which ranks above the same words scattered through a long reply.
- * `agentId` absent means the user wrote it. `snippet` is a short excerpt around the
+ * `botId` absent means the user wrote it. `snippet` is a short excerpt around the
  * match; the client marks the matched words itself, the same way for every source.
  */
 export const SearchMessageHitSchema = z.object({
   chatId: z.string(),
   eventId: z.string(),
-  agentId: z.string().optional(),
+  botId: z.string().optional(),
   ts: z.number(),
   snippet: z.string(),
   phrase: z.boolean(),
@@ -4859,7 +4860,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     chatId: z.string(),
     requestId: z.string(),
     value: z.string().min(1).max(SECRET_VALUE_MAX).optional(),
-    /** A sign-in card's answer beside the password: the username, which the agent may hear, and Save in Manor. */
+    /** A sign-in card's answer beside the password: the username, which the bot may hear, and Save in Manor. */
     login: SecretLoginAnswerSchema.optional(),
   }),
   // In a project thread: The user replaces an answer the thread gave from preferences. It
@@ -5002,10 +5003,10 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // Settings → Phone: Tailscale HTTPS and the paired devices. The reply is `phone_access`.
   z.object({ type: z.literal('get_phone_access'), ...optionalRequestId }),
   // A one-time pairing link; the reply `pairing_link` goes to the asking socket only.
-  // With `agentId` the device it pairs is limited to that agent's DM; `personName` says who uses it.
+  // With `botId` the device it pairs is limited to that bot's DM; `personName` says who uses it.
   z.object({
     type: z.literal('create_pairing_link'),
-    agentId: z.string().min(1).optional(),
+    botId: z.string().min(1).optional(),
     personName: DevicePersonNameSchema.optional(),
     ...optionalRequestId,
   }),
@@ -5019,10 +5020,10 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reveal_folder'), folder: z.enum(['memory', 'knowledge']), ...optionalRequestId }),
   z.object({ type: z.literal('get_project_memory'), projectId: z.string(), ...optionalRequestId }),
   z.object({ type: z.literal('get_chat_summary'), chatId: z.string(), ...optionalRequestId }),
-  /** An agent's standing notes as its turns receive them, for its Agent settings Notes page. */
-  z.object({ type: z.literal('get_agent_notes'), agentId: z.string(), ...optionalRequestId }),
+  /** A bot's standing notes as its turns receive them, for its Bot settings Notes page. */
+  z.object({ type: z.literal('get_bot_notes'), botId: z.string(), ...optionalRequestId }),
   z.object({ type: z.literal('predict_reply'), requestId: RequestIdSchema, chatId: z.string().min(1).max(200), turnId: z.string().min(1).max(200) }),
-  /** Every file of one DM, newest first, for the Library page of its Agent settings. */
+  /** Every file of one DM, newest first, for the Library page of its Bot settings. */
   z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),
   /** The designs made in a chat, answered as `canvas_designs`. */
   z.object({ type: z.literal('get_canvas_designs'), chatId: z.string().max(200), ...optionalRequestId }),
@@ -5038,7 +5039,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
    * notice when refused.
    */
   z.object({ type: z.literal('create_canvas_design'), chatId: CanvasChatIdSchema, folderId: z.string().max(200).nullable().optional(), ...optionalRequestId }),
-  /** The user removes a design, as an agent's `remove_frame` without a frame does: hidden, its revisions kept. */
+  /** The user removes a design, as a bot's `remove_frame` without a frame does: hidden, its revisions kept. */
   z.object({ type: z.literal('remove_canvas_design'), designId: z.string().min(1).max(200), ...optionalRequestId }),
   /** A new name for a design; the lists after it carry the name. */
   z.object({ type: z.literal('rename_canvas_design'), designId: z.string().min(1).max(200), title: z.string().trim().min(1).max(CANVAS_NAME_CHARS), ...optionalRequestId }),
@@ -5070,7 +5071,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('find_repo_icon'), projectId: z.string(), ...optionalRequestId }),
   /** The page titles of web links a client shows, answered as `link_titles` to the asker. */
   z.object({ type: z.literal('get_link_titles'), urls: z.array(z.string().min(1).max(LINK_TITLE_URL_CHARS)).min(1).max(LINK_TITLES_PER_REQUEST) }),
-  /** The user's one reaction on an agent message in a DM; `null` removes it. */
+  /** The user's one reaction on a bot message in a DM; `null` removes it. */
   z.object({ type: z.literal('set_reaction'), chatId: z.string(), eventId: z.string().min(1).max(120), emoji: ReactionEmojiSchema.nullable(), ...optionalRequestId }),
   /** Takes back one memory tool write, only while the line it wrote still reads that way. */
   z.object({ type: z.literal('undo_memory_write'), chatId: z.string(), writeId: z.string().max(200), ...optionalRequestId }),
@@ -5330,10 +5331,10 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('remove_project_thread'), ...optionalRequestId, projectId: z.string() }),
   // Create when the draft has no id, update when it has one. One message because it
   // is one form; the server checks the draft and answers a bad one with a `notice`.
-  // `interview` only on a create of a chat agent: its DM opens with the interview that
+  // `interview` only on a create of a chat bot: its DM opens with the interview that
   // writes its instructions once.
-  z.object({ type: z.literal('save_agent'), agent: AgentDraftSchema, interview: z.literal(true).optional(), ...optionalRequestId }),
-  z.object({ type: z.literal('delete_agent'), agentId: z.string(), ...optionalRequestId }),
+  z.object({ type: z.literal('save_bot'), bot: BotDraftSchema, interview: z.literal(true).optional(), ...optionalRequestId }),
+  z.object({ type: z.literal('delete_bot'), botId: z.string(), ...optionalRequestId }),
   // The server probes before it saves, so a registry row always describes a server
   // that actually started on this machine with these env keys present.
   z.object({ type: z.literal('save_mcp_server'), server: McpServerDraftSchema, ...optionalRequestId }),
@@ -5383,18 +5384,18 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     scale: z.number().optional(),
     error: z.string().max(500).optional(),
   }),
-  // Pin a model and/or effort for one agent in one chat, for the rest of that
+  // Pin a model and/or effort for one bot in one chat, for the rest of that
   // chat's life. Replace-not-merge: the override sent is the whole override, so
   // the client never has to know what the server currently holds.
   z.object({
     type: z.literal('set_chat_override'),
     ...optionalRequestId,
     chatId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     override: ChatOverrideSchema,
   }),
   // Create when the draft has no id, update when it has one, exactly like
-  // `save_agent`: one form, one message, and a draft the server refuses with a
+  // `save_bot`: one form, one message, and a draft the server refuses with a
   // `notice` rather than half-writing.
   z.object({ type: z.literal('save_routine'), routine: RoutineDraftSchema, ...optionalRequestId }),
   z.object({ type: z.literal('delete_routine'), routineId: z.string(), ...optionalRequestId }),
@@ -5455,7 +5456,7 @@ export const BROWSER_TOOL_NAMES = BrowserToolNameSchema.options
 export type BrowserToolName = z.infer<typeof BrowserToolNameSchema>
 
 export const BROWSER_HUMAN_INTERRUPTED_MESSAGE = 'Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'
-export const BROWSER_AGENT_STOPPED_MESSAGE = 'Browser agent use stopped.'
+export const BROWSER_BOT_STOPPED_MESSAGE = 'Browser bot use stopped.'
 export const BROWSER_TAB_CHANGED_MESSAGE = 'The active browser tab changed during the multi-step run. Take a fresh browser_snapshot before continuing.'
 export const BROWSER_WAIT_MIN_MS = 100
 export const BROWSER_WAIT_MAX_MS = 15_000
@@ -5551,11 +5552,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     backgroundChatIds: z.array(z.string()).optional(),
     backgroundWork: z.record(z.string(), z.array(BackgroundWorkSchema)).optional(),
   }),
-  // The household. Sent on connect and after every agent change, so an edited
+  // The household. Sent on connect and after every bot change, so an edited
   // persona reaches every open client at once. Manor has ONE roster shared by every
   // chat, so it deliberately does not ride along in `snapshot`: two copies of one
   // list is how a stale label gets on screen.
-  z.object({ type: z.literal('roster'), agents: z.array(AgentConfigSchema) }),
+  z.object({ type: z.literal('roster'), bots: z.array(BotConfigSchema) }),
   // Every routine in the house. Sent on connect and after every mutation, the way
   // `roster` is: routines are household state rather than chat state, so they
   // deliberately do not ride along in `snapshot`, and the whole list travels rather
@@ -5587,6 +5588,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   // tells the client to leave external anchors entirely to its own browser.
   z.object({
     type: z.literal('host_capabilities'),
+    /** The server's `WIRE_VERSION`. Absent is a server from before it. Never rename this message or this field: it is what tells an older or newer client to update. */
+    wire: z.number().int().positive().optional(),
     externalBrowser: z.literal('dia').nullable(),
     repoFileApps: z.array(RepoFileAppSchema).optional(),
     /** RemCTL or remindctl is installed on this host, so the Reminders door can work. */
@@ -5629,7 +5632,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('canvas_picture_request'), requestId: z.string(), frame: CanvasFrameSchema }),
   // To the desktop host on (re)connect: Browser-session turns already running, hidden
   // ones included. `running` is announced once, so a reconnect would otherwise leave
-  // their tabs unheld while the agents keep working.
+  // their tabs unheld while the bots keep working.
   z.object({
     type: z.literal('browser_session_turns'),
     turnIds: z.array(z.string()),
@@ -5683,9 +5686,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('phone_access'), access: PhoneAccessSchema, ...optionalRequestId }),
   // Reply to create_pairing_link. The code inside is shown once and never stored.
   z.object({ type: z.literal('pairing_link'), ...PairingLinkSchema.shape, ...optionalRequestId }),
-  // To a device limited to one agent, first on its socket: the one chat it may open.
+  // To a device limited to one bot, first on its socket: the one chat it may open.
   // Nothing else in the house reaches that socket. An older phone drops the unknown type.
-  z.object({ type: z.literal('device_scope'), agentId: z.string(), chatId: z.string() }),
+  z.object({ type: z.literal('device_scope'), botId: z.string(), chatId: z.string() }),
   MyMindConnectionStatusSchema.extend({ type: z.literal('mymind_status') }),
   z.object({
     type: z.literal('mymind_objects'),
@@ -5725,22 +5728,22 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     activeTurn: z
       .object({
         turnId: z.string(),
-        agentId: z.string(),
+        botId: z.string(),
         startedAt: z.number(),
         // Text that has crossed the provider seam but not its durable message
         // boundary yet. Optional keeps snapshots from older servers valid.
         messages: z.array(z.object({ messageId: z.string(), text: z.string() })).optional(),
         // Present while the turn answered and only waits on its background work.
         background: BackgroundWaitSchema.optional(),
-        // The agent's own status for the work it does now, when it wrote one.
-        status: AgentStatusSchema.optional(),
+        // The bot's own status for the work it does now, when it wrote one.
+        status: BotStatusSchema.optional(),
         // The latest `turn_context` of this turn, when the driver reported one.
         context: LiveContextSchema.optional(),
         // What the turn runs on, once its CLI has started.
         runtime: TurnRuntimeSchema.optional(),
       })
       .optional(),
-    // The chat's session-only runtime overrides, keyed by agent id. Part of the
+    // The chat's session-only runtime overrides, keyed by bot id. Part of the
     // snapshot because they are chat state the same way the transcript is: a
     // client that opens the chat must see the model it actually runs on.
     overrides: z.record(z.string(), ChatOverrideSchema).optional(),
@@ -5798,7 +5801,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('chat_overrides'),
     chatId: z.string(),
-    perAgent: z.record(z.string(), ChatOverrideSchema),
+    perBot: z.record(z.string(), ChatOverrideSchema),
   }),
   // A durable event was appended to a chat. Chats keep running server-side
   // whether or not the client is looking at them, so every chat-scoped message
@@ -5819,12 +5822,12 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     ]),
   }),
   // Streaming text for one provider-visible assistant message inside a turn. The
-  // matching durable agent_message replaces it when that message completes.
+  // matching durable bot_message replaces it when that message completes.
   z.object({
     type: z.literal('delta'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     messageId: z.string(),
     text: z.string(),
   }),
@@ -5832,7 +5835,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('turn_state'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     state: TurnStateSchema,
     // A provider attempt was replaced inside the same logical turn. Clients drop
     // only its unfinished text; durable work and the running timer stay in place.
@@ -5858,7 +5861,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('turn_background'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     agents: z.number().int().min(0),
     commands: z.number().int().min(0),
   }),
@@ -5868,8 +5871,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('turn_status'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
-    status: AgentStatusSchema.optional(),
+    botId: z.string(),
+    status: BotStatusSchema.optional(),
   }),
   // A running turn's whole live context state, sent when it changes: throttled for
   // readings, at once for the start and end of a compaction. An older client drops it.
@@ -5877,7 +5880,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('turn_context'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     context: LiveContextSchema,
   }),
   // A running turn's CLI started: what the turn runs on. An older client drops it.
@@ -5885,14 +5888,14 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('turn_runtime'),
     chatId: z.string(),
     turnId: z.string(),
-    agentId: z.string(),
+    botId: z.string(),
     runtime: TurnRuntimeSchema,
   }),
-  // Cumulative usage per agent id for one chat, pushed after each completed turn.
+  // Cumulative usage per bot id for one chat, pushed after each completed turn.
   z.object({
     type: z.literal('usage'),
     chatId: z.string(),
-    perAgent: z.record(z.string(), UsageSchema),
+    perBot: z.record(z.string(), UsageSchema),
   }),
   // Answer to a request that went nowhere, sent to the socket that asked. Not a
   // thread event: an unusable repo path is a fact about the request, not about a
@@ -5958,10 +5961,10 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     icon: ProjectRepoIconSchema.extend({ src: z.string() }).nullable(),
   }),
   z.object({
-    type: z.literal('agent_notes'),
+    type: z.literal('bot_notes'),
     ...optionalRequestId,
-    agentId: z.string(),
-    /** Absent when memory is off or the agent keeps none: the same rule its turns follow. */
+    botId: z.string(),
+    /** Absent when memory is off or the bot keeps none: the same rule its turns follow. */
     notes: z.object({
       path: z.string(),
       content: z.string(),
@@ -6225,7 +6228,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
 ])
 export type ServerMessage = z.infer<typeof ServerMessageSchema>
 
-// Runtime interface — agent config in, event stream out.
+// Runtime interface — bot config in, event stream out.
 // Implemented per driver; nothing outside a driver may touch a CLI.
 
 export type RuntimeEvent =
@@ -6289,7 +6292,7 @@ export type RuntimeEvent =
       reportedModel?: string
       // Provider evidence for Fast; see TurnResultEventSchema.
       observedSpeed?: 'fast'
-      // Session id to persist for the next --resume of this thread + agent.
+      // Session id to persist for the next --resume of this thread + bot.
       sessionId?: string
       /**
        * The provider compacted this session's history during the turn. What the
@@ -6339,7 +6342,7 @@ export interface CatchUpSummary {
  * Sessions list and the runtimes it may propose, a project's preferences, retrieved memory files and skills picked
  * for this turn. Drivers deliver each in the turn's message only when it changed since
  * the last confirmed delivery to that provider session, and withdraw one that is gone,
- * so `agent.character` stays byte-stable and the provider's prompt cache holds.
+ * so `bot.character` stays byte-stable and the provider's prompt cache holds.
  */
 export const VOLATILE_BLOCK_KEYS = ['notes', 'sessions', 'runtimes', 'preferences', 'structured-indexes', 'structured-retrieved', 'selected-skills'] as const
 export type VolatileBlockKey = (typeof VOLATILE_BLOCK_KEYS)[number]
@@ -6349,7 +6352,7 @@ export interface VolatileBlock {
 }
 
 export interface TurnInput {
-  agent: AgentConfig
+  bot: BotConfig
   /** In key order; see `VolatileBlock`. Absent means none this turn, which withdraws any delivered earlier. */
   volatileBlocks?: VolatileBlock[]
   /** Content-free process milestones for local runtime diagnostics. */
@@ -6394,11 +6397,11 @@ export interface TurnInput {
   infrastructure?: boolean
   /** A disposable reply prediction. Disable Codex environment access before the turn starts. */
   replyPrediction?: true
-  /** Nobody is there for this turn: a routine, a mail watch, or another agent's message. */
+  /** Nobody is there for this turn: a routine, a mail watch, or another bot's message. */
   unattended?: true
   /** The household code reviewer's turn. */
   review?: true
-  /** A `delegate_task` child: `infrastructure` for its prompt, but work an agent on a user's turn asked for. */
+  /** A `delegate_task` child: `infrastructure` for its prompt, but work a bot on a user's turn asked for. */
   delegated?: true
   /**
    * The turn reads and answers but changes nothing, linked folders included: a
@@ -6454,10 +6457,10 @@ export interface LiveSessionItem {
  * background work it started still runs. The persona's next turn attaches to it.
  */
 export interface LiveSessionInfo {
-  driver: AgentConfig['driver']
+  driver: BotConfig['driver']
   sessionId: string | undefined
   model: string | undefined
-  effort: AgentConfig['effort']
+  effort: BotConfig['effort']
   running: LiveSessionItem[]
   /** The CLI asked to run on its own; it waits, paused, until a wake turn attaches. Codex never does. */
   wakeHeld: boolean
@@ -6466,14 +6469,14 @@ export interface LiveSessionInfo {
 /** What a live session reports while no turn of its persona runs. */
 export type LiveSessionEvent =
   /** A launch row's background work ended; the row lives in an earlier turn. */
-  | { type: 'row'; threadId: string; agentId: string; event: Extract<RuntimeEvent, { type: 'tool_result' }> }
+  | { type: 'row'; threadId: string; botId: string; event: Extract<RuntimeEvent, { type: 'tool_result' }> }
   /**
    * Background work ended and the persona should continue. Admit it with a wake turn,
    * which carries the CLI's own run (`wakeRun`) when the session holds one, or close the session.
    */
-  | { type: 'wake'; threadId: string; agentId: string; ended: { toolCallId: string; title: string; state: 'done' | 'failed' | 'stopped' }[] }
+  | { type: 'wake'; threadId: string; botId: string; ended: { toolCallId: string; title: string; state: 'done' | 'failed' | 'stopped' }[] }
   /** The session is gone; nothing of it runs any more. */
-  | { type: 'closed'; threadId: string; agentId: string }
+  | { type: 'closed'; threadId: string; botId: string }
 
 /** One resolved attachment: the registry row plus this persona's exclusions. */
 export interface AttachedMcpServer {
@@ -6497,7 +6500,7 @@ export interface TurnHandle {
 }
 
 export interface CompactSessionInput {
-  agent: AgentConfig
+  bot: BotConfig
   sessionId: string
   threadId: string
   cwd: string
@@ -6562,14 +6565,14 @@ export interface Driver {
    */
   prepareRuntime?(): Promise<{ version: string; done: Promise<{ ok: true } | { ok: false; reason: string }> } | null>
   /** The live session this persona keeps in this thread, if the driver can keep one. */
-  liveSession?(threadId: string, agentId: string): LiveSessionInfo | undefined
+  liveSession?(threadId: string, botId: string): LiveSessionInfo | undefined
   /** Threads where a live session of this driver still runs background work, whoever the persona was, with that work. */
   busyLiveWork?(): { threadId: string; running: LiveSessionItem[] }[]
   /**
    * Ends a live session and the background work in it, or every live session in the
    * thread when no persona is named. Returns the titles of the work it stopped.
    */
-  closeLiveSession?(threadId: string, agentId?: string): string[]
+  closeLiveSession?(threadId: string, botId?: string): string[]
 }
 
 // Desktop browser spike
@@ -6609,7 +6612,7 @@ export interface BrowserConsoleEntry {
 }
 
 /**
- * What an agent reads off the shared page. Text and structure only: pixels are a
+ * What a bot reads off the shared page. Text and structure only: pixels are a
  * separate tool, because reading a vacancy costs a few thousand characters here and
  * an image plus an accessibility tree everywhere else.
  */
@@ -6669,8 +6672,8 @@ export interface BrowserTabState {
   signIn?: { url: string; loading?: boolean }
   /**
    * Saved logins for the page's site (or its open sign-in popup) and a pending offer
-   * to save one the user just submitted. Desktop only; never reaches the server or an
-   * agent, and never carries a password.
+   * to save one the user just submitted. Desktop only; never reaches the server or a
+   * bot, and never carries a password.
    */
   passwords?: BrowserTabPasswords
   /** Ad and tracker blocking on this page's site. Absent for non-web pages and older shells. */
@@ -6707,7 +6710,7 @@ export interface BrowserSavedPasswords {
 export type BrowserPasswordOfferChoice = 'save' | 'never' | 'dismiss'
 
 /**
- * What an agent's fill request learns about the active tab's saved login: its exact
+ * What a bot's fill request learns about the active tab's saved login: its exact
  * origin and username, never the password. `login` is absent when nothing is saved
  * for that origin; `passwordField` says whether the page has one to fill.
  */
@@ -6900,14 +6903,14 @@ export interface DesktopBrowserBridge {
    * Only their browsers close a minute after leaving the screen. Absent in older shells.
    */
   setSettledChats?(chatIds: string[]): Promise<void>
-  /** An agent's turn is using this chat's browser, so its parked page stays live. Absent in older shells. */
-  beginAgentUse?(chatId: string): Promise<void>
-  /** Clears retained cursors and interrupts input when their agent ends or stops. */
-  endAgentUse?(chatId: string): Promise<void>
+  /** A bot's turn is using this chat's browser, so its parked page stays live. Absent in older shells. */
+  beginBotUse?(chatId: string): Promise<void>
+  /** Clears retained cursors and interrupts input when their bot ends or stops. */
+  endBotUse?(chatId: string): Promise<void>
   /** Interrupts the action in flight for a stopped turn while other turns keep the tabs held. Absent in older shells. */
-  interruptAgentInput?(chatId: string): Promise<void>
-  /** One floating preview at a time. Manual mode survives agent completion; tokens protect against stale cleanup. */
-  startPreview?(chatId: string, subscriptionId: string, mode?: 'agent' | 'manual'): Promise<void>
+  interruptBotInput?(chatId: string): Promise<void>
+  /** One floating preview at a time. Manual mode survives bot completion; tokens protect against stale cleanup. */
+  startPreview?(chatId: string, subscriptionId: string, mode?: 'bot' | 'manual'): Promise<void>
   stopPreview?(subscriptionId: string): Promise<void>
   onPreview?(listener: (update: BrowserPreviewUpdate) => void): () => void
   navigate(url: string, chatId: string, runId?: string): Promise<{ url: string; title: string }>
@@ -6921,7 +6924,7 @@ export interface DesktopBrowserBridge {
   /** Waits for a selector or text condition on the active tab. Absent in older shells. */
   wait?(condition: BrowserWaitCondition, chatId: string, runId?: string): Promise<{ matched: true; elapsedMs: number }>
   screenshot(chatId: string): Promise<BrowserScreenshot>
-  /** The tab strip. `select` with no id lists; the agent reaches these too. */
+  /** The tab strip. `select` with no id lists; the bot reaches these too. */
   tabs(chatId: string, select?: string): Promise<BrowserSessionState>
   /** With a URL, creates and navigates the tab as one shared-browser action. */
   newTab(chatId: string, url?: string): Promise<BrowserSessionState>
@@ -6971,7 +6974,7 @@ export interface DesktopBrowserBridge {
   /** The page and password field a secret card would fill; saved logins play no part. */
   findPasswordField?(chatId: string): Promise<BrowserLoginLookup>
   /**
-   * An agent's fill request, in two steps around the user's card: find the saved login
+   * A bot's fill request, in two steps around the user's card: find the saved login
    * for the active tab's exact origin, then fill it once the user clicked Fill. Neither
    * returns the password. Absent in older shells.
    */
@@ -6979,7 +6982,7 @@ export interface DesktopBrowserBridge {
   fillSavedLogin?(chatId: string, target: BrowserLoginFillTarget): Promise<{ username: string }>
   /**
    * A secret card's value, once, into the password field of the page the card named,
-   * and the page is sealed from agents until someone picks a new address. A sign-in
+   * and the page is sealed from bots until someone picks a new address. A sign-in
    * card fills its username first, continues a username-only step to the password
    * field, and saves the login when asked. Absent in older shells.
    */
@@ -7014,7 +7017,7 @@ export interface DesktopBrowserBridge {
   setBrowserImport?(enabled: boolean, browser?: ImportBrowserId): Promise<BrowserImportStatus>
   /** Lets the user quote one visible part of the active page. Escape returns null. */
   selectPageContext(chatId: string): Promise<PageContextAttachment | null>
-  /** Push, not poll: the strip has to follow a page the agent moved. Returns its own undo. */
+  /** Push, not poll: the strip has to follow a page the bot moved. Returns its own undo. */
   onState(listener: (state: BrowserSessionState) => void): () => void
 }
 
@@ -7054,7 +7057,7 @@ export type NotchGroupId = 'needs' | 'working' | 'done'
 export interface NotchRow {
   chatId: string
   title: string
-  /** The project or the agents the chat belongs to; empty when the title already says it. */
+  /** The project or the bots the chat belongs to; empty when the title already says it. */
   detail: string
 }
 

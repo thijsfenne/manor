@@ -5,7 +5,7 @@ import type { ThreadEvent } from './index.js'
 export function predictionTurn(events: readonly ThreadEvent[]) {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]!
-    if (event.type === 'user_message' || event.type === 'agent_message') return
+    if (event.type === 'user_message' || event.type === 'bot_message') return
     if (event.type === 'system_note' && (event.contextBoundary || event.kind !== 'info')) return
     if (event.type === 'turn_result') {
       if (!event.driver || event.routineOutcome || event.routineExpired || event.quiet) return

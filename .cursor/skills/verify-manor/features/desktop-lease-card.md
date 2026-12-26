@@ -1,6 +1,6 @@
 # Desktop lease card
 
-The first Mac action of a turn on a computer connector asks the user once for that connector: `Let this agent use your Mac for the rest of this turn? Press Escape to stop it.` with `Allow once` and `Deny`. Cua's Allow says apps may come to the front; the Codex engine's (`codex-computer`) says its scripts can also read files and run commands. On the spike the mock raises the real card through the production effect broker and stops at consent, so nothing touches the Mac.
+The first Mac action of a turn on a computer connector asks the user once for that connector: `Let this bot use your Mac for the rest of this turn? Press Escape to stop it.` with `Allow once` and `Deny`. Cua's Allow says apps may come to the front; the Codex engine's (`codex-computer`) says its scripts can also read files and run commands. On the spike the mock raises the real card through the production effect broker and stops at consent, so nothing touches the Mac.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The first Mac action of a turn on a computer connector asks the user once for th
 
 ## How to get to it (user POV)
 
-- In a real turn, an agent's first click or script on `computer` or `codex-computer`. On the spike, send `mock lease card codex-computer` or `mock lease card computer` in the Marlow DM.
+- In a real turn, a bot's first click or script on `computer` or `codex-computer`. On the spike, send `mock lease card codex-computer` or `mock lease card computer` in the Marlow DM.
 
 ## Driving it with control-manor
 

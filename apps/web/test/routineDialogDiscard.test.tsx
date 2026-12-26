@@ -1,4 +1,4 @@
-import type { AgentConfig, RoutineDraft } from '@manor/contracts'
+import type { BotConfig, RoutineDraft } from '@manor/contracts'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RoutineDialog } from '../src/components/routines/RoutineDialog'
@@ -16,7 +16,7 @@ vi.mock('../src/components/ui/Select', () => ({ Select: () => null }))
 const draft: RoutineDraft = {
   projectId: null,
   chatId: null,
-  agentId: '__single__',
+  botId: '__single__',
   name: '',
   prompt: '',
   cron: '0 7 * * *',
@@ -38,7 +38,7 @@ function open() {
   act(() => {
     tree = create(
       <RoutineDialog
-        initial={draft} projects={[]} chats={[]} agents={[]} notice={null} pending={null}
+        initial={draft} projects={[]} chats={[]} bots={[]} notice={null} pending={null}
         onSave={() => true} onDismissNotice={() => {}} onClose={onClose}
       />,
     )
@@ -80,17 +80,17 @@ describe('leaving the New task form', () => {
 })
 
 describe('opening the New task form', () => {
-  const agent = (id: string, placement: 'chat' | 'session'): AgentConfig => ({
+  const bot = (id: string, placement: 'chat' | 'session'): BotConfig => ({
     id, name: id, character: '', color: '#f59e0b', driver: 'mock', effort: 'medium', allowedTools: [], mcpServers: [],
     memoryScope: false, description: '', role: 'Engineer', isCos: false, placement,
   })
 
-  it('starts on an agent the form offers, not on one that only works in Sessions', () => {
+  it('starts on a bot the form offers, not on one that only works in Sessions', () => {
     act(() => {
       tree = create(
         <RoutinesView
           loaded kind="recurring" routines={[]} runs={{}} histories={{}} projects={[]} chats={[]}
-          agents={[agent('wren', 'session'), agent('sage', 'chat')]} notice={null}
+          bots={[bot('wren', 'session'), bot('sage', 'chat')]} notice={null}
           requestEvents={{ subscribe: () => () => {} }} selectedId={null}
           onSelect={() => {}} onOpenChat={() => {}} onRequestHistory={() => {}} onMarkRunsRead={() => {}} onMarkAllRunsRead={() => {}}
           onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true}
@@ -100,6 +100,6 @@ describe('opening the New task form', () => {
     })
     const labelled = (node: { children: unknown[] }) => node.children.includes('New task')
     act(() => tree!.root.findAllByType('button').find(labelled)!.props.onClick())
-    expect(tree!.root.findByType(RoutineDialog).props.initial.agentId).toBe('sage')
+    expect(tree!.root.findByType(RoutineDialog).props.initial.botId).toBe('sage')
   })
 })

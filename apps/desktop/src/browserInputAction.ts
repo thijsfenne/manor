@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import { BrowserCursor } from './browserCursor'
 import type { BrowserCursorFrame } from './browserCursorRenderer'
 import { withBrowserPainting } from './browserPainting'
-import { BROWSER_AGENT_STOPPED_MESSAGE, BROWSER_HUMAN_INTERRUPTED_MESSAGE } from './browserValues'
+import { BROWSER_BOT_STOPPED_MESSAGE, BROWSER_HUMAN_INTERRUPTED_MESSAGE } from './browserValues'
 
 const NATIVE_INPUT_GRACE_MS = 1_000
 
@@ -39,7 +39,7 @@ const bump = (counts: WeakMap<WebContents, number>, contents: WebContents): void
   counts.set(contents, (counts.get(contents) ?? 0) + 1)
 }
 
-/** Takes the event the agent itself dispatched off the queue; false means a person made it. */
+/** Takes the event the bot itself dispatched off the queue; false means a person made it. */
 function takeExpected<T extends { expiresAt: number }>(queue: T[], matches: (expected: T) => boolean): boolean {
   const now = Date.now()
   while (queue.length > 0 && queue[0]!.expiresAt <= now) queue.shift()
@@ -154,7 +154,7 @@ export async function stopBrowserInput(contents: WebContents): Promise<void> {
 export async function withBrowserInput<T>(contents: WebContents, work: (input: BrowserInputAction) => Promise<T>): Promise<T> {
   const generation = stopGenerations.get(contents) ?? 0
   while (layouts.has(contents)) await layouts.get(contents)
-  if (generation !== (stopGenerations.get(contents) ?? 0)) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
+  if (generation !== (stopGenerations.get(contents) ?? 0)) throw new Error(BROWSER_BOT_STOPPED_MESSAGE)
   const watcher = ensureHumanInputWatcher(contents)
   const previous = sessions.get(contents)
   if (previous?.retired) void previous.dispose()
@@ -270,7 +270,7 @@ class BrowserInputAction {
   get interrupted(): boolean { return this.controller.signal.aborted }
 
   async stop(): Promise<void> {
-    this.controller.abort(new Error(BROWSER_AGENT_STOPPED_MESSAGE))
+    this.controller.abort(new Error(BROWSER_BOT_STOPPED_MESSAGE))
     await this.dispose()
   }
 

@@ -59,7 +59,7 @@ describe('desktop browser tool transport', () => {
     expect(result).toMatchObject({ type: 'browser_tool_result', ok: true })
   })
 
-  it('keeps saved-login metadata out of the tab strip an agent reads', async () => {
+  it('keeps saved-login metadata out of the tab strip a bot reads', async () => {
     const browser = bridge()
     const tab = { id: 'tab_1', url: 'https://example.com/', title: 'Example', loading: false, canGoBack: false, canGoForward: false }
     vi.mocked(browser.tabs).mockResolvedValueOnce({ chatId: 'chat_1', activeTabId: 'tab_1',
@@ -81,7 +81,7 @@ describe('desktop browser tool transport', () => {
     })
     const result = await answerBrowserTool(request(tool, args), browser, () => using)
     expect(browser[next]).not.toHaveBeenCalled()
-    expect(result).toMatchObject({ ok: false, error: 'Browser agent use stopped.' })
+    expect(result).toMatchObject({ ok: false, error: 'Browser bot use stopped.' })
   })
 
   it('stops before selecting a matching tab once the turn has stopped', async () => {
@@ -93,7 +93,7 @@ describe('desktop browser tool transport', () => {
     })
     const result = await answerBrowserTool(request('browser_navigate', { url: 'https://example.com/' }), browser, () => using)
     expect(browser.tabs).toHaveBeenCalledTimes(1)
-    expect(result).toMatchObject({ ok: false, error: 'Browser agent use stopped.' })
+    expect(result).toMatchObject({ ok: false, error: 'Browser bot use stopped.' })
   })
 
   it('returns a clean unavailable result outside Electron', async () => {
@@ -245,7 +245,7 @@ describe('desktop browser tool transport', () => {
       .toMatchObject({ ok: false, error: 'This Manor desktop app is too old to fill saved logins.' })
   })
 
-  it('never opens the panel for an agent, whatever the tool', async () => {
+  it('never opens the panel for a bot, whatever the tool', async () => {
     const browser = bridge()
     browser.findPasswordField = vi.fn(async () => ({ tabId: 'tab_1', pageId: 1, origin: 'https://shop.example', passwordField: true }))
     browser.fillSecret = vi.fn(async () => ({ saved: false }))

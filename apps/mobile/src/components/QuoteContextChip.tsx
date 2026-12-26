@@ -2,7 +2,7 @@ import BookOpen01Icon from '@hugeicons/core-free-icons/BookOpen01Icon'
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
-import type { AgentConfig, MessageQuote, NoteQuote } from '@manor/contracts'
+import type { BotConfig, MessageQuote, NoteQuote } from '@manor/contracts'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { useBubbleTint } from '@/components/bubbleTint'
@@ -46,18 +46,18 @@ export function QuoteContextChip({
  * several personas.
  */
 export function QuoteBlock({
-  agents,
+  bots,
   quote,
   showAuthor,
   onOpen,
 }: {
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   quote: MessageQuote
   showAuthor: boolean
   onOpen?: () => void
 }) {
   const tint = useBubbleTint()
-  const author = quoteAuthorName(quote, agents, showAuthor, 'You')
+  const author = quoteAuthorName(quote, bots, showAuthor, 'You')
   const ink = tint && { color: tint.ink }
   return (
     <Pressable

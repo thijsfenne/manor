@@ -11,15 +11,15 @@ function pictureOf(dataUrl: string): { mime: string; size: number } {
 
 /**
  * Every file in one DM's transcript, newest first: what the user attached (pictures, text
- * files, PDF and Word documents) and what the agent made (pictures in a reply, delivered
+ * files, PDF and Word documents) and what the bot made (pictures in a reply, delivered
  * files). `documents` are the ids whose original bytes the store still holds; a document
  * or delivery outside it lists without a link, as unavailable. Each `src` is the unsigned
  * media path of the file's slot, which `ChatMedia.forClient` signs on the way out.
  */
 export function listDmFiles(chatId: string, events: readonly ThreadEvent[], documents: ReadonlySet<string>): DmFile[] {
-  // A delivered file sits under its turn's answer, so Show in chat lands on what the agent last said there.
+  // A delivered file sits under its turn's answer, so Show in chat lands on what the bot last said there.
   const lastSaid = new Map<string, string>()
-  for (const event of events) if (event.type === 'agent_message') lastSaid.set(event.turnId, event.id)
+  for (const event of events) if (event.type === 'bot_message') lastSaid.set(event.turnId, event.id)
 
   const perEvent: DmFile[][] = []
   for (const event of events) {
@@ -29,16 +29,16 @@ export function listDmFiles(chatId: string, events: readonly ThreadEvent[], docu
       const { file } = event
       const messageId = lastSaid.get(event.turnId)
       perEvent.push([{
-        ...at('f0'), name: file.name, mime: file.mime, kind: dmFileKind(file.mime), size: file.size, agentId: event.agentId,
+        ...at('f0'), name: file.name, mime: file.mime, kind: dmFileKind(file.mime), size: file.size, botId: event.botId,
         ...(messageId === undefined ? {} : { messageId }),
         ...(documents.has(file.id) ? link('f0') : {}),
         ...(file.mime === 'text/html' ? { page: true as const } : {}),
       }])
       continue
     }
-    if (event.type !== 'user_message' && event.type !== 'agent_message') continue
-    const agentId = event.type === 'agent_message' ? event.agentId : event.authorAgentId
-    const own = { messageId: event.id, ...(agentId === undefined ? {} : { agentId }) }
+    if (event.type !== 'user_message' && event.type !== 'bot_message') continue
+    const botId = event.type === 'bot_message' ? event.botId : event.authorBotId
+    const own = { messageId: event.id, ...(botId === undefined ? {} : { botId }) }
     const found: DmFile[] = (event.images ?? []).map((image, index) => {
       const picture = image.dataUrl === undefined ? undefined : pictureOf(image.dataUrl)
       return {

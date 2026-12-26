@@ -7,13 +7,13 @@ import { emptyThread, rowsOf } from '../src/state'
 
 // A turn that launched a Manor child and then failed without a reply.
 const events: ThreadEvent[] = [
-  { id: 'launch', ts: 1000, type: 'tool_use', agentId: 'a', turnId: 't', tool: 'spawn_subagent', toolCallId: 's', subagent: { title: 'Review files', childChatId: 'child' } },
-  { id: 'fail', ts: 2000, type: 'system_note', kind: 'error', agentId: 'a', turnId: 't', text: 'Parent failed' },
+  { id: 'launch', ts: 1000, type: 'tool_use', botId: 'a', turnId: 't', tool: 'spawn_subagent', toolCallId: 's', subagent: { title: 'Review files', childChatId: 'child' } },
+  { id: 'fail', ts: 2000, type: 'system_note', kind: 'error', botId: 'a', turnId: 't', text: 'Parent failed' },
 ]
 
 const render = (state: SubagentSummary['state'], room: 'dm' | 'project') => renderToStaticMarkup(
   <SubagentDirectory.Provider value={() => ({ state }) as SubagentSummary}>
-    <Transcript rows={rowsOf({ ...emptyThread, events, hasSnapshot: true }, room)} agents={[]} skills={[]} hasSnapshot bubbleReplies={room === 'dm'} onOpenSubagents={() => {}} />
+    <Transcript rows={rowsOf({ ...emptyThread, events, hasSnapshot: true }, room)} bots={[]} skills={[]} hasSnapshot bubbleReplies={room === 'dm'} onOpenSubagents={() => {}} />
   </SubagentDirectory.Provider>,
 )
 

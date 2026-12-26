@@ -4,7 +4,7 @@ import { createFrameRenderer, frameCss } from './frameRenderer'
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
-/** The longest side of a picture an agent gets; larger frames are drawn smaller, never larger. */
+/** The longest side of a picture a bot gets; larger frames are drawn smaller, never larger. */
 const PICTURE_MAX_SIDE = 1568
 /** The most of a failure reason the answer carries, below the wire's own cap. */
 const REASON_MAX = 300

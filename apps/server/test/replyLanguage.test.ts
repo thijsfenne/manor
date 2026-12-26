@@ -4,7 +4,7 @@ import { replyLanguageNote, writtenLanguage } from '../src/replyLanguage.js'
 
 const user = (text: string, extra: Partial<Extract<ThreadEvent, { type: 'user_message' }>> = {}): ThreadEvent =>
   ({ type: 'user_message', id: `evt_${text.length}`, ts: 1, text, mentions: [], ...extra })
-const agent = (text: string, turnId = 'turn_old'): ThreadEvent => ({ type: 'agent_message', id: 'evt_a', ts: 2, agentId: 'robin', turnId, text })
+const bot = (text: string, turnId = 'turn_old'): ThreadEvent => ({ type: 'bot_message', id: 'evt_a', ts: 2, botId: 'robin', turnId, text })
 const DUTCH_NOTE = '[Manor] The user wrote Dutch. Reply to them in Dutch, whatever language this result is in.'
 
 describe('writtenLanguage', () => {
@@ -34,7 +34,7 @@ describe('writtenLanguage', () => {
 
 describe('replyLanguageNote', () => {
   it('names Dutch from the message that started the turn', () => {
-    expect(replyLanguageNote([agent('Done.'), user('Nee, zet hem maar rechtsboven in de toolbar')], 'turn_now')).toBe(DUTCH_NOTE)
+    expect(replyLanguageNote([bot('Done.'), user('Nee, zet hem maar rechtsboven in de toolbar')], 'turn_now')).toBe(DUTCH_NOTE)
   })
 
   it('quotes the opening words when the language is unclear', () => {
@@ -48,8 +48,8 @@ describe('replyLanguageNote', () => {
   })
 
   it('reads only the running turn: an earlier answered message or a queued one does not count', () => {
-    expect(replyLanguageNote([user('Zet het maar in de toolbar'), agent('Gedaan.')], 'turn_now')).toBeUndefined()
-    expect(replyLanguageNote([user('Zet het maar in de toolbar'), agent('Eerst dit.', 'turn_now')], 'turn_now')).toBe(DUTCH_NOTE)
+    expect(replyLanguageNote([user('Zet het maar in de toolbar'), bot('Gedaan.')], 'turn_now')).toBeUndefined()
+    expect(replyLanguageNote([user('Zet het maar in de toolbar'), bot('Eerst dit.', 'turn_now')], 'turn_now')).toBe(DUTCH_NOTE)
     expect(replyLanguageNote([user('Zet het maar in de toolbar'), user('And then ship it to the team', { dispatchState: 'pending' })], 'turn_now'))
       .toBe(DUTCH_NOTE)
   })

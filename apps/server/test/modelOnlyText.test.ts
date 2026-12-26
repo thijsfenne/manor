@@ -7,6 +7,7 @@ import { renderCatchUpEvents } from '../src/composer.js'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
 import { SqliteRecords } from '../src/stores/sqliteDatabase.js'
 import { sage } from './helpers.js'
+import { asOlderManor } from './olderDatabase.js'
 
 type Stored = ReturnType<typeof createSqliteStore>
 const directories: string[] = []
@@ -19,7 +20,7 @@ const fixture = () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'manor-model-only-'))
   directories.push(directory)
   const filename = path.join(directory, 'manor.sqlite')
-  const store = createSqliteStore({ filename, agents: [sage], seed: true })
+  const store = createSqliteStore({ filename, bots: [sage], seed: true })
   opened.push(store)
   return { store, filename }
 }
@@ -68,7 +69,7 @@ describe('Manor wording for the model, kept out of what the user reads', () => {
     for (const event of old) await store.appendEvent(chat.id, event)
     // The line the old server kept, which the cut-off task never reached.
     new SqliteRecords(store.db, 'transcriptMetadata').set(chat.id, { preview: OPENING.trim().slice(0, 90), participants: {} })
-    store.db.exec('PRAGMA user_version = 11')
+    asOlderManor(store.db, 11)
     store.close()
 
     const options = { chatIds: [chat.id], perChat: 5, limit: 10 }

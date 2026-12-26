@@ -190,7 +190,7 @@ async function pair(udid) {
   simctl('openurl', udid, `manor://pair#server=${encodeURIComponent(ORIGIN)}&code=${'F'.repeat(43)}`)
   await sleep(1_500)
   // The system asks before it hands the app a link, and the paired app asks for notifications.
-  await maestro(udid, 'manor-bench-pair.yaml', `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- tapOn:\n    text: "Allow"\n    optional: true\n- extendedWaitUntil:\n    visible: "Agents"\n    timeout: 20000\n`)
+  await maestro(udid, 'manor-bench-pair.yaml', `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- tapOn:\n    text: "Allow"\n    optional: true\n- extendedWaitUntil:\n    visible: "Bots"\n    timeout: 20000\n`)
 }
 
 async function maestro(udid, name, flow) {

@@ -85,7 +85,7 @@ describe('goalEvidenceBlock', () => {
     expect(goalEvidenceBlock({ changes: [card, store], ...none, waivedAt: [500] })).toContain(PROOF_WAIVER_ID)
     expect(goalEvidenceBlock({ changes: [card, store], ...none, waivedAt: [1_100] })).toBeUndefined()
     const answer = (answers: Record<string, string | string[]>, ts: number) =>
-      ({ type: 'user_input_response', agentId: 'a', turnId: 't', requestId: 'r', answers, id: `evt_${ts}`, ts }) as ThreadEvent
+      ({ type: 'user_input_response', botId: 'a', turnId: 't', requestId: 'r', answers, id: `evt_${ts}`, ts }) as ThreadEvent
     expect(waiverTimes([
       answer({ [PROOF_WAIVER_ID]: 'Yes, report without it' }, 1),
       answer({ [PROOF_WAIVER_ID]: 'No, take the screenshot first' }, 2),
@@ -106,10 +106,10 @@ describe('goalEvidenceBlock', () => {
 
   it('counts an unmeasured turn as changed at its last tool call before goal_reached', () => {
     const call = (turnId: string, tool: string, ts: number) =>
-      ({ type: 'tool_use', agentId: 'a', turnId, toolCallId: `${turnId}${ts}`, tool, id: `evt_${ts}`, ts }) as ThreadEvent
+      ({ type: 'tool_use', botId: 'a', turnId, toolCallId: `${turnId}${ts}`, tool, id: `evt_${ts}`, ts }) as ThreadEvent
     const events = [
       call('t1', 'Edit', 10), call('t1', 'Bash', 20),
-      { type: 'turn_result', agentId: 'a', turnId: 't1', fileChangesFailed: true, id: 'evt_30', ts: 30 },
+      { type: 'turn_result', botId: 'a', turnId: 't1', fileChangesFailed: true, id: 'evt_30', ts: 30 },
       call('t2', 'Edit', 40), call('t2', 'mcp__manor__goal_reached', 50),
     ] as ThreadEvent[]
     expect(unmeasuredChanges(events)).toEqual([{ file: 'files Manor could not measure', changedAt: 20 }])
@@ -128,7 +128,7 @@ describe('evidence inputs', () => {
   })
 
   it('counts only successful check commands', () => {
-    const shell = (command: string) => ({ type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'c', tool: 'Shell', command, id: 'evt_0', ts: 1 }) as const
+    const shell = (command: string) => ({ type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'c', tool: 'Shell', command, id: 'evt_0', ts: 1 }) as const
     for (const command of [
       'cd /repo/apps/server && pnpm exec vitest run test/goalEvidence.test.ts',
       'pnpm --filter @manor/web typecheck',
@@ -164,22 +164,22 @@ describe('evidence inputs', () => {
     expect(runsCheck(shell('pnpm test > /tmp/out.txt 2>&1; git status --short; pkill -f vite; rm -rf /tmp/spike'))).toBe(true)
     expect(runsCheck(shell('pnpm test | tail -5 || echo failed'))).toBe(false)
     const events = [
-      { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'ok', tool: 'Shell', command: 'pnpm test', id: 'evt_1', ts: 10 },
-      { type: 'tool_result', agentId: 'a', turnId: 't', toolCallId: 'ok', outcome: 'success', id: 'evt_2', ts: 20 },
-      { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'red', tool: 'Shell', command: 'pnpm test', id: 'evt_3', ts: 30 },
-      { type: 'tool_result', agentId: 'a', turnId: 't', toolCallId: 'red', outcome: 'error', id: 'evt_4', ts: 40 },
-      { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'both', tool: 'Shell', command: "sed -i '' s/a/b/ a.ts && pnpm test", id: 'evt_5', ts: 50 },
-      { type: 'tool_result', agentId: 'a', turnId: 't', toolCallId: 'both', outcome: 'success', id: 'evt_6', ts: 60 },
+      { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'ok', tool: 'Shell', command: 'pnpm test', id: 'evt_1', ts: 10 },
+      { type: 'tool_result', botId: 'a', turnId: 't', toolCallId: 'ok', outcome: 'success', id: 'evt_2', ts: 20 },
+      { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'red', tool: 'Shell', command: 'pnpm test', id: 'evt_3', ts: 30 },
+      { type: 'tool_result', botId: 'a', turnId: 't', toolCallId: 'red', outcome: 'error', id: 'evt_4', ts: 40 },
+      { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'both', tool: 'Shell', command: "sed -i '' s/a/b/ a.ts && pnpm test", id: 'evt_5', ts: 50 },
+      { type: 'tool_result', botId: 'a', turnId: 't', toolCallId: 'both', outcome: 'success', id: 'evt_6', ts: 60 },
     ] as ThreadEvent[]
     // A check proves the code from when it started; one after an edit in the same command, from its end.
     expect(checkRunTimes(events)).toEqual([10, 60])
     // An edit's heredoc is file content: words in it are not commands.
-    const edit = { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'x', tool: 'Shell', id: 'evt_5', ts: 50 } as const
+    const edit = { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'x', tool: 'Shell', id: 'evt_5', ts: 50 } as const
     expect(runsCheck({ ...edit, command: "python3 - <<'EOF'\ns = 'pnpm test'\nEOF" })).toBe(false)
     // A shell edit Manor read off the command came before its check, so the check proves it from the end.
     expect(checkRunTimes([
       { ...edit, toolCallId: 'w', command: "cat > a.mjs <<'EOF'\nexport const a = 1\nEOF\nnode scripts/verify.mjs", edits: [{ path: 'a.mjs' }] },
-      { type: 'tool_result', agentId: 'a', turnId: 't', toolCallId: 'w', outcome: 'success', id: 'evt_6', ts: 70 },
+      { type: 'tool_result', botId: 'a', turnId: 't', toolCallId: 'w', outcome: 'success', id: 'evt_6', ts: 70 },
     ] as ThreadEvent[])).toEqual([70])
     // So did a rebase that rewrote the checkout before its check.
     expect(checkFrom({ ...edit, command: 'git rebase main 2>&1 | tail -3; pnpm test' })).toBe('end')
@@ -212,18 +212,18 @@ describe('evidence inputs', () => {
     ])
     // A note written beside it later moves the folder's time, not the turn that reported it gone.
     utimesSync(folder, 9, 9)
-    const reported = { type: 'turn_result', agentId: 'a', turnId: 't', id: 'evt_1', ts: 6_000,
+    const reported = { type: 'turn_result', botId: 'a', turnId: 't', id: 'evt_1', ts: 6_000,
       fileChanges: [{ path: gone, status: 'deleted', added: 0, removed: 1, edits: [] }] } as ThreadEvent
     expect(await codeChangeTimes([gone], [reported])).toEqual([{ file: gone, changedAt: 6_000, deleted: true }])
     // The call that removed it is closer still.
-    const removed = { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'rm', tool: 'Shell', command: `git rm -q ${gone}`, id: 'evt_0', ts: 5_500 } as ThreadEvent
+    const removed = { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'rm', tool: 'Shell', command: `git rm -q ${gone}`, id: 'evt_0', ts: 5_500 } as ThreadEvent
     expect(await codeChangeTimes([gone], [removed, reported])).toEqual([{ file: gone, changedAt: 5_500, deleted: true }])
     // Looking at the deletion afterwards does not move it.
     const looked = { ...removed, toolCallId: 'diff', command: `git diff -- ${gone}`, id: 'evt_2', ts: 8_000 } as ThreadEvent
     expect(await codeChangeTimes([gone], [removed, reported, looked])).toEqual([{ file: gone, changedAt: 5_500, deleted: true }])
     // Codex reports a native deletion on the result, by its absolute origin, from when the call started.
-    const patch = { type: 'tool_use', agentId: 'a', turnId: 't', toolCallId: 'patch', tool: 'apply_patch', id: 'evt_3', ts: 5_200 } as ThreadEvent
-    const patched = { type: 'tool_result', agentId: 'a', turnId: 't', toolCallId: 'patch', outcome: 'success', id: 'evt_4', ts: 5_300,
+    const patch = { type: 'tool_use', botId: 'a', turnId: 't', toolCallId: 'patch', tool: 'apply_patch', id: 'evt_3', ts: 5_200 } as ThreadEvent
+    const patched = { type: 'tool_result', botId: 'a', turnId: 't', toolCallId: 'patch', outcome: 'success', id: 'evt_4', ts: 5_300,
       edits: [{ path: 'ui/Gone.tsx', originPath: gone, kind: 'delete' }] } as ThreadEvent
     expect(await codeChangeTimes([gone], [patch, patched, reported])).toEqual([{ file: gone, changedAt: 5_200, deleted: true }])
     // An ordinary earlier edit, or removing a scratch file of the same name, does not date the deletion.

@@ -43,7 +43,7 @@ export const SecretRequestInputSchema = z.object({
 })
 export type SecretRequestInput = z.infer<typeof SecretRequestInputSchema>
 
-/** What the agent hears and the outcome label the transcript keeps. Neither ever holds the value. */
+/** What the bot hears and the outcome label the transcript keeps. Neither ever holds the value. */
 interface Delivered {
   outcome: string
   result: Record<string, unknown>
@@ -68,7 +68,7 @@ export interface SecretPage {
 
 export interface SecretRequestDeps {
   interactions: Pick<InteractionBroker, 'ask' | 'post' | 'claimSecret' | 'closeSecret'>
-  /** The password step open in this turn's browser, or for a sign-in card its username step. Throws a line the agent can act on. */
+  /** The password step open in this turn's browser, or for a sign-in card its username step. Throws a line the bot can act on. */
   passwordPage: (context: UserInputContext, login: boolean) => Promise<SecretPage>
   timeoutMs?: number
   commandTimeoutMs?: number
@@ -77,7 +77,7 @@ export interface SecretRequestDeps {
 /**
  * Secret cards. The value crosses this class once, from the user's submit to the destination
  * the card showed them. None is kept here, so a restart, a decline or a closed turn leaves
- * nothing to clean. The agent names the destination up front and gets only the outcome,
+ * nothing to clean. The bot names the destination up front and gets only the outcome,
  * which is why there is no ref or file for it to hold on to.
  */
 export class SecretRequests {
@@ -218,7 +218,7 @@ export class SecretRequests {
   }
 }
 
-/** Blanks the value from text the agent will read: as is, and in the common encodings a tool prints. */
+/** Blanks the value from text the bot will read: as is, and in the common encodings a tool prints. */
 export function secretScrubber(value: string): (text: string) => string {
   const forms = secretForms(value)
   return (text) => forms.reduce((scrubbed, form) => scrubbed.replaceAll(form, HIDDEN), text)
@@ -233,7 +233,7 @@ function secretForms(value: string): string[] {
 
 /**
  * Runs one command with the value in one environment variable of that child alone, which
- * neither `ps` arguments nor a temp file would give. Output reaches the agent scrubbed, and
+ * neither `ps` arguments nor a temp file would give. Output reaches the bot scrubbed, and
  * whatever the command left running in its process group dies with it, value and all.
  */
 export function runWithSecret({ command, env, cwd, value, signal, timeoutMs }: {

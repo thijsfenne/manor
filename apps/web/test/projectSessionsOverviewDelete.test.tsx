@@ -16,7 +16,7 @@ vi.mock('../src/components/Modal', async (original) => ({
 const chat: Chat = {
   id: 'c1', projectId: 'p1', kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
   memberIds: [], lastMessagePreview: null, title: 'Fix the footer', createdAt: 1, lastMessageAt: 1, settledAt: null,
-  archivedAt: null, agentIds: [], checkout: CURRENT_CHECKOUT,
+  archivedAt: null, botIds: [], checkout: CURRENT_CHECKOUT,
 }
 const row: SessionOverviewRow = { key: 'c1', title: chat.title, status: 'working', chat, line: 'Latest line', at: 1, unread: false, running: true, waiting: false }
 
@@ -27,7 +27,7 @@ const mount = (onDeleteChat: (chatId: string) => void, onAskDelete?: (chat: { id
       <ProjectSessionsOverview
         threadId="delete-thread"
         overview={{ waiting: [], working: [row], settled: [], background: [], archived: [], archiveKeepMs: 1 }}
-        agents={[]}
+        bots={[]}
         onOpen={() => {}}
         onRevealProposal={() => {}}
         openLabel={(title) => `Open ${title}`}

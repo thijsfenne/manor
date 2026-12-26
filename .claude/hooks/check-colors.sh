@@ -9,7 +9,7 @@
 #   - apps/web/src/persona.ts        seed palette + safeHex fallback
 #   - components/ProviderMark.tsx    provider brand colours (Claude coral)
 #   - components/AppMarks.tsx        Open in app logos and repo host logos
-#   - apps/server/src/agents.ts      seed roster colours
+#   - apps/server/src/bots.ts        seed roster colours
 #   - apps/web/test/*, *.test.ts(x)  roster fixtures, and the assertions on them
 #   - apps/mobile/src/theme.ts       the native app's own token file (no CSS there)
 #   - apps/web/src/colorThemes.ts    the Appearance themes' palettes; written onto the
@@ -26,7 +26,7 @@ exempt() {
     */apps/web/src/persona.ts) return 0 ;;
     */components/ProviderMark.tsx) return 0 ;;
     */components/AppMarks.tsx) return 0 ;;
-    */apps/server/src/agents.ts) return 0 ;;
+    */apps/server/src/bots.ts) return 0 ;;
     */apps/mobile/src/theme.ts) return 0 ;;
     */apps/web/src/colorThemes.ts) return 0 ;;
     */packages/canvas/src/design.ts) return 0 ;;

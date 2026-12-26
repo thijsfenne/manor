@@ -53,8 +53,8 @@ export function createPhoneAccess(options: {
   dropPushToken: (token: string) => void
   /** A device was revoked; anything it was handed outside its socket must stop working too. */
   onRevoked?: (deviceId: string) => void
-  /** Whether an agent a pairing link may be limited to exists. */
-  agentExists?: (agentId: string) => boolean
+  /** Whether a bot a pairing link may be limited to exists. */
+  botExists?: (botId: string) => boolean
 }) {
   const sockets = new Map<PhoneSocket, Connection>()
   let tailscale: TailscaleStatus | undefined
@@ -138,8 +138,8 @@ export function createPhoneAccess(options: {
           ack()
           return
         case 'create_pairing_link': {
-          if (message.agentId !== undefined && options.agentExists?.(message.agentId) !== true) {
-            reply({ type: 'notice', kind: 'error', text: 'That agent no longer exists.', ...requestId })
+          if (message.botId !== undefined && options.botExists?.(message.botId) !== true) {
+            reply({ type: 'notice', kind: 'error', text: 'That bot no longer exists.', ...requestId })
             return
           }
           tailscale = await options.tailscale.status()
@@ -152,8 +152,8 @@ export function createPhoneAccess(options: {
             reply({ type: 'notice', kind: 'error', text: 'Turn on Tailscale HTTPS first, so your phone can reach this Mac.', ...requestId })
             return
           }
-          const scope = message.agentId === undefined ? undefined : {
-            agentId: message.agentId,
+          const scope = message.botId === undefined ? undefined : {
+            botId: message.botId,
             ...(message.personName === undefined ? {} : { personName: message.personName }),
           }
           const { code, expiresAt } = options.devices.createCode(scope)

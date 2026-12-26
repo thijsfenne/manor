@@ -9,7 +9,7 @@ const ORIGIN = 'wss://mac.test/ws'
 
 const chat = (id: string): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
 })
 const directory = (listing: string): DirectoryMessage => ({ type: 'directory', listing, projects: [], chats: [chat('a')], workHandoffs: [] })
@@ -44,7 +44,7 @@ describe('boot snapshot', () => {
   it('keeps the newest listing, roster and profile, and nothing else', () => {
     const recorder = recorded(
       directory('boot.1'),
-      { type: 'roster', agents: [] },
+      { type: 'roster', bots: [] },
       { type: 'heartbeat' },
       { type: 'house_settings', settings: { disabledModels: [] } } as unknown as ServerMessage,
       directory('boot.2'),
@@ -54,10 +54,10 @@ describe('boot snapshot', () => {
 
   it('reads back what it wrote for the same Mac, with the listing to name as since and the open chat\'s position', async () => {
     const file = memoryFile()
-    const events: ThreadEvent[] = [{ id: 'e1', ts: 1, type: 'agent_message', turnId: 't1', agentId: 'a1', messageId: 'm1', text: 'Hi' }]
+    const events: ThreadEvent[] = [{ id: 'e1', ts: 1, type: 'bot_message', turnId: 't1', botId: 'a1', messageId: 'm1', text: 'Hi' }]
     const sync = { epoch: 'boot', rev: 3 }
     createBootSnapshotStore(file).write([
-      ...recorded(directory('boot.7'), { type: 'roster', agents: [] }).latest(),
+      ...recorded(directory('boot.7'), { type: 'roster', bots: [] }).latest(),
       threadMessage('chat-1', { events, usage: {}, overrides: {} }, sync),
     ], ORIGIN)
 
@@ -70,9 +70,9 @@ describe('boot snapshot', () => {
     expect(file.content).not.toContain('token')
   })
 
-  it('brings back the agent a limited phone belongs to, so a shared DM knows its own bubbles before the Mac answers', async () => {
+  it('brings back the bot a limited phone belongs to, so a shared DM knows its own bubbles before the Mac answers', async () => {
     const file = memoryFile()
-    const scope: ServerMessage = { type: 'device_scope', agentId: 'a1', chatId: 'a' }
+    const scope: ServerMessage = { type: 'device_scope', botId: 'a1', chatId: 'a' }
     createBootSnapshotStore(file).write(recorded(scope, directory('boot.1')).latest(), ORIGIN)
     const store = createBootSnapshotStore(file)
     await store.prefetch()
@@ -106,7 +106,7 @@ describe('boot snapshot', () => {
     expect(unreadable.take(ORIGIN)).toBeNull()
     expect(broken.exists).toBe(false)
 
-    const stale = memoryFile(JSON.stringify({ format: 3, origin: ORIGIN, messages: [{ type: 'directory', listing: 'old' }] }))
+    const stale = memoryFile(JSON.stringify({ format: 4, origin: ORIGIN, messages: [{ type: 'directory', listing: 'old' }] }))
     const outside = createBootSnapshotStore(stale)
     await outside.prefetch()
     expect(outside.take(ORIGIN)).toBeNull()
@@ -124,7 +124,7 @@ describe('boot snapshot', () => {
   it('drops a copy of another format, even one whose messages still fit the contract', async () => {
     const file = memoryFile()
     createBootSnapshotStore(file).write([directory('boot.1')], ORIGIN)
-    file.content = file.content!.replace('"format":3', '"format":2')
+    file.content = file.content!.replace('"format":4', '"format":3')
     const store = createBootSnapshotStore(file)
     await store.prefetch()
     expect(store.take(ORIGIN)).toBeNull()
@@ -133,7 +133,7 @@ describe('boot snapshot', () => {
 
   it('drops a copy from before Cursor became Grok Build, so the Mac sends the moved chats whole', async () => {
     const before = (driver: string) => memoryFile(JSON.stringify({
-      format: 3, origin: ORIGIN,
+      format: 4, origin: ORIGIN,
       messages: [directory('boot.1'), { type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, overrides: { a1: { driver, model: 'grok-4.6' } } }],
     }))
     const taken = async (file: SnapshotFile) => {
@@ -163,7 +163,7 @@ describe('boot snapshot', () => {
       ...directory('boot.1'),
       projects: [{ id: 'p', name: 'Manor', createdAt: 1, repoIconSrc: '/media/project-icon/sig/p' } as unknown as DirectoryMessage['projects'][number]],
     }
-    const events = [{ id: 'e1', ts: 1, type: 'agent_message', turnId: 't1', agentId: 'a1', messageId: 'm1', text: 'Hi', images: [{ name: 'a.png', src: '/media/chat-1/e1/i0/sig' }] }] as unknown as ThreadEvent[]
+    const events = [{ id: 'e1', ts: 1, type: 'bot_message', turnId: 't1', botId: 'a1', messageId: 'm1', text: 'Hi', images: [{ name: 'a.png', src: '/media/chat-1/e1/i0/sig' }] }] as unknown as ThreadEvent[]
     createBootSnapshotStore(file).write([listing, threadMessage('chat-1', { events, usage: {}, overrides: {} }, { epoch: 'boot', rev: 1 })], ORIGIN)
     expect(file.content).not.toContain('/media/')
 
@@ -198,14 +198,14 @@ describe('boot snapshot', () => {
 
   it('leaves out what is too long to read back quickly, the open chat first, and keeps the listing', async () => {
     const file = memoryFile()
-    const events: ThreadEvent[] = [{ id: 'e1', ts: 1, type: 'agent_message', turnId: 't1', agentId: 'a1', messageId: 'm1', text: 'x'.repeat(MAX_SNAPSHOT_LENGTH) }]
+    const events: ThreadEvent[] = [{ id: 'e1', ts: 1, type: 'bot_message', turnId: 't1', botId: 'a1', messageId: 'm1', text: 'x'.repeat(MAX_SNAPSHOT_LENGTH) }]
     const chatTooLong = threadMessage('chat-1', { events, usage: {}, overrides: {} }, undefined)
-    createBootSnapshotStore(file).write([{ type: 'roster', agents: [] }, directory('boot.1'), chatTooLong], ORIGIN)
+    createBootSnapshotStore(file).write([{ type: 'roster', bots: [] }, directory('boot.1'), chatTooLong], ORIGIN)
     let store = createBootSnapshotStore(file)
     await store.prefetch()
     expect(store.take(ORIGIN)?.messages.map((message) => message.type)).toEqual(['roster', 'directory'])
 
-    const roster = { type: 'roster', agents: [{ id: 'x'.repeat(MAX_SNAPSHOT_LENGTH) }] } as unknown as ServerMessage & { type: 'roster' }
+    const roster = { type: 'roster', bots: [{ id: 'x'.repeat(MAX_SNAPSHOT_LENGTH) }] } as unknown as ServerMessage & { type: 'roster' }
     createBootSnapshotStore(file).write([roster, directory('boot.1'), chatTooLong], ORIGIN)
     store = createBootSnapshotStore(file)
     await store.prefetch()

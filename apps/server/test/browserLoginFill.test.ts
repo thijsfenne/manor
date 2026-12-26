@@ -15,7 +15,7 @@ const context = {
 
 /**
  * A desktop host that answers the two steps of a fill. Its answers carry a stray
- * password on purpose: whatever a host sends, the agent's result must not repeat it.
+ * password on purpose: whatever a host sends, the bot's result must not repeat it.
  */
 function desktop(broker: BrowserBroker, lookup: Record<string, unknown>, fill: () => Record<string, unknown> = () => ({ username: 'sam', password: PASSWORD })) {
   const steps: Array<Record<string, unknown>> = []
@@ -57,7 +57,7 @@ function card(answer: string) {
 }
 
 describe('fillSavedLogin', () => {
-  it('fills after Fill on the card, and tells the agent only the site and username', async () => {
+  it('fills after Fill on the card, and tells the bot only the site and username', async () => {
     const broker = new BrowserBroker()
     const steps = desktop(broker, savedLogin)
     const { effects, asked } = card('Fill')

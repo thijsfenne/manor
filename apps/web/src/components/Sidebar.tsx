@@ -6,12 +6,12 @@ import {
   UserMultiple02Icon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project } from '@manor/contracts'
 import type { SidebarPanel } from '../navDestination'
 import type { ChatListRow, Inbox, Notice, ProjectThreadRow, SubagentGroup } from '../state'
 import type { SidebarMotion } from '../useSidebar'
-import { ChatListView, type AgentPins } from './chats/ChatListView'
-import { AddAgentIcon } from './customIcons'
+import { ChatListView, type BotPins } from './chats/ChatListView'
+import { AddBotIcon } from './customIcons'
 import { InboxView } from './inbox/InboxView'
 import { ProjectThreadsSection } from './inbox/ProjectThreadsSection'
 import { useSplitDragGrab } from './SplitDrag'
@@ -35,12 +35,12 @@ export type WorkspaceView =
   | 'usage'
 
 interface SidebarProps {
-  /** Everyone in the household plus every group, for the Agents list. */
+  /** Everyone in the household plus every group, for the Bots list. */
   chats: ChatListRow[]
   /** Sessions, split settled from unsettled, for the Work list. */
   inbox: Inbox
   /** The household, so a row can put a face to the ids its chat carries. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /**
    * Which destination's list the panel holds. Null only inside the phone drawer, for a
    * destination that brings no list: the drawer is then the rail and nothing else.
@@ -85,16 +85,16 @@ interface SidebarProps {
   canStartChat: boolean
   newChatProjectName?: string
   /** The persona an unsent DM on the stage is addressed to; that row reads as selected. */
-  draftAgentId: string | null
+  draftBotId: string | null
   notice: Notice | null
-  /** Opens the persona form for one of the household, from her row in Agents. */
-  onEditAgent: (agentId: string) => void
+  /** Opens the persona form for one of the household, from her row in Bots. */
+  onEditBot: (botId: string) => void
   /** Flips one of a persona's two pins from her row's menu. */
-  onSetAgentPins: (agentId: string, pins: AgentPins) => void
-  /** Opens an empty persona form: a new agent needs no conversation to exist. */
-  onNewAgent: () => void
-  /** Opens the list of personas that work in Sessions, which the Agents list leaves out. */
-  onManageAgents: () => void
+  onSetBotPins: (botId: string, pins: BotPins) => void
+  /** Opens an empty persona form: a new bot needs no conversation to exist. */
+  onNewBot: () => void
+  /** Opens the list of personas that work in Sessions, which the Bots list leaves out. */
+  onManageBots: () => void
   onStartChat: () => void
   /** Opens the search palette over the workspace; the dialog itself lives above this panel. */
   onOpenSearch: () => void
@@ -103,7 +103,7 @@ interface SidebarProps {
   onOpenRight?: (chatId: string) => void
   occupiedChatIds?: ReadonlySet<string>
   /** A persona with no DM yet: the stage opens addressed to them, the chat waits. */
-  onOpenDm: (agentId: string) => void
+  onOpenDm: (botId: string) => void
   /** Opens the group form, which lives above the sidebar because the stage uses it too. */
   onNewGroup: () => void
   onEditGroup: (chatId: string) => void
@@ -116,7 +116,7 @@ interface SidebarProps {
   onToggle: () => void
   /** Claims and releases on behalf of an overlay that hangs outside the panel. */
   onHoldPeek: (claim: boolean) => void
-  /** Delegated children by parent chat id, nested under the Session rows that started them. The Agents list shows none. */
+  /** Delegated children by parent chat id, nested under the Session rows that started them. The Bots list shows none. */
   subagentGroups?: Record<string, SubagentGroup>
   /** The child whose view lies over each chat, which is the row that is active instead of the chat's own. */
   activeSubagents?: Readonly<Record<string, string>>
@@ -135,7 +135,7 @@ interface SidebarProps {
   onRemoveProjectThread: (projectId: string) => void
 }
 
-const PANEL_TITLE: Record<SidebarPanel, string> = { work: 'Sessions', chats: 'Agents', knowledge: 'Knowledge', reminders: 'Reminders', mail: 'Mail', design: 'Design' }
+const PANEL_TITLE: Record<SidebarPanel, string> = { work: 'Sessions', chats: 'Bots', knowledge: 'Knowledge', reminders: 'Reminders', mail: 'Mail', design: 'Design' }
 
 /** Arrow keys follow visible work rows across unsettled and settled; DMs stay separate. */
 export function navigateSidebarRows(event: KeyboardEvent<HTMLElement>) {
@@ -162,7 +162,7 @@ export function navigateSidebarRows(event: KeyboardEvent<HTMLElement>) {
 function SidebarNav({
   chats,
   inbox,
-  agents,
+  bots,
   panel,
   knowledgeSlot,
   knowledgeActionSlot,
@@ -182,12 +182,12 @@ function SidebarNav({
   activeView,
   canStartChat,
   newChatProjectName,
-  draftAgentId,
+  draftBotId,
   notice,
-  onEditAgent,
-  onSetAgentPins,
-  onNewAgent,
-  onManageAgents,
+  onEditBot,
+  onSetBotPins,
+  onNewBot,
+  onManageBots,
   onStartChat,
   onOpenSearch,
   onOpenChat,
@@ -265,13 +265,13 @@ function SidebarNav({
   )
   const actions = panel === 'work' ? (
     <>
-    <IconButton icon={UserMultiple02Icon} iconSize={17} size={actionSize} label="Manage agents" onClick={onManageAgents} />
+    <IconButton icon={UserMultiple02Icon} iconSize={17} size={actionSize} label="Manage bots" onClick={onManageBots} />
     {mobile ? newSessionAction : null}
     </>
   ) : panel === 'chats' ? (
     <>
       <IconButton icon={AddTeam02Icon} iconSize={17} size={actionSize} label="New group" onClick={onNewGroup} />
-      <IconButton icon={AddAgentIcon} iconSize={17} size={actionSize} label="New agent" onClick={onNewAgent} />
+      <IconButton icon={AddBotIcon} iconSize={17} size={actionSize} label="New bot" onClick={onNewBot} />
     </>
   ) : panel === 'knowledge' ? <div ref={knowledgeActionSlot} className="flex items-center" />
     : panel === 'mail' ? <div ref={mailActionSlot} className="flex items-center" /> : null
@@ -300,7 +300,7 @@ function SidebarNav({
     <div className="min-h-0 flex-1">
     <InboxView
       inbox={inbox}
-      agents={agents}
+      bots={bots}
       mobile={mobile}
       hasDirectory={hasDirectory}
       showChatSelection={activeView === 'chat'}
@@ -324,20 +324,20 @@ function SidebarNav({
   ) : panel === 'chats' ? (
     <ChatListView
       rows={chats}
-      agents={agents}
+      bots={bots}
       hasDirectory={hasDirectory}
       showChatSelection={activeView === 'chat'}
-      draftAgentId={draftAgentId}
+      draftBotId={draftBotId}
       {...(occupiedChatIds === undefined ? {} : { occupiedChatIds })}
       armed={armed}
       onArm={setArmed}
       onOpenChat={onOpenChat}
       {...(onPrefetchChat === undefined ? {} : { onPrefetchChat })}
       onOpenDm={onOpenDm}
-      onEditAgent={onEditAgent}
+      onEditBot={onEditBot}
       onEditGroup={onEditGroup}
       onDeleteChat={onDeleteChat}
-      onSetPins={onSetAgentPins}
+      onSetPins={onSetBotPins}
     />
   ) : panel === 'knowledge' ? (
     <div ref={knowledgeSlot} className="min-w-0" />

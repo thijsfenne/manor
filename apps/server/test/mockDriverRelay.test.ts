@@ -8,12 +8,12 @@ const interaction: AttachedMcpServer = {
     id: 'builtin_manor',
     name: 'manor',
     command: '',
-    args: ['--relay-url', 'http://127.0.0.1:8787/internal/agent-relay'],
+    args: ['--relay-url', 'http://127.0.0.1:8787/internal/bot-relay'],
     envKeys: [],
     description: '',
     writes: false,
     effectPolicy: 'trusted',
-    tools: ['message_agent'],
+    tools: ['message_bot'],
     readOnlyTools: [],
     schemaChars: 0,
   },
@@ -21,16 +21,16 @@ const interaction: AttachedMcpServer = {
   runtimeEnv: { MANOR_USER_INPUT_CAPABILITY: 'turn-secret' },
 }
 
-describe('mock driver agent relay script', () => {
+describe('mock driver bot relay script', () => {
   it('uses the real broker for a roster persona outside the allowlist', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ reply: 'Use the small change.' })))
     const driver = createMockDriver({
-      agents: () => [{ ...marlow, mentionAllowlist: [] }, sage],
+      bots: () => [{ ...marlow, mentionAllowlist: [] }, sage],
       deltaDelayMs: 0,
       request,
     })
     const input: TurnInput = {
-      agent: { ...marlow, mentionAllowlist: [] },
+      bot: { ...marlow, mentionAllowlist: [] },
       threadId: 'dm_1',
       cwd: '/tmp/manor-test/dm_1',
       repoPaths: [],
@@ -49,7 +49,7 @@ describe('mock driver agent relay script', () => {
       'x-manor-user-input-capability': 'turn-secret',
     })
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({ to: 'sage' })
-    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_use', tool: 'message_agent' }))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_use', tool: 'message_bot' }))
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool_result', outcome: 'success' }))
     // The sentence for the user precedes the call: an accepted call ends the DM turn.
     const ask = events.findIndex((event) => event.type === 'message' && event.text === 'Asking Sage; their reply follows.')
@@ -57,17 +57,17 @@ describe('mock driver agent relay script', () => {
     expect(ask).toBeLessThan(events.findIndex((event) => event.type === 'tool_use'))
   })
 
-  it('does not recurse when the prompt itself arrived through an agent relay', async () => {
+  it('does not recurse when the prompt itself arrived through a bot relay', async () => {
     const request = vi.fn<typeof fetch>()
-    const driver = createMockDriver({ agents: () => [{ ...marlow, mentionAllowlist: ['sage'] }, sage], deltaDelayMs: 0, request })
+    const driver = createMockDriver({ bots: () => [{ ...marlow, mentionAllowlist: ['sage'] }, sage], deltaDelayMs: 0, request })
     const input: TurnInput = {
-      agent: { ...marlow, mentionAllowlist: ['sage'] },
+      bot: { ...marlow, mentionAllowlist: ['sage'] },
       threadId: 'pair_1',
       cwd: '/tmp/manor-test/pair_1',
       repoPaths: [],
       catchUp: [{
-        id: 'message_1', ts: 1, type: 'user_message', source: 'agent_relay', text: 'Ask Sage for a view.', mentions: [],
-        authorAgentId: 'smith', originChatId: 'dm_1', originTurnId: 'turn_1', relayId: 'relay_1', relayDepth: 1,
+        id: 'message_1', ts: 1, type: 'user_message', source: 'bot_relay', text: 'Ask Sage for a view.', mentions: [],
+        authorBotId: 'smith', originChatId: 'dm_1', originTurnId: 'turn_1', relayId: 'relay_1', relayDepth: 1,
       }],
       isFullCatchUp: true,
       mcpServers: [interaction],
@@ -84,11 +84,11 @@ describe('mock driver agent relay script', () => {
     const desktopCard = vi.fn<(capability: string, connector: string) => Promise<void>>()
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('codex-computer.js was denied before it ran.'))
-    const driver = createMockDriver({ agents: () => [marlow], deltaDelayMs: 0, desktopCard })
+    const driver = createMockDriver({ bots: () => [marlow], deltaDelayMs: 0, desktopCard })
     const turn = async (text: string) => {
       const events: RuntimeEvent[] = []
       for await (const event of driver.startTurn({
-        agent: marlow, threadId: 'dm_1', cwd: '/tmp/manor-test/dm_1', repoPaths: [], isFullCatchUp: true,
+        bot: marlow, threadId: 'dm_1', cwd: '/tmp/manor-test/dm_1', repoPaths: [], isFullCatchUp: true,
         catchUp: [{ id: 'message_1', ts: 1, type: 'user_message', text, mentions: [] }],
         mcpServers: [interaction],
       }).events) events.push(event)

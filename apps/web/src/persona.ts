@@ -1,4 +1,4 @@
-import { type AgentConfig, type AgentDraft } from '@manor/contracts'
+import { type BotConfig, type BotDraft } from '@manor/contracts'
 import { PERSONA_COLOR_OPTIONS, expandHex } from '@manor/client-runtime/persona-colors'
 
 export { PERSONA_COLOR_OPTIONS, personaColorChoices, safeHex } from '@manor/client-runtime/persona-colors'
@@ -7,19 +7,19 @@ const FIRST_COLOR = '#8B7EC8'
 const PALETTE = PERSONA_COLOR_OPTIONS.map(({ value }) => value)
 
 /** The first colour nobody in the house is wearing, or the next one round the ring. */
-export function nextColor(agents: AgentConfig[]): string {
-  const taken = new Set(agents.map((agent) => agent.color.toLowerCase()))
+export function nextColor(bots: BotConfig[]): string {
+  const taken = new Set(bots.map((bot) => bot.color.toLowerCase()))
   const free = PALETTE.find((color) => !taken.has(color.toLowerCase()))
-  return free ?? PALETTE[agents.length % PALETTE.length] ?? FIRST_COLOR
+  return free ?? PALETTE[bots.length % PALETTE.length] ?? FIRST_COLOR
 }
 
 /**
  * A persona that does not exist yet. No id: that is what makes the save a create,
  * and the server mints the real one.
  */
-export const emptyDraft = (agents: AgentConfig[]): AgentDraft => ({
+export const emptyDraft = (bots: BotConfig[]): BotDraft => ({
   name: '',
-  color: nextColor(agents),
+  color: nextColor(bots),
   character: '',
   driver: 'claude',
   effort: 'high',
@@ -33,29 +33,29 @@ export const emptyDraft = (agents: AgentConfig[]): AgentDraft => ({
 })
 
 /** An existing persona, opened for editing. Every field the form owns is copied. */
-export const draftOf = (agent: AgentConfig): AgentDraft => ({
-  id: agent.id,
-  name: agent.name,
-  color: agent.color,
-  character: agent.character,
-  driver: agent.driver,
-  model: agent.model,
-  effort: agent.effort,
-  ...(agent.speed === 'fast' ? { speed: 'fast' as const } : {}),
-  mcpServers: agent.mcpServers,
-  skillIds: agent.skillIds ?? [],
-  mentionAllowlist: [...(agent.mentionAllowlist ?? [])],
-  memoryScope: agent.memoryScope,
-  description: agent.description,
-  role: agent.role,
-  isCos: agent.isCos,
-  ...(agent.placement === undefined ? {} : { placement: agent.placement }),
-  pinned: agent.pinned ?? false,
-  railPinned: agent.railPinned ?? false,
-  avatar: agent.avatar,
-  avatarShape: agent.avatarShape,
-  avatarTone: agent.avatarTone,
-  avatarFinish: agent.avatarFinish,
+export const draftOf = (bot: BotConfig): BotDraft => ({
+  id: bot.id,
+  name: bot.name,
+  color: bot.color,
+  character: bot.character,
+  driver: bot.driver,
+  model: bot.model,
+  effort: bot.effort,
+  ...(bot.speed === 'fast' ? { speed: 'fast' as const } : {}),
+  mcpServers: bot.mcpServers,
+  skillIds: bot.skillIds ?? [],
+  mentionAllowlist: [...(bot.mentionAllowlist ?? [])],
+  memoryScope: bot.memoryScope,
+  description: bot.description,
+  role: bot.role,
+  isCos: bot.isCos,
+  ...(bot.placement === undefined ? {} : { placement: bot.placement }),
+  pinned: bot.pinned ?? false,
+  railPinned: bot.railPinned ?? false,
+  avatar: bot.avatar,
+  avatarShape: bot.avatarShape,
+  avatarTone: bot.avatarTone,
+  avatarFinish: bot.avatarFinish,
 })
 
 /**
@@ -63,8 +63,8 @@ export const draftOf = (agent: AgentConfig): AgentDraft => ({
  * of '' is not "no model", it is a model named nothing, and the driver would pass
  * it straight to the CLI.
  */
-export function cleanDraft(draft: AgentDraft): AgentDraft {
-  const clean: AgentDraft = {
+export function cleanDraft(draft: BotDraft): BotDraft {
+  const clean: BotDraft = {
     ...draft,
     name: draft.name.trim(),
     description: draft.description.trim(),
@@ -85,7 +85,7 @@ export function cleanDraft(draft: AgentDraft): AgentDraft {
   return clean
 }
 
-/** Who holds the chief-of-staff flag, or nobody. At most one agent ever does. */
-export const cosOf = (agents: AgentConfig[]): AgentConfig | null =>
-  agents.find((agent) => agent.isCos) ?? null
+/** Who holds the chief-of-staff flag, or nobody. At most one bot ever does. */
+export const cosOf = (bots: BotConfig[]): BotConfig | null =>
+  bots.find((bot) => bot.isCos) ?? null
 

@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { InteractionBroker, askedByModel, preferenceAnswerText, type UserInputRecorder } from '../src/interactionBroker.js'
 import { questionAnswerText } from '../src/turnRunner.js'
 
-const context = { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1' }
 const questions = [{
   id: 'direction',
   question: 'Which direction?',
   options: [{ label: 'A' }, { label: 'B' }],
 }]
 
-function harness(idle?: { hold(chatId: string, agentId: string): void; release(chatId: string, agentId: string): void }) {
+function harness(idle?: { hold(chatId: string, botId: string): void; release(chatId: string, botId: string): void }) {
   const requests: string[] = []
   const responses: import('@manor/contracts').UserInputAnswers[] = []
   const recorder: UserInputRecorder = {
@@ -123,8 +123,8 @@ describe('InteractionBroker', () => {
   it('holds the idle clock only while the question is open', async () => {
     const events: string[] = []
     const { broker, requests } = harness({
-      hold: (chatId, agentId) => events.push(`hold ${chatId} ${agentId}`),
-      release: (chatId, agentId) => events.push(`release ${chatId} ${agentId}`),
+      hold: (chatId, botId) => events.push(`hold ${chatId} ${botId}`),
+      release: (chatId, botId) => events.push(`release ${chatId} ${botId}`),
     })
     const waiting = broker.request(context, questions)
     await vi.waitFor(() => expect(requests).toHaveLength(1))
@@ -141,8 +141,8 @@ describe('InteractionBroker', () => {
       request: async () => false,
       response: async () => true,
     }, {
-      hold: (chatId, agentId) => events.push(`hold ${chatId} ${agentId}`),
-      release: (chatId, agentId) => events.push(`release ${chatId} ${agentId}`),
+      hold: (chatId, botId) => events.push(`hold ${chatId} ${botId}`),
+      release: (chatId, botId) => events.push(`release ${chatId} ${botId}`),
     })
     await expect(broker.request(context, questions)).rejects.toThrow('no longer waiting')
     expect(events).toEqual(['hold chat_1 sage', 'release chat_1 sage'])
@@ -168,7 +168,7 @@ describe('InteractionBroker', () => {
     expect(events).toEqual([])
   })
 
-  it('tells the asking agent Manor answered from a preference, in the same words for a held and a posted call', async () => {
+  it('tells the asking bot Manor answered from a preference, in the same words for a held and a posted call', async () => {
     const corners = [{ id: 'corners', question: 'Square or round corners?', options: [{ label: 'Round' }, { label: 'Square' }] }]
     const source = { file: 'preferences.md', quote: 'Corners are always round' }
     const { broker, requests } = harness()

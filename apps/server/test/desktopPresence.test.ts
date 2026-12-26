@@ -11,7 +11,7 @@ const ok = () => new Response(JSON.stringify({ data: [{ status: 'ok', id: 'ticke
 })
 
 async function rig() {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { chatId } = await seededChat(store)
   await store.savePushToken(TOKEN)
   let clock = 1_000_000
@@ -20,7 +20,7 @@ async function rig() {
   const lines: string[] = []
   const notifier = createPushNotifier({
     store,
-    agents: () => roster,
+    bots: () => roster,
     fetch: request as unknown as typeof fetch,
     now: () => clock,
     schedule: () => undefined,

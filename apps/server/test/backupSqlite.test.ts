@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { backupSqlite, pruneBackups, snapshotBeforeMigration } from '../src/backupSqlite.js'
 import { openSqlite, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
+import { asOlderManor } from './olderDatabase.js'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -246,7 +247,8 @@ describe('pre-migration snapshot', () => {
 
     for (const version of [8, 7, 6]) {
       const db = new DatabaseSync(filename)
-      db.exec(`INSERT INTO records(collection, key, value) VALUES('notes', 'v${version}', '{}'); PRAGMA user_version = ${version};`)
+      asOlderManor(db, version)
+    db.exec(`INSERT INTO records(collection, key, value) VALUES('notes', 'v${version}', '{}');`)
       db.close()
       openSqlite(filename).close()
       // Distinct mtimes, so "the last two" is decided by age and not by name.
@@ -268,7 +270,7 @@ describe('pre-migration snapshot', () => {
     const filename = path.join(root, 'manor.db')
     openSqlite(filename).close()
     const db = new DatabaseSync(filename)
-    db.exec('PRAGMA user_version = 8;')
+    asOlderManor(db, 8)
     db.close()
     // A file where the snapshot folder should be makes the copy fail.
     writeFileSync(path.join(root, 'pre-migration'), 'not a folder')

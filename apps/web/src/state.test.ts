@@ -2,7 +2,7 @@ import {
   DEFAULT_HOUSE_SETTINGS,
   CURRENT_CHECKOUT,
   DEFAULT_PROJECT_COLOR,
-  type AgentConfig,
+  type BotConfig,
   type Chat,
   type FileEdit,
   type McpAttachment,
@@ -56,8 +56,8 @@ const id = (): string => `evt_${(seq += 1).toString().padStart(6, '0')}`
 const message = (turnId: string, text: string, images?: { name: string; dataUrl: string }[]): ThreadEvent => ({
   id: id(),
   ts: seq,
-  type: 'agent_message',
-  agentId: 'smith',
+  type: 'bot_message',
+  botId: 'smith',
   turnId,
   messageId: `msg_${seq}`,
   text,
@@ -68,7 +68,7 @@ const toolUse = (turnId: string, toolCallId: string, edits?: FileEdit[]): Thread
   id: id(),
   ts: seq,
   type: 'tool_use',
-  agentId: 'smith',
+  botId: 'smith',
   turnId,
   toolCallId,
   tool: edits === undefined ? 'Bash' : 'Edit',
@@ -79,7 +79,7 @@ const turnResult = (turnId: string): ThreadEvent => ({
   id: id(),
   ts: seq,
   type: 'turn_result',
-  agentId: 'smith',
+  botId: 'smith',
   turnId,
 })
 
@@ -87,7 +87,7 @@ const reasoning = (turnId: string, text: string): ThreadEvent => ({
   id: id(),
   ts: seq,
   type: 'reasoning',
-  agentId: 'smith',
+  botId: 'smith',
   turnId,
   text,
 })
@@ -98,7 +98,7 @@ const turnsOf = (events: ThreadEvent[]): TurnRow[] =>
 const workTurnsOf = (events: ThreadEvent[]): TurnRow[] =>
   rowsOf({ ...emptyThread, events }, 'project').filter((row): row is TurnRow => row.kind === 'turn')
 
-const rosterAgent = (mentionAllowlist: string[]): AgentConfig =>
+const rosterBot = (mentionAllowlist: string[]): BotConfig =>
   ({
     id: 'smith',
     name: 'Smith',
@@ -114,22 +114,22 @@ const rosterAgent = (mentionAllowlist: string[]): AgentConfig =>
     description: 'Builds the house.',
     role: 'Engineer',
     isCos: false,
-  }) as AgentConfig
+  }) as BotConfig
 
 describe('roster updates', () => {
   it('lands a change that only changes who a persona may summon', () => {
-    const current = reduce(emptyWorkspace, { type: 'roster', agents: [rosterAgent([])] })
-    const updated = reduce(current, { type: 'roster', agents: [rosterAgent(['argus'])] })
+    const current = reduce(emptyWorkspace, { type: 'roster', bots: [rosterBot([])] })
+    const updated = reduce(current, { type: 'roster', bots: [rosterBot(['argus'])] })
 
     expect(updated).not.toBe(current)
-    expect(updated.agents[0]?.mentionAllowlist).toEqual(['argus'])
+    expect(updated.bots[0]?.mentionAllowlist).toEqual(['argus'])
   })
 
-  it('lands a move to Sessions, so the persona leaves the Agents list without a reload', () => {
-    const current = reduce(emptyWorkspace, { type: 'roster', agents: [rosterAgent([])] })
-    const moved = reduce(current, { type: 'roster', agents: [{ ...rosterAgent([]), placement: 'session' }] })
+  it('lands a move to Sessions, so the persona leaves the Bots list without a reload', () => {
+    const current = reduce(emptyWorkspace, { type: 'roster', bots: [rosterBot([])] })
+    const moved = reduce(current, { type: 'roster', bots: [{ ...rosterBot([]), placement: 'session' }] })
 
-    expect(moved.agents[0]?.placement).toBe('session')
+    expect(moved.bots[0]?.placement).toBe('session')
   })
 })
 
@@ -164,7 +164,7 @@ describe('running snapshots', () => {
       usage: {},
       activeTurn: {
         turnId: 'turn_1',
-        agentId: 'smith',
+        botId: 'smith',
         startedAt: 100,
         messages: [{ messageId: 'message_1', text: 'half an answer' }],
       },
@@ -179,8 +179,8 @@ describe('running snapshots', () => {
     const durable: ThreadEvent = {
       id: 'evt_durable',
       ts: 101,
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       messageId: 'message_1',
       text: 'the whole answer',
@@ -192,7 +192,7 @@ describe('running snapshots', () => {
       usage: {},
       activeTurn: {
         turnId: 'turn_1',
-        agentId: 'smith',
+        botId: 'smith',
         startedAt: 100,
         messages: [{ messageId: 'message_1', text: 'half an answer' }],
       },
@@ -206,8 +206,8 @@ describe('running snapshots', () => {
     const appended: ThreadEvent = {
       id: 'evt_after_query',
       ts: 102,
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       messageId: 'message_1',
       text: 'finished while loading',
@@ -238,7 +238,7 @@ describe('running snapshots', () => {
       id: 'evt_result',
       ts: 102,
       type: 'turn_result',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn_1',
     }
     const loaded = reduce(emptyWorkspace, {
@@ -259,7 +259,7 @@ describe('running snapshots', () => {
       usage: {},
       activeTurn: {
         turnId: 'turn_1',
-        agentId: 'smith',
+        botId: 'smith',
         startedAt: 100,
         messages: [{ messageId: 'message_1', text: 'half an answer' }],
       },
@@ -276,7 +276,7 @@ describe('running snapshots', () => {
       type: 'system_note',
       kind: 'aborted',
       text: 'Stopped.',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn_1',
     }
     const loaded = reduce(emptyWorkspace, {
@@ -297,7 +297,7 @@ describe('running snapshots', () => {
       usage: {},
       activeTurn: {
         turnId: 'turn_1',
-        agentId: 'smith',
+        botId: 'smith',
         startedAt: 100,
         messages: [{ messageId: 'message_1', text: 'half an answer' }],
       },
@@ -307,7 +307,7 @@ describe('running snapshots', () => {
   })
 })
 
-/** Everything the agent said, folded and standing, in the order it was written. */
+/** Everything the bot said, folded and standing, in the order it was written. */
 const said = (turn: TurnRow | undefined): string[] => [
   ...(turn?.segments ?? []).flatMap((segment) => (segment.kind === 'reply' ? [segment.text] : [])),
   ...(turn?.answer ?? []).map((reply) => reply.text),
@@ -321,14 +321,14 @@ const changed = (turn: TurnRow | undefined): string[][] =>
     segment.kind === 'edits' ? [segment.edits.map((edit) => edit.path)] : [],
   )
 
-/** The shape of the turn on screen: runs of work, cut by what the agent said. */
+/** The shape of the turn on screen: runs of work, cut by what the bot said. */
 const shape = (turn: TurnRow | undefined): string[] => (turn?.segments ?? []).map((segment) => segment.kind)
 
 describe('rowsOf reply bubbling', () => {
   it('hides stored continuation notes only in DMs and keeps other notices', () => {
     const events: ThreadEvent[] = [
-      { type: 'system_note', id: 'a', ts: 1, kind: 'info', agentId: 'smith', text: 'Smith stopped after announcing a next step, so Manor continued.' },
-      { type: 'system_note', id: 'b', ts: 2, kind: 'info', agentId: 'smith', text: 'Context cleared.' },
+      { type: 'system_note', id: 'a', ts: 1, kind: 'info', botId: 'smith', text: 'Smith stopped after announcing a next step, so Manor continued.' },
+      { type: 'system_note', id: 'b', ts: 2, kind: 'info', botId: 'smith', text: 'Context cleared.' },
     ]
     const thread = { ...emptyThread, events }
     expect(rowsOf(thread, 'dm').map((row) => row.key)).toEqual(['b'])
@@ -528,7 +528,7 @@ describe('rowsOf reply bubbling', () => {
     const rows = rowsOf({
       ...emptyThread,
       events: [message('t1', 'Let me look.'), toolUse('t1', 'call_1'), message('t1', 'Found it.')],
-      liveTurns: [{ turnId: 't1', agentId: 'smith', messages: [], state: 'running', startedAt: 1 }],
+      liveTurns: [{ turnId: 't1', botId: 'smith', messages: [], state: 'running', startedAt: 1 }],
     }, 'dm')
     const turn = rows.find((row): row is TurnRow => row.kind === 'turn')
 
@@ -543,7 +543,7 @@ describe('rowsOf reply bubbling', () => {
       liveTurns: [
         {
           turnId: 't1',
-          agentId: 'smith',
+          botId: 'smith',
           messages: [{ messageId: 'msg_live', text: 'still typing' }],
           state: 'running',
           startedAt: 1,
@@ -573,7 +573,7 @@ describe('rowsOf edit grouping', () => {
   /**
    * A read between two writes is not a new act. It used to break the run apart, and
    * one sentence's worth of moving code came out as three groups of files with reads
-   * wedged between them — three acts on screen where the agent had described one.
+   * wedged between them — three acts on screen where the bot had described one.
    * Strict chronology inside a block is what pays for that, deliberately.
    */
   it('does not let a read between two writes split one act in two', () => {
@@ -588,7 +588,7 @@ describe('rowsOf edit grouping', () => {
     expect(shape(turn)).toEqual(['edits', 'work'])
   })
 
-  it('starts a new group once the agent has explained itself', () => {
+  it('starts a new group once the bot has explained itself', () => {
     const [turn] = turnsOf([
       toolUse('t1', 'call_1', [edit('/a.ts')]),
       message('t1', 'Now the other half.'),
@@ -621,7 +621,7 @@ describe('inbox', () => {
     projectId: string,
     lastMessageAt: number,
     settledAt: number | null = null,
-    agentIds: string[] = [],
+    botIds: string[] = [],
   ): Chat => ({
     id,
     projectId,
@@ -637,7 +637,7 @@ describe('inbox', () => {
     lastMessageAt,
     settledAt,
     archivedAt: null,
-    agentIds,
+    botIds,
     checkout: CURRENT_CHECKOUT,
   })
 
@@ -657,7 +657,7 @@ describe('inbox', () => {
       type: 'turn_state',
       chatId: 'young',
       turnId: 'turn_1',
-      agentId: 'smith',
+      botId: 'smith',
       state: 'running',
       startedAt: 400,
     })
@@ -670,7 +670,7 @@ describe('inbox', () => {
       type: 'delta',
       chatId: 'young',
       turnId: 'turn_1',
-      agentId: 'smith',
+      botId: 'smith',
       messageId: 'message_1',
       text: 'Almost done.',
     })
@@ -683,7 +683,7 @@ describe('inbox', () => {
       type: 'turn_state',
       chatId: 'young',
       turnId: 'turn_1',
-      agentId: 'smith',
+      botId: 'smith',
       state: 'done',
     })
 
@@ -696,7 +696,7 @@ describe('inbox', () => {
       type: 'turn_state',
       chatId: 'young',
       turnId: 'turn_1',
-      agentId: 'smith',
+      botId: 'smith',
       state: 'running',
       startedAt: 400,
     })
@@ -704,7 +704,7 @@ describe('inbox', () => {
       type: 'turn_state',
       chatId: 'young',
       turnId: 'turn_1',
-      agentId: 'smith',
+      botId: 'smith',
       state: 'done',
     })
 
@@ -812,13 +812,13 @@ describe('inbox', () => {
    */
   describe('a question waiting on an answer', () => {
     const turnState = (state: 'running' | 'done') =>
-      ({ type: 'turn_state', chatId: 'young', turnId: 'turn_1', agentId: 'smith', state, startedAt: 400 }) as const
+      ({ type: 'turn_state', chatId: 'young', turnId: 'turn_1', botId: 'smith', state, startedAt: 400 }) as const
 
     const ask: ThreadEvent = {
       id: 'evt_ask',
       ts: 410,
       type: 'user_input_request',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn_1',
       requestId: 'req_1',
       questions: [{ id: 'dir', question: 'Which way?', options: [{ label: 'Left' }, { label: 'Right' }] }],
@@ -827,7 +827,7 @@ describe('inbox', () => {
       id: 'evt_answer',
       ts: 420,
       type: 'user_input_response',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn_1',
       requestId: 'req_1',
       answers: { dir: 'Left' },
@@ -864,7 +864,7 @@ describe('inbox', () => {
         chatId: 'young',
         events: [ask],
         usage: {},
-        activeTurn: { turnId: 'turn_1', agentId: 'smith', startedAt: 400 },
+        activeTurn: { turnId: 'turn_1', botId: 'smith', startedAt: 400 },
       })
 
       expect(activityOf(reloaded, 'young').awaitingInput).toEqual(['req_1'])
@@ -914,7 +914,7 @@ describe('inbox', () => {
         chatId: 'young',
         events: [ask, answer],
         usage: {},
-        activeTurn: { turnId: 'turn_1', agentId: 'smith', startedAt: 400 },
+        activeTurn: { turnId: 'turn_1', botId: 'smith', startedAt: 400 },
       })
 
       expect(activityOf(reloaded, 'young').awaitingInput).toEqual([])
@@ -926,8 +926,8 @@ describe('inbox', () => {
   it('carries the personas that have worked in each chat, in the order they arrived', () => {
     const { unsettled, settled } = inbox(workspace)
 
-    expect(unsettled.map((entry) => entry.chat.agentIds)).toEqual([['sage', 'smith'], []])
-    expect(settled[0]?.chat.agentIds).toEqual(['marlow'])
+    expect(unsettled.map((entry) => entry.chat.botIds)).toEqual([['sage', 'smith'], []])
+    expect(settled[0]?.chat.botIds).toEqual(['marlow'])
   })
 
   it('derives Working and Done from the same activity the project view reads', () => {
@@ -960,7 +960,7 @@ describe('inbox', () => {
   // run started at and takes its real one on the run's end, one move on a real event.
   it('keeps working chats in place while they stream, and moves them when the run ends', () => {
     const turnState = (chatId: string, state: 'running' | 'done', startedAt?: number) =>
-      ({ type: 'turn_state', chatId, turnId: `turn_${chatId}`, agentId: 'smith', state, startedAt }) as const
+      ({ type: 'turn_state', chatId, turnId: `turn_${chatId}`, botId: 'smith', state, startedAt }) as const
 
     const oldRuns = reduce(workspace, turnState('old', 'running', 400))
     const bothRun = reduce(oldRuns, turnState('young', 'running', 500))
@@ -972,8 +972,8 @@ describe('inbox', () => {
       event: {
         id: 'evt_stream',
         ts: 600,
-        type: 'agent_message',
-        agentId: 'smith',
+        type: 'bot_message',
+        botId: 'smith',
         turnId: 'turn_old',
         messageId: 'msg_stream',
         text: 'Still at it.',
@@ -1050,33 +1050,33 @@ describe('inbox', () => {
   // Nothing broadcasts a directory when a turn ends, so a stack that waits for one
   // is empty in exactly the chats being worked in — the only ones anyone is looking at.
   describe('the faces on a row, kept live by the stream', () => {
-    const spoke = (chatId: string, agentId: string, ts: number) =>
+    const spoke = (chatId: string, botId: string, ts: number) =>
       ({
         type: 'event',
         chatId,
-        event: { type: 'agent_message', id: `m_${ts}`, turnId: 't1', agentId, text: 'hi', ts },
+        event: { type: 'bot_message', id: `m_${ts}`, turnId: 't1', botId, text: 'hi', ts },
       }) as const
 
     it('adds a persona the first time it speaks', () => {
       const after = reduce(workspace, spoke('old', 'marlow', 400))
 
-      expect(after.chats.find((chat) => chat.id === 'old')?.agentIds).toEqual(['marlow'])
+      expect(after.chats.find((chat) => chat.id === 'old')?.botIds).toEqual(['marlow'])
     })
 
     it('moves the newest speaker to the front, the order the server promises', () => {
       const after = reduce(workspace, spoke('young', 'smith', 400))
 
-      expect(after.chats.find((chat) => chat.id === 'young')?.agentIds).toEqual(['smith', 'sage'])
+      expect(after.chats.find((chat) => chat.id === 'young')?.botIds).toEqual(['smith', 'sage'])
     })
 
     it('leaves the array alone when the speaker is already at the front', () => {
       const after = reduce(workspace, spoke('young', 'sage', 400))
       const before = workspace.chats.find((chat) => chat.id === 'young')
 
-      expect(after.chats.find((chat) => chat.id === 'young')?.agentIds).toBe(before?.agentIds)
+      expect(after.chats.find((chat) => chat.id === 'young')?.botIds).toBe(before?.botIds)
     })
 
-    // A user message has no `agentId`, and the server's own scan skips those rows too.
+    // A user message has no `botId`, and the server's own scan skips those rows too.
     it('does not invent a face for an event nobody signed', () => {
       const after = reduce(workspace, {
         type: 'event',
@@ -1084,7 +1084,7 @@ describe('inbox', () => {
         event: { type: 'user_message', id: 'm_1', text: 'hi', mentions: [], ts: 400 },
       })
 
-      expect(after.chats.find((chat) => chat.id === 'old')?.agentIds).toEqual([])
+      expect(after.chats.find((chat) => chat.id === 'old')?.botIds).toEqual([])
       expect(after.chats.find((chat) => chat.id === 'old')?.lastMessageAt).toBe(400)
     })
   })
@@ -1100,7 +1100,7 @@ describe('inbox', () => {
       const after = reduce(workspace, {
         type: 'event',
         chatId: 'old',
-        event: { type: 'agent_message', id: 'm_1', turnId: 't1', agentId: 'marlow', text: 'Fixed,\n\n Jevon not Jwan.', ts: 400 },
+        event: { type: 'bot_message', id: 'm_1', turnId: 't1', botId: 'marlow', text: 'Fixed,\n\n Jevon not Jwan.', ts: 400 },
       })
 
       expect(previewOf(after, 'old')).toBe('Fixed, Jevon not Jwan.')
@@ -1152,10 +1152,10 @@ describe('inbox', () => {
         type: 'event',
         chatId: 'old',
         event: {
-          type: 'agent_message',
+          type: 'bot_message',
           id: 'm_1',
           turnId: 't1',
-          agentId: 'marlow',
+          botId: 'marlow',
           text: '**Middel:** zie [askFlow.ts:71](/Users/sam/app/askFlow.ts)',
           ts: 400,
         },
@@ -1222,7 +1222,7 @@ describe('the side chat panel', () => {
     lastMessageAt: 1,
     settledAt: null,
     archivedAt: null,
-    agentIds: [],
+    botIds: [],
     checkout: CURRENT_CHECKOUT,
   })
 
@@ -1321,20 +1321,20 @@ describe('the roster and the side chat speaker', () => {
   it('keeps every row it is sent, because none of them is hidden any more', () => {
     // The side chat stopped being a persona on 2026-08-17: it is a model with an
     // effort, so there is no row to split off and no mention menu to keep it out of.
-    const state = reduce(emptyWorkspace, { type: 'roster', agents: [rosterAgent([])] })
+    const state = reduce(emptyWorkspace, { type: 'roster', bots: [rosterBot([])] })
 
-    expect(state.agents.map((agent) => agent.id)).toEqual(['smith'])
+    expect(state.bots.map((bot) => bot.id)).toEqual(['smith'])
     // The panel's voice is named from the contract instead, for the two surfaces that
     // label a speaker rather than offering one.
-    expect(wholeRoster(state).map((agent) => agent.id)).toEqual(['smith', 'aside'])
+    expect(wholeRoster(state).map((bot) => bot.id)).toEqual(['smith', 'aside'])
   })
 
   it('returns the same state for a roster that has not moved', () => {
     // Every persona write broadcasts this message, and a fresh array each time
     // re-renders every list in the app for a roster nobody changed.
-    const state = reduce(emptyWorkspace, { type: 'roster', agents: [rosterAgent([])] })
+    const state = reduce(emptyWorkspace, { type: 'roster', bots: [rosterBot([])] })
 
-    expect(reduce(state, { type: 'roster', agents: [rosterAgent([])] })).toBe(state)
+    expect(reduce(state, { type: 'roster', bots: [rosterBot([])] })).toBe(state)
   })
 
   it('remembers what each panel runs on, from the open and from a later pick', () => {
@@ -1461,7 +1461,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         todos: [{ text: 'Old', status: 'pending' }],
       },
@@ -1469,7 +1469,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         todos: [
           { text: 'New', status: 'completed' },
@@ -1490,7 +1490,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_request',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         questions: [question],
@@ -1499,7 +1499,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_response',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         answers: { dir: 'Left' },
@@ -1518,7 +1518,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_request',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         questions: [question],
@@ -1527,7 +1527,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_response',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         answers: { dir: 'Left' },
@@ -1537,7 +1537,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         todos: [{ text: 'Build it', status: 'in_progress' }],
       },
@@ -1565,7 +1565,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_request',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         questions: [question],
@@ -1574,7 +1574,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_response',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         answers: { dir: 'Left' },
@@ -1595,7 +1595,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_request',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         questions: [question],
@@ -1604,7 +1604,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'user_input_response',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         requestId: 'req_1',
         answers: { dir: 'Left' },
@@ -1622,7 +1622,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         todos: [{ text: 'Build it', status: 'in_progress' }],
       },
@@ -1656,7 +1656,7 @@ describe('rowsOf todos and ask-user', () => {
         id: id(),
         ts: seq,
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't1',
         todos: [{ text: 'Build it', status: 'in_progress' }],
       },
@@ -1711,19 +1711,19 @@ describe('optimistic chat overrides', () => {
   it('keeps two rapid picks through the first broadcast and both acknowledgements', () => {
     let state = echoChatOverride(seeded(), 'chat', {
       requestId: 'model',
-      agentId: 'sage',
+      botId: 'sage',
       override: { model: 'claude-sonnet-5' },
     })
     state = echoChatOverride(state, 'chat', {
       requestId: 'effort',
-      agentId: 'sage',
+      botId: 'sage',
       override: { model: 'claude-sonnet-5', effort: 'low' },
     })
 
     state = reduce(state, {
       type: 'chat_overrides',
       chatId: 'chat',
-      perAgent: { sage: { model: 'claude-sonnet-5' } },
+      perBot: { sage: { model: 'claude-sonnet-5' } },
     })
     expect(state.threads.chat?.overrides.sage).toEqual({ model: 'claude-sonnet-5', effort: 'low' })
 
@@ -1731,7 +1731,7 @@ describe('optimistic chat overrides', () => {
     state = reduce(state, {
       type: 'chat_overrides',
       chatId: 'chat',
-      perAgent: { sage: { model: 'claude-sonnet-5', effort: 'low' } },
+      perBot: { sage: { model: 'claude-sonnet-5', effort: 'low' } },
     })
     state = settleChatOverride(state, 'chat', 'effort')
 
@@ -1742,7 +1742,7 @@ describe('optimistic chat overrides', () => {
   it('rolls a refused echo back to the last server document', () => {
     const pending = echoChatOverride(seeded(), 'chat', {
       requestId: 'refused',
-      agentId: 'sage',
+      botId: 'sage',
       override: { effort: 'max' },
     })
 
@@ -1779,8 +1779,8 @@ describe('optimistic chat overrides', () => {
 })
 
 describe('roster attachments', () => {
-  const persona = (mcpServers: McpAttachment[]): AgentConfig => ({
-    id: 'agent_1',
+  const persona = (mcpServers: McpAttachment[]): BotConfig => ({
+    id: 'bot_1',
     name: 'Smith',
     color: '#D08A3E',
     character: 'pragmatic engineer',
@@ -1795,27 +1795,27 @@ describe('roster attachments', () => {
     isCos: false,
     mentionAllowlist: [],
   })
-  const withRoster = (agents: AgentConfig[]) => reduce({ ...emptyWorkspace }, { type: 'roster', agents })
+  const withRoster = (bots: BotConfig[]) => reduce({ ...emptyWorkspace }, { type: 'roster', bots })
 
   it('takes an attachment being added, removed, swapped or excluded as a change, and drops an identical roster', () => {
     const empty = withRoster([persona([])])
-    const added = reduce(empty, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: [] }])] })
+    const added = reduce(empty, { type: 'roster', bots: [persona([{ serverId: 'mail', disabledTools: [] }])] })
     expect(added).not.toBe(empty)
-    expect(added.agents[0]?.mcpServers).toEqual([{ serverId: 'mail', disabledTools: [] }])
+    expect(added.bots[0]?.mcpServers).toEqual([{ serverId: 'mail', disabledTools: [] }])
 
-    const removed = reduce(added, { type: 'roster', agents: [persona([])] })
+    const removed = reduce(added, { type: 'roster', bots: [persona([])] })
     expect(removed).not.toBe(added)
-    expect(removed.agents[0]?.mcpServers).toEqual([])
+    expect(removed.bots[0]?.mcpServers).toEqual([])
 
-    const swapped = reduce(added, { type: 'roster', agents: [persona([{ serverId: 'gmail', disabledTools: [] }])] })
+    const swapped = reduce(added, { type: 'roster', bots: [persona([{ serverId: 'gmail', disabledTools: [] }])] })
     expect(swapped).not.toBe(added)
-    expect(swapped.agents[0]?.mcpServers[0]?.serverId).toBe('gmail')
+    expect(swapped.bots[0]?.mcpServers[0]?.serverId).toBe('gmail')
 
-    const excluded = reduce(added, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
+    const excluded = reduce(added, { type: 'roster', bots: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
     expect(excluded).not.toBe(added)
-    expect(excluded.agents[0]?.mcpServers[0]?.disabledTools).toEqual(['mail_draft'])
+    expect(excluded.bots[0]?.mcpServers[0]?.disabledTools).toEqual(['mail_draft'])
 
-    const identical = reduce(excluded, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
+    const identical = reduce(excluded, { type: 'roster', bots: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
     expect(identical).toBe(excluded)
   })
 })
@@ -1872,17 +1872,17 @@ describe('tool results find their step', () => {
   let stamp = 1_786_500_000_000
   const evt = (partial: Partial<ThreadEvent> & { type: ThreadEvent['type'] }): ThreadEvent =>
     ({ id: `tr_evt_${(stamp += 1)}`, ts: stamp, ...partial }) as ThreadEvent
-  const live = (turnId: string, agentId: string): LiveTurn => ({ turnId, agentId, messages: [], state: 'running', startedAt: stamp })
+  const live = (turnId: string, botId: string): LiveTurn => ({ turnId, botId, messages: [], state: 'running', startedAt: stamp })
   const threadOf = (events: ThreadEvent[], liveTurns: LiveTurn[]): ThreadState =>
     ({ ...emptyThread, events, usage: {}, overrides: {}, liveTurns, pending: [], hasSnapshot: true })
   const toolsOf = (events: ThreadEvent[], liveTurns: LiveTurn[]): { turnId: string; step: ToolStep }[] =>
     rowsOf(threadOf(events, liveTurns))
       .filter((row): row is TurnRow => row.kind === 'turn')
       .flatMap((turn) => turn.activities.filter(isToolStep).map((step) => ({ turnId: turn.turnId, step })))
-  const use = (turnId: string, agentId: string, toolCallId?: string, tool = 'Read'): ThreadEvent =>
-    evt({ type: 'tool_use', agentId, turnId, tool, ...(toolCallId === undefined ? {} : { toolCallId }) })
-  const failed = (turnId: string, agentId: string, toolCallId?: string): ThreadEvent =>
-    evt({ type: 'tool_result', agentId, turnId, outcome: 'error', ...(toolCallId === undefined ? {} : { toolCallId }) })
+  const use = (turnId: string, botId: string, toolCallId?: string, tool = 'Read'): ThreadEvent =>
+    evt({ type: 'tool_use', botId, turnId, tool, ...(toolCallId === undefined ? {} : { toolCallId }) })
+  const failed = (turnId: string, botId: string, toolCallId?: string): ThreadEvent =>
+    evt({ type: 'tool_result', botId, turnId, outcome: 'error', ...(toolCallId === undefined ? {} : { toolCallId }) })
 
   it('marks the step with the matching call id and nothing else', () => {
     const tools = toolsOf([use('turn_1', 'smith', 'call_a'), use('turn_1', 'smith', 'call_b'), use('turn_1', 'smith', 'call_c'), failed('turn_1', 'smith', 'call_b')], [live('turn_1', 'smith')])
@@ -1894,8 +1894,8 @@ describe('tool results find their step', () => {
     const tools = toolsOf([
       use('turn_1', 'smith', 'call_a', 'Edit'),
       use('turn_1', 'smith', 'call_b'),
-      evt({ type: 'tool_result', agentId: 'smith', turnId: 'turn_1', toolCallId: 'call_a', outcome: 'success', edits }),
-      evt({ type: 'tool_result', agentId: 'smith', turnId: 'turn_1', toolCallId: 'call_b', outcome: 'success' }),
+      evt({ type: 'tool_result', botId: 'smith', turnId: 'turn_1', toolCallId: 'call_a', outcome: 'success', edits }),
+      evt({ type: 'tool_result', botId: 'smith', turnId: 'turn_1', toolCallId: 'call_b', outcome: 'success' }),
     ], [live('turn_1', 'smith')])
     expect(tools.map(({ step }) => step.status)).toEqual(['done', 'done'])
     expect(tools[0]?.step.edits).toEqual(edits)

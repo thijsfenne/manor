@@ -44,7 +44,7 @@ export function answerOf(question: UserInputQuestion, draft: AskDraft): UserInpu
 
 /**
  * Everything the card sends, once, when the last step is left. A skipped question tells
- * the agent to decide it; on a card that only replaces earlier answers (`keep`), a
+ * the bot to decide it; on a card that only replaces earlier answers (`keep`), a
  * skipped or empty one is left out, so it stays as it was. Null means nothing to send.
  */
 export function payloadOf(questions: readonly UserInputQuestion[], steps: AskSteps, keep: boolean): UserInputAnswers | null {

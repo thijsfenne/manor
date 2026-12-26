@@ -5,7 +5,7 @@ import type {
   ComposioConnectedApp,
   ComposioKeySource,
   ComposioPageConnect,
-  AgentConfig,
+  BotConfig,
   Chat,
   RoutineRun,
   Effort,
@@ -109,48 +109,48 @@ const sameListing = (listing: Listing, next: Listing) =>
  * and an unchanged one that arrives with a new array identity would repaint every
  * bubble in the transcript for nothing.
  */
-function sameRoster(current: AgentConfig[], next: AgentConfig[]) {
+function sameRoster(current: BotConfig[], next: BotConfig[]) {
   return (
     current.length === next.length &&
-    current.every((agent, index) => {
+    current.every((bot, index) => {
       const other = next[index]
       return (
         other !== undefined &&
-        agent.id === other.id &&
-        agent.name === other.name &&
-        agent.color === other.color &&
-        agent.character === other.character &&
-        agent.driver === other.driver &&
-        agent.model === other.model &&
-        agent.effort === other.effort &&
-        agent.memoryScope === other.memoryScope &&
-        agent.description === other.description &&
-        agent.role === other.role &&
-        agent.isCos === other.isCos &&
+        bot.id === other.id &&
+        bot.name === other.name &&
+        bot.color === other.color &&
+        bot.character === other.character &&
+        bot.driver === other.driver &&
+        bot.model === other.model &&
+        bot.effort === other.effort &&
+        bot.memoryScope === other.memoryScope &&
+        bot.description === other.description &&
+        bot.role === other.role &&
+        bot.isCos === other.isCos &&
         // Every flag the persona form writes, or a save that only moves one never shows.
-        agent.placement === other.placement &&
-        agent.pinned === other.pinned &&
-        agent.railPinned === other.railPinned &&
-        agent.speed === other.speed &&
-        agent.avatar === other.avatar &&
-        agent.avatarShape === other.avatarShape &&
-        agent.avatarTone === other.avatarTone &&
-        agent.avatarFinish === other.avatarFinish &&
-        (agent.skillIds ?? []).length === (other.skillIds ?? []).length &&
-        (agent.skillIds ?? []).every((skillId, at) => skillId === (other.skillIds ?? [])[at]) &&
-        (agent.mentionAllowlist ?? []).length === (other.mentionAllowlist ?? []).length &&
-        (agent.mentionAllowlist ?? []).every(
-          (agentId, at) => agentId === (other.mentionAllowlist ?? [])[at],
+        bot.placement === other.placement &&
+        bot.pinned === other.pinned &&
+        bot.railPinned === other.railPinned &&
+        bot.speed === other.speed &&
+        bot.avatar === other.avatar &&
+        bot.avatarShape === other.avatarShape &&
+        bot.avatarTone === other.avatarTone &&
+        bot.avatarFinish === other.avatarFinish &&
+        (bot.skillIds ?? []).length === (other.skillIds ?? []).length &&
+        (bot.skillIds ?? []).every((skillId, at) => skillId === (other.skillIds ?? [])[at]) &&
+        (bot.mentionAllowlist ?? []).length === (other.mentionAllowlist ?? []).length &&
+        (bot.mentionAllowlist ?? []).every(
+          (botId, at) => botId === (other.mentionAllowlist ?? [])[at],
         ) &&
-        agent.allowedTools.length === other.allowedTools.length &&
-        agent.allowedTools.every((tool, at) => tool === other.allowedTools[at]) &&
+        bot.allowedTools.length === other.allowedTools.length &&
+        bot.allowedTools.every((tool, at) => tool === other.allowedTools[at]) &&
         // Attachments count too, and leaving them out was a silent hang rather than a
         // stale label. A persona whose only change is which servers it holds arrived
-        // here looking identical, so the reducer kept the old roster, the agent dialog
+        // here looking identical, so the reducer kept the old roster, the bot dialog
         // never saw the change it was waiting for, and its Save button read "Saving…"
         // forever over a write that had already landed. Reopening the dialog showed
         // the old attachments; only a full reload showed the truth.
-        sameAttachments(agent.mcpServers, other.mcpServers)
+        sameAttachments(bot.mcpServers, other.mcpServers)
       )
     })
   )
@@ -331,7 +331,7 @@ export interface WorkspaceState {
    * every chat shows the same one, so a per-thread copy would be a second truth
    * that can go stale while a chat sits open.
    */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** False until the first roster lands, so "no personas" is never guessed. */
   hasRoster: boolean
   /**
@@ -341,7 +341,7 @@ export interface WorkspaceState {
   mcpServers: McpServerConfig[]
   /** What the currently connected Manor host can actually resolve and verify. */
   mcpHostStatuses: McpHostStatus[]
-  /** Imported provider-neutral skills, shared by every chat and agent form. */
+  /** Imported provider-neutral skills, shared by every chat and bot form. */
   skills: SkillConfig[]
   /** Fresh local import candidates. Null until the Skills screen asks for them. */
   skillCandidates: SkillCandidate[] | null
@@ -539,10 +539,10 @@ export interface WorkspaceState {
   /** The user as the rail shows them; null until the server's connect message lands. */
   profile: UserProfile | null
   /**
-   * Set when this device is limited to one agent: the DM it may open, and nothing else
+   * Set when this device is limited to one bot: the DM it may open, and nothing else
    * of the house reaches it. Null on every device with the run of the house.
    */
-  deviceScope: { agentId: string; chatId: string } | null
+  deviceScope: { botId: string; chatId: string } | null
   /** Household settings; null until the server's connect message lands. */
   houseSettings: HouseSettings | null
   /** The Mac's one simulator view; null until a Simulator panel first asked. */
@@ -708,7 +708,7 @@ export const emptyWorkspace: WorkspaceState = {
   home: homeRoom([]),
   chats: [],
   workHandoffs: [],
-  agents: [],
+  bots: [],
   hasRoster: false,
   mcpServers: [],
   mcpHostStatuses: [],
@@ -801,11 +801,11 @@ const PREVIEW_LIMIT = 120
  * the limit is spent on words instead of on a link target nobody can see.
  */
 const previewOf = (event: ThreadEvent): string | null => {
-  if (event.type !== 'user_message' && event.type !== 'agent_message') return null
+  if (event.type !== 'user_message' && event.type !== 'bot_message') return null
   // Manor's instruction to the persona after background work ended, or to the model at all, is not something anyone said.
   if (event.type === 'user_message' && (event.source === 'background_wake' || isModelOnlyMessage(event))) return null
   // A half sentence a stop or failure cut off: a DM never shows it, so neither does the row.
-  if (event.type === 'agent_message' && event.interrupted === true) return null
+  if (event.type === 'bot_message' && event.interrupted === true) return null
   // Flattening is linear in what it reads, so it reads a bounded window: a long
   // reply cannot make every arriving event pay for text the row will never show.
   const shown = event.type === 'user_message' ? withSessionTitles(withQuoteExcerpts(splitUserMessage(event).visible, event.quotes), event.sessions) : event.text
@@ -858,16 +858,16 @@ const flattenPreview = (chat: Chat): Chat => {
  * announcement goes out before the opening message exists.
  */
 const withLiveChat = (chats: Chat[], chatId: string, event: ThreadEvent): Chat[] => {
-  const speaker = 'agentId' in event && event.agentId !== undefined ? event.agentId : null
+  const speaker = 'botId' in event && event.botId !== undefined ? event.botId : null
   const spoken = previewOf(event)
   let changed = false
   const next = chats.map((chat) => {
     if (chat.id !== chatId) return chat
     const lastMessageAt = Math.max(chat.lastMessageAt, event.ts)
-    const agentIds =
-      speaker === null || chat.agentIds[0] === speaker
-        ? chat.agentIds
-        : [speaker, ...chat.agentIds.filter((id) => id !== speaker)]
+    const botIds =
+      speaker === null || chat.botIds[0] === speaker
+        ? chat.botIds
+        : [speaker, ...chat.botIds.filter((id) => id !== speaker)]
     // An event older than what the row already records is a replay or a snapshot
     // catching up; it may not rewrite the line with something that was said earlier.
     const said = spoken !== null && event.ts >= chat.lastMessageAt
@@ -884,7 +884,7 @@ const withLiveChat = (chats: Chat[], chatId: string, event: ThreadEvent): Chat[]
     if (
       lastTurnEnding === chat.lastTurnEnding &&
       lastMessageAt === chat.lastMessageAt &&
-      agentIds === chat.agentIds &&
+      botIds === chat.botIds &&
       lastMessagePreview === chat.lastMessagePreview &&
       lastMessageFromUser === chat.lastMessageFromUser &&
       !planMoved
@@ -893,7 +893,7 @@ const withLiveChat = (chats: Chat[], chatId: string, event: ThreadEvent): Chat[]
     }
     changed = true
     const { lastMessageFromUser: _replaced, ...rest } = chat
-    return { ...rest, lastMessageAt, agentIds, lastMessagePreview, ...(lastMessageFromUser === undefined ? {} : { lastMessageFromUser }), ...(lastTurnEnding === undefined ? {} : { lastTurnEnding }), ...(planMoved ? { planProgress: progress } : {}) }
+    return { ...rest, lastMessageAt, botIds, lastMessagePreview, ...(lastMessageFromUser === undefined ? {} : { lastMessageFromUser }), ...(lastTurnEnding === undefined ? {} : { lastTurnEnding }), ...(planMoved ? { planProgress: progress } : {}) }
   })
   return changed ? next : chats
 }
@@ -1115,8 +1115,8 @@ export function reduce(
       // an unchanged roster still returns the same state: this message arrives after
       // every persona write, and a new array each time re-renders every list in the
       // app for a roster that did not move.
-      if (state.hasRoster && sameRoster(state.agents, msg.agents)) return state
-      return { ...state, agents: msg.agents, hasRoster: true }
+      if (state.hasRoster && sameRoster(state.bots, msg.bots)) return state
+      return { ...state, bots: msg.bots, hasRoster: true }
     }
 
     // Chatless like the roster, and taken out of the union before the default
@@ -1270,7 +1270,7 @@ export function reduce(
             : [
                 {
                   turnId: active.turnId,
-                  agentId: active.agentId,
+                  botId: active.botId,
                   // A message may have crossed its durable boundary while the
                   // snapshot was assembled. In that race both copies are present;
                   // the durable one wins so the bubble is never doubled.
@@ -1409,7 +1409,7 @@ export function reduce(
     // Read-only request responses are consumed by the requesting panel.
     case 'project_memory':
     case 'chat_summary':
-    case 'agent_notes':
+    case 'bot_notes':
     // Proof of life and nothing else. It changes no state; the socket layer above
     // reads its arrival as "the connection is real" and resets its watchdog.
     case 'heartbeat':
@@ -1710,9 +1710,9 @@ export function reduce(
       return { ...state, profile: msg.profile }
 
     case 'device_scope':
-      return state.deviceScope?.agentId === msg.agentId && state.deviceScope.chatId === msg.chatId
+      return state.deviceScope?.botId === msg.botId && state.deviceScope.chatId === msg.chatId
         ? state
-        : { ...state, deviceScope: { agentId: msg.agentId, chatId: msg.chatId } }
+        : { ...state, deviceScope: { botId: msg.botId, chatId: msg.chatId } }
 
     // The connection layer puts these in the shared catalogue, as it does the models that are off.
     case 'antigravity_models':

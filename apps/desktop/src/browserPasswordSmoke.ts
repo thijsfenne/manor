@@ -38,7 +38,7 @@ const pages: Record<string, string> = {
     <input id="user" form="login-form" name="email" type="email" autocomplete="username" />
     <input id="pass" form="login-form" name="password" type="password" autocomplete="current-password" />
     <button id="go" form="login-form" type="submit">Sign in</button>`),
-  // Hostile to an agent fill: one page reveals the field from the username's input
+  // Hostile to a bot fill: one page reveals the field from the username's input
   // handler, one echoes the password into its text, the console and a GET address.
   '/reveal-early': variant(`<form action="/done" method="post">
     <input id="user" type="email" autocomplete="username" oninput="pass.type = 'text'" />
@@ -207,26 +207,26 @@ app.whenReady().then(async () => {
     try { browser.fillPassword(saved[0].id) } catch { refused = true }
     if (!refused) throw new Error('A login filled into another origin.')
 
-    // An agent's fill request: lookup, then the fill the user's card approves. Neither answer holds the password.
+    // A bot's fill request: lookup, then the fill the user's card approves. Neither answer holds the password.
     await browser.navigate(`${origin}/login`)
     await until('the page', () => !page().isLoading())
     const lookup = await browser.findSavedLogin()
     if (lookup.origin !== origin || lookup.login?.username !== 'sam@example.invalid' || !lookup.passwordField) {
-      throw new Error(`Unexpected agent lookup ${JSON.stringify(lookup)}`)
+      throw new Error(`Unexpected bot lookup ${JSON.stringify(lookup)}`)
     }
-    const agentFilled = await browser.fillSavedLogin({ tabId: lookup.tabId, pageId: lookup.pageId, origin: lookup.origin, loginId: lookup.login.id })
-    if (JSON.stringify([lookup, agentFilled]).includes('correct horse')) throw new Error('An agent answer carried the password.')
-    const agentForm = await page().executeJavaScript(`[document.querySelector('#user').value, document.querySelector('#pass').value]`) as string[]
-    if (agentForm[0] !== 'sam@example.invalid' || agentForm[1] !== 'correct horse') throw new Error('The agent fill did not land.')
-    await evidence('agent-fill-filled-form.png')
+    const botFilled = await browser.fillSavedLogin({ tabId: lookup.tabId, pageId: lookup.pageId, origin: lookup.origin, loginId: lookup.login.id })
+    if (JSON.stringify([lookup, botFilled]).includes('correct horse')) throw new Error('A bot answer carried the password.')
+    const botForm = await page().executeJavaScript(`[document.querySelector('#user').value, document.querySelector('#pass').value]`) as string[]
+    if (botForm[0] !== 'sam@example.invalid' || botForm[1] !== 'correct horse') throw new Error('The bot fill did not land.')
+    await evidence('bot-fill-filled-form.png')
 
-    // A show-password eye would put the agent-filled password on screen, so the field empties
+    // A show-password eye would put the bot-filled password on screen, so the field empties
     // instead, also when the page added to the value first.
     await page().executeJavaScript(`document.querySelector('#pass').value += 'x'`)
     await browser.click('#show')
     await new Promise<void>((resolve) => setTimeout(resolve, 200))
     if (await page().executeJavaScript(`document.querySelector('#pass').value`) !== '') {
-      throw new Error('Revealing an agent-filled password left it readable.')
+      throw new Error('Revealing a bot-filled password left it readable.')
     }
 
     // A hidden password field is no place for the password; the visible one takes it.
@@ -247,7 +247,7 @@ app.whenReady().then(async () => {
       throw new Error('A field revealed before the fill took the password.')
     }
 
-    // A page echoing the password into its text, console and a GET address: the agent reads it blanked.
+    // A page echoing the password into its text, console and a GET address: the bot reads it blanked.
     await browser.navigate(`${origin}/echo`)
     await until('the page', () => !page().isLoading())
     const echo = await browser.findSavedLogin()
@@ -265,10 +265,10 @@ app.whenReady().then(async () => {
     await browser.navigate(`${origin}/done`)
     await browser.screenshot()
     if (/correct|horse/.test(JSON.stringify([echoedPage, echoedTabs]))) {
-      throw new Error(`An agent read an echoed password: ${JSON.stringify([echoedPage.visibleText, echoedPage.console])}`)
+      throw new Error(`A bot read an echoed password: ${JSON.stringify([echoedPage.visibleText, echoedPage.console])}`)
     }
 
-    // A username-only step has no password field for an agent fill.
+    // A username-only step has no password field for a bot fill.
     await browser.navigate(`${origin}/username-step`)
     await until('the page', () => !page().isLoading())
     if ((await browser.findSavedLogin()).passwordField) throw new Error('A username-only step reported a password field.')
@@ -354,7 +354,7 @@ app.whenReady().then(async () => {
     if (await popup.executeJavaScript(`document.querySelector('#pass').value`) !== 'correct horse') {
       throw new Error('The sign-in popup did not run the guest script.')
     }
-    console.log(JSON.stringify({ capture: true, offer: true, saveOnAnswer: true, fill: true, pageHeardFill: true, unrelatedButtonIgnored: true, blockedSubmitIgnored: true, associatedControls: true, usernameStepFill: true, otherOriginRefused: true, agentFill: true, agentRevealCleared: true, agentHiddenFieldSkipped: true, agentEarlyRevealRefused: true, agentEchoRedacted: true, agentUsernameStep: true, agentMovedOriginRefused: true, signInCardTwoStepHidden: true, popupLogins: true }))
+    console.log(JSON.stringify({ capture: true, offer: true, saveOnAnswer: true, fill: true, pageHeardFill: true, unrelatedButtonIgnored: true, blockedSubmitIgnored: true, associatedControls: true, usernameStepFill: true, otherOriginRefused: true, botFill: true, botRevealCleared: true, botHiddenFieldSkipped: true, botEarlyRevealRefused: true, botEchoRedacted: true, botUsernameStep: true, botMovedOriginRefused: true, signInCardTwoStepHidden: true, popupLogins: true }))
   } finally {
     await browser.close()
     server.close()

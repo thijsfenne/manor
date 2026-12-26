@@ -46,7 +46,7 @@ it('says what a missing file is for and creates it from a button, not from Save'
   const text = JSON.stringify(tree.toJSON())
   expect(text).toContain('not created')
   expect(text).not.toContain('missing')
-  expect(text).toContain('How your agents should sound and what they should care about.')
+  expect(text).toContain('How your bots should sound and what they should care about.')
 
   const create = buttons(tree).find((button) => label(button) === 'Create soul.md')
   expect(create).toBeDefined()

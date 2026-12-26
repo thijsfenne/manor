@@ -39,7 +39,7 @@ afterEach(() => {
 const chat = (id: string): Chat => ({
   id, projectId: 'project', title: id, kind: 'project', routineId: null,
   parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], createdAt: 1, lastMessageAt: 1,
+  memberIds: [], botIds: [], createdAt: 1, lastMessageAt: 1,
   lastMessagePreview: null, settledAt: null, archivedAt: null, checkout: CURRENT_CHECKOUT,
 })
 const left = chat('left')

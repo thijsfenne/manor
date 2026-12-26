@@ -39,7 +39,7 @@ const SUPPORTED = 'A handoff carries PNG, JPEG or WebP images and text files suc
 
 /** A message's picture, refused when the receiving model could not open it. */
 function messageImage(chatId: string, event: ThreadEvent, index: number): WorkAttachment | undefined {
-  const image = event.type === 'user_message' || event.type === 'agent_message' ? event.images?.[index] : undefined
+  const image = event.type === 'user_message' || event.type === 'bot_message' ? event.images?.[index] : undefined
   if (image?.dataUrl === undefined) return undefined
   if (!RASTER_DATA_URL.test(image.dataUrl)) throw new Error(`${JSON.stringify(image.name)} is not a PNG, JPEG or WebP picture. ${SUPPORTED}`)
   return { name: image.name, kind: 'image', chatId, eventId: event.id, index }
@@ -152,7 +152,7 @@ async function loadOne(store: Store, attachment: WorkAttachment, events: readonl
     return { file: FileAttachmentSchema.parse({ name: attachment.name, mime: event.file.mime, content: text }) }
   }
   if (attachment.kind === 'image') {
-    const image = event.type === 'user_message' || event.type === 'agent_message' ? event.images?.[attachment.index ?? -1] : undefined
+    const image = event.type === 'user_message' || event.type === 'bot_message' ? event.images?.[attachment.index ?? -1] : undefined
     if (image?.dataUrl === undefined) throw gone()
     return { image: { name: image.name, dataUrl: image.dataUrl } }
   }

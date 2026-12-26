@@ -61,9 +61,9 @@ describe('Memory folder suggestions', () => {
   it('serves the ledger on demand and stays unavailable without a local memory folder', async () => {
     const replies: ServerMessage[] = []
     const base = {
-      store: createMemoryStore({ agents: roster }),
-      agents: () => roster,
-      setAgents: () => undefined,
+      store: createMemoryStore({ bots: roster }),
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),

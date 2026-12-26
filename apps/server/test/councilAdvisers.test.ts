@@ -15,13 +15,13 @@ describe('a council of advisers, on the mock driver', () => {
     onTestFinished(() => setAntigravityModels([]))
     const policy = { ...DEFAULT_SUBAGENT_POLICY, models: [...DEFAULT_SUBAGENT_POLICY.models, 'antigravity:pro'] }
     expect(policy.maxConcurrent).toBe(3)
-    const agents = roster.map((agent) => agent.id === 'sage'
-      ? { ...agent, driver: 'claude' as const, model: 'claude-opus-5-5', allowedTools: ['Read', 'Edit', 'Bash', 'WebSearch'] }
-      : agent)
-    const store = createMemoryStore({ agents })
+    const bots = roster.map((bot) => bot.id === 'sage'
+      ? { ...bot, driver: 'claude' as const, model: 'claude-opus-5-5', allowedTools: ['Read', 'Edit', 'Bash', 'WebSearch'] }
+      : bot)
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
-    let lead = { chatId: '', agentId: '', turnId: '' }
+    let lead = { chatId: '', botId: '', turnId: '' }
 
     // The broker route without its socket: the same call on the same broker, with the same refusal.
     const request: typeof fetch = async (_url, init) => {
@@ -39,16 +39,16 @@ describe('a council of advisers, on the mock driver', () => {
         return new Response(JSON.stringify({ error: error.message }), { status: 400 })
       }
     }
-    const mock = recording(createMockDriver({ agents: () => agents, deltaDelayMs: 0, request }), seen)
+    const mock = recording(createMockDriver({ bots: () => bots, deltaDelayMs: 0, request }), seen)
     const orchestrator: Orchestrator = new Orchestrator({
-      agents: () => agents, store, mcpServers: () => [], skills: () => [],
+      bots: () => bots, store, mcpServers: () => [], skills: () => [],
       resolveDriver: () => mock, ensureScratchDir: scratchFor, emit: () => undefined,
       subagentPolicy: () => policy,
-      interactionMcp: (chat, agent, turnId, allowAsk, permissions) => {
-        lead = { chatId: chat, agentId: agent.id, turnId }
-        const models = subagentChoices(policy, agent.id).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts }))
+      interactionMcp: (chat, bot, turnId, allowAsk, permissions) => {
+        lead = { chatId: chat, botId: bot.id, turnId }
+        const models = subagentChoices(policy, bot.id).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts }))
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
-          allowAsk, ...(permissions?.allowSubagents === true ? { subagents: { models, maxConcurrent: policy.maxConcurrent, lead: agent.driver } } : {}),
+          allowAsk, ...(permissions?.allowSubagents === true ? { subagents: { models, maxConcurrent: policy.maxConcurrent, lead: bot.driver } } : {}),
         })
       },
     })
@@ -63,23 +63,23 @@ describe('a council of advisers, on the mock driver', () => {
       `background advice subagent grok-4.7 high: ${question}`,
     ].join('\n'))
 
-    expect(seen[0]?.agent).toMatchObject({ id: 'sage', driver: 'claude' })
-    const said = (await store.loadEvents(chatId)).flatMap((event) => event.type === 'agent_message' ? [event.text] : []).join('\n')
+    expect(seen[0]?.bot).toMatchObject({ id: 'sage', driver: 'claude' })
+    const said = (await store.loadEvents(chatId)).flatMap((event) => event.type === 'bot_message' ? [event.text] : []).join('\n')
     expect(said.match(/Started “/g)).toHaveLength(3)
     expect(said).toContain('The subagent was refused: 3 subagents are already running in this chat and the limit is 3.')
 
     const advisers = (await store.listChats()).filter((chat) => chat.kind === 'subagent')
     expect(advisers.map((chat) => chat.subagent?.driver).sort()).toEqual(['antigravity', 'claude', 'codex'])
     for (const adviser of advisers) {
-      expect(adviser.subagent).toMatchObject({ advice: true, agentId: 'sage', depth: 1 })
+      expect(adviser.subagent).toMatchObject({ advice: true, botId: 'sage', depth: 1 })
       expect(adviser.subagent).not.toHaveProperty('review')
     }
     const adviserTurns = seen.filter((input) => advisers.some((chat) => chat.id === input.threadId))
     expect(adviserTurns).toHaveLength(3)
     for (const input of adviserTurns) {
       expect(input.readOnly).toBe(true)
-      expect(input.agent.allowedTools).toEqual(['Read', 'WebSearch'])
-      expect(input.agent.allowedTools.every((tool) => READING.includes(tool))).toBe(true)
+      expect(input.bot.allowedTools).toEqual(['Read', 'WebSearch'])
+      expect(input.bot.allowedTools.every((tool) => READING.includes(tool))).toBe(true)
       // No Manor tools: an adviser cannot delegate, ask or start work.
       expect(input.mcpServers).toBeUndefined()
     }
@@ -89,7 +89,7 @@ describe('a council of advisers, on the mock driver', () => {
       expect(ended).toEqual(['done', 'done', 'done'])
     }, { timeout: 15_000, interval: 50 })
     await vi.waitFor(() => {
-      expect(seen.filter((input) => input.threadId === chatId && input.agent.id === 'sage').length).toBeGreaterThan(1)
+      expect(seen.filter((input) => input.threadId === chatId && input.bot.id === 'sage').length).toBeGreaterThan(1)
       expect(orchestrator.activeTurn(chatId)).toBeUndefined()
     }, { timeout: 15_000, interval: 50 })
   }, 40_000)

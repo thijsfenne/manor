@@ -8,7 +8,7 @@ import {
   Edit02Icon,
   PlayIcon,
 } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Chat, Project, Routine, RoutineRun } from '@manor/contracts'
+import type { BotConfig, Chat, Project, Routine, RoutineRun } from '@manor/contracts'
 import {
   describeSchedule,
   isRunning,
@@ -36,7 +36,7 @@ interface RoutineDetailProps {
   /** Every kind of task's runs, newest first. Absent until asked for, which is not a task that never ran. */
   history: { chatId: string | null; runs: readonly RoutineRun[] } | undefined
   projects: Project[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   notice: Notice | null
   requestEvents: RequestEvents
   onEdit: () => void
@@ -63,7 +63,7 @@ export function RoutineDetail({
   runs,
   history,
   projects,
-  agents,
+  bots,
   notice,
   requestEvents,
   onEdit,
@@ -78,8 +78,8 @@ export function RoutineDetail({
   const [deleting, setDeleting] = useState(false)
   const deletion = useRequest(requestEvents)
   const project = projects.find((entry) => entry.id === routine.projectId)
-  const agent = agents.find((entry) => entry.id === routine.agentId)
-  const agentName = agent?.name ?? (routine.agentId === SINGLE_CHAT_VOICE.id ? 'Single agent' : routine.agentId)
+  const bot = bots.find((entry) => entry.id === routine.botId)
+  const botName = bot?.name ?? (routine.botId === SINGLE_CHAT_VOICE.id ? 'Single bot' : routine.botId)
   const running = isRunning(routine)
   const status = routineStatus(routine)
   const hasStatus = running || !routine.enabled || routine.lastRunAt !== null || routine.lastSkippedAt !== null
@@ -198,10 +198,10 @@ export function RoutineDetail({
             ? project === undefined
               ? routine.projectId === null || isHomeRoom(routine.projectId) ? 'No project' : 'Project unavailable'
               : project.name
-            : `Direct message with ${agentName}`}
+            : `Direct message with ${botName}`}
         </dd>
-        <dt className="text-dim">Agent</dt>
-        <dd className="m-0 truncate text-text">{agentName}</dd>
+        <dt className="text-dim">Bot</dt>
+        <dd className="m-0 truncate text-text">{botName}</dd>
         <dt className="text-dim">When it finishes</dt>
         <dd className="m-0 text-text">{routine.notify ? 'Ask for attention in the inbox' : 'Do not ask for attention'}</dd>
       </dl>

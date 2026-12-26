@@ -48,7 +48,7 @@ export type NoticeKind =
   | 'success'
   /** The user's own action did not. */
   | 'error'
-  /** An agent wrote a memory line the user can still undo. */
+  /** A bot wrote a memory line the user can still undo. */
   | 'memory'
   /** Manor's merge of a confirmed Session landed on its branch. */
   | 'merged'
@@ -146,7 +146,7 @@ function endedRun(before: WorkspaceShape, after: WorkspaceShape, msg: ServerMess
  */
 function waitingPing(before: WorkspaceShape, after: WorkspaceShape, msg: ServerMessage): DonePing | null {
   if (msg.type !== 'event' || msg.event.type !== 'user_input_request') return null
-  const { requestId, agentId, questions } = msg.event
+  const { requestId, botId, questions } = msg.event
   if (activityOf(before, msg.chatId).awaitingInput.includes(requestId)) return null
   if (!activityOf(after, msg.chatId).awaitingInput.includes(requestId)) return null
   const chat = chatOf(after, msg.chatId)
@@ -154,7 +154,7 @@ function waitingPing(before: WorkspaceShape, after: WorkspaceShape, msg: ServerM
   if (chat === null || first === undefined || sitsSettled(after, chat)) return null
   const { title } = noticeText(after, chat)
   if (first.secret !== undefined) return { chatId: chat.id, key: `ask:${requestId}`, title, body: 'A secret request is waiting' }
-  const name = after.agents.find((agent) => agent.id === agentId)?.name
+  const name = after.bots.find((bot) => bot.id === botId)?.name
   const wants = first.optionsOnly === true ? 'needs your approval' : 'needs you'
   const lead = chat.kind === 'dm' || name === undefined ? `${wants[0]!.toUpperCase()}${wants.slice(1)}` : `${name} ${wants}`
   return { chatId: chat.id, key: `ask:${requestId}`, title, body: clip(`${lead}: ${plainPreview(first.question)}`) }
@@ -170,7 +170,7 @@ function heardBefore(before: WorkspaceShape, chatId: string, event: ThreadEvent)
 }
 
 /**
- * A memory line an agent just wrote that the user can still undo: a project thread's
+ * A memory line a bot just wrote that the user can still undo: a project thread's
  * preferences.md or notes.md, or a persona's own notes. Only the write itself counts,
  * not its undone copy or a restore, and only once: the thread, when loaded, already
  * holding the event means it is a repeat.
@@ -182,9 +182,9 @@ function memoryNotice(before: WorkspaceShape, after: WorkspaceShape, msg: Server
   if (heardBefore(before, msg.chatId, msg.event)) return null
   const chat = chatOf(after, msg.chatId)
   if (chat === null || sitsSettled(after, chat)) return null
-  const writer = write.agentId === undefined
+  const writer = write.botId === undefined
     ? after.projects.find((project) => project.threadChatId === chat.id)?.name
-    : after.agents.find((agent) => agent.id === write.agentId)?.name ?? write.by
+    : after.bots.find((bot) => bot.id === write.botId)?.name ?? write.by
   const written = projectFileWriteDetail(write) ?? ''
   // Manor dates every preference line, which on a fresh notice is always today.
   const detail = write.file === 'preferences.md' ? written.replace(/\s*\(\d{4}-\d{2}-\d{2}\)$/, '') : written
@@ -545,23 +545,23 @@ export function actionNotice(kind: 'success' | 'error', title: string, body = ''
 
 const clip = (text: string) => (text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT - 1)}…` : text)
 
-const agentName = (state: Pick<WorkspaceShape, 'agents'>, id: string | undefined) =>
-  id === undefined ? undefined : state.agents.find((agent) => agent.id === id)?.name
+const botName = (state: Pick<WorkspaceShape, 'bots'>, id: string | undefined) =>
+  id === undefined ? undefined : state.bots.find((bot) => bot.id === id)?.name
 
 /** What a chat is called wherever Manor names it outside its own row: a notice, a banner, the notch. */
-export function noticeTitle(state: Pick<WorkspaceShape, 'agents'>, chat: Chat): string {
+export function noticeTitle(state: Pick<WorkspaceShape, 'bots'>, chat: Chat): string {
   // A dm wears the persona's current name for the same reason its row does: the
   // title frozen in when the chat was made would keep a rename in the banner forever.
-  return plainPreview((chat.kind === 'dm' ? agentName(state, chat.memberIds[0]) : undefined)
+  return plainPreview((chat.kind === 'dm' ? botName(state, chat.memberIds[0]) : undefined)
     ?? (chat.kind === 'project' && chat.title === 'New chat' ? 'New Session' : chat.title))
 }
 
 function noticeText(state: WorkspaceShape, chat: Chat): { title: string; body: string } {
-  const nameOf = (id: string | undefined) => agentName(state, id)
+  const nameOf = (id: string | undefined) => botName(state, id)
   const title = noticeTitle(state, chat)
   const said = chat.lastMessagePreview?.trim() ?? ''
   if (said === '') return { title, body: 'Finished.' }
   // Naming the speaker earns its space only where the title does not already say it.
-  const speaker = chat.kind === 'dm' ? undefined : nameOf(chat.agentIds[0])
+  const speaker = chat.kind === 'dm' ? undefined : nameOf(chat.botIds[0])
   return { title, body: clip(speaker === undefined ? said : `${speaker}: ${said}`) }
 }

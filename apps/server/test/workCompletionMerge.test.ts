@@ -179,8 +179,8 @@ describe('completion when another Session edits the same file in the shared chec
     const start = await captureTurnTree(root)
     writeFileSync(file, text(own[0], own[1], options.foreignDuring === true ? pending : 'foreign'))
     const events: ThreadEvent[] = [
-      { id: 'tool', ts: 0, type: 'tool_use', agentId: 'single', turnId: 'own', tool: 'Bash', toolCallId: 'call', command: 'node edit.mjs' },
-      { id: 'own', ts: 0, type: 'turn_result', agentId: 'single', turnId: 'own', fileChangeRoots: [root],
+      { id: 'tool', ts: 0, type: 'tool_use', botId: 'single', turnId: 'own', tool: 'Bash', toolCallId: 'call', command: 'node edit.mjs' },
+      { id: 'own', ts: 0, type: 'turn_result', botId: 'single', turnId: 'own', fileChangeRoots: [root],
         fileChanges: await diffTurnTrees(root, start, await captureTurnTree(root)) },
     ]
     writeFileSync(file, text(own[0], own[1], pending))
@@ -218,9 +218,9 @@ describe('completion when another Session edits the same file in the shared chec
     const pending = kind === 'a hunk the record cannot place once' ? 'first own\na 0\na 1' : 'foreign pending'
     const s = await approved(['first own', 'second own'], { foreignDuring: kind === 'a hunk written during the Session’s turn', pending })
     const events = [...s.events]
-    if (kind === 'a tool turn without a measurement') events.push({ id: 'later', ts: 0, type: 'tool_use', agentId: 'single',
+    if (kind === 'a tool turn without a measurement') events.push({ id: 'later', ts: 0, type: 'tool_use', botId: 'single',
       turnId: 'later', tool: 'Bash', toolCallId: 'later', command: 'node format.mjs' })
-    if (kind === 'a turn whose measurement failed') events.push({ id: 'failed', ts: 0, type: 'turn_result', agentId: 'single',
+    if (kind === 'a turn whose measurement failed') events.push({ id: 'failed', ts: 0, type: 'turn_result', botId: 'single',
       turnId: 'failed', fileChangesFailed: true })
     if (kind === 'a stopped turn that changed the file') events.push({ id: 'stopped', ts: 0, type: 'system_note', kind: 'error',
       text: 'Stopped.', changedFiles: [s.file] })
@@ -238,7 +238,7 @@ describe('completion when another Session edits the same file in the shared chec
     commit(root)
     const start = await captureTurnTree(root)
     writeFileSync(file, whole('NEW'))
-    const events: ThreadEvent[] = [{ id: 'own', ts: 0, type: 'turn_result', agentId: 'single', turnId: 'own', fileChangeRoots: [root],
+    const events: ThreadEvent[] = [{ id: 'own', ts: 0, type: 'turn_result', botId: 'single', turnId: 'own', fileChangeRoots: [root],
       fileChanges: await diffTurnTrees(root, start, await captureTurnTree(root)) }]
     // Another Session edits the own hunk's context, so its text now stands only in the older copy.
     writeFileSync(file, whole('NEW', 'gamma2'))
@@ -251,7 +251,7 @@ describe('completion when another Session edits the same file in the shared chec
     s.land(['first own', 'second own'])
     const held = { ...s.held, requestEventId: 'request' }
     const events: ThreadEvent[] = [...s.events, { id: 'request', ts: 0, type: 'user_message', text: 'Commit it.', mentions: [] },
-      { id: 'commit', ts: 0, type: 'tool_use', agentId: 'single', turnId: 'commit', tool: 'Bash', toolCallId: 'commit', command: 'git commit' }]
+      { id: 'commit', ts: 0, type: 'tool_use', botId: 'single', turnId: 'commit', tool: 'Bash', toolCallId: 'commit', command: 'git commit' }]
     expect(await observeWorkCompletion(held, events)).toMatchObject({ status: 'complete' })
   })
 
@@ -287,8 +287,8 @@ describe('completion when another Session edits the same file in the shared chec
   it('skips an empty stop and reads the one before it', () => {
     const held = { status: 'blocked' as const, operation: 'commit' as const, repos: [], requestEventId: 'request' }
     const events: ThreadEvent[] = [{ id: 'request', ts: 0, type: 'user_message', text: 'Commit it.', mentions: [] },
-      { id: 'first', ts: 0, type: 'agent_message', agentId: 'single', turnId: 'commit', text: 'Real failure: the hook failed.' },
-      { id: 'empty', ts: 0, type: 'agent_message', agentId: 'single', turnId: 'commit', text: 'Real failure: **' }]
+      { id: 'first', ts: 0, type: 'bot_message', botId: 'single', turnId: 'commit', text: 'Real failure: the hook failed.' },
+      { id: 'empty', ts: 0, type: 'bot_message', botId: 'single', turnId: 'commit', text: 'Real failure: **' }]
     expect(stopLine(held, events)).toBe('The hook failed.')
   })
 })

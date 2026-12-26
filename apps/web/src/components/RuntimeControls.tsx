@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, ChatOverride } from '@manor/contracts'
+import type { BotConfig, ChatOverride } from '@manor/contracts'
 import { differsFromRoster } from '../runtimeChoices'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
@@ -11,10 +11,10 @@ import { useDismiss } from './ui/useDismiss'
 
 interface RuntimeControlsProps {
   /** Whoever this composer can address: the chat's participants, or the household. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   overrides: Record<string, ChatOverride>
   disabled: boolean
-  onChange: (agentId: string, override: ChatOverride) => void
+  onChange: (botId: string, override: ChatOverride) => void
 }
 
 /**
@@ -24,33 +24,33 @@ interface RuntimeControlsProps {
  * Model and Reasoning sections, one persona at a time, rather than a second kind
  * of picker.
  */
-export function RuntimeControls({ agents, overrides, disabled, onChange }: RuntimeControlsProps) {
-  if (agents.length === 0) return null
+export function RuntimeControls({ bots, overrides, disabled, onChange }: RuntimeControlsProps) {
+  if (bots.length === 0) return null
 
-  if (agents.length === 1) {
+  if (bots.length === 1) {
     return (
       <>
-        {agents.map((agent) => (
+        {bots.map((bot) => (
           <RuntimeMenu
-            key={agent.id}
-            agent={agent}
-            override={overrides[agent.id] ?? {}}
+            key={bot.id}
+            bot={bot}
+            override={overrides[bot.id] ?? {}}
             disabled={disabled}
-            allowAuto={overrides[agent.id]?.autoResolved !== true}
-            onChange={(override) => onChange(agent.id, override)}
+            allowAuto={overrides[bot.id]?.autoResolved !== true}
+            onChange={(override) => onChange(bot.id, override)}
           />
         ))}
       </>
     )
   }
 
-  return <RuntimeFacepile agents={agents} overrides={overrides} disabled={disabled} onChange={onChange} />
+  return <RuntimeFacepile bots={bots} overrides={overrides} disabled={disabled} onChange={onChange} />
 }
 
 /** Beyond three names the chip would push the composer's other controls off the row. */
 const MAX_NAMED = 3
 
-function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeControlsProps) {
+function RuntimeFacepile({ bots, overrides, disabled, onChange }: RuntimeControlsProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const nav = useRosterNav()
@@ -68,7 +68,7 @@ function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeContr
     onEscape: () => (nav.selectedId === null ? close() : nav.back()),
   })
 
-  const changed = agents.some((agent) => differsFromRoster(agent, overrides[agent.id] ?? {}))
+  const changed = bots.some((bot) => differsFromRoster(bot, overrides[bot.id] ?? {}))
 
   return (
     <div ref={rootRef} className="relative min-w-0">
@@ -78,13 +78,13 @@ function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeContr
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Model and reasoning per agent, for this chat"
+        title="Model and reasoning per bot, for this chat"
         onClick={() => (open ? close() : setOpen(true))}
       >
         <span className="flex flex-none items-center">
-          {agents.map((agent) => (
-            <span key={agent.id} className="-ml-1.5 flex first:ml-0">
-              <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={18} />
+          {bots.map((bot) => (
+            <span key={bot.id} className="-ml-1.5 flex first:ml-0">
+              <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={18} />
             </span>
           ))}
         </span>
@@ -92,7 +92,7 @@ function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeContr
             composer row narrower than the names need (it is the size container), keeps
             only the faces, every one of them; the roster names them a click away.
             Truncate alone let the names run under the send button at 360px. */}
-        {agents.length <= MAX_NAMED ? <span className="min-w-0 max-w-[200px] truncate text-label @max-[440px]:hidden">{agents.map((agent) => agent.name).join(', ')}</span> : null}
+        {bots.length <= MAX_NAMED ? <span className="min-w-0 max-w-[200px] truncate text-label @max-[440px]:hidden">{bots.map((bot) => bot.name).join(', ')}</span> : null}
         {changed ? (
           <span role="img" aria-label="changed from default" className="h-1.5 w-1.5 flex-none rounded-full bg-muted" />
         ) : null}
@@ -110,7 +110,7 @@ function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeContr
         role="menu"
       >
         <RuntimeRoster
-          agents={agents}
+          bots={bots}
           overrides={overrides}
           nav={nav}
           onConfigureAuto={close}

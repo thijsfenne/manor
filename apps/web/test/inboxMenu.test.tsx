@@ -1,12 +1,12 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat, type Project } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SplitDragContext } from '../src/components/SplitDrag'
 import { InboxView, OPEN_RIGHT_LABEL, inboxRowMenu } from '../src/components/inbox/InboxView'
 import { emptyWorkspace, inbox, type WorkspaceState } from '../src/state'
 
-const agent = (id: string, name: string, color: string): AgentConfig =>
-  ({ id, name, color, allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string, color: string): BotConfig =>
+  ({ id, name, color, allowedTools: [] }) as unknown as BotConfig
 
 const project = (id: string, name: string): Project =>
   ({ id, name, color: '#8b5cf6', icon: 'folder', memoryScope: 'project', repoPaths: [] })
@@ -24,7 +24,7 @@ const chat = (partial: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   createdAt: 1,
   lastMessageAt: 1,
   settledAt: null,
-  agentIds: ['jeeves'],
+  botIds: ['jeeves'],
   archivedAt: null,
   checkout: CURRENT_CHECKOUT,
   ...partial,
@@ -41,7 +41,7 @@ const render = (chats: Chat[], activity: WorkspaceState['activity'] = {}, props:
   return renderToStaticMarkup(
     <InboxView
       inbox={inbox(workspace)}
-      agents={[agent('jeeves', 'Jeeves', '#8b5cf6')]}
+      bots={[bot('jeeves', 'Jeeves', '#8b5cf6')]}
       hasDirectory
       showChatSelection
       armed={null}
@@ -152,7 +152,7 @@ describe('the inbox row menu', () => {
         id: 'single',
         mode: 'single',
         singleDriver: 'grok',
-        agentIds: ['__single__'],
+        botIds: ['__single__'],
       }),
     ])
 
@@ -193,7 +193,7 @@ describe('the inbox row menu', () => {
     const html = renderToStaticMarkup(
       <InboxView
         inbox={inbox(workspace)}
-        agents={[agent('jeeves', 'Jeeves', '#8b5cf6')]}
+        bots={[bot('jeeves', 'Jeeves', '#8b5cf6')]}
         hasDirectory
         showChatSelection
         armed={null}
@@ -222,7 +222,7 @@ describe('the inbox row menu', () => {
           projects: [project('manor', 'Manor')],
           chats: [chat({ id: 'spare', title: 'Spare thread' })],
         })}
-        agents={[agent('jeeves', 'Jeeves', '#8b5cf6')]}
+        bots={[bot('jeeves', 'Jeeves', '#8b5cf6')]}
         hasDirectory
         showChatSelection
         armed={null}

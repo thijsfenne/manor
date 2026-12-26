@@ -33,14 +33,14 @@ type Item = { key: HouseSection; label: string; icon: IconSvgElement; activeIcon
 
 /**
  * A solid glyph takes no strokeWidth: the icon component would stroke every shape
- * in it, and that stroke closes the cut-outs (the Agents head lost its eyes).
+ * in it, and that stroke closes the cut-outs (the Bots head lost its eyes).
  *
  * The four tabs first, in the tab bar's order, then the rooms that have no tab; the
  * solid glyph is worn only by the current one. Browser and Reminders are desktop
  * hosts, so the phone has no door for them.
  */
 const ITEMS: Item[] = [
-  { key: 'direct', label: 'Agents', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon, href: '/', tab: '(agents)' },
+  { key: 'direct', label: 'Bots', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon, href: '/', tab: '(bots)' },
   { key: 'inbox', label: 'Sessions', icon: CellsIcon, activeIcon: CellsSolidIcon, href: '/sessions', tab: '(sessions)' },
   { key: 'knowledge', label: 'Knowledge', icon: BookOpen01Icon, activeIcon: BookOpen01SolidIcon, href: '/knowledge', tab: '(knowledge)' },
   { key: 'search', label: 'Search', icon: Search01Icon, activeIcon: Search01SolidIcon, href: '/search', tab: '(search)' },

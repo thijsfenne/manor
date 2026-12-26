@@ -25,7 +25,7 @@ type CornerFills = [string, string, string, string]
 
 // The sidebar frame as the renderer last measured it. The desktop host echoes the same
 // bounds a few frames later; a filling guest follows this instead, so a drag moves it
-// in the frame the panel moves, even while an agent action holds the host's layout.
+// in the frame the panel moves, even while a bot action holds the host's layout.
 //
 // `settling` covers a sidebar slot changing hands. Until the host has shown the new
 // owner's page, the guest on screen may still be the previous chat's, and following

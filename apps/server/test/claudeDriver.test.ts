@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { UsageSchema, WAKE_TITLE_MAX, type AgentConfig, type LiveSessionEvent, type RuntimeEvent, type TurnHandle, type TurnInput } from '@manor/contracts'
+import { UsageSchema, WAKE_TITLE_MAX, type BotConfig, type LiveSessionEvent, type RuntimeEvent, type TurnHandle, type TurnInput } from '@manor/contracts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { withoutInputKeys } from './helpers.js'
 import { QUEUE_HIGH_WATER, QUEUE_LOW_WATER } from '../src/asyncQueue.js'
@@ -25,7 +25,7 @@ import {
 import { RESUME_FAILURE_PREFIX, isResumeFailure } from '../src/drivers/resumeFailure.js'
 import { TurnIdleGate } from '../src/drivers/turnTimers.js'
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -40,7 +40,7 @@ const sage: AgentConfig = {
   character: 'You are Sage.',
 }
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -93,13 +93,13 @@ const fixture = (name: string): string[] =>
     .split('\n')
     .filter((line) => line.trim().length > 0)
 
-function turnInput(agent: AgentConfig, overrides: Partial<TurnInput> = {}): TurnInput {
+function turnInput(bot: BotConfig, overrides: Partial<TurnInput> = {}): TurnInput {
   return {
-    agent,
+    bot,
     threadId: 'main',
     cwd: '/tmp/manor-scratch/main',
     catchUp: [
-      { id: 'evt_000001', ts: 1, type: 'user_message', text: 'What should we build first?', mentions: [agent.id] },
+      { id: 'evt_000001', ts: 1, type: 'user_message', text: 'What should we build first?', mentions: [bot.id] },
     ],
     isFullCatchUp: true,
     repoPaths: [],
@@ -142,19 +142,19 @@ it('fingerprints the built-in tools buildArgs renders, not the inputs behind the
 it('names the prompt block, server or model that moved between two turns of a session', () => {
   const base = turnInput({ ...sage, character: 'You are Sage.\n\n[Manor] Project preferences for Manor, from /tmp/p.md:\n- Round\n\n[Manor] House style.' })
   expect(prefixChanges(prefixParts(base), prefixParts(base))).toEqual([])
-  const edited = { ...base, agent: { ...base.agent, model: 'claude-opus-5-5', character: base.agent.character.replace('- Round', '- Square') } }
+  const edited = { ...base, bot: { ...base.bot, model: 'claude-opus-5-5', character: base.bot.character.replace('- Round', '- Square') } }
   expect(prefixChanges(prefixParts(base), prefixParts(edited))).toEqual(['model', 'system:Project preferences for Manor'])
   const attached = (toolsDigest: string) => ({ ...base, mcpServers: [{ ...attachedMcpServers[0]!, toolsDigest }] })
   expect(prefixChanges(prefixParts(attached('one')), prefixParts(attached('two')))).toEqual([`tools:${attachedMcpServers[0]!.server.name}`])
-  const [persona, preferences, style] = base.agent.character.split('\n\n[Manor]')
-  const moved = { ...base, agent: { ...base.agent, character: `${persona}\n\n[Manor]${style}\n\n[Manor]${preferences}` } }
+  const [persona, preferences, style] = base.bot.character.split('\n\n[Manor]')
+  const moved = { ...base, bot: { ...base.bot, character: `${persona}\n\n[Manor]${style}\n\n[Manor]${preferences}` } }
   expect(prefixChanges(prefixParts(base), prefixParts(moved))).toEqual(['system:order'])
 })
 
 it('sends each changing block once per session, after a compaction again, and never in the system prompt', async () => {
   const spawned: { child: FakeChild; args: readonly string[] }[] = []
   const driver = createClaudeDriver({
-    agents: () => [sage],
+    bots: () => [sage],
     spawnFn: (_command, args) => {
       const child = new FakeChild()
       spawned.push({ child, args })
@@ -193,14 +193,14 @@ it('sends each changing block once per session, after a compaction again, and ne
   expect(changed.stdin).toContain('- Export shipped')
   expect(changed.stdin).not.toContain('- Corners are round')
   expect(changed.system).toBe(sage.character)
-  await answer(driver.compactSession!({ agent: sage, sessionId: 'blocks-session', threadId: 'main', cwd: '/tmp/manor-scratch/main', repoPaths: [] }))
+  await answer(driver.compactSession!({ bot: sage, sessionId: 'blocks-session', threadId: 'main', cwd: '/tmp/manor-scratch/main', repoPaths: [] }))
   const afterCompact = await turn('- Export shipped', 'blocks-session')
   expect(afterCompact.stdin).toContain('- Export shipped')
   expect(afterCompact.stdin).toContain('- Corners are round')
 })
 
 it('reports a mid-turn compaction on the result, so the runner can drop what it froze', async () => {
-  const result = (lines: string[]) => run({ agent: sage, stdoutLines: lines })
+  const result = (lines: string[]) => run({ bot: sage, stdoutLines: lines })
   const done = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'compacted-session' })
 
   const plain = await result([done])
@@ -211,8 +211,8 @@ it('reports a mid-turn compaction on the result, so the runner can drop what it 
   expect(compacted.events.find((event) => event.type === 'result')).toMatchObject({ compacted: true })
 })
 
-it('gives the agent\'s shell the options that let zsh run bash commands', async () => {
-  const { env } = await run({ agent: sage, stdoutLines: [JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 's' })] })
+it('gives the bot\'s shell the options that let zsh run bash commands', async () => {
+  const { env } = await run({ bot: sage, stdoutLines: [JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 's' })] })
   const file = env.CLAUDE_ENV_FILE
   const command = `. '${file}'; flags='-l -a'; set -- $flags; echo $# =word --include=*.nothing`
   for (const shell of ['/bin/zsh', '/bin/bash']) {
@@ -223,7 +223,7 @@ it('gives the agent\'s shell the options that let zsh run bash commands', async 
 
 it('pins native helpers to the single session model and omits the house-style prompt', async () => {
   const result = await run({
-    agent: { ...smith, model: 'claude-opus-5-5' },
+    bot: { ...smith, model: 'claude-opus-5-5' },
     input: { singleSession: true },
     stdoutLines: [JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'single-test' })],
   })
@@ -236,7 +236,7 @@ it('pins native helpers to the single session model and omits the house-style pr
 it('spawns every room with lazy connectors, the no-wait switch never without forced tool search', async () => {
   const success = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'lazy-test' })
   for (const input of [{}, { singleSession: true }, { infrastructure: true }]) {
-    const { env } = await run({ agent: sage, input, stdoutLines: [success] })
+    const { env } = await run({ bot: sage, input, stdoutLines: [success] })
     expect(env).toMatchObject({
       CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0',
       ENABLE_TOOL_SEARCH: 'true',
@@ -247,7 +247,7 @@ it('spawns every room with lazy connectors, the no-wait switch never without for
 
 it('keeps the TodoWrite plan tool the CLI otherwise withholds in print mode', async () => {
   const success = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'todo-test' })
-  const { env } = await run({ agent: sage, input: { singleSession: true }, stdoutLines: [success] })
+  const { env } = await run({ bot: sage, input: { singleSession: true }, stdoutLines: [success] })
   expect(env).toMatchObject({ CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', CLAUDE_CODE_ENABLE_TASKS: '0' })
 })
 
@@ -255,16 +255,16 @@ it('names Manor as the client and keeps the print-mode toolset, unless the label
   const success = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'entry-test' })
   try {
     // Empty is the CLI default. A name the CLI gives one of its own hosts, or one it would refuse, is no label.
-    for (const off of ['', '  ', 'cli', 'sdk-cli', 'claude-desktop', 'local-agent', 'remote_cowork', 'Manor', 'my label']) {
+    for (const off of ['', '  ', 'cli', 'sdk-cli', 'claude-desktop', 'local-bot', 'remote_cowork', 'Manor', 'my label']) {
       vi.stubEnv('MANOR_CLAUDE_ENTRYPOINT', off)
-      const plain = await run({ agent: sage, stdoutLines: [success] })
+      const plain = await run({ bot: sage, stdoutLines: [success] })
       expect(plain.env.CLAUDE_CODE_ENTRYPOINT, off).toBeUndefined()
       expect(buildArgs(turnInput(sage)), off).not.toContain('--disallowed-tools')
     }
 
     for (const [set, label] of [[undefined, 'manor'], ['house', 'house']] as const) {
       vi.stubEnv('MANOR_CLAUDE_ENTRYPOINT', set)
-      const labelled = await run({ agent: sage, stdoutLines: [success] })
+      const labelled = await run({ bot: sage, stdoutLines: [success] })
       expect(labelled.env).toMatchObject({
         CLAUDE_CODE_ENTRYPOINT: label,
         CLAUDE_CODE_DISABLE_ARTIFACT: '1',
@@ -282,13 +282,13 @@ it('names Manor as the client and keeps the print-mode toolset, unless the label
 it('disables prompt caching only when the job opts out, leaving other infrastructure unchanged', async () => {
   const success = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 'cache-test' })
   for (const input of [{}, { infrastructure: true }, { infrastructure: true, promptCaching: 'off' as const }]) {
-    const { env } = await run({ agent: sage, input, stdoutLines: [success] })
+    const { env } = await run({ bot: sage, input, stdoutLines: [success] })
     expect(env.DISABLE_PROMPT_CACHING).toBe('promptCaching' in input ? '1' : undefined)
   }
 })
 
 async function run(options: {
-  agent: AgentConfig
+  bot: BotConfig
   stdoutLines?: string[]
   stderr?: string
   exitCode?: number
@@ -305,7 +305,7 @@ async function run(options: {
   let cwd = ''
   let env: NodeJS.ProcessEnv = {}
   const driver = createClaudeDriver({
-    agents: () => [sage, smith],
+    bots: () => [sage, smith],
     spawnFn: (_command, _args, spawnOptions) => {
       cwd = spawnOptions.cwd
       env = spawnOptions.env
@@ -313,7 +313,7 @@ async function run(options: {
     },
     timeoutMs: 5_000,
   })
-  const handle = driver.startTurn(turnInput(options.agent, options.input))
+  const handle = driver.startTurn(turnInput(options.bot, options.input))
   const collected = drain(handle.events)
   if (options.stdinError !== undefined) child.stdin.emit('error', options.stdinError)
 
@@ -329,13 +329,13 @@ async function run(options: {
 }
 
 it('fails the turn when child stdin breaks without crashing the process', async () => {
-  const { events } = await run({ agent: sage, stdinError: Object.assign(new Error('broken pipe'), { code: 'EPIPE' }) })
+  const { events } = await run({ bot: sage, stdinError: Object.assign(new Error('broken pipe'), { code: 'EPIPE' }) })
   expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('broken pipe') })
 })
 
 it('fails a synchronous E2BIG spawn and clears its idle clock', async () => {
   const driver = createClaudeDriver({
-    agents: () => [sage], timeoutMs: 1_000,
+    bots: () => [sage], timeoutMs: 1_000,
     spawnFn: () => { throw Object.assign(new Error('argument list too long'), { code: 'E2BIG' }) },
   })
   const events = await drain(driver.startTurn(turnInput(sage)).events)
@@ -392,8 +392,8 @@ describe('buildArgs', () => {
 
   it('passes the persona effort as --effort, whatever else the turn carries', () => {
     expect(buildArgs(turnInput(sage)).slice(-2)).toEqual(['--tools', ''])
-    for (const agent of [sage, smith]) {
-      const args = buildArgs(turnInput(agent))
+    for (const bot of [sage, smith]) {
+      const args = buildArgs(turnInput(bot))
       expect(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2)).toEqual(['--effort', 'high'])
     }
     const patient = { ...sage, effort: 'max' as const }
@@ -478,7 +478,7 @@ describe('createClaudeDriver', () => {
     process.env.MANOR_TEST_CAPABILITY = 'capability-secret'
     try {
       const { env } = await run({
-        agent: sage,
+        bot: sage,
         stdoutLines: fixture('claude-success.jsonl'),
         input: { mcpServers: attachedMcpServers },
       })
@@ -497,7 +497,7 @@ describe('createClaudeDriver', () => {
     const before = process.env.SSH_AUTH_SOCK
     process.env.SSH_AUTH_SOCK = '/tmp/manor-test-agent.sock'
     try {
-      const { env } = await run({ agent: sage, stdoutLines: fixture('claude-success.jsonl') })
+      const { env } = await run({ bot: sage, stdoutLines: fixture('claude-success.jsonl') })
 
       expect(env['SSH_AUTH_SOCK']).toBe('/tmp/manor-test-agent.sock')
     } finally {
@@ -510,7 +510,7 @@ describe('createClaudeDriver', () => {
     process.env.MANOR_TEST_CAPABILITY = 'capability-secret'
     try {
       const { events } = await run({
-        agent: sage,
+        bot: sage,
         stderr: 'provider rejected capability-secret\n',
         exitCode: 1,
         input: { mcpServers: attachedMcpServers },
@@ -527,7 +527,7 @@ describe('createClaudeDriver', () => {
     process.env.MANOR_TEST_CAPABILITY = 'capability-secret'
     try {
       const { events } = await run({
-        agent: sage,
+        bot: sage,
         stdoutLines: [
           '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"provider rejected capability-secret"}',
         ],
@@ -543,7 +543,7 @@ describe('createClaudeDriver', () => {
   })
 
   it('parses a successful stream into deltas and a final result', async () => {
-    const { events, stdin } = await run({ agent: sage, stdoutLines: fixture('claude-success.jsonl') })
+    const { events, stdin } = await run({ bot: sage, stdoutLines: fixture('claude-success.jsonl') })
 
     expect(events.filter((event) => event.type === 'delta')).toEqual([
       { type: 'delta', messageId: 'msg_01ABCDEF', text: 'Start with ' },
@@ -577,7 +577,7 @@ describe('createClaudeDriver', () => {
 
   it('keeps image paths on stdin before house style and the question', async () => {
     const { stdin } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: fixture('claude-success.jsonl'),
       input: { imagePaths: ['/scratch/attachments/evt_9-0.webp'] },
     })
@@ -590,7 +590,7 @@ describe('createClaudeDriver', () => {
   it('keeps image paths before house style when the question quotes the heading', async () => {
     const quoted = `Look at ${HOUSE_STYLE_HEADING} please`
     const { stdin } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: fixture('claude-success.jsonl'),
       input: {
         catchUp: [
@@ -614,7 +614,7 @@ describe('createClaudeDriver', () => {
   it('reports the model the stream names, not the one the persona was configured with', async () => {
     const pinned = { ...sage, model: 'claude-opus-5' as const }
     const { events } = await run({
-      agent: pinned,
+      bot: pinned,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s-1"}',
         '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5","content":[{"type":"text","text":"first"}]}}',
@@ -638,7 +638,7 @@ describe('createClaudeDriver', () => {
       '{"input_tokens":10,"cache_creation_input_tokens":19935,"cache_read_input_tokens":18101,"output_tokens":64,' +
       '"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":19935}}'
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s-3"}',
         '{"type":"assistant","message":{"id":"m1","model":"claude-haiku-4-5","content":[{"type":"text","text":"ok"}]}}',
@@ -670,7 +670,7 @@ describe('createClaudeDriver', () => {
    * gauge makes: report nothing rather than a number the user would act on.
    */
   it('reports no breakdown at all when the cache durations are missing', async () => {
-    const { events } = await run({ agent: sage, stdoutLines: fixture('claude-success.jsonl') })
+    const { events } = await run({ bot: sage, stdoutLines: fixture('claude-success.jsonl') })
     const result = events.at(-1) as { usage?: { breakdown?: unknown; inputTokens: number } }
 
     expect(result.usage?.inputTokens).toBe(2152)
@@ -682,7 +682,7 @@ describe('createClaudeDriver', () => {
       '{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":20,"output_tokens":5,' +
       '"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":50}}'
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s-mismatch"}',
         '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}',
@@ -713,7 +713,7 @@ describe('createClaudeDriver', () => {
 
   it('leaves the model out when the stream never names one', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s-2"}',
         '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"bare"}]}}',
@@ -730,7 +730,7 @@ describe('createClaudeDriver', () => {
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'manor-claude-image-'))
     const bytes = Buffer.from('generated diagram')
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       input: { cwd },
       stdoutLines: fixture('claude-success.jsonl'),
       beforeClose: async (turnCwd) => writeFile(path.join(turnCwd, 'diagram.webp'), bytes),
@@ -747,7 +747,7 @@ describe('createClaudeDriver', () => {
 
   it('tells the persona about the folders on stdin and still runs in the scratch dir', async () => {
     const { stdin, cwd } = await run({
-      agent: sage,
+      bot: sage,
       input: { repoPaths: ['/repos/manor', '/home/sam/notes'] },
       stdoutLines: fixture('claude-success.jsonl'),
     })
@@ -758,7 +758,7 @@ describe('createClaudeDriver', () => {
   })
 
   it('reports tool use with a short detail as it happens', async () => {
-    const { events } = await run({ agent: smith, stdoutLines: fixture('claude-tool-use.jsonl') })
+    const { events } = await run({ bot: smith, stdoutLines: fixture('claude-tool-use.jsonl') })
 
     expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       {
@@ -787,7 +787,7 @@ describe('createClaudeDriver', () => {
    * two requests of 900 and 1800 report 2700 of spend against a context of 1800.
    */
   it('separates turn spend from context size on a multi-request turn', async () => {
-    const { events } = await run({ agent: smith, stdoutLines: fixture('claude-tool-use.jsonl') })
+    const { events } = await run({ bot: smith, stdoutLines: fixture('claude-tool-use.jsonl') })
 
     expect(events.at(-1)).toMatchObject({
       type: 'result',
@@ -800,7 +800,7 @@ describe('createClaudeDriver', () => {
 
   it('omits contextTokens when no assistant line carried usage', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s1"}',
         '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","usage":{"input_tokens":10,"output_tokens":4}}',
@@ -813,7 +813,7 @@ describe('createClaudeDriver', () => {
 
   it('omits contextTokens when the assistant lines only say zero', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s1"}',
         '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}',
@@ -827,7 +827,7 @@ describe('createClaudeDriver', () => {
 
   it('marks a failed tool result without failing the whole turn', async () => {
     const { events } = await run({
-      agent: smith,
+      bot: smith,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"session-1"}',
         '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Read","input":{"file_path":"missing.md"}}]}}',
@@ -843,7 +843,7 @@ describe('createClaudeDriver', () => {
   })
 
   it('turns a failed result line into an error event', async () => {
-    const { events } = await run({ agent: sage, stdoutLines: fixture('claude-error-result.jsonl') })
+    const { events } = await run({ bot: sage, stdoutLines: fixture('claude-error-result.jsonl') })
 
     expect(events).toEqual([{ type: 'error', message: 'API Error: 529 overloaded_error' }])
   })
@@ -854,7 +854,7 @@ describe('createClaudeDriver', () => {
     try {
       const child = new FakeChild()
       const driver = createClaudeDriver({
-        agents: () => [sage], spawnFn: () => child, timeoutMs: 5_000, resultGraceMs: 20,
+        bots: () => [sage], spawnFn: () => child, timeoutMs: 5_000, resultGraceMs: 20,
       })
       const handle = driver.startTurn(turnInput(sage))
       let settled = false
@@ -878,7 +878,7 @@ describe('createClaudeDriver', () => {
   })
 
   it('turns a nonzero exit without a result into an error event', async () => {
-    const { events } = await run({ agent: sage, stderr: 'command not permitted here\n', exitCode: 2 })
+    const { events } = await run({ bot: sage, stderr: 'command not permitted here\n', exitCode: 2 })
 
     expect(events).toEqual([{ type: 'error', message: 'command not permitted here' }])
     expect(isResumeFailure((events[0] as { message: string }).message)).toBe(false)
@@ -886,7 +886,7 @@ describe('createClaudeDriver', () => {
 
   it('flags a resume that never opened its session as a distinct resume failure', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       input: { sessionId: 'dead-session' },
       stderr: 'No conversation found with session ID: dead-session\n',
       exitCode: 1,
@@ -904,7 +904,7 @@ describe('createClaudeDriver', () => {
     // Claude Code 2.1.325 answers `--resume` of a deleted transcript this way, then exits 1.
     const missing = 'No conversation found with session ID: dead-session'
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       input: { sessionId: 'dead-session' },
       stdoutLines: [JSON.stringify({
         type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0,
@@ -921,7 +921,7 @@ describe('createClaudeDriver', () => {
 
   it('keeps an unrelated failed result line before init as an ordinary turn failure', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       input: { sessionId: 'live-session' },
       stdoutLines: [JSON.stringify({
         type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['invalid model'],
@@ -933,7 +933,7 @@ describe('createClaudeDriver', () => {
 
   it('keeps a failed result line after init as an ordinary turn failure', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       input: { sessionId: 'live-session' },
       stdoutLines: [
         JSON.stringify({ type: 'system', subtype: 'init', session_id: 'live-session' }),
@@ -946,7 +946,7 @@ describe('createClaudeDriver', () => {
 
   it('keeps a post-init session error as an ordinary turn failure', async () => {
     const { events } = await run({
-      agent: sage, input: { sessionId: 'live-session' },
+      bot: sage, input: { sessionId: 'live-session' },
       stdoutLines: [JSON.stringify({ type: 'system', subtype: 'init', session_id: 'live-session' })],
       stderr: 'session tool failed', exitCode: 1,
     })
@@ -954,14 +954,14 @@ describe('createClaudeDriver', () => {
   })
 
   it('does not blame the session when there was no session to resume', async () => {
-    const { events } = await run({ agent: sage, stderr: 'some other failure', exitCode: 1 })
+    const { events } = await run({ bot: sage, stderr: 'some other failure', exitCode: 1 })
     expect(isResumeFailure((events[0] as { message: string }).message)).toBe(false)
   })
 
   it('kills a turn that goes quiet, and names the silence', async () => {
     const child = new FakeChild()
     const driver = createClaudeDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       spawnFn: () => child,
       idleTimeoutMs: 20,
       timeoutMs: 10_000,
@@ -977,7 +977,7 @@ describe('createClaudeDriver', () => {
   it('does not kill a turn that is waiting on an open tool', async () => {
     const child = new FakeChild()
     const driver = createClaudeDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       spawnFn: () => child,
       idleTimeoutMs: 200,
       timeoutMs: 10_000,
@@ -1037,7 +1037,7 @@ describe('createClaudeDriver', () => {
   it('lets a turn that keeps streaming outlive the idle window', async () => {
     const child = new FakeChild()
     const driver = createClaudeDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       spawnFn: () => child,
       // Generous next to the 60ms beat below on purpose: each beat must land well
       // inside the window even under full-suite load, and a tight margin only buys
@@ -1071,7 +1071,7 @@ describe('createClaudeDriver', () => {
   it('counts output the parser models nothing for as proof of life', async () => {
     const child = new FakeChild()
     const driver = createClaudeDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       spawnFn: () => child,
       // Generous next to the 60ms beat below on purpose: the point is that four
       // beats outlast the window, and a tight margin only buys a flaky test.
@@ -1107,7 +1107,7 @@ describe('createClaudeDriver', () => {
       stdin += chunk.toString('utf8')
     })
     const driver = createClaudeDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       spawnFn: (_command, spawnArgs) => {
         args = [...spawnArgs]
         return child
@@ -1115,7 +1115,7 @@ describe('createClaudeDriver', () => {
       timeoutMs: 5_000,
     })
     const handle = driver.compactSession!({
-      agent: sage,
+      bot: sage,
       sessionId: 'abc-123',
       threadId: 'main',
       cwd: '/tmp/manor-scratch/main',
@@ -1134,7 +1134,7 @@ describe('createClaudeDriver', () => {
 
   it('kills the process and ends the stream on stop()', async () => {
     const child = Object.assign(new FakeChild(), { pid: 4_194_310 })
-    const driver = createClaudeDriver({ agents: () => [sage], spawnFn: () => child, timeoutMs: 5_000 })
+    const driver = createClaudeDriver({ bots: () => [sage], spawnFn: () => child, timeoutMs: 5_000 })
     const handle = driver.startTurn(turnInput(sage))
     const collected = drain(handle.events)
 
@@ -1147,7 +1147,7 @@ describe('createClaudeDriver', () => {
 
   it('pauses stdout while its events wait unread and resumes once they drain, dropping none', async () => {
     const child = new FakeChild()
-    const driver = createClaudeDriver({ agents: () => [sage], spawnFn: () => child, timeoutMs: 10_000 })
+    const driver = createClaudeDriver({ bots: () => [sage], spawnFn: () => child, timeoutMs: 10_000 })
     const handle = driver.startTurn(turnInput(sage))
     const delta = '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}\n'
     const burst = QUEUE_HIGH_WATER + 10
@@ -1182,7 +1182,7 @@ describe('createClaudeDriver', () => {
 
 describe('reasoning and edits', () => {
   it('emits a thinking block as reasoning, before the tool call it preceded', async () => {
-    const { events } = await run({ agent: sage, stdoutLines: fixture('claude-thinking-edit.jsonl') })
+    const { events } = await run({ bot: sage, stdoutLines: fixture('claude-thinking-edit.jsonl') })
 
     const reasoning = events.filter((event) => event.type === 'reasoning')
     expect(reasoning).toEqual([
@@ -1202,7 +1202,7 @@ describe('reasoning and edits', () => {
 
   it('emits thinking before the words of the same assistant line', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s1"}',
         JSON.stringify({
@@ -1228,7 +1228,7 @@ describe('reasoning and edits', () => {
   })
 
   it('carries the two sides of an Edit so the UI can render a diff', async () => {
-    const { events } = await run({ agent: sage, stdoutLines: fixture('claude-thinking-edit.jsonl') })
+    const { events } = await run({ bot: sage, stdoutLines: fixture('claude-thinking-edit.jsonl') })
 
     const tool = events.find((event) => event.type === 'tool_use')
     expect(tool).toMatchObject({
@@ -1245,7 +1245,7 @@ describe('reasoning and edits', () => {
   })
 
   it('leaves a read-only call without edits, so no diff is offered for it', async () => {
-    const { events } = await run({ agent: sage, stdoutLines: fixture('claude-tool-use.jsonl') })
+    const { events } = await run({ bot: sage, stdoutLines: fixture('claude-tool-use.jsonl') })
 
     const tool = events.find((event) => event.type === 'tool_use')
     expect(tool).toMatchObject({ tool: 'Read' })
@@ -1413,7 +1413,7 @@ describe('reasoning and edits', () => {
 
   it('publishes TodoWrite as a replacement list instead of a generic tool row', async () => {
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s1"}',
         JSON.stringify({
@@ -1456,7 +1456,7 @@ describe('reasoning and edits', () => {
     expect(isAskUserTool('mcp__research__ask_user')).toBe(false)
 
     const { events } = await run({
-      agent: sage,
+      bot: sage,
       stdoutLines: [
         '{"type":"system","subtype":"init","session_id":"s1"}',
         JSON.stringify({
@@ -1582,7 +1582,7 @@ describe('steering', () => {
     child.stdin.on('data', (chunk: Buffer) => { raw += chunk.toString('utf8') })
     child.stdin.on('finish', () => { inputEnded = true })
     const driver = createClaudeDriver({
-      agents: () => [sage], spawnFn: () => child, timeoutMs: 5_000, resultGraceMs: 20, ...options,
+      bots: () => [sage], spawnFn: () => child, timeoutMs: 5_000, resultGraceMs: 20, ...options,
     })
     const handle = driver.startTurn(turnInput(sage, input))
     const events = drain(handle.events)
@@ -1825,7 +1825,7 @@ describe('steering', () => {
       expect(controls(sent)).toEqual([])
     })
 
-    it('leaves a wait alone that ends by itself, and one that starts after the agent read the end', async () => {
+    it('leaves a wait alone that ends by itself, and one that starts after the bot read the end', async () => {
       const { child, handle, sent, boot } = start({ staleWaitGraceMs: 30 })
       onTestFinished(() => { handle.stop() })
       await boot()
@@ -1839,7 +1839,7 @@ describe('steering', () => {
       expect(controls(sent)).toEqual([])
     })
 
-    it('takes off a wait the agent chose before it could read the end, and does not count that wait as news', async () => {
+    it('takes off a wait the bot chose before it could read the end, and does not count that wait as news', async () => {
       const { child, handle, sent, boot } = start({ staleWaitGraceMs: 10 })
       onTestFinished(() => { handle.stop() })
       await boot()
@@ -2213,8 +2213,8 @@ describe('steering', () => {
     await events
 
     const compactChild = new FakeChild()
-    const compact = createClaudeDriver({ agents: () => [sage], spawnFn: () => compactChild, timeoutMs: 5_000 }).compactSession!({
-      agent: sage, sessionId: 'abc-123', threadId: 'main', cwd: '/tmp/manor-scratch/main', repoPaths: [],
+    const compact = createClaudeDriver({ bots: () => [sage], spawnFn: () => compactChild, timeoutMs: 5_000 }).compactSession!({
+      bot: sage, sessionId: 'abc-123', threadId: 'main', cwd: '/tmp/manor-scratch/main', repoPaths: [],
     })
     compactChild.stdout.write(lifecycle('any', 'started'))
     await tick()

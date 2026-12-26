@@ -122,7 +122,7 @@ describe('what the bundled server is started with', () => {
   it('stays a window on the stable LaunchAgent while launchd holds it, even before it answers', async () => {
     const silent = async () => false
     expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: silent, agentLoaded: async () => true })).toBe(true)
-    // No agent, or one `stable:stop` unloaded: the app starts its own copy.
+    // No bot, or one `stable:stop` unloaded: the app starts its own copy.
     expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: silent, agentLoaded: async () => false })).toBe(false)
     // Told where the server is, or finding it answering, launchd is never asked.
     const unasked = async () => { throw new Error('asked launchd') }
@@ -130,7 +130,7 @@ describe('what the bundled server is started with', () => {
     expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: async () => true, agentLoaded: unasked })).toBe(true)
   })
 
-  it('reads the agent as loaded only when launchctl knows the job', async () => {
+  it('reads the bot as loaded only when launchctl knows the job', async () => {
     const seen: string[][] = []
     const known = await stableAgentLoaded((command, args, _options, done) => { seen.push([command, ...args]); done(null) })
     expect(known).toBe(true)
@@ -179,4 +179,31 @@ it('says where to look when the server stops while starting', async () => {
     entry, execPath: process.execPath, resourcesPath: root, home: root, port: await choosePort(0),
     env: { PATH: process.env.PATH ?? '', SHELL: '/bin/sh' },
   })).rejects.toThrow(/stopped while starting \(exit 3\).*manor\.err\.log/)
+})
+
+it('waits past its usual limit for a server that says it is updating the database', async () => {
+  const root = temp()
+  const entry = path.join(root, 'slow.mjs')
+  writeFileSync(entry, `
+    import { createServer } from 'node:http'
+    process.send({ manorStart: 'updating' })
+    setTimeout(() => createServer((_, answer) => answer.end('ok')).listen(Number(process.env.MANOR_PORT), '127.0.0.1'), 900)
+  `)
+  let told = 0
+  running = await startBundledServer({
+    entry, execPath: process.execPath, resourcesPath: root, home: root, port: await choosePort(0), timeoutMs: 600,
+    env: { PATH: process.env.PATH ?? '', SHELL: '/bin/sh' }, onUpdating: () => { told += 1 },
+  })
+  expect(told).toBe(1)
+  expect(await manorAnswers(running.origin)).toBe(true)
+})
+
+it("passes on the server's own reason when it cannot open the database", async () => {
+  const root = temp()
+  const entry = path.join(root, 'refused.mjs')
+  writeFileSync(entry, "process.send({ manorStart: 'failed', message: 'Free up space and start Manor again.' }); process.exitCode = 1; process.disconnect()")
+  await expect(startBundledServer({
+    entry, execPath: process.execPath, resourcesPath: root, home: root, port: await choosePort(0),
+    env: { PATH: process.env.PATH ?? '', SHELL: '/bin/sh' },
+  })).rejects.toThrow('Free up space and start Manor again.')
 })

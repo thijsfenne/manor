@@ -18,6 +18,6 @@ export function hasUnlinkedMedia(event: ThreadEvent): boolean {
   if (event.type === 'user_message') {
     return event.images?.some((image) => isUnlinked(image.src)) === true || event.documents?.some((document) => isUnlinked(document.src)) === true
   }
-  if (event.type === 'agent_message' || event.type === 'tool_use') return event.images?.some((image) => isUnlinked(image.src)) === true
+  if (event.type === 'bot_message' || event.type === 'tool_use') return event.images?.some((image) => isUnlinked(image.src)) === true
   return false
 }

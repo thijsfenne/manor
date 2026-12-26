@@ -12,7 +12,7 @@ import {
   TaskDone01Icon,
   UserQuestion01Icon,
 } from '@hugeicons/core-free-icons'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { isActionNotice, VISIBLE_NOTICES, type AppNotice, type NoticeEntry, type NoticeKind, type NoticeTarget } from '@manor/client-runtime/notices'
 import { TOAST_IN, TOAST_OUT, TOAST_TRAVEL, TOAST_VISIBLE_MS } from '../motion'
 import { noticeStore } from '../notices'
@@ -52,9 +52,9 @@ export interface HouseNotice {
  * on its own unless the pointer rests on the stack or it waits on the user; Esc, with
  * the pointer or focus on the stack, dismisses the top one.
  */
-export function NoticeStack({ house, agents, onOpen, onUndo, className, style }: {
+export function NoticeStack({ house, bots, onOpen, onUndo, className, style }: {
   house: readonly HouseNotice[]
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   onOpen: (target: NoticeTarget) => void
   onUndo: (undo: NonNullable<AppNotice['undo']>) => void
   className: string
@@ -117,7 +117,7 @@ export function NoticeStack({ house, agents, onOpen, onUndo, className, style }:
   const items = [
     ...visible.map((entry) => ({
       key: entry.key,
-      node: <EntryCard entry={entry} paused={engaged} agents={agents} onOpen={onOpen} onUndo={onUndo} />,
+      node: <EntryCard entry={entry} paused={engaged} bots={bots} onOpen={onOpen} onUndo={onUndo} />,
     })),
     ...house,
   ]
@@ -149,10 +149,10 @@ export function NoticeStack({ house, agents, onOpen, onUndo, className, style }:
   )
 }
 
-function EntryCard({ entry, paused, agents, onOpen, onUndo }: {
+function EntryCard({ entry, paused, bots, onOpen, onUndo }: {
   entry: NoticeEntry
   paused: boolean
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   onOpen: (target: NoticeTarget) => void
   onUndo: (undo: NonNullable<AppNotice['undo']>) => void
 }) {
@@ -165,7 +165,7 @@ function EntryCard({ entry, paused, agents, onOpen, onUndo }: {
     return () => clearTimeout(timer)
   }, [key, kind, sticky, paused])
   const mark = MARKS[kind]
-  const face = entry.face === undefined ? undefined : agents.find((agent) => agent.id === entry.face)
+  const face = entry.face === undefined ? undefined : bots.find((bot) => bot.id === entry.face)
   return (
     <NoticeCard
       mark={face === undefined ? <Icon icon={mark.icon} size={20} className={mark.tone} /> : (

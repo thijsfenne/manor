@@ -146,7 +146,7 @@ function DesignChangeCard({ designId, source, bubble }: { designId: string; sour
 }
 
 /**
- * The designs an agent made or changed in a turn, under its answer: the whole canvas small,
+ * The designs a bot made or changed in a turn, under its answer: the whole canvas small,
  * the name, the frame count and the folder, with Open for the Design panel beside the chat,
  * or for the full screen editor in a chat without that panel. The card of the design the
  * panel shows reads Opened.

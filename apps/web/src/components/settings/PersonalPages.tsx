@@ -48,7 +48,7 @@ export function GeneralPage({ profile, notice, requestEvents, onSaveProfile, onD
   )
 }
 
-/** How Manor shows you in the rail and the account menu. Display only: agents keep your first name. */
+/** How Manor shows you in the rail and the account menu. Display only: bots keep your first name. */
 function ProfileGroup({ profile, requestEvents, onSave, onProblem, onDismissNotice }: {
   profile: UserProfile | null
   requestEvents: RequestEvents
@@ -115,7 +115,7 @@ function ProfileGroup({ profile, requestEvents, onSave, onProblem, onDismissNoti
         )}
         <input ref={fileRef} className="hidden" type="file" aria-label="Choose a picture" accept={AVATAR_ACCEPT} tabIndex={-1} onChange={(event) => void pickFile(event)} />
       </SettingsRow>
-      <SettingsRow label={<label htmlFor={nameId}>Name</label>} description="Agents keep calling you by your first name.">
+      <SettingsRow label={<label htmlFor={nameId}>Name</label>} description="Bots keep calling you by your first name.">
         <input
           id={nameId}
           className={`${formInputClass} w-[220px]`}
@@ -179,7 +179,7 @@ const KEYBINDINGS: readonly { title: string; keys: readonly { keys: string; act:
       { keys: '⌘1 – ⌘9', act: 'Open a rail destination, counted down the rail' },
       { keys: '⌘K', act: 'Search chats' },
       { keys: '⌘N', act: 'New Session' },
-      { keys: '⌘D', act: 'Switch between the Agents and Sessions lists' },
+      { keys: '⌘D', act: 'Switch between the Bots and Sessions lists' },
       { keys: '⌘[  ⌘]', act: 'Back and forward' },
       { keys: '⌘S', act: 'Show or hide the sidebar' },
       { keys: '⌘B', act: 'Show or hide the right panel' },

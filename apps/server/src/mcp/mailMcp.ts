@@ -19,8 +19,8 @@ import { isRecord } from '../isRecord.js'
  * the tool list below fixes the third.
  *
  * Deliberately no send tool. This connector can only put a draft in the mail client.
- * The transcript bubble is the separate human confirmation surface for sending: an
- * agent cannot reach that path or smuggle a `confirmed: true` argument into this MCP.
+ * The transcript bubble is the separate human confirmation surface for sending: a
+ * bot cannot reach that path or smuggle a `confirmed: true` argument into this MCP.
  */
 
 /**

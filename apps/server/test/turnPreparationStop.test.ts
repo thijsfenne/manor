@@ -21,13 +21,13 @@ const computer = { id: 'computer', name: 'computer', command: CUA_DRIVER_PATH, a
 
 it.each(['@Sage hi', '@Sage use @computer', '@Sage use @browser'])('ends "%s" stopped while a connector token refreshes, without starting the provider', async (text) => {
   refresh.entered = false
-  const agents = [{ ...sage, mcpServers: [{ serverId: remote.id, disabledTools: [] }, { serverId: computer.id, disabledTools: [] }] }]
-  const store = createMemoryStore({ agents })
+  const bots = [{ ...sage, mcpServers: [{ serverId: remote.id, disabledTools: [] }, { serverId: computer.id, disabledTools: [] }] }]
+  const store = createMemoryStore({ bots })
   const { chatId } = await seededChat(store)
   const resolveDriver = vi.fn(() => scripted(() => [], []))
   const computerTargetReady = vi.fn()
   const orchestrator = new Orchestrator({
-    agents: () => agents, store, resolveDriver, computerTargetReady, ensureScratchDir: scratchFor, emit: () => undefined,
+    bots: () => bots, store, resolveDriver, computerTargetReady, ensureScratchDir: scratchFor, emit: () => undefined,
     mcpServers: () => [remote, computer],
   })
   const turn = orchestrator.submitUserMessage(chatId, text)
@@ -45,12 +45,12 @@ it.each(['@Sage hi', '@Sage use @computer', '@Sage use @browser'])('ends "%s" st
 })
 
 it('ends a turn stopped while the desktop browser is still answering its @browser target', async () => {
-  const store = createMemoryStore({ agents: [sage] })
+  const store = createMemoryStore({ bots: [sage] })
   const { chatId } = await seededChat(store)
   const resolveDriver = vi.fn(() => scripted(() => [], []))
   let asked = false
   const orchestrator = new Orchestrator({
-    agents: () => [sage], store, resolveDriver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
+    bots: () => [sage], store, resolveDriver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
     builtInMcp: () => ({ server: remote, disabledTools: [] }),
     // A silent host: production gives up after 30s, then rejects.
     browserTargetContext: () => { asked = true; return new Promise<string>(() => {}) },

@@ -2,7 +2,7 @@ import {
   SIDE_CHAT_DEFAULTS,
   SIDE_CHAT_VOICE,
   driverForModel,
-  type AgentConfig,
+  type BotConfig,
   type Chat,
 } from '@manor/contracts'
 
@@ -11,7 +11,7 @@ import {
  *
  * A function rather than a roster row (2026-08-17, superseding the hidden
  * `aside` persona). A panel is not a member of the household: nothing about it is
- * configured per persona, so a row there only meant a name to keep out of the Agents
+ * configured per persona, so a row there only meant a name to keep out of the Bots
  * screen and a runtime that took a database edit to change. What is left is a
  * character with no toolset, which is code, and a model with an effort, which is two
  * fields on the chat.
@@ -21,7 +21,7 @@ import {
  * memory scope, and nothing downstream removes any of those: they are simply never
  * put in.
  */
-export function sideAgentFor(chat: Pick<Chat, 'sideModel' | 'sideEffort'>): AgentConfig {
+export function sideBotFor(chat: Pick<Chat, 'sideModel' | 'sideEffort'>): BotConfig {
   const model = chat.sideModel ?? SIDE_CHAT_DEFAULTS.model
   return {
     id: SIDE_CHAT_VOICE.id,
@@ -52,7 +52,7 @@ export function sideAgentFor(chat: Pick<Chat, 'sideModel' | 'sideEffort'>): Agen
  */
 export const SIDE_CHAT_CHARACTER = [
   "You are the side chat: a quick second read in the panel beside one of the user's chats.",
-  'You are shown that conversation as context. It is a chat between the user and the agents in their workspace, and you are reading over their shoulder; they cannot hear you and nothing you say reaches their thread.',
+  'You are shown that conversation as context. It is a chat between the user and the bots in their workspace, and you are reading over their shoulder; they cannot hear you and nothing you say reaches their thread.',
   'Answer the question they ask you here, from that conversation and from what you know.',
   'You have no tools of any kind. You cannot open files, run commands, search the web, or change anything, and you know a file or a page only by what the conversation itself quotes of it.',
   'When an answer genuinely needs one of those, say so in one line and leave it to whoever is in the main chat, rather than guessing at the contents.',

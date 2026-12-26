@@ -12,7 +12,7 @@ const extraction = { status: 'complete' as const }
 
 /** A DM that holds one file of every kind, and the module that lists it. */
 async function library() {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const session = await seededChat(store)
   const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
   const asked = await store.appendEvent(dm.id, {
@@ -25,20 +25,20 @@ async function library() {
     ],
   }, [{ id: 'doc_kept', bytes: Buffer.from('%PDF') }])
   const drawn = await store.appendEvent(dm.id, {
-    type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Here is a chart.', images: [{ name: 'chart.png', dataUrl: picture }],
+    type: 'bot_message', botId: 'sage', turnId: 't1', text: 'Here is a chart.', images: [{ name: 'chart.png', dataUrl: picture }],
   })
   await store.appendEvent(dm.id, {
-    type: 'file_delivery', agentId: 'sage', turnId: 't1', file: { id: 'file_page', name: 'report.html', mime: 'text/html', size: 6 },
+    type: 'file_delivery', botId: 'sage', turnId: 't1', file: { id: 'file_page', name: 'report.html', mime: 'text/html', size: 6 },
   }, [{ id: 'file_page', bytes: Buffer.from('<p>ok') }])
   await store.appendEvent(dm.id, {
-    type: 'file_delivery', agentId: 'sage', turnId: 't2', file: { id: 'file_clip', name: 'clip.mp4', mime: 'video/mp4', size: 10 },
+    type: 'file_delivery', botId: 'sage', turnId: 't2', file: { id: 'file_clip', name: 'clip.mp4', mime: 'video/mp4', size: 10 },
   }, [{ id: 'file_clip', bytes: Buffer.from('0123456789') }])
   await store.appendEvent(dm.id, {
-    type: 'file_delivery', agentId: 'sage', turnId: 't2', file: { id: 'file_lost', name: 'lost.zip', mime: 'application/zip', size: 3 },
+    type: 'file_delivery', botId: 'sage', turnId: 't2', file: { id: 'file_lost', name: 'lost.zip', mime: 'application/zip', size: 3 },
   })
   const replies: ServerMessage[] = []
   const chats = new ChatModule({
-    store, agents: () => roster, orchestrator: {} as never, broadcast: () => undefined, broadcastDirectory: async () => undefined,
+    store, bots: () => roster, orchestrator: {} as never, broadcast: () => undefined, broadcastDirectory: async () => undefined,
   })
   const list = async (chatId: string) => {
     await chats.handle({ type: 'get_dm_files', chatId, requestId: 'files-1' }, (message) => replies.push(message), () => undefined)
@@ -51,12 +51,12 @@ let server: Server | undefined
 afterEach(() => new Promise<void>((resolve) => (server === undefined ? resolve() : server.close(() => resolve()))))
 
 describe('a DM\'s file library', () => {
-  it('lists what the user attached and what the agent made, newest first, with author and message', async () => {
+  it('lists what the user attached and what the bot made, newest first, with author and message', async () => {
     const { dm, asked, drawn, list } = await library()
     const reply = await list(dm.id)
     if (reply.type !== 'dm_files') throw new Error('not a file list')
     expect(reply).toMatchObject({ chatId: dm.id, requestId: 'files-1' })
-    expect(reply.files.map((file) => [file.name, file.kind, file.agentId ?? 'user', file.messageId ?? null])).toEqual([
+    expect(reply.files.map((file) => [file.name, file.kind, file.botId ?? 'user', file.messageId ?? null])).toEqual([
       // A delivery whose turn said nothing has no message to show.
       ['lost.zip', 'file', 'sage', null],
       ['clip.mp4', 'video', 'sage', null],

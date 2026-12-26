@@ -42,7 +42,7 @@ describe('provider tool subjects', () => {
       expect(use).toMatchObject({ tool: 'mcp__skills__read_skill', subject: 'skill code-review / references/standards.md' })
       const persisted: ThreadEvent[] = []
       const stream = createTurnStream({
-        chatId: 'chat', turnId: 'turn', agent: smith, liveMessages: new Map(), emit: () => {},
+        chatId: 'chat', turnId: 'turn', bot: smith, liveMessages: new Map(), emit: () => {},
         append: async (draft) => {
           const event = { ...draft, id: `event-${persisted.length}`, ts: persisted.length + 1 }
           if (event.type === 'tool_use') persisted.push(ToolUseEventSchema.parse(event))
@@ -173,7 +173,7 @@ describe('provider tool subjects', () => {
       ...(status === 'failed' ? { error: 'unavailable' } : {}),
     }])
     const events = [...started, ...completed].map((event, index) => {
-      const envelope = { ...event, id: String(index), ts: index, agentId: 'smith', turnId: 'turn' }
+      const envelope = { ...event, id: String(index), ts: index, botId: 'smith', turnId: 'turn' }
       return event.type === 'tool_use' ? ToolUseEventSchema.parse(envelope) : ToolResultEventSchema.parse(envelope)
     })
     const turn = rowsOf({ ...emptyThread, events }).find((row) => row.kind === 'turn')!
@@ -198,7 +198,7 @@ describe('provider tool subjects', () => {
     expect(withoutInputKeys(started)).toEqual([{ type: 'tool_use', toolCallId: 'web', tool: 'WebSearch' }])
     expect(completed).toEqual([{ type: 'tool_result', toolCallId: 'web', tool: 'WebSearch', outcome: 'success', subject: 'web for “release notes”' }])
     const events = [...started, ...completed].map((event, index) => {
-      const envelope = { ...event, id: String(index), ts: index, agentId: 'smith', turnId: 'turn' }
+      const envelope = { ...event, id: String(index), ts: index, botId: 'smith', turnId: 'turn' }
       return event.type === 'tool_use' ? ToolUseEventSchema.parse(envelope) : ToolResultEventSchema.parse(envelope)
     })
     const turn = rowsOf({ ...emptyThread, events }).find((row) => row.kind === 'turn')!
@@ -221,11 +221,11 @@ describe('provider tool subjects', () => {
   })
 
   it('keeps old calls and concurrent personas with the same provider call id separate', () => {
-    const calls = ['smith', 'sage'].map((agentId, ts) => ToolUseEventSchema.parse({
-      type: 'tool_use', id: agentId, ts, agentId, turnId: agentId, toolCallId: 'call', tool: 'Read',
-      ...(agentId === 'smith' ? { subject: 'notes.md, lines 1–5' } : { targets: ['legacy.md'] }),
+    const calls = ['smith', 'sage'].map((botId, ts) => ToolUseEventSchema.parse({
+      type: 'tool_use', id: botId, ts, botId, turnId: botId, toolCallId: 'call', tool: 'Read',
+      ...(botId === 'smith' ? { subject: 'notes.md, lines 1–5' } : { targets: ['legacy.md'] }),
     }))
-    const result = ToolResultEventSchema.parse({ type: 'tool_result', id: 'result', ts: 3, agentId: 'smith', turnId: 'smith', toolCallId: 'call', outcome: 'error', subject: 'notes.md, lines 2–6' })
+    const result = ToolResultEventSchema.parse({ type: 'tool_result', id: 'result', ts: 3, botId: 'smith', turnId: 'smith', toolCallId: 'call', outcome: 'error', subject: 'notes.md, lines 2–6' })
     const turns = rowsOf({ ...emptyThread, events: [...calls, result] }).filter((row) => row.kind === 'turn')
     const steps = turns.flatMap((turn) => turn.activities.filter((activity) => activity.kind === 'tool'))
     expect(steps.map(settledLabel)).toEqual(['Read notes.md, lines 2–6', 'Read legacy.md'])
@@ -352,7 +352,7 @@ describe('failed tool error excerpt', () => {
 
 describe('report after tools', () => {
   const report = async (events: RuntimeEvent[]) => createTurnStream({
-    chatId: 'chat', turnId: 'turn', agent: smith, liveMessages: new Map(), emit: () => {}, append: async () => {},
+    chatId: 'chat', turnId: 'turn', bot: smith, liveMessages: new Map(), emit: () => {}, append: async () => {},
   }).consume({ events: (async function* () { yield* events })(), stop() {} }, 'test')
 
   it.each([
@@ -382,7 +382,7 @@ describe('report after tools', () => {
 it('names background work a provider could not keep in one note at the turn end', async () => {
   const notes: [string, string][] = []
   const stream = (unconfirmed: boolean) => createTurnStream({
-    chatId: 'chat', turnId: 'turn', agent: smith, liveMessages: new Map(), emit: () => {},
+    chatId: 'chat', turnId: 'turn', bot: smith, liveMessages: new Map(), emit: () => {},
     append: async (draft) => { if (draft.type === 'system_note') notes.push([draft.kind, draft.text]) },
   }).consume({ events: (async function* () {
     yield { type: 'result', text: 'Watching it.' } satisfies RuntimeEvent

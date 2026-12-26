@@ -9,7 +9,7 @@ import { Orchestrator } from '../src/orchestrator.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { roster, sage, scratchFor } from './helpers.js'
 
-const input: TurnInput = { agent: { ...sage, character: 'PRIVATE PERSONA' }, cwd: '/private/path', threadId: 'private-chat', repoPaths: [],
+const input: TurnInput = { bot: { ...sage, character: 'PRIVATE PERSONA' }, cwd: '/private/path', threadId: 'private-chat', repoPaths: [],
   catchUp: [{ id: 'private', ts: 1, type: 'user_message', text: 'PRIVATE PROMPT', mentions: [] }], isFullCatchUp: true }
 
 describe('runtime diagnostics', () => {
@@ -89,7 +89,7 @@ describe('runtime diagnostics', () => {
   })
 
   it('records prepStepsMs through TurnRunner and resets the inputPrepared clock on retries', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: [sage.id] })
     await store.setSession(dm.id, sage.id, 'stale-session-id', { driver: sage.driver })
 
@@ -115,7 +115,7 @@ describe('runtime diagnostics', () => {
     }
 
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       skills: () => [],

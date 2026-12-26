@@ -102,7 +102,7 @@ describe('createMemoryCompressor', () => {
     // The second day's run sees what the first one kept.
     const second = seen[1]?.catchUp[0]
     expect(second?.type === 'user_message' ? second.text : '').toContain('- Fact 1')
-    expect(seen[0]?.agent.allowedTools).toEqual([])
+    expect(seen[0]?.bot.allowedTools).toEqual([])
   })
 
   it('does nothing in a folder without the long-term file', async () => {

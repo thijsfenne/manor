@@ -1,4 +1,4 @@
-import type { AgentConfig, SkillConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, SkillConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
@@ -12,7 +12,7 @@ import { emptyThread, rowsOf, type ThreadState } from '../src/state'
  * colour every morning puts words in their mouth and ruins the thread as a record.
  */
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -47,7 +47,7 @@ const render = (events: ThreadEvent[]) =>
   renderToStaticMarkup(
     <Transcript
       rows={rowsOf(thread(events))}
-      agents={[smith]}
+      bots={[smith]}
       skills={SKILLS}
       hasSnapshot
     />,
@@ -100,20 +100,20 @@ describe('a routine turn in the transcript', () => {
   describe('in a DM', () => {
     const fired = [
       event({ type: 'user_message', text: 'Check mail.', mentions: [], source: 'routine', routineName: 'Mail catch-up' }, 1),
-      event({ type: 'tool_use', turnId: 'turn-1', agentId: 'smith', tool: 'gmail_search' }, 2),
-      event({ type: 'agent_message', turnId: 'turn-1', agentId: 'smith', text: 'Two mails need you.' }, 3),
-      event({ type: 'turn_result', turnId: 'turn-1', agentId: 'smith' }, 4),
+      event({ type: 'tool_use', turnId: 'turn-1', botId: 'smith', tool: 'gmail_search' }, 2),
+      event({ type: 'bot_message', turnId: 'turn-1', botId: 'smith', text: 'Two mails need you.' }, 3),
+      event({ type: 'turn_result', turnId: 'turn-1', botId: 'smith' }, 4),
     ]
 
     it('leaves the conversation to the reply and puts the trigger first in the open fold', () => {
       const rows = rowsOf(thread(fired), 'dm')
-      const html = renderToStaticMarkup(<Transcript rows={rows} agents={[smith]} skills={SKILLS} hasSnapshot bubbleReplies />)
+      const html = renderToStaticMarkup(<Transcript rows={rows} bots={[smith]} skills={SKILLS} hasSnapshot bubbleReplies />)
       expect(html).toContain('Two mails need you.')
       expect(html).not.toContain('Mail catch-up')
 
       const turn = rows[0]
       if (turn?.kind !== 'turn') throw new Error('expected the routine turn')
-      const fold = renderToStaticMarkup(<TurnActivity turn={turn} persona={smith} agents={[smith]} open />)
+      const fold = renderToStaticMarkup(<TurnActivity turn={turn} persona={smith} bots={[smith]} open />)
       // The first row of the fold, ahead of the work it started.
       const first = fold.slice(fold.indexOf('<li'), fold.indexOf('</li>'))
       expect(first).toContain('Routine, Mail catch-up, ')
@@ -123,7 +123,7 @@ describe('a routine turn in the transcript', () => {
 
     it('keeps the line in a group', () => {
       const html = renderToStaticMarkup(
-        <Transcript rows={rowsOf(thread(fired), 'group')} agents={[smith]} skills={SKILLS} hasSnapshot />,
+        <Transcript rows={rowsOf(thread(fired), 'group')} bots={[smith]} skills={SKILLS} hasSnapshot />,
       )
       expect(html).toContain('Mail catch-up')
     })
@@ -148,11 +148,11 @@ describe('a background wake in the transcript', () => {
 
   it('draws nothing in a DM, where the answer after it speaks for itself', () => {
     const reply = [
-      event({ type: 'agent_message', turnId: 'turn-2', agentId: 'smith', text: 'The review is back.' }, 2),
-      event({ type: 'turn_result', turnId: 'turn-2', agentId: 'smith' }, 3),
+      event({ type: 'bot_message', turnId: 'turn-2', botId: 'smith', text: 'The review is back.' }, 2),
+      event({ type: 'turn_result', turnId: 'turn-2', botId: 'smith' }, 3),
     ]
     const rows = rowsOf(thread([wake, ...reply]), 'dm')
-    const html = renderToStaticMarkup(<Transcript rows={rows} agents={[smith]} skills={SKILLS} hasSnapshot bubbleReplies />)
+    const html = renderToStaticMarkup(<Transcript rows={rows} bots={[smith]} skills={SKILLS} hasSnapshot bubbleReplies />)
     const wakeRow = rows.find((row) => row.kind === 'event' && row.event.id === wake.id)
     expect(html).toContain('The review is back.')
     expect(html).not.toContain('Background task finished')

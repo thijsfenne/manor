@@ -1,5 +1,5 @@
 import { Clock01Icon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, SubagentSummary } from '@manor/contracts'
+import type { BotConfig, SubagentSummary } from '@manor/contracts'
 import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import {
   launchDriver,
@@ -32,8 +32,8 @@ interface SubagentViewProps {
   subagent: ChatSubagent
   state: SubagentState
   summary: SubagentSummary | undefined
-  agents: AgentConfig[]
-  starter: AgentConfig | undefined
+  bots: BotConfig[]
+  starter: BotConfig | undefined
   connected: boolean
   denseText: boolean
   /** Footer inset of the stage this view lies over. */
@@ -138,14 +138,14 @@ function ViewBar({ subagent, state, summary, footerPadding, onOpenParent }: Pick
  * come through here, so every level reads the same.
  */
 function SubagentConversation(props: SubagentViewProps & { thread: ThreadShape; note?: string }) {
-  const { thread, note, subagent, state, summary, agents, starter, connected, denseText, covered, onOpenChild } = props
+  const { thread, note, subagent, state, summary, bots, starter, connected, denseText, covered, onOpenChild } = props
   const rows = useMemo(() => rowsOf(thread), [thread])
   return (
     <>
       <main className="col-start-1 row-span-2 row-start-1 flex min-h-0 min-w-0 justify-center bg-bg">
         <Transcript
           rows={rows}
-          agents={agents}
+          bots={bots}
           skills={[]}
           hasSnapshot={thread.hasSnapshot}
           denseText={denseText}

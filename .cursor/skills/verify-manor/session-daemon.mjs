@@ -100,7 +100,7 @@ function locatorFor(flags) {
   throw new Error('Need --composer, --role (optionally with --name and --within), or --placeholder')
 }
 
-// The agent reads `<name>.preview.png`; the full-size file at --path is the evidence.
+// The bot reads `<name>.preview.png`; the full-size file at --path is the evidence.
 const PREVIEW_WIDTH = 800
 let previewPage
 

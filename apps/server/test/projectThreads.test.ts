@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { modelTextOf, type AgentConfig, type AttachedMcpServer, type PreferenceSource, type ServerMessage, type UserInputAnswers, type WorkHandoff } from '@manor/contracts'
+import { modelTextOf, type BotConfig, type AttachedMcpServer, type PreferenceSource, type ServerMessage, type UserInputAnswers, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { applyThreadLineOp, archiveCompletedNotes, ensureProjectThreadFiles, newCard, PREFERENCES_BUDGET, preferencesBlock, projectThreadPaths } from '../src/projectFiles.js'
 import * as projectFiles from '../src/projectFiles.js'
@@ -19,14 +19,14 @@ import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
 import { handed, sage, seededChat, smith, until } from './helpers.js'
 
-const wren: AgentConfig = { ...smith, id: 'wren', name: 'Wren', placement: 'session' }
+const wren: BotConfig = { ...smith, id: 'wren', name: 'Wren', placement: 'session' }
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
-const chatSage: AgentConfig = { ...sage, placement: 'chat' }
-const agents = [chatSage, smith, wren]
+const chatSage: BotConfig = { ...sage, placement: 'chat' }
+const bots = [chatSage, smith, wren]
 
-async function harness(roster: readonly AgentConfig[] = agents) {
+async function harness(roster: readonly BotConfig[] = bots) {
   const root = await mkdtemp(path.join(tmpdir(), 'manor-thread-'))
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { projectId, chatId: looseChatId } = await seededChat(store)
   /** Wakes as requested; `compose` is what the thread's queue would run when it gets there. */
   const wakes: { chatId: string; origin: ProjectThreadOrigin; compose: () => Promise<ThreadWakeMessage | undefined> }[] = []
@@ -41,7 +41,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
   let threads!: ProjectThreads
   const work = new WorkModule({
     store,
-    agents: () => roster,
+    bots: () => roster,
     orchestrator: {
       isActiveTurn: () => true,
       isIdle: () => true,
@@ -69,7 +69,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
   const threadOptions: ConstructorParameters<typeof ProjectThreads>[0] = {
     store,
     structuredRoot: root,
-    agentName: (id) => roster.find((agent) => agent.id === id)?.name ?? id,
+    botName: (id) => roster.find((bot) => bot.id === id)?.name ?? id,
     emit: (message) => sent.push(message),
     broadcastDirectory: async () => undefined,
     wake: (chatId, origin, compose) => { wakes.push({ chatId, origin, compose }) },
@@ -83,7 +83,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
       return true
     },
     awaitingInput: () => awaiting,
-    isActiveTurn: (_chatId, _agentId, turnId) => !endedTurns.has(turnId),
+    isActiveTurn: (_chatId, _botId, turnId) => !endedTurns.has(turnId),
     acceptHandoff: (id, options) => work.accept(id, options),
     acceptInSession: async (chatId, message) => {
       const reopened = (await store.getChat(chatId))?.settledAt != null
@@ -100,7 +100,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
   /** A DM brief by Sage that the user accepts, handed to the thread. */
   const acceptBrief = async (key: string, accept: Parameters<WorkModule['accept']>[1] = { mode: 'house' }) => {
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    await work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${key}` }, {
+    await work.useTool({ chatId: dm.id, botId: 'sage', turnId: `dm_${key}` }, {
       assignmentKey: key, project: projectId, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Wren',
     })
     const brief = (await store.listWorkHandoffs()).find((row) => row.sourceChatId === dm.id)!
@@ -109,7 +109,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
   }
   /** The thread's own proposal, as its turn would make it. */
   const propose = async (assignmentKey: string, task = 'Add an export button.') => {
-    await work.useTool({ chatId: threadChatId, agentId: '__single__', turnId: `thread_${assignmentKey}` }, {
+    await work.useTool({ chatId: threadChatId, botId: '__single__', turnId: `thread_${assignmentKey}` }, {
       assignmentKey, project: projectId, title: 'Export button', task, firstExecutor: 'Wren',
     })
     return (await store.listWorkHandoffs()).find((row) => row.sourceChatId === threadChatId && row.assignmentKey === assignmentKey)!
@@ -119,7 +119,7 @@ async function harness(roster: readonly AgentConfig[] = agents) {
 
 /** A session the thread proposed and the user accepted. */
 async function threadSession(h: Awaited<ReturnType<typeof harness>>, mode: 'single' | 'house' = 'house', title = 'Export button'): Promise<string> {
-  await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_turn' }, {
+  await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_turn' }, {
     assignmentKey: title, project: h.projectId, title, task: `Work on ${title}.`,
   })
   const handoff = (await h.store.listWorkHandoffs()).find((row) => row.sourceChatId === h.threadChatId && row.title === title)
@@ -314,9 +314,9 @@ describe('project thread lifecycle', () => {
     // Hidden, its files are nobody's: a Session's write stays, and a report finds no thread.
     await h.threads.turnStarted('while_hidden')
     await writeFile(h.paths.notes, `${saved[1]}- Written while hidden\n`)
-    await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'wren', turnId: 'while_hidden', editedPaths: [h.paths.notes] })
+    await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'wren', turnId: 'while_hidden', editedPaths: [h.paths.notes] })
     expect(await readFile(h.paths.notes, 'utf8')).toContain('- Written while hidden')
-    await expect(h.threads.report({ chatId: h.looseChatId, agentId: 'sage', turnId: 'dm_turn' }, { project: project.name, kind: 'note', text: 'Anyone there?' }))
+    await expect(h.threads.report({ chatId: h.looseChatId, botId: 'sage', turnId: 'dm_turn' }, { project: project.name, kind: 'note', text: 'Anyone there?' }))
       .rejects.toThrow('No project thread matches')
     // A hidden project waits as long as it takes; its thread is not a Session that expires.
     expect(await h.store.deleteExpiredArchivedChats(Date.now() + 1)).toEqual([])
@@ -333,7 +333,7 @@ describe('project thread lifecycle', () => {
     const known = await readFile(h.paths.notes, 'utf8')
     await h.threads.turnStarted('after_readd')
     await writeFile(h.paths.notes, `${known}- Written past the thread\n`)
-    await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'wren', turnId: 'after_readd', editedPaths: [h.paths.notes] })
+    await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'wren', turnId: 'after_readd', editedPaths: [h.paths.notes] })
     expect(await readFile(h.paths.notes, 'utf8')).toBe(known)
 
     // Deleting the thread chat is the one way to lose it: the project is hidden and a re-add starts fresh.
@@ -391,7 +391,7 @@ describe('a forwarded brief and a hidden project', () => {
 
 describe('runtime proposals on thread cards', () => {
   const card = (h: Awaited<ReturnType<typeof harness>>, key: string, runtime: Record<string, string> = {}) =>
-    h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: `thread_${key}` }, {
+    h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: `thread_${key}` }, {
       assignmentKey: key, project: h.projectId, title: 'Label tweak', task: 'Rename the label.', ...runtime,
     })
   const sessionRuntime = async (h: Awaited<ReturnType<typeof harness>>, chatId: string) => {
@@ -433,7 +433,7 @@ describe('runtime proposals on thread cards', () => {
     await expect(card(h, 'bad-effort', { ...sonnet, provider: 'grok', model: 'grok-4.7', effort: 'max' })).rejects.toThrow(/Valid efforts: low, medium, high, xhigh\./)
     await expect(card(h, 'partial', { model: 'claude-sonnet-5-5' })).rejects.toThrow(/together, or none/)
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    const fromDm = (key: string, runtime: Record<string, string>) => h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${key}` }, {
+    const fromDm = (key: string, runtime: Record<string, string>) => h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: `dm_${key}` }, {
       assignmentKey: key, project: h.projectId, title: 'Label', task: 'Rename it.', firstExecutor: 'Wren', ...runtime,
     })
     await expect(fromDm('bad', { ...sol, model: 'gpt-9' })).rejects.toThrow(/Unknown codex model "gpt-9"\. Valid codex models: .*gpt-6\.2-sol/)
@@ -441,28 +441,28 @@ describe('runtime proposals on thread cards', () => {
     expect((await h.store.listWorkHandoffs()).filter((row) => row.version > 0)).toEqual([])
   })
 
-  it('lets a DM agent propose a model from another provider, which the brief then starts on unless the user picks another', async () => {
+  it('lets a DM bot propose a model from another provider, which the brief then starts on unless the user picks another', async () => {
     const h = await harness()
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    const fromDm = (key: string) => h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${key}` }, {
+    const fromDm = (key: string) => h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: `dm_${key}` }, {
       assignmentKey: key, project: h.projectId, title: 'Speed up the list', task: 'Make the list faster.', firstExecutor: 'Wren', ...sol,
     }) as Promise<{ workHandoffId: string; proposedRuntime?: unknown }>
     const briefSession = async (briefId: string, turnId: string) => {
-      const started = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId }, {
+      const started = await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId }, {
         assignmentKey: `brief-${briefId}`, project: h.projectId, title: 'Speed up the list', task: 'Make the list faster.',
       }) as { workChatId: string }
       return sessionRuntime(h, started.workChatId)
     }
-    // The agent hears back what its card proposes, and the row the card draws from carries it.
+    // The bot hears back what its card proposes, and the row the card draws from carries it.
     const proposed = await fromDm('speed')
     expect(proposed.proposedRuntime).toEqual({ runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' })
     const row = (await h.store.listWorkHandoffs()).find((candidate) => candidate.id === proposed.workHandoffId)!
-    expect(row).toMatchObject({ authorAgentId: 'sage', proposedRuntime: { runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' } })
+    expect(row).toMatchObject({ authorBotId: 'sage', proposedRuntime: { runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' } })
     // An Accept that names no model takes the proposed one along to the project thread.
     expect(await h.work.accept(row.id)).toBe(h.threadChatId)
     expect(await briefSession(row.id, 'thread_speed')).toEqual({ mode: 'single', model: 'gpt-6.2-sol', effort: 'high' })
 
-    // The user's own pick at Accept still wins over the agent's proposal.
+    // The user's own pick at Accept still wins over the bot's proposal.
     const second = await fromDm('speed-2')
     await h.work.accept(second.workHandoffId, { mode: 'single', runtime: { driver: 'claude', model: 'claude-opus-5-5', effort: 'xhigh' } })
     expect(await briefSession(second.workHandoffId, 'thread_speed_2')).toEqual({ mode: 'single', model: 'claude-opus-5-5', effort: 'xhigh' })
@@ -482,18 +482,18 @@ describe('project thread sessions', () => {
     const h = await harness()
     const session = await threadSession(h)
     const handoff = await h.store.workHandoffForTarget(session)
-    expect(handoff?.leadAgentId).toBe('wren')
-    expect(handoff?.authorAgentId).toBe('__single__')
+    expect(handoff?.leadBotId).toBe('wren')
+    expect(handoff?.authorBotId).toBe('__single__')
     expect(h.started[0]?.chatId).toBe(session)
     const kickoff = (await h.store.loadEvents(session)).find((event) => event.type === 'user_message')
     expect(kickoff?.type === 'user_message' && kickoff.workProjectName).toBe('Manor')
   })
 
   describe('on an install without Session personas', () => {
-    // The user's own agent stays in chat; nobody here can lead Multiple, and there is no Wren.
+    // The user's own bot stays in chat; nobody here can lead Multiple, and there is no Wren.
     const fresh = () => harness([chatSage])
     const proposeUnnamed = (h: Awaited<ReturnType<typeof harness>>) =>
-      h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_fresh' }, {
+      h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_fresh' }, {
         assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button.',
       }) as Promise<{ workHandoffId: string; lead: string | null }>
 
@@ -502,7 +502,7 @@ describe('project thread sessions', () => {
       const result = await proposeUnnamed(h)
       expect(result.lead).toBeNull()
       const handoff = (await h.store.listWorkHandoffs()).find((row) => row.id === result.workHandoffId)!
-      expect(handoff).toMatchObject({ leadAgentId: '', leadAgentName: '', supportingAgentIds: [], workChatId: null, acceptedAt: null, version: 1 })
+      expect(handoff).toMatchObject({ leadBotId: '', leadBotName: '', supportingBotIds: [], workChatId: null, acceptedAt: null, version: 1 })
       expect(handoff.firstExecutor).toBeUndefined()
       expect(h.started).toEqual([])
       const created = (await notes(h, h.threadChatId)).find((note) => note.workHandoffId === handoff.id)
@@ -520,7 +520,7 @@ describe('project thread sessions', () => {
     it('refuses Multiple on that card with the reason, and leaves it waiting', async () => {
       const h = await fresh()
       const { workHandoffId } = await proposeUnnamed(h)
-      await expect(h.work.accept(workHandoffId, { mode: 'house' })).rejects.toThrow('Add a session agent to run Multiple.')
+      await expect(h.work.accept(workHandoffId, { mode: 'house' })).rejects.toThrow('Add a session bot to run Multiple.')
       const handoff = (await h.store.listWorkHandoffs()).find((row) => row.id === workHandoffId)!
       expect(handoff).toMatchObject({ state: 'active', acceptedAt: null, workChatId: null })
       expect(h.started).toEqual([])
@@ -529,17 +529,17 @@ describe('project thread sessions', () => {
     })
 
     it('words the refusal differently once a Session persona exists on the install', async () => {
-      const roster: AgentConfig[] = [chatSage]
+      const roster: BotConfig[] = [chatSage]
       const h = await harness(roster)
       const { workHandoffId } = await proposeUnnamed(h)
       roster.push(wren)
-      await expect(h.work.accept(workHandoffId, { mode: 'house' })).rejects.toThrow('No Session persona leads this proposal, so it runs as Single.')
+      await expect(h.work.accept(workHandoffId, { mode: 'house' })).rejects.toThrow('No session bot leads this proposal, so it runs as Single.')
       expect(h.started).toEqual([])
     })
 
     it('still refuses a chat persona the thread names as lead', async () => {
       const h = await fresh()
-      await expect(h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_named' }, {
+      await expect(h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_named' }, {
         assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Sage',
       })).rejects.toThrow('Sage stays in chat')
     })
@@ -553,18 +553,18 @@ describe('project thread sessions', () => {
 
   it('keeps the thread voice and chat personas out of a project card it authors', async () => {
     const h = await harness()
-    const thread = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_team' }
+    const thread = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_team' }
     const base = { project: h.projectId, title: 'Export button', task: 'Add an export button.' }
     await expect(h.work.useTool(thread, { ...base, assignmentKey: 'chat_lead', firstExecutor: 'Sage' }))
       .rejects.toThrow('Sage stays in chat')
     await expect(h.work.useTool(thread, { ...base, assignmentKey: 'chat_support', supportingPersonas: ['Wren', 'Sage'] }))
-      .rejects.toThrow('Chat personas cannot join a Session: Sage')
+      .rejects.toThrow('Bots with a DM cannot join a Session: Sage')
     // Not on the roster, so a persona naming the thread voice gets no member out of it.
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     for (const reference of ['__single__', 'Project thread']) {
-      await expect(h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${reference}` }, {
+      await expect(h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: `dm_${reference}` }, {
         ...base, assignmentKey: `voice_${reference.length}`, firstExecutor: 'Wren', supportingPersonas: [reference],
-      })).rejects.toThrow('No persona matches')
+      })).rejects.toThrow('No bot matches')
     }
     expect((await h.store.listWorkHandoffs()).filter((row) => row.version > 0)).toEqual([])
   })
@@ -588,7 +588,7 @@ describe('project thread sessions', () => {
     expect(both).toContain('requestId request_1')
     expect(both).toContain('requestId request_2')
     h.awaiting[session] = ['request_1']
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_turn_2', mayAnswer: true as const }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_turn_2', mayAnswer: true as const }
     // A report or result wake sees the tool too, and its capability lets no answer through.
     const { mayAnswer: _mayAnswer, ...reportWake } = turn
     await expect(h.threads.answerFromThread(reportWake, { requestId: 'request_1', answers: { corners: 'Round' }, preference: 'Corners are always round' }))
@@ -617,7 +617,7 @@ describe('project thread sessions', () => {
   it('lets the user replace a self-answer, which reaches the Session as their message after it moved on', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_change', mayAnswer: true as const }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_change', mayAnswer: true as const }
     await h.threads.writeFile(turn, { file: 'preferences.md', action: 'add', line: 'Corners are always round' })
     const questions = [{ id: 'corners', question: 'Square or round corners?', options: [{ label: 'Round' }, { label: 'Square' }] }]
     h.awaiting[session] = ['request_1', 'request_2']
@@ -652,7 +652,7 @@ describe('project thread sessions', () => {
   it('stops self-answering after three in a row until the user answers one', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_turn_3', mayAnswer: true as const }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_turn_3', mayAnswer: true as const }
     await h.threads.writeFile(turn, { file: 'preferences.md', action: 'add', line: 'Corners are always round' })
     const questions = [{ id: 'corners', question: 'Corners?', options: [{ label: 'Round' }, { label: 'Square' }] }]
     for (let index = 0; index < SELF_ANSWER_STREAK_MAX; index += 1) {
@@ -675,14 +675,14 @@ describe('project thread sessions', () => {
 
   it('refuses the file tool and the answer tool outside the thread', async () => {
     const h = await harness()
-    const outside = { chatId: h.looseChatId, agentId: 'smith', turnId: 'turn_x' }
+    const outside = { chatId: h.looseChatId, botId: 'smith', turnId: 'turn_x' }
     await expect(h.threads.writeFile(outside, { file: 'notes.md', action: 'add', line: 'Shipped' })).rejects.toThrow('Only a running project thread turn')
     await expect(h.threads.answerFromThread(outside, { requestId: 'r', answers: {}, preference: 'anything at all' })).rejects.toThrow('Only a running project thread turn')
   })
 
   it('holds a thread-written preference to 160 characters with its date, and leaves a long hand line alone', async () => {
     const h = await harness()
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_limit' }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_limit' }
     const dated = ` (${localDate(new Date())})`
     await h.threads.writeFile(turn, { file: 'preferences.md', action: 'add', line: 'a'.repeat(160 - dated.length) })
     await expect(h.threads.writeFile(turn, { file: 'preferences.md', action: 'add', line: 'b'.repeat(161 - dated.length) }))
@@ -708,7 +708,7 @@ describe('project thread sessions', () => {
 
   it('puts one dated line on a listed card, and refuses unlisted cards, rewrites and a full card', async () => {
     const h = await harness()
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_card' }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_card' }
     const card = path.join(h.paths.folder, 'project_client_corners.md')
     await writeFile(card, '---\nname: project_client_corners\n---\n\n**When:** Styling corners.\n\n**Decision:**\n- Corners are round.\n\n**Rejected:**\n- Square corners.\n')
     await writeFile(h.paths.index, `${await readFile(h.paths.index, 'utf8')}- [Corners](project_client_corners.md): Corner radius.\n`)
@@ -729,7 +729,7 @@ describe('project thread sessions', () => {
 
   it('keeps a line another writer added to a card meanwhile, and retries its own append', async () => {
     const h = await harness()
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_race' }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_race' }
     const card = path.join(h.paths.folder, 'project_client_corners.md')
     await writeFile(card, '**Decision:**\n- Corners are round.\n\n**Stop:** Ask the user.\n')
     await writeFile(h.paths.index, `${await readFile(h.paths.index, 'utf8')}- [Corners](project_client_corners.md): Corner radius.\n`)
@@ -755,13 +755,13 @@ describe('project thread sessions', () => {
 
   it('creates a card only after the user confirms it in the same turn, and lists it in MEMORY.md', async () => {
     const h = await harness()
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_create' }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_create' }
     const input = { file: 'project_client_print.md', action: 'create' as const, title: 'Print exports', description: 'How print exports differ from screen.', when: 'Exporting for print.', line: 'Print exports keep square corners' }
     await expect(h.threads.writeFile(turn, input)).rejects.toThrow('Ask the user first')
     const ask = async (turnId: string, requestId: string, answer: string) => {
       const questions = [{ id: 'card', question: 'Create project_client_print.md for print rules?', options: [{ label: 'Create it' }, { label: 'No' }] }]
-      await h.store.appendEvent(h.threadChatId, { type: 'user_input_request', agentId: '__single__', turnId, requestId, questions })
-      await h.store.appendEvent(h.threadChatId, { type: 'user_input_response', agentId: '__single__', turnId, requestId, answers: { card: answer } })
+      await h.store.appendEvent(h.threadChatId, { type: 'user_input_request', botId: '__single__', turnId, requestId, questions })
+      await h.store.appendEvent(h.threadChatId, { type: 'user_input_response', botId: '__single__', turnId, requestId, answers: { card: answer } })
     }
     await ask('thread_create', 'declined', 'No')
     await ask('another_turn', 'elsewhere', 'Create it')
@@ -782,8 +782,8 @@ describe('project thread sessions', () => {
     const theirs = path.join(h.paths.folder, 'project_client_theirs.md')
     await writeFile(theirs, 'Written by the dream.\n')
     const questions = [{ id: 'card', question: 'Create project_client_theirs.md?', options: [{ label: 'Create it' }, { label: 'No' }] }]
-    await h.store.appendEvent(h.threadChatId, { type: 'user_input_request', agentId: '__single__', turnId: 'thread_create', requestId: 'theirs_q', questions })
-    await h.store.appendEvent(h.threadChatId, { type: 'user_input_response', agentId: '__single__', turnId: 'thread_create', requestId: 'theirs_q', answers: { card: 'Create it' } })
+    await h.store.appendEvent(h.threadChatId, { type: 'user_input_request', botId: '__single__', turnId: 'thread_create', requestId: 'theirs_q', questions })
+    await h.store.appendEvent(h.threadChatId, { type: 'user_input_response', botId: '__single__', turnId: 'thread_create', requestId: 'theirs_q', answers: { card: 'Create it' } })
     await expect(h.threads.writeFile(turn, { ...input, file: 'project_client_theirs.md' })).rejects.toThrow('already exists')
     expect(await readFile(theirs, 'utf8')).toBe('Written by the dream.\n')
     // A new card keeps the 600-word cap too.
@@ -803,7 +803,7 @@ describe('project thread sessions', () => {
     const questions = [{ id: 'corners', question: 'Square or round on print?', options: [{ label: 'Round' }, { label: 'Square' }] }]
     h.awaiting[session] = ['request_1']
     await h.threads.forwardQuestion(session, 'wren', 'request_1', questions)
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_quote', mayAnswer: true as const }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_quote', mayAnswer: true as const }
     // Only Decision lines of listed cards a preference links to count: not an unlinked card,
     // an unlisted one, a Rejected line or the section heading.
     for (const preference of ['Shadows stay flat everywhere', 'Borders are always dashed', 'Rounded print corners everywhere', '**Decision:**']) {
@@ -837,7 +837,7 @@ describe('project thread sessions', () => {
     await h.threads.prime()
     await writeFile(h.paths.notes, `${await readFile(h.paths.notes, 'utf8')}- Export button: the thread wrote this first\n- Release is Friday\n`)
     const preferences = await readFile(h.paths.preferences, 'utf8')
-    const turn = { chatId: session, agentId: 'wren', turnId: 'session_turn' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'session_turn' }
     const wakes = h.wakes.length
     await h.threads.turnStarted(turn.turnId)
     expect(await h.threads.writeSessionStatus(turn, 'CSV export ships; PDF stays open')).toContain('Saved your status line')
@@ -860,15 +860,15 @@ describe('project thread sessions', () => {
     await h.threads.turnStarted('session_turn_2')
     await writeFile(h.paths.notes, written.replace('Release is Friday', 'Release is Monday'))
     await h.threads.writeSessionStatus({ ...turn, turnId: 'session_turn_2' }, 'Both exports ship')
-    await h.threads.turnEnded({ chatId: session, agentId: 'wren', turnId: 'session_turn_2', editedPaths: [h.paths.notes] })
+    await h.threads.turnEnded({ chatId: session, botId: 'wren', turnId: 'session_turn_2', editedPaths: [h.paths.notes] })
     expect(visibleNotes(await readFile(h.paths.notes, 'utf8'))).toBe(visibleNotes(written).replace('CSV and PDF export ship', 'Both exports ship'))
     // A sibling Session whose title extends this one keeps its own line.
     const sibling = 'Export button: PDF'
-    await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_turn_pdf' }, {
+    await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_turn_pdf' }, {
       assignmentKey: 'export-pdf', project: h.projectId, title: sibling, task: 'Add PDF export.',
     })
     const pdf = await h.work.accept((await h.store.listWorkHandoffs()).find((row) => row.assignmentKey === 'export-pdf')!.id, { mode: 'house' })
-    await h.threads.writeSessionStatus({ chatId: pdf, agentId: 'wren', turnId: 'pdf_turn' }, 'PDF is open')
+    await h.threads.writeSessionStatus({ chatId: pdf, botId: 'wren', turnId: 'pdf_turn' }, 'PDF is open')
     await h.store.setChatArchived(pdf, true)
     // The user moves the sibling's line to the top by hand, so it is the first title match.
     const moved = await readFile(h.paths.notes, 'utf8')
@@ -890,11 +890,11 @@ describe('project thread sessions', () => {
     await h.threads.turnStarted('session_turn_3')
     await writeFile(h.paths.notes, both.replace('CSV ships', 'CSV and PDF ship'))
     expect(await h.threads.writeSessionStatus({ ...turn, turnId: 'session_turn_3' }, 'CSV and PDF ship')).toContain('already reads that')
-    await h.threads.turnEnded({ chatId: session, agentId: 'wren', turnId: 'session_turn_3', editedPaths: [h.paths.notes] })
+    await h.threads.turnEnded({ chatId: session, botId: 'wren', turnId: 'session_turn_3', editedPaths: [h.paths.notes] })
     expect(visibleNotes(await readFile(h.paths.notes, 'utf8'))).toContain('- [ ] Export button: CSV and PDF ship\n')
     // Only a Session this thread started has a line; the thread and a loose chat do not.
-    await expect(h.threads.writeSessionStatus({ chatId: h.looseChatId, agentId: 'smith', turnId: 'loose' }, 'Done')).rejects.toThrow('Only a Session its project thread started')
-    await expect(h.threads.writeSessionStatus({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread' }, 'Done')).rejects.toThrow('Only a Session its project thread started')
+    await expect(h.threads.writeSessionStatus({ chatId: h.looseChatId, botId: 'smith', turnId: 'loose' }, 'Done')).rejects.toThrow('Only a Session its project thread started')
+    await expect(h.threads.writeSessionStatus({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread' }, 'Done')).rejects.toThrow('Only a Session its project thread started')
     h.endedTurns.add('late')
     await expect(h.threads.writeSessionStatus({ ...turn, turnId: 'late' }, 'Done')).rejects.toThrow('Only a running Session turn')
   })
@@ -902,7 +902,7 @@ describe('project thread sessions', () => {
   it('archives a trusted checked status while another guarded turn is still running', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: session, agentId: 'wren', turnId: 'session_turn' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'session_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.turnStarted('long_running')
     await h.threads.writeSessionStatus(turn, 'Ready')
@@ -918,8 +918,8 @@ describe('project thread sessions', () => {
     const h = await harness()
     const session = await threadSession(h)
     const handoff = (await h.store.workHandoffForTarget(session))!
-    await h.threads.writeSessionStatus({ chatId: session, agentId: 'wren', turnId: 'status' }, 'Working')
-    const owner = { chatId: h.threadChatId, agentId: '__single__', turnId: 'owner' }
+    await h.threads.writeSessionStatus({ chatId: session, botId: 'wren', turnId: 'status' }, 'Working')
+    const owner = { chatId: h.threadChatId, botId: '__single__', turnId: 'owner' }
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'replace', old: '- [ ] Export button: Working', line: '- [ ] Export button: Ready' })
     const content = await readFile(h.paths.notes, 'utf8')
     expect(content).toContain('- [ ] Export button: Ready <!--')
@@ -935,7 +935,7 @@ describe('project thread sessions', () => {
     await h.store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Ready.', workGoalHandoffId: handoff.id })
     await h.work.confirmGoal(handoff.id)
     const line = `[ ] Unrelated task: Not reported Done on ${autoBranchName(session)}; implementation missing`
-    await h.threads.writeFile({ chatId: h.threadChatId, agentId: '__single__', turnId: 'owner' }, { file: 'notes.md', action: 'add', line })
+    await h.threads.writeFile({ chatId: h.threadChatId, botId: '__single__', turnId: 'owner' }, { file: 'notes.md', action: 'add', line })
     await h.threads.idleTick()
     const row = (await readFile(h.paths.notes, 'utf8')).split('\n').find((row) => row.startsWith('- [ ]'))!
     expect(noteText(row)).toBe(`- ${line}`)
@@ -945,7 +945,7 @@ describe('project thread sessions', () => {
   it('archives trusted continuation details before a guard restores a foreign edit to that block', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: session, agentId: 'wren', turnId: 'detail_writer' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'detail_writer' }
     await h.threads.writeSessionStatus(turn, 'Ready')
     await writeFile(h.paths.notes, `${await readFile(h.paths.notes, 'utf8')}  Trusted detail\n`)
     await h.threads.prime()
@@ -972,7 +972,7 @@ describe('project thread sessions', () => {
     const session = await threadSession(h)
     const proof = vi.spyOn(completion, 'landedNoteCommit').mockResolvedValue('1234567890abcdef1234567890abcdef12345678')
     try {
-      await h.threads.writeSessionStatus({ chatId: session, agentId: 'wren', turnId: 'blocked' }, status)
+      await h.threads.writeSessionStatus({ chatId: session, botId: 'wren', turnId: 'blocked' }, status)
       await h.work.setSettled(session, true)
       await h.threads.idleTick()
       expect(await readFile(h.paths.notes, 'utf8')).toContain(`- [ ] Export button: ${status}`)
@@ -996,7 +996,7 @@ describe('project thread sessions', () => {
     git('commit', '-qm', 'Baseline')
     await h.store.updateProject(h.projectId, 'Manor', [repo])
     const session = await threadSession(h, 'single')
-    await h.threads.writeSessionStatus({ chatId: session, agentId: '__single__', turnId: 'report' }, 'Done, uncommitted, awaiting Confirm')
+    await h.threads.writeSessionStatus({ chatId: session, botId: '__single__', turnId: 'report' }, 'Done, uncommitted, awaiting Confirm')
     await writeFile(file, 'after\n')
     await writeFile(other, 'after\n')
     const captured = await completion.prepareWorkCompletion([repo], [file, other], [])
@@ -1007,7 +1007,7 @@ describe('project thread sessions', () => {
     git('add', ...(complete ? ['.'] : ['app.ts']))
     git('commit', '-qm', 'Committed by the user')
     const hash = git('rev-parse', 'HEAD')
-    if (!complete) await h.threads.writeSessionStatus({ chatId: session, agentId: '__single__', turnId: 'partial' }, `Committed as ${hash}. Second file still missing.`)
+    if (!complete) await h.threads.writeSessionStatus({ chatId: session, botId: '__single__', turnId: 'partial' }, `Committed as ${hash}. Second file still missing.`)
     await h.work.setSettled(session, true)
     await h.threads.idleTick()
     expect((await h.store.workHandoffForTarget(session))?.goalConfirmedAt).toBeUndefined()
@@ -1038,16 +1038,16 @@ describe('project thread sessions', () => {
     await writeFile(path.join(repo, 'README.md'), 'After\n')
     await h.store.updateProject(h.projectId, 'Manor', [repo])
     const session = await threadSession(h)
-    await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'pdf_proposal' }, {
+    await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'pdf_proposal' }, {
       assignmentKey: 'pdf', project: h.projectId, title: 'Export button: PDF', task: 'Add PDF export.',
     })
     const others = '- [ ] Export button: PDF: Still working\n- [ ] Hand-written task\n- Release is Friday\n'
     await writeFile(h.paths.notes, `${await readFile(h.paths.notes, 'utf8')}${others}`)
-    const turn = { chatId: session, agentId: 'wren', turnId: 'confirm_turn' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'confirm_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.turnStarted('overlapping_turn')
     await h.threads.writeSessionStatus(turn, 'Ready. CSV export ships.')
-    await h.store.appendEvent(session, { type: 'turn_result', agentId: 'wren', turnId: 'edit',
+    await h.store.appendEvent(session, { type: 'turn_result', botId: 'wren', turnId: 'edit',
       fileChanges: [{ path: path.join(repo, 'README.md'), status: 'edited', added: 1, removed: 1, edits: [] }],
     })
     const handoff = (await h.store.workHandoffForTarget(session))!
@@ -1068,7 +1068,7 @@ describe('project thread sessions', () => {
     await h.threads.writeSessionStatus(turn, 'Confirmed. Committed as abc123.')
     await h.threads.turnEnded({ ...turn, editedPaths: [h.paths.notes] })
     expect(await readFile(h.paths.notes, 'utf8')).not.toMatch(/^- \[x\]/m)
-    await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'overlapping_turn', editedPaths: [] })
+    await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'smith', turnId: 'overlapping_turn', editedPaths: [] })
     expect(visibleNotes(await readFile(h.paths.notes, 'utf8'))).toContain(others)
     expect(await readFile(h.paths.notes, 'utf8')).not.toContain('Export button: Confirmed.')
     expect(await readFile(path.join(h.paths.folder, '_archive', 'notes.md'), 'utf8')).toContain('- [x] Export button: Confirmed. Committed as abc123. [Confirmed ')
@@ -1077,7 +1077,7 @@ describe('project thread sessions', () => {
   it('archives an explicit no-code report at report time without waiting for Close', async () => {
     const h = await harness()
     const session = await threadSession(h, 'single')
-    const turn = { chatId: session, agentId: '__single__', turnId: 'report_turn' }
+    const turn = { chatId: session, botId: '__single__', turnId: 'report_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.writeSessionStatus(turn, 'Investigation complete, no code change')
     const handoff = (await h.store.workHandoffForTarget(session))!
@@ -1093,7 +1093,7 @@ describe('project thread sessions', () => {
   it('Close archives a no-change report with confirmation evidence', async () => {
     const h = await harness()
     const session = await threadSession(h, 'single')
-    const turn = { chatId: session, agentId: '__single__', turnId: 'close_turn' }
+    const turn = { chatId: session, botId: '__single__', turnId: 'close_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.writeSessionStatus(turn, 'Done. No changes needed.')
     const handoff = (await h.store.workHandoffForTarget(session))!
@@ -1112,7 +1112,7 @@ describe('project thread sessions', () => {
   it('unchecks a confirmed Session on its next status write after reopening', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: session, agentId: 'wren', turnId: 'reopen_turn' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'reopen_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.writeSessionStatus(turn, 'Ready')
     const handoff = (await h.store.workHandoffForTarget(session))!
@@ -1142,7 +1142,7 @@ describe('project thread sessions', () => {
   it.each(['pinned', 'missing-checkout'] as const)('refuses %s Notes before storing confirmation and permits a retry', async (blocked) => {
     const h = await harness()
     const session = await threadSession(h, 'single')
-    await h.threads.writeSessionStatus({ chatId: session, agentId: '__single__', turnId: 'ready' }, 'Ready')
+    await h.threads.writeSessionStatus({ chatId: session, botId: '__single__', turnId: 'ready' }, 'Ready')
     const handoff = (await h.store.workHandoffForTarget(session))!
     await h.store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Ready.',
       workGoalHandoffId: handoff.id, goalReport: { result: 'No changes needed.' },
@@ -1164,7 +1164,7 @@ describe('project thread sessions', () => {
   it('keeps a Session settled without Confirm open in Notes', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: session, agentId: 'wren', turnId: 'settle_turn' }
+    const turn = { chatId: session, botId: 'wren', turnId: 'settle_turn' }
     await h.threads.turnStarted(turn.turnId)
     await h.threads.writeSessionStatus(turn, 'Working')
     await h.work.setSettled(session, true)
@@ -1175,7 +1175,7 @@ describe('project thread sessions', () => {
 
   it('archives a completed thread note immediately and keeps preferences and open notes', async () => {
     const h = await harness()
-    const owner = { chatId: h.threadChatId, agentId: '__single__', turnId: 'owner_turn' }
+    const owner = { chatId: h.threadChatId, botId: '__single__', turnId: 'owner_turn' }
     await h.threads.writeFile(owner, { file: 'preferences.md', action: 'add', line: '[x] A standing preference' })
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'add', line: '[ ] Open task' })
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'add', line: '[ ] Export task' })
@@ -1203,7 +1203,7 @@ describe('project thread sessions', () => {
     const completed = await readFile(archive, 'utf8')
     expect(completed).toContain('- [x] Finished before boot')
     expect(completed).toContain('- [x] Finished by hand')
-    await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'next_turn', editedPaths: [] })
+    await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'smith', turnId: 'next_turn', editedPaths: [] })
     expect(await readFile(archive, 'utf8')).toBe(completed)
   })
 
@@ -1214,7 +1214,7 @@ describe('project thread sessions', () => {
     const readHandoffs = vi.spyOn(h.store, 'workHandoffsFrom')
     try {
       await h.threads.turnStarted('idle_turn')
-      await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'idle_turn', editedPaths: [] })
+      await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'smith', turnId: 'idle_turn', editedPaths: [] })
       expect(readHandoffs).not.toHaveBeenCalled()
       // An idle pass does read them, so the spy watches the right read.
       await h.threads.idleTick()
@@ -1227,12 +1227,12 @@ describe('project thread sessions', () => {
     const session = await threadSession(h)
     await writeFile(h.paths.notes, '# Notes\n\n- [ ] Keep task\n')
     await h.threads.prime()
-    const writer = { chatId: session, agentId: 'wren', turnId: 'writer' }
+    const writer = { chatId: session, botId: 'wren', turnId: 'writer' }
     await h.threads.turnStarted('writer')
     await h.threads.turnStarted('reader')
     await writeFile(h.paths.notes, '# Notes\n\n- [x] Keep task\n')
     await h.threads.writeSessionStatus(writer, 'Working')
-    await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'reader', editedPaths: [] })
+    await h.threads.turnEnded({ chatId: h.looseChatId, botId: 'smith', turnId: 'reader', editedPaths: [] })
     const archive = path.join(h.paths.folder, '_archive', 'notes.md')
     await expect(readFile(archive, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     await h.threads.turnEnded({ ...writer, editedPaths: [h.paths.notes] })
@@ -1244,8 +1244,8 @@ describe('project thread sessions', () => {
 
   it('archives owner writes during a Session and refuses to adopt its unauthorized edits', async () => {
     const h = await harness()
-    const owner = { chatId: h.threadChatId, agentId: '__single__', turnId: 'owner_turn' }
-    const writer = { chatId: h.looseChatId, agentId: 'smith', turnId: 'writer' }
+    const owner = { chatId: h.threadChatId, botId: '__single__', turnId: 'owner_turn' }
+    const writer = { chatId: h.looseChatId, botId: 'smith', turnId: 'writer' }
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'add', line: '[ ] Keep task' })
     await h.threads.turnStarted(writer.turnId)
     const before = await readFile(h.paths.notes, 'utf8')
@@ -1280,7 +1280,7 @@ describe('project thread sessions', () => {
 
   it('keeps active Notes intact on an archive error and does not prevent startup', async () => {
     const h = await harness()
-    const owner = { chatId: h.threadChatId, agentId: '__single__', turnId: 'owner_turn' }
+    const owner = { chatId: h.threadChatId, botId: '__single__', turnId: 'owner_turn' }
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'add', line: '[ ] Keep task' })
     const before = await readFile(h.paths.notes, 'utf8')
     await mkdir(path.join(h.paths.folder, '_archive', 'notes.md'), { recursive: true })
@@ -1298,7 +1298,7 @@ describe('project thread sessions', () => {
 
   it('redoes the write on a hand edit made while the completed text is being archived', async () => {
     const h = await harness()
-    const owner = { chatId: h.threadChatId, agentId: '__single__', turnId: 'owner_turn' }
+    const owner = { chatId: h.threadChatId, botId: '__single__', turnId: 'owner_turn' }
     await h.threads.writeFile(owner, { file: 'notes.md', action: 'add', line: '[ ] Keep task' })
     const before = await readFile(h.paths.notes, 'utf8')
     const original = projectFiles.archiveCompletedNotes
@@ -1321,7 +1321,7 @@ describe('sending a follow-up on to a Session', () => {
   /** The user's own message in the thread, and the context of the thread turn it started. */
   const userSays = async (h: Awaited<ReturnType<typeof harness>>, text: string, turnId = 'thread_followup') => {
     const message = await h.store.appendEvent(h.threadChatId, { type: 'user_message', text, mentions: [], images: [{ name: 'clip.png', dataUrl: 'data:image/png;base64,aW1hZ2U=' }] })
-    return { message, context: { chatId: h.threadChatId, agentId: '__single__', turnId, mayForward: true as const } }
+    return { message, context: { chatId: h.threadChatId, botId: '__single__', turnId, mayForward: true as const } }
   }
 
   it('holds no thread tools once its project is hidden, so a turn still running reopens nothing', async () => {
@@ -1353,7 +1353,7 @@ describe('sending a follow-up on to a Session', () => {
     expect((await h.store.listWorkHandoffs()).length).toBe(handoffsBefore)
     expect((await notes(h, h.threadChatId)).at(-1)).toMatchObject({
       text: 'Sent to “Export button”.', hintFor: message.id,
-      sessionForward: { sessionChatId: session, title: 'Export button', turnId: 'thread_followup', agentId: '__single__' },
+      sessionForward: { sessionChatId: session, title: 'Export button', turnId: 'thread_followup', botId: '__single__' },
     })
     expect((await notes(h, h.threadChatId)).at(-1)?.sessionForward?.reopened).toBeUndefined()
     // Once per Session for each of their messages, also by id.
@@ -1397,7 +1397,7 @@ describe('sending a follow-up on to a Session', () => {
     const session = await threadSession(h)
     const running = await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'The checkmark is still clipped', mentions: [], dispatchState: 'started' })
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'And plan the export', mentions: [], dispatchState: 'pending', images: [{ name: 'later.png', dataUrl: 'data:image/png;base64,aW1hZ2U=' }] })
-    await h.threads.forwardToSession({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_a', mayForward: true }, { session, message: 'The checkmark is still clipped' })
+    await h.threads.forwardToSession({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_a', mayForward: true }, { session, message: 'The checkmark is still clipped' })
     expect(h.queued[0]?.message).toEqual({ text: 'The checkmark is still clipped', forwardedFrom: { threadChatId: h.threadChatId, eventId: running.id } })
     expect((await notes(h, h.threadChatId)).at(-1)).toMatchObject({ hintFor: running.id })
   })
@@ -1429,7 +1429,7 @@ describe('sending a follow-up on to a Session', () => {
     const shot = (name: string) => ({ name, dataUrl: 'data:image/png;base64,aW1hZ2U=' })
     const file = { name: 'notes.txt', mime: 'text/plain', content: 'wrap at 40' }
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: '1. bubbles 2. export', mentions: [], images: [shot('one.png'), shot('two.png')], files: [file] })
-    const context = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_split', mayForward: true as const }
+    const context = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_split', mayForward: true as const }
     await h.threads.forwardToSession(context, { session: 'Phone bubbles', message: 'bubbles', images: [1], files: [] })
     await h.threads.forwardToSession(context, { session: 'Export button', message: 'export', images: [2], files: [1] })
     expect(h.queued.map(({ chatId, message }) => ({ chatId, images: message.images, files: message.files }))).toEqual([
@@ -1459,7 +1459,7 @@ describe('sending a follow-up on to a Session', () => {
     const dataUrl = 'data:image/png;base64,aW1hZ2U='
     const marked = { name: 'marked.png', dataUrl, annotation: { original: 2, pins: [{ x: 0.5, y: 0.5, comment: 'here' }], shapes: [] } }
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Look', mentions: [], images: [{ name: 'other.png', dataUrl }, marked, { name: 'plain.png', dataUrl }] })
-    await h.threads.forwardToSession({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_mark', mayForward: true }, { session, message: 'See [Image #2], not [Image #1]', images: [2] })
+    await h.threads.forwardToSession({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_mark', mayForward: true }, { session, message: 'See [Image #2], not [Image #1]', images: [2] })
     expect(h.queued[0]?.message.images).toEqual([{ ...marked, annotation: { ...marked.annotation, original: 1 } }, { name: 'plain.png', dataUrl }])
     // The text's references follow the pictures to their numbers in the Session.
     expect(h.queued[0]?.message.text).toBe('See [Image #1], not (a picture not sent here)')
@@ -1473,13 +1473,13 @@ describe('sending a follow-up on to a Session', () => {
     const first = { name: 'first.png', dataUrl, annotation: { original: 1, pins: [pin], shapes: [] } }
     const second = { name: 'second.png', dataUrl, annotation: { pins: [pin], shapes: [] } }
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Look', mentions: [], images: [first, second] })
-    await h.threads.forwardToSession({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_mark', mayForward: true }, { session, message: 'Look', images: [1] })
+    await h.threads.forwardToSession({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_mark', mayForward: true }, { session, message: 'Look', images: [1] })
     expect(h.queued[0]?.message.images).toEqual([{ ...first, annotation: { pins: [pin], shapes: [] } }])
     // Nor keeps a pointer back to an earlier picture, also when both go along.
     const plain = { name: 'plain.png', dataUrl }
     const back = { name: 'back.png', dataUrl, annotation: { original: 0, pins: [pin], shapes: [] } }
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Again', mentions: [], images: [plain, back] })
-    await h.threads.forwardToSession({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_back', mayForward: true }, { session, message: 'Again [Image #01]', images: [1, 2] })
+    await h.threads.forwardToSession({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_back', mayForward: true }, { session, message: 'Again [Image #01]', images: [1, 2] })
     expect(h.queued[1]?.message.text).toBe('Again [Image #01]')
     expect(h.queued[1]?.message.images).toEqual([plain, { ...back, annotation: { pins: [pin], shapes: [] } }])
   })
@@ -1491,7 +1491,7 @@ describe('sending a follow-up on to a Session', () => {
     // A wake for a Session's report or result holds no mayForward on its capability.
     const { mayForward: _mayForward, ...woken } = context
     await expect(h.threads.forwardToSession(woken, { session, message: 'Fix it' })).rejects.toThrow('Only a thread turn that the user')
-    await expect(h.threads.forwardToSession({ chatId: session, agentId: 'wren', turnId: 'session_turn', mayForward: true }, { session, message: 'Fix it' }))
+    await expect(h.threads.forwardToSession({ chatId: session, botId: 'wren', turnId: 'session_turn', mayForward: true }, { session, message: 'Fix it' }))
       .rejects.toThrow('Only a running project thread turn')
     h.endedTurns.add(context.turnId)
     await expect(h.threads.forwardToSession(context, { session, message: 'Fix it' })).rejects.toThrow('Only a running project thread turn')
@@ -1503,7 +1503,7 @@ describe('sending a follow-up on to a Session', () => {
     const handoffs = (await h.store.listWorkHandoffs()).length
     const sent = h.sent.length
     const events = (await h.store.loadEvents(h.threadChatId)).length
-    await expect(h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_wake', noProposal: true }, {
+    await expect(h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_wake', noProposal: true }, {
       assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button.',
     })).rejects.toThrow('cannot propose a Session')
     expect(await h.store.listWorkHandoffs()).toHaveLength(handoffs)
@@ -1518,7 +1518,7 @@ describe('sending a follow-up on to a Session', () => {
 describe('a running Session proposing separate work', () => {
   /** The Session's own start_work call, as its lead's turn makes it. */
   const fromSession = (h: Awaited<ReturnType<typeof harness>>, session: string, input: Partial<Parameters<WorkModule['useTool']>[1]> = {}, turnId = 'session_turn') =>
-    h.work.useTool({ chatId: session, agentId: '__single__', turnId, fromSession: true }, {
+    h.work.useTool({ chatId: session, botId: '__single__', turnId, fromSession: true }, {
       assignmentKey: 'node-gyp', project: h.projectId, title: 'Fix node-gyp for tar 8', task: 'Patch node-gyp so header downloads work with tar 8.', ...input,
     }) as Promise<{ workHandoffId: string; next?: string }>
 
@@ -1529,7 +1529,7 @@ describe('a running Session proposing separate work', () => {
     const result = await fromSession(h, session)
     const card = (await h.store.listWorkHandoffs()).find((row) => row.id === result.workHandoffId)!
     expect(card).toMatchObject({
-      sourceChatId: h.threadChatId, projectId: h.projectId, authorAgentId: '__single__',
+      sourceChatId: h.threadChatId, projectId: h.projectId, authorBotId: '__single__',
       fromSession: { chatId: session, title: 'Release 0.5.0' }, workChatId: null, acceptedAt: null, state: 'active',
     })
     expect(h.started).toHaveLength(started)
@@ -1559,7 +1559,7 @@ describe('a running Session proposing separate work', () => {
     const unnamed = await fromSession(h, session, { project: undefined, assignmentKey: 'unnamed' }, 'session_turn_2')
     expect((await h.store.getWorkHandoff(unnamed.workHandoffId))?.projectId).toBe(h.projectId)
     await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Add an export button.', mentions: [] })
-    const threadCard = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_unnamed' }, {
+    const threadCard = await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_unnamed' }, {
       assignmentKey: 'export', title: 'Export button', task: 'Add an export button.',
     }) as { workHandoffId: string }
     expect((await h.store.getWorkHandoff(threadCard.workHandoffId))?.projectId).toBe(h.projectId)
@@ -1591,7 +1591,7 @@ describe('DM follow-ups for a running Session', () => {
   async function proposeFollowUp(h: Awaited<ReturnType<typeof harness>>, session = 'Export button') {
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const shot = await h.store.appendEvent(dm.id, { type: 'user_message', text: 'Het label loopt nog over.', mentions: [], images: [{ name: 'screen.png', dataUrl: PNG }] })
-    const result = await h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${session}` }, {
+    const result = await h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: `dm_${session}` }, {
       assignmentKey: 'label', project: h.projectId, title: 'Keep the label on one line', task: 'The export label wraps; keep it on one line.',
       session, attachments: [`/tmp/scratch/attachments/${shot.id}-0.png`],
     })
@@ -1684,7 +1684,7 @@ describe('DM follow-ups for a running Session', () => {
     // An unknown name is refused with the open Sessions, so the persona can pick one or leave session out.
     await expect(proposeFollowUp(h, 'Import button')).rejects.toThrow('No Session of Manor matches "Import button". Its open Sessions: "Export button"')
     // The thread has its own route for follow-ups.
-    await expect(h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_follow' }, {
+    await expect(h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_follow' }, {
       assignmentKey: 'label', project: h.projectId, title: 'Label', task: 'Keep it on one line.', session: 'Export button',
     })).rejects.toThrow('send_to_session')
     expect(h.queued).toEqual([])
@@ -1726,7 +1726,7 @@ describe('DM briefs and reports', () => {
     const brief = await h.acceptBrief('export', { mode: 'single', runtime: opus })
     expect(await wakeText(h.wakes.at(-1))).toContain('Pass no provider, model, effort or runtimeReason')
     const from = h.timeline.length
-    const result = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_brief' }, {
+    const result = await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_brief' }, {
       assignmentKey: `brief-${brief.id}`, project: h.projectId, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Wren',
       provider: 'claude', model: 'claude-sonnet-5-5', effort: 'high', runtimeReason: 'small UI change',
     }) as { workChatId: string | null; proposedRuntime?: unknown }
@@ -1744,7 +1744,7 @@ describe('DM briefs and reports', () => {
     const chat = await h.store.getChat(card.workChatId!)
     expect({ mode: chat?.mode, model: chat?.singleOverride?.model, effort: chat?.singleOverride?.effort }).toEqual({ mode: 'single', model: 'claude-opus-5-5', effort: 'xhigh' })
     // The brief names Wren as firstExecutor, but it starts in Single: the record keeps it, no stored line the user reads names it.
-    expect(card.firstExecutor?.agentName).toBe('Wren')
+    expect(card.firstExecutor?.botName).toBe('Wren')
     const lines = [...await h.store.loadEvents(h.threadChatId), ...await h.store.loadEvents(card.workChatId!)]
       .flatMap((event) => event.type === 'system_note' || event.type === 'user_message' ? [event.text] : [])
     expect(lines).toContain('Session “Export button” awaits acceptance in Manor.')
@@ -1752,7 +1752,7 @@ describe('DM briefs and reports', () => {
     // With no runtime picked in the DM, the house default wins over the thread's proposal.
     const k = await harness()
     const plain = await k.acceptBrief('plain', { mode: 'single' })
-    const started = await k.work.useTool({ chatId: k.threadChatId, agentId: '__single__', turnId: 'thread_plain' }, {
+    const started = await k.work.useTool({ chatId: k.threadChatId, botId: '__single__', turnId: 'thread_plain' }, {
       assignmentKey: `brief-${plain.id}`, project: k.projectId, title: 'Export button', task: 'Add an export button.',
       provider: 'claude', model: 'claude-sonnet-5-5', effort: 'high', runtimeReason: 'small UI change',
     }) as { workChatId: string }
@@ -1803,9 +1803,9 @@ describe('DM briefs and reports', () => {
     // An Accept with Multiple that reaches the brief's card before Manor accepts it starts Single too.
     const raced = await k.acceptBrief('raced')
     const { handoff: card } = await k.store.reserveWorkHandoff({
-      sourceChatId: k.threadChatId, sourceTurnId: 'raced', authorAgentId: '__single__', assignmentKey: `brief-${raced.id}`, task: 'Add an export button.',
-      projectId: k.projectId, projectName: 'Manor', title: 'Export button', leadAgentId: 'wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [],
+      sourceChatId: k.threadChatId, sourceTurnId: 'raced', authorBotId: '__single__', assignmentKey: `brief-${raced.id}`, task: 'Add an export button.',
+      projectId: k.projectId, projectName: 'Manor', title: 'Export button', leadBotId: 'wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [],
     })
     expect((await k.store.getChat(await k.work.accept(card.id, { mode: 'house' })))?.mode).toBe('single')
   })
@@ -1813,7 +1813,7 @@ describe('DM briefs and reports', () => {
   it('keeps a thread\'s proposal in its own project, also when it names another one or revises to it', async () => {
     const h = await harness()
     const other = await h.store.createProject('Example App', [])
-    const thread = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_elsewhere' }
+    const thread = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_elsewhere' }
     await h.work.useTool(thread, { assignmentKey: 'elsewhere', project: other.id, title: 'Export button', task: 'Add an export button.' })
     await h.work.useTool({ ...thread, turnId: 'thread_elsewhere_v2' }, { assignmentKey: 'elsewhere', project: 'Example App', title: 'Export button', task: 'Add an export button to the toolbar.' })
     const cards = (await h.store.listWorkHandoffs()).filter((row) => row.sourceChatId === h.threadChatId)
@@ -1826,7 +1826,7 @@ describe('DM briefs and reports', () => {
     const h = await harness()
     const loose = await h.store.createProject('Example App', [])
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    await h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: 'dm_loose' }, {
+    await h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: 'dm_loose' }, {
       assignmentKey: 'loose', project: loose.id, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Wren',
     })
     const brief = (await h.store.listWorkHandoffs()).find((row) => row.sourceChatId === dm.id)!
@@ -1874,9 +1874,9 @@ describe('DM briefs and reports', () => {
     expect(h.wakes.at(-1)?.origin.reason).toBe('brief')
     // The card exists but was never accepted: recovery accepts it with the stored choices.
     await h.store.reserveWorkHandoff({
-      sourceChatId: h.threadChatId, sourceTurnId: 'crashed', authorAgentId: '__single__', assignmentKey: `brief-${brief.id}`, task: 'Add an export button.',
-      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadAgentId: 'wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [],
+      sourceChatId: h.threadChatId, sourceTurnId: 'crashed', authorBotId: '__single__', assignmentKey: `brief-${brief.id}`, task: 'Add an export button.',
+      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadBotId: 'wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [],
     })
     await rebooted.recoverBriefs()
     await until(() => h.started.length === 1, 'the recovered session to start')
@@ -1889,9 +1889,9 @@ describe('DM briefs and reports', () => {
     const h = await harness()
     const brief = await h.acceptBrief('export')
     const card = await h.store.reserveWorkHandoff({
-      sourceChatId: h.threadChatId, sourceTurnId: 'crashed', authorAgentId: '__single__', assignmentKey: `brief-${brief.id}`, task: 'Add an export button.',
-      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadAgentId: 'wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [],
+      sourceChatId: h.threadChatId, sourceTurnId: 'crashed', authorBotId: '__single__', assignmentKey: `brief-${brief.id}`, task: 'Add an export button.',
+      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadBotId: 'wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [],
     })
     const failing = new ProjectThreads({ ...h.threadOptions, acceptHandoff: async () => { throw new Error('checkout failed') } })
     await expect(failing.proposed(card.handoff)).rejects.toThrow('checkout failed')
@@ -1906,8 +1906,8 @@ describe('DM briefs and reports', () => {
     const screenshot = await h.store.appendEvent(dm.id, { type: 'user_message', text: 'Zo moet het eruit zien.', mentions: [], images: [{ name: 'screen.png', dataUrl: PNG }] })
     const html = '<!doctype html><title>Mockup</title><button>Export</button>'
     const bytes = new TextEncoder().encode(html)
-    await h.store.appendEvent(dm.id, { type: 'file_delivery', agentId: 'sage', turnId: 'dm_mock', file: { id: 'file_mock', name: 'mockup.html', mime: 'text/html', size: bytes.byteLength } }, [{ id: 'file_mock', bytes }])
-    const result = await h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: 'dm_attach' }, {
+    await h.store.appendEvent(dm.id, { type: 'file_delivery', botId: 'sage', turnId: 'dm_mock', file: { id: 'file_mock', name: 'mockup.html', mime: 'text/html', size: bytes.byteLength } }, [{ id: 'file_mock', bytes }])
+    const result = await h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: 'dm_attach' }, {
       assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Build the export button as in the mockup.', firstExecutor: 'Wren',
       attachments: [`/tmp/scratch/attachments/${screenshot.id}-0.png`, 'mockup.html'],
     })
@@ -1931,7 +1931,7 @@ describe('DM briefs and reports', () => {
   it('refuses an attachment the conversation does not hold or no longer has, and a handoff without any stays as it was', async () => {
     const h = await harness()
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    await expect(h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: 'dm_missing' }, {
+    await expect(h.work.useTool({ chatId: dm.id, botId: 'sage', turnId: 'dm_missing' }, {
       assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Wren', attachments: ['nowhere.html'],
     })).rejects.toThrow('Nothing in this conversation matches "nowhere.html"')
     expect(await h.store.listWorkHandoffs()).toHaveLength(0)
@@ -1951,9 +1951,9 @@ describe('DM briefs and reports', () => {
     const elsewhere = await h.store.createChat({ kind: 'project', projectId: h.projectId, title: 'Elsewhere' })
     const shot = await h.store.appendEvent(elsewhere.id, { type: 'user_message', text: 'Zo.', mentions: [], images: [{ name: 'screen.png', dataUrl: PNG }] })
     const { handoff: stranded } = await h.store.reserveWorkHandoff({
-      sourceChatId: dm.id, sourceTurnId: 'dm_attached', assignmentKey: 'export', task: 'Add an export button.', authorAgentId: 'sage',
-      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadAgentId: 'wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [],
+      sourceChatId: dm.id, sourceTurnId: 'dm_attached', assignmentKey: 'export', task: 'Add an export button.', authorBotId: 'sage',
+      projectId: h.projectId, projectName: 'Manor', title: 'Export button', leadBotId: 'wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [],
       attachments: [{ name: 'screen.png', kind: 'image', chatId: elsewhere.id, eventId: shot.id, index: 0 }],
     })
     await h.store.finalizeWorkHandoff(stranded.id, null, { type: 'system_note', kind: 'info', text: 'Proposed' })
@@ -1967,7 +1967,7 @@ describe('DM briefs and reports', () => {
   it('queues reports for the thread’s next turn and starts none', async () => {
     const h = await harness()
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    const context = { chatId: dm.id, agentId: 'sage', turnId: 'dm_turn' }
+    const context = { chatId: dm.id, botId: 'sage', turnId: 'dm_turn' }
     const project = (await h.store.getProject(h.projectId))!
     const before = h.wakes.length
     await h.threads.report(context, { project: project.name, kind: 'preference', text: 'No emoji in copy', quote: 'geen emoji' })
@@ -1992,7 +1992,7 @@ describe('single owner guard', () => {
     await h.threads.prime()
     const before = await readFile(h.paths.preferences, 'utf8')
     const turn = (turnId: string, shell: string[] = [], editedPaths: string[] = []) =>
-      ({ turnId, chatId: h.looseChatId, agentId: 'smith', editedPaths, shellWrites: shell.flatMap((command) => shellWriteDestinations(command, '/home/t')) })
+      ({ turnId, chatId: h.looseChatId, botId: 'smith', editedPaths, shellWrites: shell.flatMap((command) => shellWriteDestinations(command, '/home/t')) })
     await writeFile(h.paths.preferences, `${before}- Smith wrote this\n`)
     await h.threads.turnEnded(turn('t1', [], [h.paths.preferences]))
     expect(await readFile(h.paths.preferences, 'utf8')).toBe(before)
@@ -2033,8 +2033,8 @@ describe('single owner guard', () => {
     await h.threads.turnStarted('writer')
     await h.threads.turnStarted('reader')
     await writeFile(h.paths.preferences, `${before}- Smith wrote this\n`)
-    await h.threads.turnEnded({ turnId: 'reader', chatId: h.looseChatId, agentId: 'smith', editedPaths: [] })
-    await h.threads.turnEnded({ turnId: 'writer', chatId: h.looseChatId, agentId: 'smith', editedPaths: [h.paths.preferences] })
+    await h.threads.turnEnded({ turnId: 'reader', chatId: h.looseChatId, botId: 'smith', editedPaths: [] })
+    await h.threads.turnEnded({ turnId: 'writer', chatId: h.looseChatId, botId: 'smith', editedPaths: [h.paths.preferences] })
     expect(await readFile(h.paths.preferences, 'utf8')).toBe(before)
   })
 
@@ -2045,7 +2045,7 @@ describe('single owner guard', () => {
     await writeFile(h.paths.preferences, `${before}- the user wrote this\n`)
     await h.threads.turnStarted('t1')
     await writeFile(h.paths.preferences, `${before}- the user wrote this\n- Smith wrote this\n`)
-    await h.threads.turnEnded({ turnId: 't1', chatId: h.looseChatId, agentId: 'smith', editedPaths: [h.paths.preferences] })
+    await h.threads.turnEnded({ turnId: 't1', chatId: h.looseChatId, botId: 'smith', editedPaths: [h.paths.preferences] })
     expect(await readFile(h.paths.preferences, 'utf8')).toBe(`${before}- the user wrote this\n`)
   })
 })
@@ -2054,12 +2054,12 @@ describe('permission cards and answers by the user', () => {
   it('leaves a permission card to the user and never lets the thread answer it', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    const turn = { chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_turn', mayAnswer: true as const }
+    const turn = { chatId: h.threadChatId, botId: '__single__', turnId: 'thread_turn', mayAnswer: true as const }
     await h.threads.writeFile(turn, { file: 'preferences.md', action: 'add', line: 'Allow once for computer use' })
     h.awaiting[session] = ['permission']
     const wakes = h.wakes.length
     await h.threads.forwardQuestion(session, 'wren', 'permission', [{
-      id: 'approval', question: 'Let this agent use your Mac?', optionsOnly: true, options: [{ label: 'Allow once' }, { label: 'Deny' }],
+      id: 'approval', question: 'Let this bot use your Mac?', optionsOnly: true, options: [{ label: 'Allow once' }, { label: 'Deny' }],
     }])
     expect(h.wakes).toHaveLength(wakes)
     await expect(h.threads.answerFromThread(turn, { requestId: 'permission', answers: { approval: 'Allow once' }, preference: 'Allow once for computer use' }))
@@ -2105,7 +2105,7 @@ describe('project thread turns', () => {
     const { createMockDriver } = await import('../src/drivers/mockDriver.js')
     const { recording, scratchFor } = await import('./helpers.js')
     const root = await mkdtemp(path.join(tmpdir(), 'manor-thread-turns-'))
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { projectId, chatId: looseChatId } = await seededChat(store)
     const project = (await store.getProject(projectId))!
     const paths = projectThreadPaths(root, project.name)
@@ -2120,18 +2120,18 @@ describe('project thread turns', () => {
     const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined; fromSession?: boolean }[] = []
     const work: AttachedMcpServer = { toolsDigest: 'first', server: { id: 'builtin_work', name: 'work', command: '/node', args: [], envKeys: [], description: '', writes: true, effectPolicy: 'trusted' as const, tools: ['start_work'], readOnlyTools: [], schemaChars: 0 }, disabledTools: [] }
     const orchestrator = new Orchestrator({
-      agents: () => agents,
+      bots: () => bots,
       store,
       mcpServers: () => [],
       skills: () => [],
       structuredMemoryRoot: root,
-      workMcp: (_chatId, _agent, _turnId, mayPropose = true, fromSession = false) => {
+      workMcp: (_chatId, _bot, _turnId, mayPropose = true, fromSession = false) => {
         const grant = grants.at(-1)
         if (grant !== undefined) { grant.mayPropose = mayPropose; if (fromSession) grant.fromSession = true }
         return work
       },
       ...(providerUsage === undefined ? {} : { providerUsage }),
-      interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) => {
+      interactionMcp: (_chatId, _bot, _turnId, allowAsk, permissions) => {
         grants.push({ mayAnswer: permissions?.mayAnswer === true, mayForward: permissions?.mayForward === true, mayPropose: undefined })
         return interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, ...(permissions ?? {}) })
       },
@@ -2173,19 +2173,19 @@ describe('project thread turns', () => {
     const original = await readFile(t.paths.preferences, 'utf8')
     const block = (index: number) => t.seen[index]?.volatileBlocks?.find((entry) => entry.key === 'preferences')?.text
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
-    expect(t.seen[0]?.agent.character).toContain('- Corners are always round')
+    expect(t.seen[0]?.bot.character).toContain('- Corners are always round')
     expect(block(0)).toBeUndefined()
     await writeFile(t.paths.preferences, `${original}- Labels stay one word\n`)
     await t.orchestrator.submitUserMessage(t.thread.id, 'And now?')
-    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
     expect(block(1)).toContain('This version replaces the preferences in your instructions')
     expect(block(1)).toContain('- Labels stay one word')
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the labels.')
-    expect(t.seen[2]?.agent.character).toContain('- Labels stay one word')
+    expect(t.seen[2]?.bot.character).toContain('- Labels stay one word')
     expect(t.seen[2]?.volatileBlocks?.some((entry) => entry.key === 'preferences') ?? false).toBe(false)
     await writeFile(t.paths.preferences, original)
     await t.orchestrator.submitUserMessage(t.thread.id, 'And after that?')
-    expect(t.seen[3]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(t.seen[3]?.bot.character).toBe(t.seen[0]?.bot.character)
     expect(block(3)).toBeUndefined()
   })
 
@@ -2198,28 +2198,28 @@ describe('project thread turns', () => {
     const block = (index: number) => t.seen[index]?.volatileBlocks?.find((entry) => entry.key === 'structured-indexes')?.text
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     await t.orchestrator.submitUserMessage(t.thread.id, 'And now?')
-    const original = t.seen[0]?.agent.character
+    const original = t.seen[0]?.bot.character
     expect(original).toContain('Original index')
     expect(original).toContain('Original feedback')
-    expect(t.seen[1]?.agent.character).toBe(original)
+    expect(t.seen[1]?.bot.character).toBe(original)
     expect(block(0)).toBeUndefined()
     expect(block(1)).toBeUndefined()
     await writeFile(projectIndex, '- [Second index](second.md): Changed routing\n')
     await writeFile(rootIndex, '- [Second feedback](feedback_second.md): Changed feedback\n')
     await t.orchestrator.submitUserMessage(t.thread.id, 'Keep going.')
-    expect(t.seen[2]?.agent.character).toBe(original)
+    expect(t.seen[2]?.bot.character).toBe(original)
     expect(block(2)).toContain('replaces all memory routing indexes in your instructions')
     expect(block(2)).toContain('Second index')
     expect(block(2)).toContain('Second feedback')
     await writeFile(projectIndex, '- [Newest index](newest.md): Current routing\n')
     await t.orchestrator.submitUserMessage(t.thread.id, 'Continue.')
-    expect(t.seen[3]?.agent.character).toBe(original)
+    expect(t.seen[3]?.bot.character).toBe(original)
     expect(block(3)).toContain('Newest index')
     expect(block(3)).not.toContain('Second index')
     // A new chat starts from today's copy, even on the same runtime.
     const fresh = await t.store.createChat({ projectId: t.thread.projectId, mode: 'single' })
     await t.orchestrator.submitUserMessage(fresh.id, 'Start here.')
-    expect(t.seen[4]?.agent.character).toContain('Newest index')
+    expect(t.seen[4]?.bot.character).toContain('Newest index')
     expect(block(4)).toBeUndefined()
   })
 
@@ -2230,9 +2230,9 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith read the project.')
     await writeFile(index, '- [Current index](current.md): Routing\n')
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith keep going.')
-    expect(t.seen[0]?.agent.memoryScope).toBe(false)
-    expect(t.seen[1]?.agent.character).toContain('Current index')
-    expect(t.seen[1]?.agent.character).not.toContain('Original index')
+    expect(t.seen[0]?.bot.memoryScope).toBe(false)
+    expect(t.seen[1]?.bot.character).toContain('Current index')
+    expect(t.seen[1]?.bot.character).not.toContain('Original index')
     expect(t.seen.every((turn) => !turn.volatileBlocks?.some((block) => block.key === 'structured-indexes'))).toBe(true)
   })
 
@@ -2248,10 +2248,10 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     await writeFile(index, '- [Current index](current.md): Routing\n')
     await t.orchestrator.submitUserMessage(t.thread.id, 'And now?')
-    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
     const retry = t.seen.at(-1)
     expect(retry?.sessionId).toBeUndefined()
-    expect(retry?.agent.character).toContain('Current index')
+    expect(retry?.bot.character).toContain('Current index')
     expect(retry?.volatileBlocks?.some((block) => block.key === 'structured-indexes')).toBe(false)
   })
 
@@ -2272,8 +2272,8 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(chat.id, 'And now?')
     expect(compactSession).toHaveBeenCalledOnce()
     expect(t.seen[1]?.sessionId).toBe('compact-session')
-    expect(t.seen[1]?.agent.character).toContain('Current index')
-    expect(t.seen[1]?.agent.character).not.toContain('Original index')
+    expect(t.seen[1]?.bot.character).toContain('Current index')
+    expect(t.seen[1]?.bot.character).not.toContain('Original index')
     expect(t.seen[1]?.volatileBlocks?.some((block) => block.key === 'structured-indexes') ?? false).toBe(false)
   })
 
@@ -2291,7 +2291,7 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.thread.id, 'And now?')
     const retry = t.seen.at(-1)
     expect(retry?.sessionId).toBeUndefined()
-    expect(retry?.agent.character).toContain('- Labels stay one word')
+    expect(retry?.bot.character).toContain('- Labels stay one word')
     expect(retry?.volatileBlocks?.some((block) => block.key === 'preferences') ?? false).toBe(false)
     // The dead session's change is not the fresh one's.
     expect((await t.fingerprints()).at(-1)?.changed).toBeUndefined()
@@ -2328,25 +2328,25 @@ describe('project thread turns', () => {
   it('gives thread turns their rule, notes and file tool, and every project turn the preferences', async () => {
     const t = await turns()
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
-    expect(t.seen[0]?.agent.name).toBe('Manor')
-    expect(t.seen[0]?.agent.character).toContain('[Manor] You are the project thread for')
-    expect(t.seen[0]?.agent.character).not.toContain(SESSION_PLAN_RULE)
-    expect(t.seen[0]?.agent.character).toContain('Use [ ] for open tasks and replace their row with [x] when completed')
-    expect(t.seen[0]?.agent.character).toContain('Manor moves trusted checked rows to _archive/notes.md on idle ticks')
-    expect(t.seen[0]?.agent.character).not.toContain('rewritten in place; git keeps the history')
+    expect(t.seen[0]?.bot.name).toBe('Manor')
+    expect(t.seen[0]?.bot.character).toContain('[Manor] You are the project thread for')
+    expect(t.seen[0]?.bot.character).not.toContain(SESSION_PLAN_RULE)
+    expect(t.seen[0]?.bot.character).toContain('Use [ ] for open tasks and replace their row with [x] when completed')
+    expect(t.seen[0]?.bot.character).toContain('Manor moves trusted checked rows to _archive/notes.md on idle ticks')
+    expect(t.seen[0]?.bot.character).not.toContain('rewritten in place; git keeps the history')
     // Briefs point to cards and notes rows instead of copying what a Session already has.
-    expect(t.seen[0]?.agent.character).toContain('by absolute path with a one-line gist')
-    expect(t.seen[0]?.agent.character).toContain('never copy preferences into the brief')
-    expect(t.seen[0]?.agent.character).not.toContain('carries the relevant preferences and notes')
+    expect(t.seen[0]?.bot.character).toContain('by absolute path with a one-line gist')
+    expect(t.seen[0]?.bot.character).toContain('never copy preferences into the brief')
+    expect(t.seen[0]?.bot.character).not.toContain('carries the relevant preferences and notes')
     expect(handed(t.seen[0])).toContain('- Export ships next')
     expect(handed(t.seen[0])).toContain('- Corners are always round')
     expect(t.tools(0)).toEqual(expect.arrayContaining(['update_project_file', 'answer_session_question', 'start_work', 'send_to_session']))
-    expect(t.seen[0]?.agent.character).toContain('call send_to_session')
+    expect(t.seen[0]?.bot.character).toContain('call send_to_session')
     expect(handed(t.seen[0])).toContain('[Manor] This thread has started no Sessions yet')
     // A loose session in the same project: preferences whole, with memory off, and no thread tools.
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
-    expect(t.seen[1]?.agent.memoryScope).toBe(false)
-    expect(t.seen[1]?.agent.character).toContain('report_to_project, goal_reached learnings or set_session_status is not a memory write')
+    expect(t.seen[1]?.bot.memoryScope).toBe(false)
+    expect(t.seen[1]?.bot.character).toContain('report_to_project, goal_reached learnings or set_session_status is not a memory write')
     expect(handed(t.seen[1])).toContain('[Manor] Project preferences for')
     expect(handed(t.seen[1])).toContain('- Corners are always round')
     expect(handed(t.seen[1])).not.toContain('Export ships next')
@@ -2359,25 +2359,25 @@ describe('project thread turns', () => {
     const t = await turns()
     const { handoff } = await t.store.reserveWorkHandoff({
       sourceChatId: t.thread.id, sourceTurnId: 'proposal', projectId: t.thread.projectId!, projectName: 'Manor',
-      title: 'Release 0.5.0', task: 'Release it.', authorAgentId: '__single__', leadAgentId: '', leadAgentName: '',
-      supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Release 0.5.0', task: 'Release it.', authorBotId: '__single__', leadBotId: '', leadBotName: '',
+      supportingBotIds: [], supportingBotNames: [],
     })
     const session = (await t.store.materializeWorkHandoff(handoff.id, { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' })).workChatId!
     await t.store.acceptWorkHandoff(session)
     await t.orchestrator.submitUserMessage(session, 'Fix it in a new task.')
     expect(t.tools(0)).toContain('start_work')
     expect(t.grants[0]).toMatchObject({ mayPropose: true, fromSession: true })
-    expect(t.seen[0]?.agent.character).toContain(SESSION_PROPOSAL_RULE)
+    expect(t.seen[0]?.bot.character).toContain(SESSION_PROPOSAL_RULE)
     expect(t.seen[0]?.volatileBlocks?.some((block) => block.key === 'runtimes')).toBe(true)
     // The thread's own turn holds it as the thread, never as a Session.
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     expect(t.grants[1]).toEqual(expect.objectContaining({ mayPropose: true }))
     expect(t.grants[1]?.fromSession).toBeUndefined()
-    expect(t.seen[1]?.agent.character).not.toContain(SESSION_PROPOSAL_RULE)
+    expect(t.seen[1]?.bot.character).not.toContain(SESSION_PROPOSAL_RULE)
     // A loose project chat is not a running Session: no tool, no rule.
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
     expect(t.tools(2)).not.toContain('start_work')
-    expect(t.seen[2]?.agent.character).not.toContain(SESSION_PROPOSAL_RULE)
+    expect(t.seen[2]?.bot.character).not.toContain(SESSION_PROPOSAL_RULE)
   })
 
   it('shows the thread the remaining limits when it may propose work, and nobody else', async () => {
@@ -2401,7 +2401,7 @@ describe('project thread turns', () => {
     const subagents = { models: [{ model: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'codex', efforts: ['high'] }], maxConcurrent: 2, lead: 'claude' }
     const t = await turns(undefined, undefined, {
       // With subagents on: their rule names the thread's own provider and never reads the map.
-      interactionMcp: (_chatId, _agent, _turnId, allowAsk) => interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, subagents }),
+      interactionMcp: (_chatId, _bot, _turnId, allowAsk) => interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, subagents }),
       modelRules: () => Promise.resolve(rules),
       offModels: () => ['gpt-6-luna'],
       unavailableProviders: () => ['grok'],
@@ -2415,11 +2415,11 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.thread.id, 'And the search.')
     expect(block(1)).toContain('model gpt-6.2-sol, effort high.')
     // The order stands in the prompt; what changes does not.
-    expect(t.seen[0]?.agent.character).toContain(PROJECT_THREAD_RUNTIME_RULE)
+    expect(t.seen[0]?.bot.character).toContain(PROJECT_THREAD_RUNTIME_RULE)
     // The subagent rule no longer reads that map: work stays on the thread's own provider.
-    expect(t.seen[0]?.agent.character).not.toContain('task map')
-    expect(t.seen[0]?.agent.character).toContain('A subagent that does work (search, implementation, research) runs on your own provider')
-    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(t.seen[0]?.bot.character).not.toContain('task map')
+    expect(t.seen[0]?.bot.character).toContain('A subagent that does work (search, implementation, research) runs on your own provider')
+    expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
     expect(PROJECT_THREAD_RUNTIME_RULE).not.toMatch(/claude-|gpt-|grok-/)
     rules = undefined
     await t.orchestrator.submitUserMessage(t.thread.id, 'And the menu.')
@@ -2429,7 +2429,7 @@ describe('project thread turns', () => {
     expect(block(3)).toBe('')
   })
 
-  it('hands a DM agent that holds start_work the same rules and models in its message, never in its prompt', async () => {
+  it('hands a DM bot that holds start_work the same rules and models in its message, never in its prompt', async () => {
     const rule = (model: string) => ({ performance: { description: 'Make it faster.', driver: 'codex' as const, model, effort: 'high' as const } })
     let rules = rule('gpt-6.1-sol')
     const t = await turns(undefined, undefined, { modelRules: () => Promise.resolve(rules), unavailableProviders: () => ['grok'] })
@@ -2439,14 +2439,14 @@ describe('project thread turns', () => {
     expect(t.tools(0)).toContain('start_work')
     expect(block(0)).toContain('- performance: Make it faster. Runs on provider codex, model gpt-6.1-sol, effort high.')
     expect(block(0)).not.toContain('- grok:')
-    expect(t.seen[0]?.agent.character).toContain(WORK_HANDOFF_RUNTIME_RULE)
-    expect(t.seen[0]?.agent.character).not.toContain(PROJECT_THREAD_RUNTIME_RULE)
+    expect(t.seen[0]?.bot.character).toContain(WORK_HANDOFF_RUNTIME_RULE)
+    expect(t.seen[0]?.bot.character).not.toContain(PROJECT_THREAD_RUNTIME_RULE)
     rules = rule('gpt-6.2-sol')
     await t.orchestrator.submitUserMessage(dm.id, 'And the search?')
     expect(block(1)).toContain('model gpt-6.2-sol, effort high.')
     // A saved rule moves the message only, so the prompt and its cache stand.
-    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
-    expect(t.seen[1]?.agent.character).not.toContain('Make it faster.')
+    expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
+    expect(t.seen[1]?.bot.character).not.toContain('Make it faster.')
   })
 
   it('offers every thread turn the same tools and lets only the right turns use them', async () => {
@@ -2457,13 +2457,13 @@ describe('project thread turns', () => {
       await t.orchestrator.submitUserMessage(t.thread.id, `[Manor] A ${reason} wake.`, [], { source: 'project_thread', reason })
     }
     // Background work the thread started ending is not the user's message either.
-    await t.orchestrator.submitUserMessage(t.thread.id, 'A helper finished.', [], { source: 'background_wake', agentId: '__single__' })
+    await t.orchestrator.submitUserMessage(t.thread.id, 'A helper finished.', [], { source: 'background_wake', botId: '__single__' })
     // A brief wake that leaves no card is retried once, which is a brief turn too.
     expect(t.seen.length).toBeGreaterThanOrEqual(7)
     t.seen.forEach((input, index) => {
       expect(t.tools(index)).toEqual(expect.arrayContaining(threadTools))
-      expect(input.agent.character).toContain('call send_to_session')
-      expect(input.agent.character).toContain('start_work')
+      expect(input.bot.character).toContain('call send_to_session')
+      expect(input.bot.character).toContain('start_work')
     })
     const [owner, question, report, result, ...rest] = t.grants
     expect(owner).toEqual({ mayAnswer: true, mayForward: true, mayPropose: true })
@@ -2588,19 +2588,19 @@ describe('waiting thread wakes', () => {
     const { gated, scratchFor } = await import('./helpers.js')
     const gate = gated()
     const root = await mkdtemp(path.join(tmpdir(), 'manor-thread-queue-'))
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { projectId } = await seededChat(store)
     const awaiting: Record<string, string[]> = {}
     /** `mayAnswer` of every turn's capability, in turn order. */
     const mayAnswer: boolean[] = []
     let threads!: ProjectThreads
     const orchestrator = new Orchestrator({
-      agents: () => agents,
+      bots: () => bots,
       store,
       mcpServers: () => [],
       skills: () => [],
       structuredMemoryRoot: root,
-      interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) => {
+      interactionMcp: (_chatId, _bot, _turnId, allowAsk, permissions) => {
         mayAnswer.push(permissions?.mayAnswer === true)
         return interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, ...(permissions ?? {}) })
       },
@@ -2615,7 +2615,7 @@ describe('waiting thread wakes', () => {
     })
     const work = new WorkModule({
       store,
-      agents: () => agents,
+      bots: () => bots,
       orchestrator: {
         isActiveTurn: () => true,
         isIdle: () => true,
@@ -2633,7 +2633,7 @@ describe('waiting thread wakes', () => {
     const boot = () => new ProjectThreads({
       store,
       structuredRoot: root,
-      agentName: (id) => agents.find((agent) => agent.id === id)?.name ?? id,
+      botName: (id) => bots.find((bot) => bot.id === id)?.name ?? id,
       emit: () => undefined,
       broadcastDirectory: async () => undefined,
       wake: (chatId, origin, compose) => { void orchestrator.wakeProjectThread(chatId, origin, compose) },
@@ -2651,7 +2651,7 @@ describe('waiting thread wakes', () => {
     await until(() => turns().length === 1, 'the seed turn')
     turns()[0]!.finish()
     await orchestrator.runExclusive(thread, async () => undefined)
-    await work.useTool({ chatId: thread, agentId: '__single__', turnId: 'thread_card' }, {
+    await work.useTool({ chatId: thread, botId: '__single__', turnId: 'thread_card' }, {
       assignmentKey: 'export', project: projectId, title: 'Export button', task: 'Add an export button.',
     })
     const card = (await store.listWorkHandoffs()).find((row) => row.sourceChatId === thread)!
@@ -2663,7 +2663,7 @@ describe('waiting thread wakes', () => {
       threads: () => threads,
       /** A process restart: a new owner over the same store, nothing carried in memory. */
       restart: () => { threads = boot() },
-      report: (text: string) => threads.report({ chatId: dm.id, agentId: 'sage', turnId: `dm_${++reports}` }, { project: projectId, kind: 'note', text }),
+      report: (text: string) => threads.report({ chatId: dm.id, botId: 'sage', turnId: `dm_${++reports}` }, { project: projectId, kind: 'note', text }),
       ask: (requestId: string, question: string) => {
         awaiting[session] = [...awaiting[session] ?? [], requestId]
         return threads.forwardQuestion(session, 'wren', requestId, [{ id: 'q', question, options: [{ label: 'Yes' }, { label: 'No' }] }])
@@ -2685,12 +2685,12 @@ describe('waiting thread wakes', () => {
     const dm = await w.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const shot = await w.store.appendEvent(dm.id, { type: 'user_message', text: 'Zo.', mentions: [], images: [{ name: 'screen.png', dataUrl: PNG }] })
     const bytes = new TextEncoder().encode('<p>mockup</p>')
-    await w.store.appendEvent(dm.id, { type: 'file_delivery', agentId: 'sage', turnId: 'dm_mock', file: { id: 'file_mock', name: 'mockup.html', mime: 'text/html', size: bytes.byteLength } }, [{ id: 'file_mock', bytes }])
+    await w.store.appendEvent(dm.id, { type: 'file_delivery', botId: 'sage', turnId: 'dm_mock', file: { id: 'file_mock', name: 'mockup.html', mime: 'text/html', size: bytes.byteLength } }, [{ id: 'file_mock', bytes }])
     const project = (await w.store.getChat(w.thread))!.projectId!
     const { handoff } = await w.store.reserveWorkHandoff({
-      sourceChatId: dm.id, sourceTurnId: 'dm_brief', assignmentKey: 'export', task: 'Build it.', authorAgentId: 'sage',
-      projectId: project, projectName: 'Project', title: 'Export button', leadAgentId: 'wren', leadAgentName: 'Wren',
-      supportingAgentIds: [], supportingAgentNames: [],
+      sourceChatId: dm.id, sourceTurnId: 'dm_brief', assignmentKey: 'export', task: 'Build it.', authorBotId: 'sage',
+      projectId: project, projectName: 'Project', title: 'Export button', leadBotId: 'wren', leadBotName: 'Wren',
+      supportingBotIds: [], supportingBotNames: [],
       attachments: [
         { name: 'screen.png', kind: 'image', chatId: dm.id, eventId: shot.id, index: 0 },
         { name: 'mockup.html', kind: 'file', chatId: dm.id, eventId: (await w.store.loadEvents(dm.id)).at(-1)!.id },
@@ -2816,7 +2816,7 @@ describe('waiting thread wakes', () => {
 })
 
 describe('the thread\'s file writes and their Undo', () => {
-  const turn = (h: Awaited<ReturnType<typeof harness>>) => ({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_write' })
+  const turn = (h: Awaited<ReturnType<typeof harness>>) => ({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_write' })
   const listCard = async (h: Awaited<ReturnType<typeof harness>>, file: string) => {
     await writeFile(path.join(h.paths.folder, file), '**Decision:**\n- Corners are round.\n\n**Stop:** Ask the user.\n')
     await writeFile(h.paths.index, `${await readFile(h.paths.index, 'utf8')}- [Corners](${file}): Corner radius.\n`)
@@ -2925,7 +2925,7 @@ describe('the thread\'s file writes and their Undo', () => {
 })
 
 describe('one Notes row per thread proposal', () => {
-  const owner = (h: Awaited<ReturnType<typeof harness>>) => ({ chatId: h.threadChatId, agentId: '__single__', turnId: 'owner' })
+  const owner = (h: Awaited<ReturnType<typeof harness>>) => ({ chatId: h.threadChatId, botId: '__single__', turnId: 'owner' })
   const taskRows = async (h: Awaited<ReturnType<typeof harness>>) =>
     (await readFile(h.paths.notes, 'utf8')).split('\n').filter((row) => /^- \[[ xX]\] /.test(row))
   const archive = (h: Awaited<ReturnType<typeof harness>>) => readFile(path.join(h.paths.folder, '_archive', 'notes.md'), 'utf8')
@@ -2935,7 +2935,7 @@ describe('one Notes row per thread proposal', () => {
     const first = await h.propose('export')
     expect(await taskRows(h)).toEqual([`- [ ] Export button: proposed <!-- manor-note ${first.id} -->`])
     // A newer version takes the row over instead of adding a second one.
-    await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_export_v2' }, {
+    await h.work.useTool({ chatId: h.threadChatId, botId: '__single__', turnId: 'thread_export_v2' }, {
       assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button, v2.', firstExecutor: 'Wren',
     })
     const second = (await h.store.listWorkHandoffs()).find((row) => row.supersededById === undefined && row.assignmentKey === 'export')!
@@ -2944,7 +2944,7 @@ describe('one Notes row per thread proposal', () => {
     const session = await h.work.accept(second.id, { mode: 'house' })
     await h.threads.idleTick()
     expect((await taskRows(h)).map(noteText)).toEqual(['- [ ] Export button: accepted'])
-    await h.threads.writeSessionStatus({ chatId: session, agentId: 'wren', turnId: 'status' }, 'CSV export ships')
+    await h.threads.writeSessionStatus({ chatId: session, botId: 'wren', turnId: 'status' }, 'CSV export ships')
     const rows = await taskRows(h)
     expect(rows.map(noteText)).toEqual(['- [ ] Export button: CSV export ships'])
     expect(noteHandoff(rows[0]!)).toBe(second.id)
@@ -2978,7 +2978,7 @@ describe('one Notes row per thread proposal', () => {
     await h.store.updateProject(h.projectId, 'Manor', [repo])
     const handoff = await h.propose('export')
     const session = await h.work.accept(handoff.id, { mode: 'house' })
-    await h.threads.writeSessionStatus({ chatId: session, agentId: 'wren', turnId: 'status' }, `Committed ${commit.slice(0, 12)}.`)
+    await h.threads.writeSessionStatus({ chatId: session, botId: 'wren', turnId: 'status' }, `Committed ${commit.slice(0, 12)}.`)
     await h.threads.idleTick()
     expect(await taskRows(h)).toHaveLength(1)
     await h.work.setSettled(session, true)
@@ -3002,13 +3002,13 @@ describe('one Notes row per thread proposal', () => {
 })
 
 describe('reading one of the thread\'s Sessions', () => {
-  const context = (h: Awaited<ReturnType<typeof harness>>, turnId = 'thread_read') => ({ chatId: h.threadChatId, agentId: '__single__', turnId })
+  const context = (h: Awaited<ReturnType<typeof harness>>, turnId = 'thread_read') => ({ chatId: h.threadChatId, botId: '__single__', turnId })
 
   it('reads state, brief, open questions and the latest messages of its own Session, by id or title', async () => {
     const h = await harness()
     const session = await threadSession(h)
-    await h.store.appendEvent(session, { type: 'agent_message', agentId: 'wren', turnId: 't1', messageId: 'm1', text: 'The button is in; the checkmark still clips.' })
-    const ask = await h.store.appendEvent(session, { type: 'user_input_request', agentId: 'wren', turnId: 't1', requestId: 'req_1', questions: [{ id: 'size', question: 'Which icon size?', options: [{ label: '16' }, { label: '20' }] }] })
+    await h.store.appendEvent(session, { type: 'bot_message', botId: 'wren', turnId: 't1', messageId: 'm1', text: 'The button is in; the checkmark still clips.' })
+    const ask = await h.store.appendEvent(session, { type: 'user_input_request', botId: 'wren', turnId: 't1', requestId: 'req_1', questions: [{ id: 'size', question: 'Which icon size?', options: [{ label: '16' }, { label: '20' }] }] })
     expect(ask.type).toBe('user_input_request')
     h.awaiting[session] = ['req_1']
     const reading = await h.threads.readSession(context(h), session)

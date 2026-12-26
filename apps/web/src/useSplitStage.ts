@@ -153,7 +153,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
   const [split, setSplit] = useState<SplitStage | null>(null)
   const [splitDraftSide, setSplitDraftSide] = useState<Side | null>(null)
   const canSplit = splitAvailable(phone, stageWidth)
-  // A split shows under the list it was made in: Sessions, or Agents for two DMs.
+  // A split shows under the list it was made in: Sessions, or Bots for two DMs.
   const visibleSplit = canSplit && split !== null && split.view === sidebarView ? split : null
   const ratio = useSplitRatio(stageWidth)
 
@@ -280,7 +280,7 @@ const SIDEBAR_LIST_WIDTH = 360
 
 /**
  * Everything that moves the split once the navigation exists: keeping it in step with
- * drafts and the chat list, focusing and closing panes, opening a chat or agent on the
+ * drafts and the chat list, focusing and closing panes, opening a chat or bot on the
  * right by click or drop, and the project room's sessions side.
  */
 export function useSplitActions(
@@ -316,7 +316,7 @@ export function useSplitActions(
     showChat: () => void
     showEmptyChat: () => void
     startChat: () => void
-    openDm: (agentId: string, beside?: boolean) => void
+    openDm: (botId: string, beside?: boolean) => void
     clearDraft: () => void
     closeSidebarOverlay: () => void
     /** How far the lead controls reach over the stage: the list beside a Session widens by it, so its tabs keep their room. */
@@ -414,7 +414,7 @@ export function useSplitActions(
       nextSplitDraftSide(current, newChatDraft?.target.kind ?? null, freeSplit, sidebarView, parkedDraftSide.current))
   }, [newChatDraft, freeSplit, sidebarView])
 
-  // A DM draft started from the Agents list has no pane in an Agents split, so it closes
+  // A DM draft started from the Bots list has no pane in a Bots split, so it closes
   // it; any draft leaves a project room for the whole stage.
   const roomStored = isRoomSplit(split)
   useLayoutEffect(() => {
@@ -491,12 +491,12 @@ export function useSplitActions(
   )
   // A pinned face whose DM is already in a pane focuses that pane, as its row would.
   const openPinnedDm = useCallback(
-    (agentId: string) => {
+    (botId: string) => {
       closeSidebarOverlay()
-      const dm = workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)
+      const dm = workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)
       const side = dm === undefined || visibleSplit === null ? null : splitSideOf(visibleSplit, dm.id)
       if (side !== null) focusSplitSide(side)
-      else openDm(agentId)
+      else openDm(botId)
     },
     [closeSidebarOverlay, focusSplitSide, openDm, visibleSplit, workspace.chats],
   )
@@ -515,21 +515,21 @@ export function useSplitActions(
     setSplitDraftSide('right')
     startChat()
   }
-  // An agent dropped beside a DM: her DM, or a draft to her in the right pane.
-  const openAgentRight = (agentId: string) => {
-    const dm = workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)
+  // A bot dropped beside a DM: her DM, or a draft to her in the right pane.
+  const showBotRight = (botId: string) => {
+    const dm = workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)
     if (dm !== undefined) {
       openRight(dm.id)
       return
     }
     const next = newSessionOnRight(visibleSplit, open?.id ?? null, sidebarView)
     if (next === null) {
-      openDm(agentId)
+      openDm(botId)
       return
     }
     setSplit(next)
     setSplitDraftSide('right')
-    openDm(agentId, true)
+    openDm(botId, true)
   }
   // Rows, pinned faces and New session drag onto the stage while a pane of their lane
   // could open beside it: a session or DM on stage, or a split with no draft in it yet.
@@ -538,7 +538,7 @@ export function useSplitActions(
   const splitStage = useRef<HTMLDivElement>(null)
   const splitRightPane = useRef<HTMLDivElement>(null)
   const dragLane = (item: SplitDragItem): SplitLane | null => {
-    if (item.kind === 'agent') return 'dm'
+    if (item.kind === 'bot') return 'dm'
     if (item.kind === 'new') return 'work'
     const chat = chatOf(workspace, item.chatId)
     return chat === null ? null : laneOf(chat)
@@ -546,7 +546,7 @@ export function useSplitActions(
   splitDrag.onDrop = (item) => {
     if (dragLane(item) !== dropLane) return
     if (item.kind === 'chat') openRight(item.chatId)
-    else if (item.kind === 'agent') openAgentRight(item.agentId)
+    else if (item.kind === 'bot') showBotRight(item.botId)
     else openNewSessionRight()
   }
   splitDrag.target = dropLane === null ? null : () => {
@@ -560,7 +560,7 @@ export function useSplitActions(
     }
   }
   // Only the sources of that lane can be picked up: the Sessions list for sessions,
-  // the Agents list and the rail's faces for DMs.
+  // the Bots list and the rail's faces for DMs.
   const sidebarGrab = dropLane !== null && dropLane === laneOfView(sidebarView) ? splitDrag.grab : null
   const railGrab = dropLane === 'dm' ? splitDrag.grab : null
 

@@ -36,7 +36,7 @@ const nextModel = (listed: readonly Reviewer[], off: readonly string[]): string 
  * effort with the house's runtime picker, so any catalog model can be
  * one. A drag on the grip saves on drop, and a focused row moves with Alt and an arrow
  * key. Rows are added and removed down to one. The last-resort fallback is fixed in the
- * agents' rule, so it is not a row here.
+ * bots' rule, so it is not a row here.
  */
 export function ReviewOrderGroup({ policy, off, onChange }: {
   policy: SubagentPolicy

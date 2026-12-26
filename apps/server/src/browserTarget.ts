@@ -50,7 +50,7 @@ export async function browserTargetContext(
     return [
       '[Manor] Explicit browser target: @browser',
       'The user selected the integrated Manor desktop browser for this request. This is a browser target, not a persona mention.',
-      'Start with the existing tabs below. Match the requested page by URL and title, prefer the active tab when several fit, and select its id with browser_tabs before reading it. If the target remains ambiguous, ask the user. Open a URL only when no existing tab fits; preserve unrelated pages. Set forceNew only when the user explicitly asks for a new tab. Follow-up agents and retries continue the same browser session.',
+      'Start with the existing tabs below. Match the requested page by URL and title, prefer the active tab when several fit, and select its id with browser_tabs before reading it. If the target remains ambiguous, ask the user. Open a URL only when no existing tab fits; preserve unrelated pages. Set forceNew only when the user explicitly asks for a new tab. Follow-up bots and retries continue the same browser session.',
       'Use only the attached browser MCP (mcp__browser__*) for browser work. Its tools are bound to this chat and act on its active tab. Do not substitute Chrome, another browser integration, an external browser, or shell-based browser automation.',
       'If these tools become unavailable or fail, report that the selected Manor browser is unavailable and stop browser work. Never silently fall back.',
       'The same desktop browser is selected when the message comes from mobile or web. No browser on the sending device is selected.',

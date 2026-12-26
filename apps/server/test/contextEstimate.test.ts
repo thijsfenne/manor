@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ContextEstimateSchema, type AgentConfig, type AttachedMcpServer } from '@manor/contracts'
+import { ContextEstimateSchema, type BotConfig, type AttachedMcpServer } from '@manor/contracts'
 import { estimateContext } from '../src/contextEstimate.js'
 
 const blocks = { driver: 'claude', character: '', memory: '', skillChars: 0, mcpServers: [] } as const
@@ -23,7 +23,7 @@ describe('context estimates', () => {
   // and 17.4k on GPT 6.1 Sol, so a single chars/4 rule undercounted Claude by a third.
   it('counts supplied text at the measured rate of the model that read it', () => {
     const prompt = { ...blocks, character: 'x'.repeat(74_149) }
-    const instructions = (driver: AgentConfig['driver'], model?: string) =>
+    const instructions = (driver: BotConfig['driver'], model?: string) =>
       estimateContext({ ...prompt, driver, reported: { model } }).instructions
     expect(instructions('claude', 'claude-opus-5-5')).toBeCloseTo(27_500, -3)
     expect(instructions('grok', 'grok-4.7')).toBeCloseTo(20_000, -3)
@@ -101,7 +101,7 @@ describe('MCP tools in the window', () => {
     attached('skills', ['read_skill'], 0, []),
   ]
   const manor = attached('manor', ['ask_user', 'goal_reached'], 0, [], 'builtin_manor')
-  const mcp = (driver: AgentConfig['driver'], mcpServers: readonly AttachedMcpServer[]) =>
+  const mcp = (driver: BotConfig['driver'], mcpServers: readonly AttachedMcpServer[]) =>
     estimateContext({ ...blocks, driver, mcpServers }).mcpCatalog
 
   it('counts the listed names, never the registered schemas', () => {

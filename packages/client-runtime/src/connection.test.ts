@@ -1,4 +1,4 @@
-import type { Chat, ClientMessage, DirectoryMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
+import { WIRE_VERSION, type Chat, type ClientMessage, type DirectoryMessage, type ServerMessage, type ThreadEvent } from '@manor/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createChatMessage } from './commands'
 import {
@@ -83,6 +83,44 @@ describe('workspace connection', () => {
     expect(statuses).toEqual(['connecting', 'live'])
     expect(sockets[0]?.sent).toEqual([JSON.stringify(openChat)])
     expect(messages).toEqual([{ type: 'chat_created', chatId: 'chat-1' }])
+    connection.dispose()
+  })
+
+  it('says which side to update, sends nothing meanwhile and carries on once the server matches', () => {
+    vi.useFakeTimers()
+    const { factory, sockets } = fakeSockets()
+    const statuses: string[] = []
+    const messages: ServerMessage[] = []
+    const onOpen = vi.fn()
+    const connection = createWorkspaceConnection({
+      url: 'wss://manor.test/ws',
+      sockets: factory,
+      onStatus: (status) => statuses.push(status),
+      onMessage: (message) => messages.push(message),
+      onOpen,
+    })
+    expect(new URL(sockets[0]!.url).searchParams.get('wire')).toBe(String(WIRE_VERSION))
+    sockets[0]!.open()
+    // A server from before the version names none.
+    sockets[0]!.receive({ type: 'host_capabilities', externalBrowser: null })
+    sockets[0]!.receive({ type: 'chat_created', chatId: 'chat-1' })
+    expect(statuses.at(-1)).toBe('host_outdated')
+    expect(messages).toEqual([])
+    expect(connection.send({ type: 'open_chat', chatId: 'chat-1' })).toBe(false)
+
+    // It holds across a restart of the server, and a server gone even further says so.
+    sockets[0]!.close()
+    vi.advanceTimersByTime(connectionBackoffMs(0))
+    sockets.at(-1)!.open()
+    expect(statuses.at(-1)).toBe('host_outdated')
+    sockets.at(-1)!.receive({ type: 'host_capabilities', externalBrowser: null, wire: WIRE_VERSION + 1 })
+    expect(statuses.at(-1)).toBe('outdated')
+
+    onOpen.mockClear()
+    sockets.at(-1)!.receive({ type: 'host_capabilities', externalBrowser: null, wire: WIRE_VERSION })
+    expect(statuses.at(-1)).toBe('live')
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(connection.send({ type: 'open_chat', chatId: 'chat-1' })).toBe(true)
     connection.dispose()
   })
 
@@ -386,7 +424,7 @@ describe('workspace connection', () => {
     })
     const chat = (id: string, title = id): Chat => ({
       id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-      memberIds: [], agentIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+      memberIds: [], botIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
       settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
     })
     const patch = { type: 'directory_patch', listing: 'boot.2', projects: { changed: [] }, chats: { changed: [chat('b', 'Renamed')] }, workHandoffs: { changed: [] } }
@@ -658,7 +696,7 @@ describe('workspace connection', () => {
       const { connection, sockets, messages } = resumable()
       const chat = (id: string, title = id): Chat => ({
         id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-        memberIds: [], agentIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+        memberIds: [], botIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
         settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
       })
       sockets[0]?.receive({ type: 'directory', listing: 'boot.1', projects: [], chats: [chat('a')], workHandoffs: [] })
@@ -741,7 +779,7 @@ describe('workspace connection', () => {
     it('leaves a new chat to the silence limit, whose status tells its screen the request was lost', () => {
       const { connection, sockets, link } = linked()
       link.dead.add(sockets[0]!)
-      connection.send(createChatMessage({ kind: 'dm', agentId: 'ada' }, { text: 'hello', images: [] }))
+      connection.send(createChatMessage({ kind: 'dm', botId: 'ada' }, { text: 'hello', images: [] }))
       vi.advanceTimersByTime(20_000)
       expect(sockets).toHaveLength(1)
       connection.dispose()
@@ -825,7 +863,7 @@ describe('workspace connection', () => {
 
     it('forgets a large upload that is long done, whatever message carried it', () => {
       const { connection, sockets, link, say } = linked()
-      connection.send(createChatMessage({ kind: 'dm', agentId: 'ada' }, { text: 'x'.repeat(500_000), images: [] }))
+      connection.send(createChatMessage({ kind: 'dm', botId: 'ada' }, { text: 'x'.repeat(500_000), images: [] }))
       vi.advanceTimersByTime(120_000)
       link.dead.add(sockets[0]!)
       say()
@@ -904,8 +942,8 @@ describe('withMediaOrigin', () => {
       usage: {},
       events: [
         { id: 'evt_000001', ts: 1, type: 'user_message', text: '', mentions: [], images: [{ name: 'a.png', src: '/media/c/evt_000001/0/sig', width: 2, height: 1 }], documents: [{ id: 'd', name: 'brief.pdf', mime: 'application/pdf', size: 4, extraction: { status: 'complete' }, text: '', src: '/media/c/evt_000001/d0/sig' }] },
-        { id: 'evt_000002', ts: 2, type: 'agent_message', agentId: 'a', turnId: 't', text: '', images: [{ name: 'b.png', dataUrl: 'data:image/png;base64,AAAA' }] },
-        { id: 'evt_000003', ts: 3, type: 'file_delivery', agentId: 'a', turnId: 't', file: { id: 'f', name: 'q3.xlsx', mime: 'application/zip', size: 4, src: '/media/c/evt_000003/f0/sig' } },
+        { id: 'evt_000002', ts: 2, type: 'bot_message', botId: 'a', turnId: 't', text: '', images: [{ name: 'b.png', dataUrl: 'data:image/png;base64,AAAA' }] },
+        { id: 'evt_000003', ts: 3, type: 'file_delivery', botId: 'a', turnId: 't', file: { id: 'f', name: 'q3.xlsx', mime: 'application/zip', size: 4, src: '/media/c/evt_000003/f0/sig' } },
       ],
     }, 'wss://manor.example.ts.net/ws?token=secret')
     if (snapshot.type !== 'snapshot') throw new Error('not a snapshot')
@@ -913,7 +951,7 @@ describe('withMediaOrigin', () => {
     expect(delivered?.type === 'file_delivery' && delivered.file.src).toBe('https://manor.example.ts.net/media/c/evt_000003/f0/sig')
     expect(linked?.type === 'user_message' && linked.images?.[0]?.src).toBe('https://manor.example.ts.net/media/c/evt_000001/0/sig')
     expect(linked?.type === 'user_message' && linked.documents?.[0]?.src).toBe('https://manor.example.ts.net/media/c/evt_000001/d0/sig')
-    expect(inline?.type === 'agent_message' && inline.images?.[0]?.dataUrl).toBe('data:image/png;base64,AAAA')
+    expect(inline?.type === 'bot_message' && inline.images?.[0]?.dataUrl).toBe('data:image/png;base64,AAAA')
   })
 
   it('points a result\'s screenshots in the directory at the same server', () => {
@@ -947,7 +985,7 @@ describe('parseServerMessage', () => {
   it('keeps a snapshot whose only fault is an event type this build does not know', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const known = { id: 'evt_000001', ts: 1, type: 'user_message', text: 'hi', mentions: [] }
-    const future = { id: 'evt_000002', ts: 2, type: 'event_from_a_newer_server', agentId: 'a' }
+    const future = { id: 'evt_000002', ts: 2, type: 'event_from_a_newer_server', botId: 'a' }
     const snapshot = { type: 'snapshot', chatId: 'c', usage: {}, events: [known, future] }
     const parsed = parseServerMessage(JSON.stringify(snapshot))
     expect(parsed?.type === 'snapshot' && parsed.events.map((event) => event.id)).toEqual(['evt_000001'])

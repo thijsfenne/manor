@@ -175,7 +175,7 @@ async function main() {
     for (let i = 0; i < 100; i += 1) {
       const c = await store.createChat({ kind: 'project', projectId: project.id, title: `Chat ${i}` })
       await store.appendEvent(c.id, { type: 'user_message', text: `Hello ${i}`, mentions: [] })
-      await store.appendEvent(c.id, { type: 'agent_message', agentId: 'smith', turnId: `t_${i}`, text: `Reply ${i} with words for search`, usage: { inputTokens: 100, outputTokens: 50 } })
+      await store.appendEvent(c.id, { type: 'bot_message', botId: 'smith', turnId: `t_${i}`, text: `Reply ${i} with words for search`, usage: { inputTokens: 100, outputTokens: 50 } })
     }
 
     const big = await store.createChat({ kind: 'project', projectId: project.id, title: 'Big Thread' })
@@ -199,7 +199,7 @@ async function main() {
         const stepId = `evt_${evNum}`
         insertStmt.run(big.id, stepId, JSON.stringify({
           id: stepId, ts: 1700000000000 + evNum * 1000, type: 'tool_use',
-          agentId: 'smith', turnId: `turn_${turn}`, toolCallId: `call_${turn}_${step}`,
+          botId: 'smith', turnId: `turn_${turn}`, toolCallId: `call_${turn}_${step}`,
           tool: 'Read', detail: `apps/server/src/file_${step}.ts ${filler}`,
           status: 'done',
         }))
@@ -207,8 +207,8 @@ async function main() {
       evNum += 1
       const replyId = `evt_${evNum}`
       insertStmt.run(big.id, replyId, JSON.stringify({
-        id: replyId, ts: 1700000000000 + evNum * 1000, type: 'agent_message',
-        agentId: 'smith', turnId: `turn_${turn}`, messageId: `msg_${turn}`,
+        id: replyId, ts: 1700000000000 + evNum * 1000, type: 'bot_message',
+        botId: 'smith', turnId: `turn_${turn}`, messageId: `msg_${turn}`,
         text: `Assistant reply ${turn}.\n\n${filler}`,
         usage: { inputTokens: 1200, outputTokens: 300 },
       }))
@@ -216,7 +216,7 @@ async function main() {
       const resId = `evt_${evNum}`
       insertStmt.run(big.id, resId, JSON.stringify({
         id: resId, ts: 1700000000000 + evNum * 1000, type: 'turn_result',
-        agentId: 'smith', turnId: `turn_${turn}`, ok: true, durationMs: 1200,
+        botId: 'smith', turnId: `turn_${turn}`, ok: true, durationMs: 1200,
         usage: { inputTokens: 1200, outputTokens: 300 },
       }))
     }
@@ -238,10 +238,10 @@ async function main() {
       await store.loadUserImageRefs(big.id)
     }))
 
-    let activeTurn: { turnId: string; agentId: string; startedAt: number; messages: [] } | undefined
+    let activeTurn: { turnId: string; botId: string; startedAt: number; messages: [] } | undefined
     const chatModule = new ChatModule({
       store,
-      agents: () => [],
+      bots: () => [],
       orchestrator: {
         activeChatIds: () => [],
         activeGroupRouterThreadIds: () => [],
@@ -263,7 +263,7 @@ async function main() {
       await chatModule.handle({ type: 'open_chat', chatId: big.id, newestFirst: true }, (msg) => { newestSnapshotMsg = msg }, () => {})
     }))
 
-    activeTurn = { turnId: 'turn_brand_new_no_events_yet', agentId: 'smith', startedAt: Date.now(), messages: [] }
+    activeTurn = { turnId: 'turn_brand_new_no_events_yet', botId: 'smith', startedAt: Date.now(), messages: [] }
     rows.push(await benchAsync('server.snapshot newestFirst ACTIVE TURN', 5, 10, async () => {
       await chatModule.handle({ type: 'open_chat', chatId: big.id, newestFirst: true }, () => {}, () => {})
     }))
@@ -308,7 +308,7 @@ async function main() {
 
     const snapJson = JSON.stringify(newestSnapshotMsg)
     const olderJson = JSON.stringify(olderMsg)
-    const deltaJson = JSON.stringify({ type: 'delta', chatId: big.id, turnId: 't1', agentId: 'smith', messageId: 'm1', text: 'hello world ' })
+    const deltaJson = JSON.stringify({ type: 'delta', chatId: big.id, turnId: 't1', botId: 'smith', messageId: 'm1', text: 'hello world ' })
     rows.push(bench('client.parseServerMessage snapshot (~512KB)', 10, 15, () => {
       parseServerMessage(snapJson)
     }))
@@ -329,17 +329,17 @@ async function main() {
     rows.push(bench('client.rowsOf cold (10k events)', 3, 60, () => {
       rowsOf({ ...bigThread, events: [...bigThread.events] })
     }))
-    const wsDelta = reduce(ws, { type: 'delta', chatId: big.id, turnId: 'turn_new', agentId: 'smith', messageId: 'm1', text: 'hello' })
+    const wsDelta = reduce(ws, { type: 'delta', chatId: big.id, turnId: 'turn_new', botId: 'smith', messageId: 'm1', text: 'hello' })
     rowsOf(wsDelta.threads[big.id]!)
     rows.push(bench('client.rowsOf warm on streaming delta', 10, 5, () => {
-      const next = reduce(wsDelta, { type: 'delta', chatId: big.id, turnId: 'turn_new', agentId: 'smith', messageId: 'm1', text: ' world' })
+      const next = reduce(wsDelta, { type: 'delta', chatId: big.id, turnId: 'turn_new', botId: 'smith', messageId: 'm1', text: ' world' })
       rowsOf(next.threads[big.id]!)
     }))
     rows.push(bench('client.reduce 500 deltas + bindConnection', 3, 15, () => {
       const qstore = createWorkspaceStore(wsDelta)
       const unbind = bindWorkspaceConnection(qstore, { forget: () => {}, setActiveFills: () => {} })
       for (let i = 0; i < 500; i += 1) {
-        qstore.update((s) => reduce(s, { type: 'delta', chatId: big.id, turnId: 'turn_new', agentId: 'smith', messageId: 'm1', text: 'x' }))
+        qstore.update((s) => reduce(s, { type: 'delta', chatId: big.id, turnId: 'turn_new', botId: 'smith', messageId: 'm1', text: 'x' }))
       }
       unbind()
     }))

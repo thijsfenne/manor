@@ -70,7 +70,7 @@ export type OutboundRoute =
 /**
  * The Composio side of sending, so a new user with Gmail or Slack connected there can
  * send without the host's own mail or Slack setup. Server-side tool calls on the
- * user's connected account; no agent session is involved.
+ * user's connected account; no bot session is involved.
  */
 export interface ComposioOutbound {
   /** False when this host has no Composio key: no account can exist and no link can be made. */
@@ -200,7 +200,7 @@ function recipient(value: string): string | undefined {
 }
 
 /**
- * The human-confirmed Gmail path. Agents still cannot send: they can only leave a
+ * The human-confirmed Gmail path. Bots still cannot send: they can only leave a
  * draft in the transcript, and only the user's Submit or Send reaches `send`.
  */
 export class ConfirmedOutboundSend implements OutboundSendPort {

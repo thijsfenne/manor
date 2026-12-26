@@ -1,5 +1,5 @@
-import type { AgentConfig, TurnHandle } from '@manor/contracts'
-import { INFRASTRUCTURE_COLOR } from './agents.js'
+import type { BotConfig, TurnHandle } from '@manor/contracts'
+import { INFRASTRUCTURE_COLOR } from './bots.js'
 import type { SideAttempt } from './sideAttempts.js'
 
 /** Haiku 5.5, pinned by id: a suggestion is only useful when it comes fast. */
@@ -21,7 +21,7 @@ const CHARACTER = [
   `Otherwise return only the message: one line of plain text, at most ${REPLY_LIMIT} characters, without surrounding quotes, labels, markdown, links, mentions or commands.`,
 ].join(' ')
 
-const predictor = (attempt: SideAttempt): AgentConfig => ({
+const predictor = (attempt: SideAttempt): BotConfig => ({
   id: 'manor-reply-predictor',
   name: 'Reply predictor',
   color: INFRASTRUCTURE_COLOR,
@@ -54,7 +54,7 @@ export async function predictReply(
   let timer: ReturnType<typeof setTimeout> | undefined
   const run = async (): Promise<string | null> => {
     handle = attempt.driver.startTurn({
-      agent: predictor(attempt),
+      bot: predictor(attempt),
       threadId,
       cwd,
       repoPaths: [],

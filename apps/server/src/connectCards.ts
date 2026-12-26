@@ -7,7 +7,7 @@ import type { ComposioConnectState } from './mcp/composioRegistration.js'
 import type { McpOAuthResult } from './mcp/oauth.js'
 
 /**
- * How long a Composio connect call waits on its card before the agent hears "not yet".
+ * How long a Composio connect call waits on its card before the bot hears "not yet".
  * Under Codex's default 60s MCP tool timeout, so every driver gets the same answer.
  */
 export const CONNECT_HOLD_MS = 45_000
@@ -15,13 +15,13 @@ export const CONNECT_HOLD_MS = 45_000
 export const CONNECT_LIFETIME_MS = 10 * 60_000
 const POLL_MS = 2_000
 const again = (card: Pick<Card, 'report'>, reason: string) =>
-  `${reason} ${card.report === undefined ? 'Ask the agent to connect again' : 'Press Connect again'} for a fresh link.`
+  `${reason} ${card.report === undefined ? 'Ask the bot to connect again' : 'Press Connect again'} for a fresh link.`
 
 export type ConnectRequest =
   | ({ kind: 'composio' } & ComposioConnectLink)
   | { kind: 'mcp_oauth'; serverId: string; app: string }
 
-export type ConnectStatusFields = Omit<Extract<DraftEvent, { type: 'connect_status' }>, 'type' | 'agentId' | 'turnId' | 'connectId'>
+export type ConnectStatusFields = Omit<Extract<DraftEvent, { type: 'connect_status' }>, 'type' | 'botId' | 'turnId' | 'connectId'>
 
 /** Page cards belong to no chat; a chat's Open in browser can never reach one. */
 const PAGE = ''
@@ -29,13 +29,13 @@ const PAGE = ''
 interface Card {
   connectId: string
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
   request: ConnectRequest
   state: 'ready' | 'waiting' | 'connected' | 'failed'
   /** Active accounts before the sign-in; absent when an account id identifies it or the read failed. */
   baseline?: string[]
-  /** Answers the agent's connect call while it still waits on this card. */
+  /** Answers the bot's connect call while it still waits on this card. */
   answer?: (outcome: ConnectOutcome) => void
   poll?: ReturnType<typeof setInterval>
   deadline?: ReturnType<typeof setTimeout>
@@ -54,12 +54,12 @@ export interface ConnectCardDeps {
   beginOAuth: (serverId: string, onResult: (result: McpOAuthResult) => void) => Promise<void>
   composioState: (target: { toolkit: string; alias?: string; accountId?: string; baseline?: readonly string[] }) => Promise<ComposioConnectState>
   composioBaseline: (toolkit: string) => Promise<string[]>
-  /** Keeps the turn's idle clocks still while the agent's call waits on a card. */
-  hold?: (chatId: string, agentId: string) => void
-  release?: (chatId: string, agentId: string) => void
+  /** Keeps the turn's idle clocks still while the bot's call waits on a card. */
+  hold?: (chatId: string, botId: string) => void
+  release?: (chatId: string, botId: string) => void
   /** Refreshes a row's tools after its login landed. Best effort. */
   afterLogin?: (serverId: string) => Promise<void>
-  /** Refreshes the connected-app list agents see after any Composio sign-in landed. Best effort. */
+  /** Refreshes the connected-app list bots see after any Composio sign-in landed. Best effort. */
   afterComposioConnect?: () => Promise<void>
   holdMs?: number
   lifetimeMs?: number
@@ -84,7 +84,7 @@ export class ConnectCards {
       if (open !== undefined) return { status: 'pending' }
     }
     // Taken before the card can be clicked, so a quick sign-in is never counted as old, and
-    // inside the hold budget, so the agent's call still answers before Codex's 60s timeout.
+    // inside the hold budget, so the bot's call still answers before Codex's 60s timeout.
     const started = Date.now()
     const holdMs = this.deps.holdMs ?? CONNECT_HOLD_MS
     const baseline = request.kind === 'composio' && request.accountId === undefined
@@ -98,7 +98,7 @@ export class ConnectCards {
     const alias = request.kind === 'composio' ? request.alias : undefined
     const recorded = await this.deps.recordRequest(context, {
       type: 'connect_request',
-      agentId: context.agentId,
+      botId: context.botId,
       turnId: context.turnId,
       connectId,
       kind: request.kind,
@@ -108,7 +108,7 @@ export class ConnectCards {
     })
     if (!recorded) return { status: 'failed', reason: 'This turn has already ended.' }
     const card: Card = {
-      connectId, chatId: context.chatId, agentId: context.agentId, turnId: context.turnId,
+      connectId, chatId: context.chatId, botId: context.botId, turnId: context.turnId,
       request, state: 'ready',
       ...(baseline === undefined ? {} : { baseline }),
     }
@@ -124,7 +124,7 @@ export class ConnectCards {
   async openPage(link: ComposioConnectLink & { accountId: string }, report: (fields: ConnectStatusFields) => void): Promise<void> {
     const connectId = randomUUID()
     this.cards.set(connectId, {
-      connectId, chatId: PAGE, agentId: '', turnId: '', request: { kind: 'composio', ...link }, state: 'ready', report,
+      connectId, chatId: PAGE, botId: '', turnId: '', request: { kind: 'composio', ...link }, state: 'ready', report,
     })
     await this.open(PAGE, connectId)
   }
@@ -160,7 +160,7 @@ export class ConnectCards {
     card.deadline = setTimeout(() => {
       void this.settle(card, { status: 'failed', reason: checkable
         ? again(card, 'The sign-in was not finished in time.')
-        : 'Manor could not check this sign-in. If you finished it, tell the agent to continue.' }, true)
+        : 'Manor could not check this sign-in. If you finished it, tell the bot to continue.' }, true)
     }, this.deps.lifetimeMs ?? CONNECT_LIFETIME_MS)
     card.deadline.unref?.()
     try {
@@ -190,7 +190,7 @@ export class ConnectCards {
   }
 
   private async holdFor(card: Card, holdMs: number): Promise<ConnectOutcome> {
-    this.deps.hold?.(card.chatId, card.agentId)
+    this.deps.hold?.(card.chatId, card.botId)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await new Promise<ConnectOutcome>((resolve) => {
@@ -200,7 +200,7 @@ export class ConnectCards {
     } finally {
       clearTimeout(timer)
       delete card.answer
-      this.deps.release?.(card.chatId, card.agentId)
+      this.deps.release?.(card.chatId, card.botId)
     }
   }
 
@@ -259,7 +259,7 @@ export class ConnectCards {
       return Promise.resolve()
     }
     return this.deps.appendStatus(card.chatId, {
-      type: 'connect_status', agentId: card.agentId, turnId: card.turnId, connectId: card.connectId, ...fields,
+      type: 'connect_status', botId: card.botId, turnId: card.turnId, connectId: card.connectId, ...fields,
     }).catch((error: unknown) => console.warn('[manor] could not record a connect card status', error))
   }
 
@@ -274,7 +274,7 @@ export class ConnectCards {
       ? { kind: 'mcp_oauth', serverId: event.serverId, app: event.app }
       : { kind: 'composio', toolkit: event.app, url: '', ...(event.alias === undefined ? {} : { alias: event.alias }) }
     const card: Card = {
-      connectId, chatId, agentId: event.agentId, turnId: event.turnId, request,
+      connectId, chatId, botId: event.botId, turnId: event.turnId, request,
       state: latest?.type === 'connect_status' && latest.status === 'connected' ? 'connected' : 'ready',
     }
     if (card.state !== 'connected') this.cards.set(connectId, card)

@@ -60,7 +60,7 @@ export function SingleRuntimeControl({
 
   return (
     <RuntimeMenu
-      agent={voice}
+      bot={voice}
       override={override}
       disabled={disabled}
       allowedDrivers={SINGLE_DRIVERS}

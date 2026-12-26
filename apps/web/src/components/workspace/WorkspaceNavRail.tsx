@@ -19,7 +19,7 @@ export function WorkspaceNavRail({
   chatRows,
   chatInbox,
   destination,
-  stageAgentId,
+  stageBotId,
   usageActive,
   providerUpdates,
   theme,
@@ -39,7 +39,7 @@ export function WorkspaceNavRail({
   chatInbox: Inbox
   destination: NavDestination | null
   /** The DM persona on the stage, sent or still a draft, so her face can hold the marker. */
-  stageAgentId: string | null
+  stageBotId: string | null
   usageActive: boolean
   providerUpdates: ReturnType<typeof useProviderUpdates>['railEntries']
   theme: ReturnType<typeof useTheme>
@@ -52,21 +52,21 @@ export function WorkspaceNavRail({
   doors: ReturnType<typeof useSettingsDoors>
   onSelect: (destination: NavDestination) => void
   onOpenUsage: () => void
-  onOpenPin: (agentId: string) => void
+  onOpenPin: (botId: string) => void
 }) {
   const { workspace } = manor
   // Waiting outranks everything, because it is the one state that stalls until the user acts.
-  const agentsAttention: DoorAttention = chatRows.some((row) => row.kind !== 'pair' && row.waiting)
+  const botsAttention: DoorAttention = chatRows.some((row) => row.kind !== 'pair' && row.waiting)
     ? 'waiting'
     : chatRows.some((row) => row.kind === 'dm' && row.unread) ? 'unread' : null
   // Done is `unread && !running`, the same reading the Sessions list gives its rows.
   const sessionsAttention: DoorAttention = chatInbox.unsettled.some((row) => row.waiting)
     ? 'waiting'
     : chatInbox.unsettled.some((row) => row.unread && !row.running) ? 'done' : null
-  const railFaces = railPins(workspace.agents).map((agent) => {
-    const row = chatRows.find((candidate) => candidate.kind === 'dm' && candidate.agentId === agent.id)
+  const railFaces = railPins(workspace.bots).map((bot) => {
+    const row = chatRows.find((candidate) => candidate.kind === 'dm' && candidate.botId === bot.id)
     return {
-      agent,
+      bot,
       chatId: row?.chat?.id ?? null,
       unread: row?.unread ?? false,
       running: row?.running ?? false,
@@ -93,12 +93,12 @@ export function WorkspaceNavRail({
       hasBrowser={hasBrowser}
       hasMail={hasMail}
       mailAttention={mailWantsALook(workspace.mail)}
-      agentsAttention={agentsAttention}
+      botsAttention={botsAttention}
       routineAttention={routineAttention}
       sessionsAttention={sessionsAttention}
       pluginsAttention={workspace.composioKey === 'none'}
       pins={railFaces}
-      stageAgentId={stageAgentId}
+      stageBotId={stageBotId}
       providerUsage={workspace.providerUsage}
       providerConnections={workspace.providerConnections}
       usageActive={usageActive}

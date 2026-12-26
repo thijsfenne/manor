@@ -41,7 +41,7 @@ describe('an answer to an older query', () => {
   it('never replaces the newer results in the palette', () => {
     const inbox = { unsettled: [], settled: [], archived: [] } as never
     act(() => {
-      view = create(<SearchDialog chats={[]} inbox={inbox} searchInbox={inbox} threadRows={[]} runs={{}} agents={[]}
+      view = create(<SearchDialog chats={[]} inbox={inbox} searchInbox={inbox} threadRows={[]} runs={{}} bots={[]}
         reminders={{ available: false, snapshot: null } as never} connected search={(query, requestId) => { asked.push({ query, requestId }); return true }}
         requestEvents={requestEvents} onLoadReminders={() => {}} canStartChat={false} canOpenNoteBeside={false} onStartChat={() => {}}
         onOpenChat={() => {}} onOpenMessage={() => {}} onOpenNote={() => {}} onOpenReminder={() => {}} onClose={() => {}} />)

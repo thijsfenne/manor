@@ -1,4 +1,4 @@
-import { MAX_SESSION_DIFF_FILES, ThreadEventSchema, type AgentConfig, type Chat, type Routine, type ThreadEvent } from '@manor/contracts'
+import { MAX_SESSION_DIFF_FILES, ThreadEventSchema, type BotConfig, type Chat, type Routine, type ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   activityOf,
@@ -15,9 +15,9 @@ import {
   finishedSilent,
   reduce,
   rowsOf,
-  runtimeStartedAgentIds,
+  runtimeStartedBotIds,
   personaOf,
-  knownAgentIds,
+  knownBotIds,
   rowHasQuoteSource,
   stackedConsultationMarkers,
   relayExchanges,
@@ -33,13 +33,13 @@ import { askChildThread, clearRunningTurns, leaveChat, selectChat, withRoutineRu
 
 describe('runtime Auto eligibility', () => {
   it('tracks completed, failed and live turns without treating info notes as a turn', () => {
-    expect(runtimeStartedAgentIds({
+    expect(runtimeStartedBotIds({
       events: [
-        { id: 'reply', ts: 1, type: 'agent_message', agentId: 'sage', turnId: 'turn-1', messageId: 'message-1', text: 'Done.' },
-        { id: 'info', ts: 2, type: 'system_note', kind: 'info', agentId: 'iris', turnId: 'turn-2', text: 'FYI.' },
-        { id: 'failed', ts: 3, type: 'system_note', kind: 'error', agentId: 'smith', turnId: 'turn-3', text: 'Failed.' },
+        { id: 'reply', ts: 1, type: 'bot_message', botId: 'sage', turnId: 'turn-1', messageId: 'message-1', text: 'Done.' },
+        { id: 'info', ts: 2, type: 'system_note', kind: 'info', botId: 'iris', turnId: 'turn-2', text: 'FYI.' },
+        { id: 'failed', ts: 3, type: 'system_note', kind: 'error', botId: 'smith', turnId: 'turn-3', text: 'Failed.' },
       ],
-      liveTurns: [{ turnId: 'turn-4', agentId: 'argus', messages: [], state: 'running', startedAt: 4 }],
+      liveTurns: [{ turnId: 'turn-4', botId: 'argus', messages: [], state: 'running', startedAt: 4 }],
     })).toEqual(['argus', 'sage', 'smith'])
   })
 })
@@ -49,7 +49,7 @@ describe('reconnected directory', () => {
     id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
     memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
     lastMessagePreview: '', createdAt: 1, lastMessageAt: 1, settledAt: null,
-    archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+    archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
   }
 
   it('clears a stale running turn in a thread that was not reopened', () => {
@@ -62,7 +62,7 @@ describe('reconnected directory', () => {
       } },
       threads: { [chat.id]: {
         ...emptyThread,
-        liveTurns: [{ turnId: 'turn_old', agentId: 'sage', messages: [], state: 'running' as const, startedAt: 10 }],
+        liveTurns: [{ turnId: 'turn_old', botId: 'sage', messages: [], state: 'running' as const, startedAt: 10 }],
       } },
     }
     const directory = { type: 'directory' as const, projects: [], chats: [chat], workHandoffs: [], runningTurns: {} }
@@ -82,14 +82,14 @@ describe('reconnected directory', () => {
     const connected = clearRunningTurns({ ...emptyWorkspace, chats: [chat] })
     const listing = { type: 'directory' as const, projects: [], chats: [chat], workHandoffs: [], runningTurns: { [chat.id]: ['turn_1'] } }
     expect(reduce(connected, listing).activity[chat.id]?.runningTurns).toEqual(['turn_1'])
-    const ended = reduce(connected, { type: 'turn_state', chatId: chat.id, turnId: 'turn_1', agentId: 'sage', state: 'done' })
+    const ended = reduce(connected, { type: 'turn_state', chatId: chat.id, turnId: 'turn_1', botId: 'sage', state: 'done' })
     expect(reduce(ended, listing).activity[chat.id]?.runningTurns ?? []).toEqual([])
   })
 })
 
 describe('subagents in the sidebar', () => {
   const child = (id: string, state: SubagentSummary['state'], turnId: string, startedAt: number): SubagentSummary => ({
-    id, parentChatId: 'dm_1', title: id, agentId: 'sage', turnId, toolCallId: `subagent_${id}`,
+    id, parentChatId: 'dm_1', title: id, botId: 'sage', turnId, toolCallId: `subagent_${id}`,
     driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', state, startedAt, depth: 1,
   })
 
@@ -127,7 +127,7 @@ describe('subagents in the sidebar', () => {
 
   it("lists a provider's own helper under the chat whose turn started it, and under a child that started it", () => {
     const helper = (toolCallId: string, parentChatId: string): NativeSubagent => ({
-      parentChatId, agentId: 'argus', turnId: 't', toolCallId, driver: 'codex', title: toolCallId, startedAt: 5,
+      parentChatId, botId: 'argus', turnId: 't', toolCallId, driver: 'codex', title: toolCallId, startedAt: 5,
     })
     const groups = subagentGroups({
       ...emptyWorkspace,
@@ -151,7 +151,7 @@ describe('subagents in the sidebar', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: '', createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const opened = reduce(askChildThread(emptyWorkspace, 'old_child', 'dm_1'), {
       type: 'snapshot', chatId: 'old_child', events: [], usage: {},
@@ -169,7 +169,7 @@ const dmRoutine: Routine = {
   id: 'routine_1',
   projectId: null,
   chatId: 'dm_1',
-  agentId: 'sage',
+  botId: 'sage',
   name: 'Mention watch',
   description: '',
   prompt: 'Check Slack.',
@@ -254,17 +254,17 @@ describe('reading routine runs', () => {
 describe('quiet routine activity', () => {
   it('clears a finished turn without marking a DM unread', () => {
     const running = reduce(emptyWorkspace, {
-      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'running',
+      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'running',
     })
     const quiet = reduce(running, {
-      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'done',
+      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'done',
       routineOutcome: 'quiet',
     })
     expect(quiet.activity.dm_1?.runningTurns).toEqual([])
     expect(quiet.activity.dm_1?.unread).toBe(false)
 
     const published = reduce(running, {
-      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'done',
+      type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'done',
       routineOutcome: 'publish',
     })
     expect(published.activity.dm_1?.unread).toBe(true)
@@ -277,27 +277,27 @@ describe('durable transcript projection', () => {
   })
 
   it('keeps only roster-resolved ids for a face stack, so an unknown id draws no face', () => {
-    const roster = [{ id: 'wren' }, { id: 'argus' }] as AgentConfig[]
-    expect(knownAgentIds(roster, ['wren', 'ghost', 'argus'])).toEqual(['wren', 'argus'])
-    expect(knownAgentIds([], ['wren', 'argus'])).toEqual([])
+    const roster = [{ id: 'wren' }, { id: 'argus' }] as BotConfig[]
+    expect(knownBotIds(roster, ['wren', 'ghost', 'argus'])).toEqual(['wren', 'argus'])
+    expect(knownBotIds([], ['wren', 'argus'])).toEqual([])
   })
 
   it('groups each turn\'s distinct outgoing consultations without treating return markers as sends', () => {
     const events: ThreadEvent[] = [
       {
-        id: 'relay-sage-sent', ts: 1, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'sage',
+        id: 'relay-sage-sent', ts: 1, type: 'bot_relay', botId: 'marlow', peerBotId: 'sage',
         pairChatId: 'pair_sage', turnId: 'turn_1', relayId: 'relay_sage', phase: 'sent',
       },
       {
-        id: 'relay-smith-sent', ts: 2, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'smith',
+        id: 'relay-smith-sent', ts: 2, type: 'bot_relay', botId: 'marlow', peerBotId: 'smith',
         pairChatId: 'pair_smith', turnId: 'turn_1', relayId: 'relay_smith', phase: 'sent',
       },
       {
-        id: 'relay-sage-repeat', ts: 3, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'sage',
+        id: 'relay-sage-repeat', ts: 3, type: 'bot_relay', botId: 'marlow', peerBotId: 'sage',
         pairChatId: 'pair_sage', turnId: 'turn_1', relayId: 'relay_sage', phase: 'sent',
       },
       {
-        id: 'relay-return', ts: 4, type: 'agent_relay', agentId: 'sage', peerAgentId: 'marlow',
+        id: 'relay-return', ts: 4, type: 'bot_relay', botId: 'sage', peerBotId: 'marlow',
         pairChatId: 'pair_sage', turnId: 'remote_turn', relayId: 'relay_return', phase: 'received',
       },
     ]
@@ -305,8 +305,8 @@ describe('durable transcript projection', () => {
     const rows = rowsOf({ ...emptyThread, events })
     const consultations = consultationsByTurn(rows)
     expect(consultations.get('turn_1')).toEqual([
-      { agentId: 'sage', pairChatId: 'pair_sage' },
-      { agentId: 'smith', pairChatId: 'pair_smith' },
+      { botId: 'sage', pairChatId: 'pair_sage' },
+      { botId: 'smith', pairChatId: 'pair_smith' },
     ])
     expect(consultations.has('remote_turn')).toBe(false)
     expect([...stackedConsultationMarkers(rows)]).toEqual([
@@ -318,21 +318,21 @@ describe('durable transcript projection', () => {
 
   it('tells a DM turn that only consulted from one that also spoke', () => {
     const events: ThreadEvent[] = [
-      { id: 'silent-tool', ts: 1, type: 'tool_use', turnId: 'turn_silent', agentId: 'smith', tool: 'message_agent' },
+      { id: 'silent-tool', ts: 1, type: 'tool_use', turnId: 'turn_silent', botId: 'smith', tool: 'message_bot' },
       {
-        id: 'silent-sent', ts: 2, type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris',
+        id: 'silent-sent', ts: 2, type: 'bot_relay', botId: 'smith', peerBotId: 'iris',
         pairChatId: 'pair_iris', turnId: 'turn_silent', relayId: 'relay_silent', phase: 'sent',
         preview: 'Which spacing should the relay rows use?',
       },
-      { id: 'silent-result', ts: 3, type: 'turn_result', agentId: 'smith', turnId: 'turn_silent' },
-      { id: 'ack-text', ts: 4, type: 'agent_message', agentId: 'smith', turnId: 'turn_ack', text: 'Ik vraag Iris naar de kleur; haar antwoord volgt.' },
-      { id: 'ack-tool', ts: 5, type: 'tool_use', turnId: 'turn_ack', agentId: 'smith', tool: 'message_agent' },
+      { id: 'silent-result', ts: 3, type: 'turn_result', botId: 'smith', turnId: 'turn_silent' },
+      { id: 'ack-text', ts: 4, type: 'bot_message', botId: 'smith', turnId: 'turn_ack', text: 'Ik vraag Iris naar de kleur; haar antwoord volgt.' },
+      { id: 'ack-tool', ts: 5, type: 'tool_use', turnId: 'turn_ack', botId: 'smith', tool: 'message_bot' },
       {
-        id: 'ack-sent', ts: 6, type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris',
+        id: 'ack-sent', ts: 6, type: 'bot_relay', botId: 'smith', peerBotId: 'iris',
         pairChatId: 'pair_iris', turnId: 'turn_ack', relayId: 'relay_ack', phase: 'sent',
         preview: 'And the colour?',
       },
-      { id: 'ack-result', ts: 7, type: 'turn_result', agentId: 'smith', turnId: 'turn_ack' },
+      { id: 'ack-result', ts: 7, type: 'turn_result', botId: 'smith', turnId: 'turn_ack' },
     ]
 
     const turns = rowsOf({ ...emptyThread, events }, 'dm').filter((row) => row.kind === 'turn')
@@ -342,31 +342,31 @@ describe('durable transcript projection', () => {
   it('stacks consecutive incoming replies and leaves a later one on its own marker', () => {
     const events: ThreadEvent[] = [
       {
-        id: 'sent-desk', ts: 1, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'desk',
+        id: 'sent-desk', ts: 1, type: 'bot_relay', botId: 'marlow', peerBotId: 'desk',
         pairChatId: 'pair_desk', turnId: 'turn_1', relayId: 'relay_desk', phase: 'sent',
       },
       {
-        id: 'sent-mercer', ts: 2, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'mercer',
+        id: 'sent-mercer', ts: 2, type: 'bot_relay', botId: 'marlow', peerBotId: 'mercer',
         pairChatId: 'pair_mercer', turnId: 'turn_1', relayId: 'relay_mercer', phase: 'sent',
       },
       {
-        id: 'sent-smith', ts: 3, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'smith',
+        id: 'sent-smith', ts: 3, type: 'bot_relay', botId: 'marlow', peerBotId: 'smith',
         pairChatId: 'pair_smith', turnId: 'turn_1', relayId: 'relay_smith', phase: 'sent',
       },
       {
-        id: 'from-desk', ts: 4, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'desk',
+        id: 'from-desk', ts: 4, type: 'bot_relay', botId: 'marlow', peerBotId: 'desk',
         pairChatId: 'pair_desk', turnId: 'turn_1', relayId: 'relay_desk', phase: 'received',
       },
       {
-        id: 'from-mercer', ts: 5, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'mercer',
+        id: 'from-mercer', ts: 5, type: 'bot_relay', botId: 'marlow', peerBotId: 'mercer',
         pairChatId: 'pair_mercer', turnId: 'turn_1', relayId: 'relay_mercer', phase: 'received',
       },
       {
-        id: 'reply', ts: 6, type: 'agent_message', agentId: 'marlow', turnId: 'turn_2', text: 'Desk is back.',
+        id: 'reply', ts: 6, type: 'bot_message', botId: 'marlow', turnId: 'turn_2', text: 'Desk is back.',
       },
-      { id: 'result', ts: 7, type: 'turn_result', agentId: 'marlow', turnId: 'turn_2' },
+      { id: 'result', ts: 7, type: 'turn_result', botId: 'marlow', turnId: 'turn_2' },
       {
-        id: 'from-smith', ts: 8, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'smith',
+        id: 'from-smith', ts: 8, type: 'bot_relay', botId: 'marlow', peerBotId: 'smith',
         pairChatId: 'pair_smith', turnId: 'turn_1', relayId: 'relay_smith', phase: 'received',
       },
     ]
@@ -378,27 +378,27 @@ describe('durable transcript projection', () => {
     const withoutExchanges = new Map()
     expect([...stackedConsultationMarkers(rows, withoutExchanges)]).toEqual([
       ['sent-desk', [
-        { agentId: 'desk', pairChatId: 'pair_desk' },
-        { agentId: 'mercer', pairChatId: 'pair_mercer' },
-        { agentId: 'smith', pairChatId: 'pair_smith' },
+        { botId: 'desk', pairChatId: 'pair_desk' },
+        { botId: 'mercer', pairChatId: 'pair_mercer' },
+        { botId: 'smith', pairChatId: 'pair_smith' },
       ]],
       ['sent-mercer', []],
       ['sent-smith', []],
       ['from-desk', [
-        { agentId: 'desk', pairChatId: 'pair_desk' },
-        { agentId: 'mercer', pairChatId: 'pair_mercer' },
+        { botId: 'desk', pairChatId: 'pair_desk' },
+        { botId: 'mercer', pairChatId: 'pair_mercer' },
       ]],
       ['from-mercer', []],
     ])
   })
 
-  it('merges one agent\'s messages both ways in an exchange into one counted line', () => {
-    const relay = (id: string, ts: number, peerAgentId: string, relayId: string, phase: 'sent' | 'received' | 'failed'): ThreadEvent => ({
-      id, ts, type: 'agent_relay', agentId: 'marlow', peerAgentId, pairChatId: `pair_${peerAgentId}`, turnId: 'turn_1', relayId, phase,
+  it('merges one bot\'s messages both ways in an exchange into one counted line', () => {
+    const relay = (id: string, ts: number, peerBotId: string, relayId: string, phase: 'sent' | 'received' | 'failed'): ThreadEvent => ({
+      id, ts, type: 'bot_relay', botId: 'marlow', peerBotId, pairChatId: `pair_${peerBotId}`, turnId: 'turn_1', relayId, phase,
     })
     const events: ThreadEvent[] = [
-      { id: 'ask', ts: 1, type: 'agent_message', agentId: 'marlow', turnId: 'turn_1', text: 'Asking Post and Sage.' },
-      { id: 'ask-result', ts: 2, type: 'turn_result', agentId: 'marlow', turnId: 'turn_1' },
+      { id: 'ask', ts: 1, type: 'bot_message', botId: 'marlow', turnId: 'turn_1', text: 'Asking Post and Sage.' },
+      { id: 'ask-result', ts: 2, type: 'turn_result', botId: 'marlow', turnId: 'turn_1' },
       relay('to-post', 3, 'post', 'relay_post', 'sent'),
       relay('to-post-again', 4, 'post', 'relay_post', 'sent'),
       relay('to-sage', 5, 'sage', 'relay_sage', 'sent'),
@@ -406,15 +406,15 @@ describe('durable transcript projection', () => {
       relay('from-post', 7, 'post', 'relay_post', 'received'),
       relay('from-post-2', 8, 'post', 'relay_post_2', 'received'),
       relay('from-sage', 9, 'sage', 'relay_sage', 'failed'),
-      { id: 'reply', ts: 10, type: 'agent_message', agentId: 'marlow', turnId: 'turn_2', text: 'Post answered.' },
-      { id: 'reply-result', ts: 11, type: 'turn_result', agentId: 'marlow', turnId: 'turn_2' },
+      { id: 'reply', ts: 10, type: 'bot_message', botId: 'marlow', turnId: 'turn_2', text: 'Post answered.' },
+      { id: 'reply-result', ts: 11, type: 'turn_result', botId: 'marlow', turnId: 'turn_2' },
       relay('to-post-3', 12, 'post', 'relay_post_3', 'sent'),
     ]
 
     const rows = rowsOf({ ...emptyThread, events }, 'dm')
     const exchanges = relayExchanges(rows)
     // Two asks and two replies with Post count four; the duplicate durable send counts once.
-    expect(exchanges.get('to-post')).toEqual({ agentId: 'post', pairChatId: 'pair_post', count: 4 })
+    expect(exchanges.get('to-post')).toEqual({ botId: 'post', pairChatId: 'pair_post', count: 4 })
     expect(['to-post-again', 'to-post-2', 'from-post', 'from-post-2'].map((id) => exchanges.get(id))).toEqual([null, null, null, null])
     // Sage's reply failed and the later send is still one-way: both keep their own markers.
     expect(exchanges.has('to-sage')).toBe(false)
@@ -427,8 +427,8 @@ describe('durable transcript projection', () => {
   })
 
   it('never stacks replies across a visible exchange line', () => {
-    const relay = (id: string, ts: number, peerAgentId: string, phase: 'sent' | 'received'): ThreadEvent => ({
-      id, ts, type: 'agent_relay', agentId: 'marlow', peerAgentId, pairChatId: `pair_${peerAgentId}`, turnId: 'turn_1', relayId: `relay_${peerAgentId}`, phase,
+    const relay = (id: string, ts: number, peerBotId: string, phase: 'sent' | 'received'): ThreadEvent => ({
+      id, ts, type: 'bot_relay', botId: 'marlow', peerBotId, pairChatId: `pair_${peerBotId}`, turnId: 'turn_1', relayId: `relay_${peerBotId}`, phase,
     })
     const rows = rowsOf({ ...emptyThread, events: [
       relay('from-sage', 1, 'sage', 'received'),
@@ -443,14 +443,14 @@ describe('durable transcript projection', () => {
 
   it('keeps an exchange whole across a silent asking turn and splits it at a visible row', () => {
     const events: ThreadEvent[] = [
-      { id: 'tool', ts: 1, type: 'tool_use', turnId: 'turn_silent', agentId: 'marlow', tool: 'message_agent' },
+      { id: 'tool', ts: 1, type: 'tool_use', turnId: 'turn_silent', botId: 'marlow', tool: 'message_bot' },
       {
-        id: 'sent', ts: 2, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'post',
+        id: 'sent', ts: 2, type: 'bot_relay', botId: 'marlow', peerBotId: 'post',
         pairChatId: 'pair_post', turnId: 'turn_silent', relayId: 'relay_1', phase: 'sent',
       },
-      { id: 'result', ts: 3, type: 'turn_result', agentId: 'marlow', turnId: 'turn_silent' },
+      { id: 'result', ts: 3, type: 'turn_result', botId: 'marlow', turnId: 'turn_silent' },
       {
-        id: 'received', ts: 4, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'post',
+        id: 'received', ts: 4, type: 'bot_relay', botId: 'marlow', peerBotId: 'post',
         pairChatId: 'pair_post', turnId: 'turn_silent', relayId: 'relay_1', phase: 'received',
       },
     ]
@@ -464,29 +464,29 @@ describe('durable transcript projection', () => {
     expect(relayExchanges(rowsOf({ ...emptyThread, events: split }, 'dm')).size).toBe(0)
   })
 
-  it('keeps relay markers and agent-authored pair messages as distinct durable rows', () => {
+  it('keeps relay markers and bot-authored pair messages as distinct durable rows', () => {
     const events: ThreadEvent[] = [
       {
-        id: 'relay-sent', ts: 1, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'sage',
+        id: 'relay-sent', ts: 1, type: 'bot_relay', botId: 'marlow', peerBotId: 'sage',
         pairChatId: 'pair_1', turnId: 'turn_1', relayId: 'relay_1', phase: 'sent',
       },
       {
-        id: 'pair-message', ts: 2, type: 'user_message', source: 'agent_relay', text: 'What is your verdict?', mentions: [],
-        authorAgentId: 'marlow', originChatId: 'dm_1', originTurnId: 'turn_1', relayId: 'relay_1', relayDepth: 1,
+        id: 'pair-message', ts: 2, type: 'user_message', source: 'bot_relay', text: 'What is your verdict?', mentions: [],
+        authorBotId: 'marlow', originChatId: 'dm_1', originTurnId: 'turn_1', relayId: 'relay_1', relayDepth: 1,
       },
       {
-        id: 'relay-received', ts: 3, type: 'agent_relay', agentId: 'marlow', peerAgentId: 'sage',
+        id: 'relay-received', ts: 3, type: 'bot_relay', botId: 'marlow', peerBotId: 'sage',
         pairChatId: 'pair_1', turnId: 'turn_1', relayId: 'relay_1', phase: 'received', preview: 'Not now.',
       },
     ]
 
     const rows = rowsOf({ ...emptyThread, events })
     expect(rows.map((row) => row.kind === 'event' ? row.event.type : row.kind)).toEqual([
-      'agent_relay', 'user_message', 'agent_relay',
+      'bot_relay', 'user_message', 'bot_relay',
     ])
     expect(rows[1]).toMatchObject({
       kind: 'event',
-      event: { source: 'agent_relay', authorAgentId: 'marlow', text: 'What is your verdict?' },
+      event: { source: 'bot_relay', authorBotId: 'marlow', text: 'What is your verdict?' },
     })
   })
 
@@ -507,7 +507,7 @@ describe('durable transcript projection', () => {
         ts: 2,
         type: 'tool_use',
         turnId: 'turn-routine',
-        agentId: 'post',
+        botId: 'post',
         tool: 'gmail_search',
       },
       {
@@ -517,14 +517,14 @@ describe('durable transcript projection', () => {
         kind: 'info',
         text: 'Post ended the turn without reporting back.',
         turnId: 'turn-routine',
-        agentId: 'post',
+        botId: 'post',
       },
       {
         id: 'result',
         ts: 4,
         type: 'turn_result',
         turnId: 'turn-routine',
-        agentId: 'post',
+        botId: 'post',
       },
     ]
 
@@ -536,8 +536,8 @@ describe('durable transcript projection', () => {
     const file = { id: 'f', name: 'log.html', mime: 'text/html', size: 4 }
     const rows = rowsOf({ ...emptyThread, events: [
       { id: 'p', ts: 1, type: 'user_message', text: 'Chart it.', mentions: [], source: 'routine', routineId: 'r', routineName: 'Daily chart' },
-      { id: 'd', ts: 2, type: 'file_delivery', turnId: 't', agentId: 'sage', file },
-      { id: 'e', ts: 3, type: 'turn_result', turnId: 't', agentId: 'sage', routineOutcome: 'publish' },
+      { id: 'd', ts: 2, type: 'file_delivery', turnId: 't', botId: 'sage', file },
+      { id: 'e', ts: 3, type: 'turn_result', turnId: 't', botId: 'sage', routineOutcome: 'publish' },
     ] }, 'dm')
 
     expect(rows).toMatchObject([{ kind: 'turn', files: [file], routineTrigger: { name: 'Daily chart' } }])
@@ -558,9 +558,9 @@ describe('durable transcript projection', () => {
       {
         id: 'old-reply',
         ts: 2,
-        type: 'agent_message',
+        type: 'bot_message',
         turnId: 'turn-routine',
-        agentId: 'post',
+        botId: 'post',
         text: 'Nothing needs attention.',
       },
       {
@@ -568,7 +568,7 @@ describe('durable transcript projection', () => {
         ts: 3,
         type: 'turn_result',
         turnId: 'turn-routine',
-        agentId: 'post',
+        botId: 'post',
         routineOutcome: 'quiet',
       },
     ]
@@ -591,7 +591,7 @@ describe('durable transcript projection', () => {
       ...emptyThread,
       events: [
         prompt,
-        { id: 'result', ts: 2, type: 'turn_result', turnId: 'turn-routine', agentId: 'post' },
+        { id: 'result', ts: 2, type: 'turn_result', turnId: 'turn-routine', botId: 'post' },
       ],
     }, 'run')
     const failedDmRows = rowsOf({
@@ -605,7 +605,7 @@ describe('durable transcript projection', () => {
           kind: 'error',
           text: 'Post could not answer.',
           turnId: 'turn-routine',
-          agentId: 'post',
+          botId: 'post',
         },
       ],
     }, 'dm')
@@ -637,9 +637,9 @@ describe('durable transcript projection', () => {
         {
           id: 'partial',
           ts: 2,
-          type: 'agent_message',
+          type: 'bot_message',
           turnId: 'turn-routine',
-          agentId: 'desk',
+          botId: 'desk',
           text: 'Checking Slack.',
         },
         {
@@ -678,9 +678,9 @@ describe('durable transcript projection', () => {
         {
           id: 'partial',
           ts: 2,
-          type: 'agent_message',
+          type: 'bot_message',
           turnId: 'turn-routine',
-          agentId: 'desk',
+          botId: 'desk',
           text: 'Checking Slack.',
         },
         {
@@ -693,9 +693,9 @@ describe('durable transcript projection', () => {
         {
           id: 'later-reply',
           ts: 4,
-          type: 'agent_message',
+          type: 'bot_message',
           turnId: 'turn-later',
-          agentId: 'desk',
+          botId: 'desk',
           text: 'Ik kijk even.',
         },
         {
@@ -732,9 +732,9 @@ describe('durable transcript projection', () => {
         routineName: 'Mail catch-up',
         routineDueAt: 0,
       },
-      { id: 'tool', ts: 2, type: 'tool_use', turnId: 'turn-routine', agentId: 'post', tool: 'gmail_search' },
-      { id: 'reply', ts: 3, type: 'agent_message', turnId: 'turn-routine', agentId: 'post', text: 'Two mails need you.' },
-      { id: 'result', ts: 4, type: 'turn_result', turnId: 'turn-routine', agentId: 'post' },
+      { id: 'tool', ts: 2, type: 'tool_use', turnId: 'turn-routine', botId: 'post', tool: 'gmail_search' },
+      { id: 'reply', ts: 3, type: 'bot_message', turnId: 'turn-routine', botId: 'post', text: 'Two mails need you.' },
+      { id: 'result', ts: 4, type: 'turn_result', turnId: 'turn-routine', botId: 'post' },
     ]
     const state = { ...emptyThread, events }
     const dm = rowsOf(state, 'dm')
@@ -767,8 +767,8 @@ describe('durable transcript projection', () => {
       ...emptyThread,
       events: [
         marker,
-        { id: 'reply', ts: 2, type: 'agent_message', turnId: 'turn-tea', agentId: 'sage', text: 'Make tea.' },
-        { id: 'result', ts: 3, type: 'turn_result', turnId: 'turn-tea', agentId: 'sage' },
+        { id: 'reply', ts: 2, type: 'bot_message', turnId: 'turn-tea', botId: 'sage', text: 'Make tea.' },
+        { id: 'result', ts: 3, type: 'turn_result', turnId: 'turn-tea', botId: 'sage' },
       ],
     }, 'dm')
     expect(reminder.map((row) => row.kind)).toEqual(['turn'])
@@ -781,9 +781,9 @@ describe('durable transcript projection', () => {
       {
         id: 'event-1',
         ts: 1,
-        type: 'agent_message',
+        type: 'bot_message',
         turnId: 'finished',
-        agentId: 'smith',
+        botId: 'smith',
         messageId: 'message-1',
         text: 'Finished.',
       },
@@ -792,7 +792,7 @@ describe('durable transcript projection', () => {
         ts: 2,
         type: 'turn_result',
         turnId: 'finished',
-        agentId: 'smith',
+        botId: 'smith',
         memoryTrace: {
           reads: [{ source: 'on_demand', path: '/Notes/memory/structured/manor/runtime.md' }],
           summary: {
@@ -818,25 +818,25 @@ describe('durable transcript projection', () => {
       {
         id: 'event-1',
         ts: 1,
-        type: 'agent_message',
+        type: 'bot_message',
         turnId: 'finished',
-        agentId: 'smith',
+        botId: 'smith',
         messageId: 'message-1',
         text: 'Finished.',
       },
-      { id: 'event-2', ts: 2, type: 'turn_result', turnId: 'finished', agentId: 'smith' },
+      { id: 'event-2', ts: 2, type: 'turn_result', turnId: 'finished', botId: 'smith' },
     ]
     const first = rowsOf({
       ...emptyThread,
       events,
-      liveTurns: [{ turnId: 'live', agentId: 'argus', messages: [], state: 'running', startedAt: 3 }],
+      liveTurns: [{ turnId: 'live', botId: 'argus', messages: [], state: 'running', startedAt: 3 }],
     })
     const second = rowsOf({
       ...emptyThread,
       events,
       liveTurns: [{
         turnId: 'live',
-        agentId: 'argus',
+        botId: 'argus',
         messages: [{ messageId: 'message-2', text: 'Streaming' }],
         state: 'running',
         startedAt: 3,
@@ -851,8 +851,8 @@ describe('durable transcript projection', () => {
   // then redraws only the row that event changed.
   it('keeps the row objects a new event did not change, and renews the one it did', () => {
     const said = (id: string, ts: number, text: string): ThreadEvent => ({ id, ts, type: 'user_message', text, mentions: [] })
-    const reply = (id: string, ts: number, turnId: string): ThreadEvent => ({ id, ts, type: 'agent_message', turnId, agentId: 'smith', messageId: id, text: `${id}.` })
-    const done = (id: string, ts: number, turnId: string): ThreadEvent => ({ id, ts, type: 'turn_result', turnId, agentId: 'smith' })
+    const reply = (id: string, ts: number, turnId: string): ThreadEvent => ({ id, ts, type: 'bot_message', turnId, botId: 'smith', messageId: id, text: `${id}.` })
+    const done = (id: string, ts: number, turnId: string): ThreadEvent => ({ id, ts, type: 'turn_result', turnId, botId: 'smith' })
     // Each case is its own thread: a rebuild is compared with the last one of its thread.
     const thread = (): ThreadEvent[] => [
       said('e1', 1, 'first'), reply('e2', 2, 'turn-1'), done('e3', 3, 'turn-1'),
@@ -863,7 +863,7 @@ describe('durable transcript projection', () => {
     const events = thread()
     const first = rowsOf({ ...emptyThread, events })
     expect(first.map((row) => row.kind)).toEqual(['event', 'turn', 'event', 'turn'])
-    const stepped = rowsOf({ ...emptyThread, events: [...events, { id: 'e6', ts: 6, type: 'tool_use', turnId: 'turn-2', agentId: 'smith', tool: 'Read' }] })
+    const stepped = rowsOf({ ...emptyThread, events: [...events, { id: 'e6', ts: 6, type: 'tool_use', turnId: 'turn-2', botId: 'smith', tool: 'Read' }] })
     expect(stepped[0] === first[0] && stepped[1] === first[1] && stepped[2] === first[2]).toBe(true)
     expect(stepped[3]).not.toBe(first[3])
 
@@ -874,7 +874,7 @@ describe('durable transcript projection', () => {
     const later = rowsOf({
       ...emptyThread,
       events: [...steered, said('e5', 5, 'unrelated')],
-      liveTurns: [{ turnId: 'turn-9', agentId: 'smith', messages: [], state: 'running', startedAt: 6 }],
+      liveTurns: [{ turnId: 'turn-9', botId: 'smith', messages: [], state: 'running', startedAt: 6 }],
     }, 'project')
     expect(later.filter((row) => row.kind === 'event' && row.event.id === 'e4')).toEqual([])
     expect(later.find((row) => row.kind === 'turn' && row.turnId === 'turn-9')).toMatchObject({ timeline: [{ kind: 'user', row: { event: { id: 'e4' } } }] })
@@ -895,11 +895,11 @@ describe('the sidebar preview', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const cut = reduce({ ...emptyWorkspace, chats: [chat] }, {
       type: 'event', chatId: 'dm_1',
-      event: { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'Half a sent', interrupted: true },
+      event: { id: 'm1', ts: 2, type: 'bot_message', turnId: 't1', botId: 'sage', messageId: 'm1', text: 'Half a sent', interrupted: true },
     })
     expect(cut.chats[0]?.lastMessagePreview).toBe('Look into it')
   })
@@ -909,7 +909,7 @@ describe('the sidebar preview', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: 'Look into it', lastMessageFromUser: false, createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const asked = reduce({ ...emptyWorkspace, chats: [chat] }, {
       type: 'event', chatId: 'dm_1',
@@ -923,7 +923,7 @@ describe('the sidebar preview', () => {
     expect(woken.chats[0]).toMatchObject({ lastMessagePreview: 'Book the ferry', lastMessageFromUser: true })
     const answered = reduce(woken, {
       type: 'event', chatId: 'dm_1',
-      event: { id: 'm1', ts: 4, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'Booked.' },
+      event: { id: 'm1', ts: 4, type: 'bot_message', turnId: 't1', botId: 'sage', messageId: 'm1', text: 'Booked.' },
     })
     expect(answered.chats[0]).toMatchObject({ lastMessagePreview: 'Booked.', lastMessageFromUser: false })
     const scheduled = reduce(answered, {
@@ -939,10 +939,10 @@ describe('the sidebar preview', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const after = (from: typeof emptyWorkspace, event: ThreadEvent) => reduce(from, { type: 'event', chatId: 'dm_1', event })
-    const cut = after({ ...emptyWorkspace, chats: [chat] }, { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'Half a sent', interrupted: true })
+    const cut = after({ ...emptyWorkspace, chats: [chat] }, { id: 'm1', ts: 2, type: 'bot_message', turnId: 't1', botId: 'sage', messageId: 'm1', text: 'Half a sent', interrupted: true })
     expect(cut.chats[0]).not.toHaveProperty('lastTurnEnding')
     const stopped = after(cut, { id: 'n1', ts: 3, type: 'system_note', kind: 'aborted', turnId: 't1', text: 'Stopped.' })
     expect(stopped.chats[0]?.lastTurnEnding).toBe('stopped')
@@ -951,7 +951,7 @@ describe('the sidebar preview', () => {
     expect(aside.chats[0]?.lastTurnEnding).toBe('stopped')
     const again = after(aside, { id: 'u1', ts: 5, type: 'user_message', mentions: [], text: 'Go on' })
     expect(again.chats[0]?.lastTurnEnding).toBe('stopped')
-    const replied = after(again, { id: 'm2', ts: 6, type: 'agent_message', turnId: 't2', agentId: 'sage', messageId: 'm2', text: 'There.' })
+    const replied = after(again, { id: 'm2', ts: 6, type: 'bot_message', turnId: 't2', botId: 'sage', messageId: 'm2', text: 'There.' })
     expect(replied.chats[0]?.lastTurnEnding).toBe('finished')
     const failed = after(replied, { id: 'n3', ts: 7, type: 'system_note', kind: 'error', turnId: 't3', text: 'Lost.' })
     expect(failed.chats[0]?.lastTurnEnding).toBe('failed')
@@ -962,11 +962,11 @@ describe('the sidebar preview', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const long = reduce({ ...emptyWorkspace, chats: [chat] }, {
       type: 'event', chatId: 'dm_1',
-      event: { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'woord '.repeat(40) },
+      event: { id: 'm1', ts: 2, type: 'bot_message', turnId: 't1', botId: 'sage', messageId: 'm1', text: 'woord '.repeat(40) },
     })
     const line = long.chats[0]?.lastMessagePreview ?? ''
     expect(line.length).toBeLessThanOrEqual(120)
@@ -978,7 +978,7 @@ describe('the sidebar preview', () => {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
       memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
       lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
-      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+      archivedAt: null, botIds: ['sage'], checkout: { mode: 'current', branch: null },
     }
     const woken = reduce({ ...emptyWorkspace, chats: [chat] }, {
       type: 'event', chatId: 'dm_1',
@@ -988,29 +988,29 @@ describe('the sidebar preview', () => {
   })
 })
 
-describe('agent pair chat list rows', () => {
-  const agent = (id: string, name: string): AgentConfig => ({
+describe('bot pair chat list rows', () => {
+  const bot = (id: string, name: string): BotConfig => ({
     id, name, color: '#777777', character: '', driver: 'mock', effort: 'medium', allowedTools: [],
     mcpServers: [], memoryScope: false, description: '', role: '', isCos: false,
   })
   const pair: Chat = {
     id: 'pair_1', projectId: null, kind: 'pair', routineId: null, parentChatId: null,
-    memberIds: ['marlow', 'sage'], sideModel: null, sideEffort: null, title: 'Agent conversation',
+    memberIds: ['marlow', 'sage'], sideModel: null, sideEffort: null, title: 'Bot conversation',
     lastMessagePreview: 'Sage answered.', createdAt: 1, lastMessageAt: 4, settledAt: null,
-    archivedAt: null, agentIds: ['marlow', 'sage'], checkout: { mode: 'current', branch: null },
+    archivedAt: null, botIds: ['marlow', 'sage'], checkout: { mode: 'current', branch: null },
   }
 
   it('names the standing channel from both current persona names', () => {
     const rows = chatList({
       ...emptyWorkspace,
-      agents: [agent('marlow', 'Jeeves'), agent('sage', 'Sage')],
+      bots: [bot('marlow', 'Jeeves'), bot('sage', 'Sage')],
       chats: [pair],
     })
 
     expect(rows.find((row) => row.kind === 'pair')).toMatchObject({
       chat: pair,
       title: 'Jeeves ⇄ Sage',
-      agentIds: ['marlow', 'sage'],
+      botIds: ['marlow', 'sage'],
       preview: 'Sage answered.',
     })
   })
@@ -1018,7 +1018,7 @@ describe('agent pair chat list rows', () => {
   it('hides a pair row until its opening message exists', () => {
     const rows = chatList({
       ...emptyWorkspace,
-      agents: [agent('marlow', 'Jeeves'), agent('sage', 'Sage')],
+      bots: [bot('marlow', 'Jeeves'), bot('sage', 'Sage')],
       chats: [{ ...pair, lastMessagePreview: null }],
     })
 
@@ -1033,15 +1033,15 @@ describe('delivered files', () => {
       ...emptyThread,
       events: [
         { id: 'u', ts: 1, type: 'user_message', text: 'report please', mentions: [] },
-        { id: 'f1', ts: 2, type: 'file_delivery', turnId: 't1', agentId: 'smith', file: file('a', 'report.pdf') },
-        { id: 'm', ts: 3, type: 'agent_message', turnId: 't1', agentId: 'smith', text: 'Here it is.' },
-        { id: 'r', ts: 4, type: 'turn_result', turnId: 't1', agentId: 'smith' },
-        { id: 'f2', ts: 5, type: 'file_delivery', turnId: 't2', agentId: 'sage', file: file('b', 'plan.pdf') },
-        { id: 'r2', ts: 6, type: 'turn_result', turnId: 't2', agentId: 'sage' },
+        { id: 'f1', ts: 2, type: 'file_delivery', turnId: 't1', botId: 'smith', file: file('a', 'report.pdf') },
+        { id: 'm', ts: 3, type: 'bot_message', turnId: 't1', botId: 'smith', text: 'Here it is.' },
+        { id: 'r', ts: 4, type: 'turn_result', turnId: 't1', botId: 'smith' },
+        { id: 'f2', ts: 5, type: 'file_delivery', turnId: 't2', botId: 'sage', file: file('b', 'plan.pdf') },
+        { id: 'r2', ts: 6, type: 'turn_result', turnId: 't2', botId: 'sage' },
       ],
     })
     const turns = rows.filter((row) => row.kind === 'turn')
-    expect(turns.map((turn) => [turn.agentId, turn.files?.map((delivered) => delivered.name)])).toEqual([
+    expect(turns.map((turn) => [turn.botId, turn.files?.map((delivered) => delivered.name)])).toEqual([
       ['smith', ['report.pdf']],
       ['sage', ['plan.pdf']],
     ])
@@ -1051,13 +1051,13 @@ describe('delivered files', () => {
 
   it('lists each design a turn changed once, in first-change order, also after a reload', () => {
     const change = (id: string, ts: number, designId: string): ThreadEvent =>
-      ({ id, ts, type: 'canvas_design_change', turnId: 't1', agentId: 'smith', designId })
+      ({ id, ts, type: 'canvas_design_change', turnId: 't1', botId: 'smith', designId })
     const events: ThreadEvent[] = [
       { id: 'u', ts: 1, type: 'user_message', text: 'draw it', mentions: [] },
       change('d1', 2, 'A'),
       change('d2', 3, 'B'),
       change('d3', 4, 'A'),
-      { id: 'r', ts: 5, type: 'turn_result', turnId: 't1', agentId: 'smith' },
+      { id: 'r', ts: 5, type: 'turn_result', turnId: 't1', botId: 'smith' },
     ]
     const turnsOf = (list: ThreadEvent[], kind?: Chat['kind']) =>
       rowsOf({ ...emptyThread, events: list }, kind).filter((row) => row.kind === 'turn')
@@ -1087,15 +1087,15 @@ describe('delivered files', () => {
     const ask = { id: 'pick', header: 'Pick', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }
     const events: ThreadEvent[] = [
       { id: 'u', ts: 1, type: 'user_message', text: 'trailers', mentions: [] },
-      { id: 'f1', ts: 2, type: 'file_delivery', turnId: 't', agentId: 'smith', file: file('a', 'a.mp4') },
-      { id: 'm1', ts: 3, type: 'agent_message', turnId: 't', agentId: 'smith', text: 'Step one is done.' },
-      { id: 'q', ts: 4, type: 'user_input_request', turnId: 't', agentId: 'smith', requestId: 'r', questions: [ask] },
-      { id: 'a', ts: 5, type: 'user_input_response', turnId: 't', agentId: 'smith', requestId: 'r', answers: { pick: 'A' } },
-      { id: 'tool', ts: 6, type: 'tool_use', turnId: 't', agentId: 'smith', tool: 'Bash', toolCallId: 'c1' },
-      { id: 'f2', ts: 7, type: 'file_delivery', turnId: 't', agentId: 'smith', file: file('b', 'b.mp4') },
+      { id: 'f1', ts: 2, type: 'file_delivery', turnId: 't', botId: 'smith', file: file('a', 'a.mp4') },
+      { id: 'm1', ts: 3, type: 'bot_message', turnId: 't', botId: 'smith', text: 'Step one is done.' },
+      { id: 'q', ts: 4, type: 'user_input_request', turnId: 't', botId: 'smith', requestId: 'r', questions: [ask] },
+      { id: 'a', ts: 5, type: 'user_input_response', turnId: 't', botId: 'smith', requestId: 'r', answers: { pick: 'A' } },
+      { id: 'tool', ts: 6, type: 'tool_use', turnId: 't', botId: 'smith', tool: 'Bash', toolCallId: 'c1' },
+      { id: 'f2', ts: 7, type: 'file_delivery', turnId: 't', botId: 'smith', file: file('b', 'b.mp4') },
     ]
-    const live = { ...emptyThread, events, liveTurns: [{ turnId: 't', agentId: 'smith', messages: [], state: 'running' as const, startedAt: 1 }] }
-    const settled = { ...emptyThread, events: [...events, { id: 'm2', ts: 8, type: 'agent_message', turnId: 't', agentId: 'smith', text: 'Done.' } as const, { id: 'end', ts: 9, type: 'turn_result', turnId: 't', agentId: 'smith' } as const] }
+    const live = { ...emptyThread, events, liveTurns: [{ turnId: 't', botId: 'smith', messages: [], state: 'running' as const, startedAt: 1 }] }
+    const settled = { ...emptyThread, events: [...events, { id: 'm2', ts: 8, type: 'bot_message', turnId: 't', botId: 'smith', text: 'Done.' } as const, { id: 'end', ts: 9, type: 'turn_result', turnId: 't', botId: 'smith' } as const] }
     const read = (thread: Parameters<typeof rowsOf>[0], kind?: Chat['kind']) => {
       const turn = rowsOf(thread, kind).find((row) => row.kind === 'turn')!
       const blocks = [...turn.segments, ...turn.tail].flatMap((segment) => segment.kind === 'files' ? [segment.files.map((delivered) => delivered.name)] : [])
@@ -1114,7 +1114,7 @@ describe('delivered files', () => {
     const steered = rowsOf({ ...emptyThread, events: [
       events[0]!, events[1]!,
       { id: 's', ts: 3, type: 'user_message', text: 'also this', mentions: [], steersTurnId: 't' },
-      { id: 'end', ts: 4, type: 'turn_result', turnId: 't', agentId: 'smith' },
+      { id: 'end', ts: 4, type: 'turn_result', turnId: 't', botId: 'smith' },
     ] }, 'project').find((row) => row.kind === 'turn')!
     expect(steered.files).toBeUndefined()
     expect(finishedSilent(steered)).toBe(false)
@@ -1136,7 +1136,7 @@ describe('outbound draft projection', () => {
         ts: 2,
         type: 'outbound_draft',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
         draftId: 'd1',
         channel: 'gmail',
         to: 'ada@example.com',
@@ -1148,7 +1148,7 @@ describe('outbound draft projection', () => {
         ts: 3,
         type: 'turn_result',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
       },
     ]
     const open = rowsOf({ ...emptyThread, events: prepared })
@@ -1167,7 +1167,7 @@ describe('outbound draft projection', () => {
           ts: 4,
           type: 'outbound_draft_closed',
           turnId: 'turn-1',
-          agentId: 'marlow',
+          botId: 'marlow',
           draftId: 'd1',
           outcome: 'submitted',
           delivery: 'recorded',
@@ -1191,7 +1191,7 @@ describe('outbound draft projection', () => {
       ts,
       type: 'outbound_draft',
       turnId: 'turn-1',
-      agentId: 'marlow',
+      botId: 'marlow',
       draftId: `d${String(n)}`,
       channel: 'gmail',
       to: `person${String(n)}@example.com`,
@@ -1199,7 +1199,7 @@ describe('outbound draft projection', () => {
     })
     const events: ThreadEvent[] = [
       draft(1, 1),
-      { id: 'say', ts: 2, type: 'agent_message', turnId: 'turn-1', agentId: 'marlow', messageId: 'm1', text: 'Two more.' },
+      { id: 'say', ts: 2, type: 'bot_message', turnId: 'turn-1', botId: 'marlow', messageId: 'm1', text: 'Two more.' },
       draft(2, 3),
       draft(3, 4),
       {
@@ -1207,7 +1207,7 @@ describe('outbound draft projection', () => {
         ts: 5,
         type: 'outbound_draft_closed',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
         draftId: 'd2',
         outcome: 'submitted',
         delivery: 'delivered',
@@ -1215,7 +1215,7 @@ describe('outbound draft projection', () => {
         to: 'person2@example.com',
         body: 'Reply 2',
       },
-      { id: 'result', ts: 6, type: 'turn_result', turnId: 'turn-1', agentId: 'marlow' },
+      { id: 'result', ts: 6, type: 'turn_result', turnId: 'turn-1', botId: 'marlow' },
     ]
     const turn = rowsOf({ ...emptyThread, events }).find((row) => row.kind === 'turn')
     if (turn?.kind !== 'turn') throw new Error('expected a turn')
@@ -1248,20 +1248,20 @@ describe('outbound draft projection', () => {
         ts: 1,
         type: 'outbound_draft',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
         draftId: 'd1',
         channel: 'gmail',
         to: 'ada@example.com',
         subject: 'Original subject',
         body: 'Hello',
       },
-      { id: 'result', ts: 2, type: 'turn_result', turnId: 'turn-1', agentId: 'marlow' },
+      { id: 'result', ts: 2, type: 'turn_result', turnId: 'turn-1', botId: 'marlow' },
       {
         id: 'started',
         ts: 3,
         type: 'outbound_draft_submission',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
         draftId: 'd1',
         submissionId,
         status: 'started',
@@ -1275,7 +1275,7 @@ describe('outbound draft projection', () => {
         ts: 4,
         type: 'outbound_draft_submission',
         turnId: 'turn-1',
-        agentId: 'marlow',
+        botId: 'marlow',
         draftId: 'd1',
         submissionId,
         status: 'failed',
@@ -1301,7 +1301,7 @@ describe('outbound draft projection', () => {
 
 describe('pending quote projection', () => {
   it('keeps the source and selection on the optimistic user bubble', () => {
-    const quotes = [{ kind: 'message' as const, eventId: 'evt_source', text: 'Selected words', agentId: 'sage' }]
+    const quotes = [{ kind: 'message' as const, eventId: 'evt_source', text: 'Selected words', botId: 'sage' }]
     const rows = rowsOf({ ...emptyThread, pending: [{
       key: 'pending:1', text: 'Why [Quote #1]?', images: [], files: [], pageContexts: [], quotes,
     }] })
@@ -1312,9 +1312,9 @@ describe('pending quote projection', () => {
 describe('durable quote sources', () => {
   it('keeps adjacent Work messages separate when their text is visually joined', () => {
     const events: ThreadEvent[] = [
-      { id: 'first', ts: 1, type: 'agent_message', turnId: 'turn', agentId: 'sage', text: 'First thought.' },
-      { id: 'second', ts: 2, type: 'agent_message', turnId: 'turn', agentId: 'sage', text: 'Second thought.' },
-      { id: 'done', ts: 3, type: 'turn_result', turnId: 'turn', agentId: 'sage' },
+      { id: 'first', ts: 1, type: 'bot_message', turnId: 'turn', botId: 'sage', text: 'First thought.' },
+      { id: 'second', ts: 2, type: 'bot_message', turnId: 'turn', botId: 'sage', text: 'Second thought.' },
+      { id: 'done', ts: 3, type: 'turn_result', turnId: 'turn', botId: 'sage' },
     ]
     const turn = rowsOf({ ...emptyThread, events }).find((row) => row.kind === 'turn')
     expect(turn?.kind === 'turn' && turn.answer[0]?.quoteSources).toEqual([
@@ -1329,7 +1329,7 @@ describe('durable quote sources', () => {
 
 describe('pending reply projection', () => {
   it('keeps the targeted answer on the optimistic user bubble', () => {
-    const replyTo = { turnId: 'turn_source', agentId: 'sage', text: 'The source answer.' }
+    const replyTo = { turnId: 'turn_source', botId: 'sage', text: 'The source answer.' }
     const rows = rowsOf({
       ...emptyThread,
       pending: [{
@@ -1350,7 +1350,7 @@ describe('outbound thread decisions', () => {
   it('keeps thread context, projects Ignore, and reopens the same draft on Restore', () => {
     const base: ThreadEvent[] = [
       {
-        id: 'draft', ts: 1, type: 'outbound_draft', turnId: 'turn-1', agentId: 'smith', draftId: 'd1',
+        id: 'draft', ts: 1, type: 'outbound_draft', turnId: 'turn-1', botId: 'smith', draftId: 'd1',
         channel: 'gmail', to: 'ada@example.com', subject: 'Re: Hello', body: 'Reply', mailAccount: 'personal',
         thread: {
           threadId: '1901234567890123456',
@@ -1359,7 +1359,7 @@ describe('outbound thread decisions', () => {
         },
       },
       {
-        id: 'ignored', ts: 2, type: 'outbound_draft_closed', turnId: 'turn-1', agentId: 'smith', draftId: 'd1',
+        id: 'ignored', ts: 2, type: 'outbound_draft_closed', turnId: 'turn-1', botId: 'smith', draftId: 'd1',
         outcome: 'ignored', channel: 'gmail', to: 'ada@example.com', mailAccount: 'personal',
       },
     ]
@@ -1374,7 +1374,7 @@ describe('outbound thread decisions', () => {
     const restored = rowsOf({
       ...emptyThread,
       events: [...base, {
-        id: 'restored', ts: 3, type: 'outbound_draft_reopened', turnId: 'turn-1', agentId: 'smith', draftId: 'd1',
+        id: 'restored', ts: 3, type: 'outbound_draft_reopened', turnId: 'turn-1', botId: 'smith', draftId: 'd1',
       }],
     })
     const restoredTurn = restored.find((row) => row.kind === 'turn')
@@ -1421,10 +1421,10 @@ describe('mymind reconnect state', () => {
 
 it('replays formatted drafts for multiple personas through failure and final delivery', () => {
   const rich = (text: string) => ({ type: 'rich_text' as const, elements: [{ type: 'rich_text_section' as const, elements: [{ type: 'text' as const, text, style: { bold: true } }] }] })
-  const base = { turnId: 'turn-rich', agentId: 'smith', draftId: 'rich', channel: 'slack' as const, to: 'Self', slackChannelId: 'D12345678' }
+  const base = { turnId: 'turn-rich', botId: 'smith', draftId: 'rich', channel: 'slack' as const, to: 'Self', slackChannelId: 'D12345678' }
   const events: ThreadEvent[] = [
     { ...base, type: 'outbound_draft', id: 'rich', ts: 1, body: 'Original', slackRichText: rich('Original') },
-    { ...base, type: 'outbound_draft', id: 'other', ts: 2, turnId: 'turn-other', agentId: 'sage', draftId: 'other', body: 'Other' },
+    { ...base, type: 'outbound_draft', id: 'other', ts: 2, turnId: 'turn-other', botId: 'sage', draftId: 'other', body: 'Other' },
   ]
   const current = () => rowsOf({ ...emptyThread, events: [...events] }).flatMap((row) => row.kind === 'turn' ? row.drafts : []).find((draft) => draft.draftId === 'rich')!
   expect(current().slackRichText).toEqual(rich('Original'))
@@ -1442,7 +1442,7 @@ describe('Browser session snapshots', () => {
     id: 'browser_1', projectId: null, kind: 'browser', routineId: null, parentChatId: null,
     memberIds: [], sideModel: null, sideEffort: null, title: 'Session',
     lastMessagePreview: '', createdAt: 1, lastMessageAt: 1, settledAt: null,
-    archivedAt: null, agentIds: [], checkout: { mode: 'current', branch: null },
+    archivedAt: null, botIds: [], checkout: { mode: 'current', branch: null },
   } as Chat
   const snapshot = { type: 'snapshot' as const, chatId: session.id, usage: {}, events: [] }
 
@@ -1577,10 +1577,10 @@ describe('a thread taken newest first', () => {
 })
 
 describe('notes that stand with what they are about', () => {
-  const reply = (id: string, turnId: string, agentId: string, ts: number): ThreadEvent =>
-    ({ id, ts, type: 'agent_message', agentId, turnId, messageId: id, text: `${id}.` })
-  const done = (id: string, turnId: string, agentId: string, ts: number, extra: Partial<Extract<ThreadEvent, { type: 'turn_result' }>> = {}): ThreadEvent =>
-    ({ id, ts, type: 'turn_result', agentId, turnId, ...extra })
+  const reply = (id: string, turnId: string, botId: string, ts: number): ThreadEvent =>
+    ({ id, ts, type: 'bot_message', botId, turnId, messageId: id, text: `${id}.` })
+  const done = (id: string, turnId: string, botId: string, ts: number, extra: Partial<Extract<ThreadEvent, { type: 'turn_result' }>> = {}): ThreadEvent =>
+    ({ id, ts, type: 'turn_result', botId, turnId, ...extra })
 
   it('puts trace notes into their finished turn without reopening it, and hints under the user’s message', () => {
     const rows = rowsOf({ ...emptyThread, events: [
@@ -1588,7 +1588,7 @@ describe('notes that stand with what they are about', () => {
       { id: 'absent', ts: 2, type: 'system_note', kind: 'info', hintFor: 'ask', text: "Huxley isn't in this chat." },
       reply('answer', 'turn-1', 'smith', 3),
       done('done', 'turn-1', 'smith', 4),
-      { id: 'cap', ts: 9, type: 'system_note', kind: 'info', agentId: 'smith', turnId: 'turn-1', trace: true, text: 'Argus was not asked: delegated turn limit (6) reached' },
+      { id: 'cap', ts: 9, type: 'system_note', kind: 'info', botId: 'smith', turnId: 'turn-1', trace: true, text: 'Argus was not asked: delegated turn limit (6) reached' },
       { id: 'orphan', ts: 10, type: 'system_note', kind: 'info', hintFor: 'gone', text: 'Saved, but Smith may not have seen it.' },
     ] }, 'project')
     expect(rows.map((row) => row.key)).toEqual(['ask', 'turn:turn-1:smith', 'orphan'])
@@ -1600,7 +1600,7 @@ describe('notes that stand with what they are about', () => {
   })
 
   it('puts a forward under the user’s thread message and links the Session under the reply that sent it', () => {
-    const forward = { sessionChatId: 'session-1', title: 'Checkmark fix', turnId: 'turn-1', agentId: '__single__' }
+    const forward = { sessionChatId: 'session-1', title: 'Checkmark fix', turnId: 'turn-1', botId: '__single__' }
     const rows = rowsOf({ ...emptyThread, events: [
       { id: 'ask', ts: 1, type: 'user_message', text: 'The checkmark is still clipped', mentions: [] },
       { id: 'sent', ts: 2, type: 'system_note', kind: 'info', hintFor: 'ask', text: 'Sent to “Checkmark fix”.', sessionForward: forward },
@@ -1618,7 +1618,7 @@ describe('notes that stand with what they are about', () => {
     const rows = rowsOf({ ...emptyThread, events: [
       { id: 'q', ts: 1, type: 'user_message', text: 'Plan it', mentions: [] },
       done('consult-done', 'turn-1', 'smith', 2, { memoryChanges: memory }),
-      { id: 'relay', ts: 3, type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris', pairChatId: 'pair', turnId: 'turn-1', relayId: 'r', phase: 'sent' },
+      { id: 'relay', ts: 3, type: 'bot_relay', botId: 'smith', peerBotId: 'iris', pairChatId: 'pair', turnId: 'turn-1', relayId: 'r', phase: 'sent' },
       reply('answer', 'turn-2', 'smith', 4),
       done('answer-done', 'turn-2', 'smith', 5),
     ] }, 'dm')
@@ -1693,7 +1693,7 @@ describe('accepting a Work proposal', () => {
     const chat = (id: string) => ({
       id, projectId: 'p1', kind: id === 'work_1' ? 'project' : 'dm', routineId: null, parentChatId: null, memberIds: [],
       sideModel: null, sideEffort: null, title: id, lastMessagePreview: '', createdAt: 1, lastMessageAt: 1,
-      settledAt: null, archivedAt: null, agentIds: [], checkout: { mode: 'current', branch: null },
+      settledAt: null, archivedAt: null, botIds: [], checkout: { mode: 'current', branch: null },
     }) as Chat
     const stage = { ...emptyWorkspace, chats: [chat('dm_1')], openChatId: 'dm_1', hasDirectory: true }
     const accepted = reduce(stage, { type: 'ack', requestId: 'work-accept-1', workChatId: 'work_1' })
@@ -1705,7 +1705,7 @@ describe('accepting a Work proposal', () => {
 })
 
 describe('leaving a chat on the phone', () => {
-  const done = { type: 'turn_state' as const, chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'done' as const }
+  const done = { type: 'turn_state' as const, chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'done' as const }
 
   it('gives up the selection, so a turn that ends afterwards shows unread', () => {
     const open = { ...emptyWorkspace, openChatId: 'dm_1' }
@@ -1731,14 +1731,14 @@ describe('the state the lists read', () => {
   it('holds still through a streamed text frame and moves with a slice a list reads', () => {
     const listedOf = createListedState()
     const open = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'dm_1', events: [], usage: {} })
-    const running = reduce(open, { type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'running' })
+    const running = reduce(open, { type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'running' })
     const listed = listedOf(running)
 
-    const streamed = reduce(running, { type: 'delta', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', messageId: 'm1', text: 'Hi' })
+    const streamed = reduce(running, { type: 'delta', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', messageId: 'm1', text: 'Hi' })
     expect(streamed).not.toBe(running)
     expect(listedOf(streamed)).toBe(listed)
 
-    const ended = reduce(streamed, { type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', agentId: 'sage', state: 'done' })
+    const ended = reduce(streamed, { type: 'turn_state', chatId: 'dm_1', turnId: 'turn_1', botId: 'sage', state: 'done' })
     expect(listedOf(ended)).not.toBe(listed)
     expect(listedOf(ended).activity).toBe(ended.activity)
   })
@@ -1749,11 +1749,11 @@ describe('the tasks progress on a chat', () => {
     id: 'session_1', projectId: 'p', kind: 'project', routineId: null, parentChatId: null,
     memberIds: [], sideModel: null, sideEffort: null, title: 'Build it',
     lastMessagePreview: null, createdAt: 1, lastMessageAt: 1, settledAt: null,
-    archivedAt: null, agentIds: [], checkout: { mode: 'current', branch: null },
+    archivedAt: null, botIds: [], checkout: { mode: 'current', branch: null },
   }
   const todo = (ts: number, ...status: ('pending' | 'in_progress' | 'completed')[]) => ({
     type: 'event' as const, chatId: 'session_1',
-    event: { id: `todo_${ts}`, ts, type: 'todo_update' as const, agentId: 'sage', turnId: 't1', todos: status.map((one, at) => ({ text: `Step ${at}`, status: one })) },
+    event: { id: `todo_${ts}`, ts, type: 'todo_update' as const, botId: 'sage', turnId: 't1', todos: status.map((one, at) => ({ text: `Step ${at}`, status: one })) },
   })
 
   it('follows each tasks card as it arrives and ignores one older than the chat has seen', () => {

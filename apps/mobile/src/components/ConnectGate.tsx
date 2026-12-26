@@ -18,6 +18,7 @@ import { CardButton } from '@/components/CardButton'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { Text } from '@/components/Text'
 import { useConnection } from '@/providers/ConnectionProvider'
+import { useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
 const CAMERA_UNAVAILABLE = 'The camera is not available in this build. Paste the link instead.'
@@ -35,6 +36,24 @@ function loadCamera(): CameraModule | null {
   if (requireOptionalNativeModule('ExpoCamera') === null) return null
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('expo-camera') as CameraModule
+}
+
+/** The app, or which side to update while this phone and its Mac cannot read each other. Drafts live outside the screens, so they are still there after a Mac update. */
+function UpdateGate({ children }: { children: ReactNode }) {
+  const status = useWorkspaceStatus()
+  if (status !== 'outdated' && status !== 'host_outdated') return children
+  return (
+    <SafeAreaView accessibilityRole="alert" style={styles.connect}>
+      <View style={styles.heading}>
+        <Text style={styles.title}>{status === 'outdated' ? 'Update the Manor app' : 'Update Manor on your Mac'}</Text>
+        <Text style={styles.subtitle}>
+          {status === 'outdated'
+            ? 'Your Mac has a newer version of Manor than this phone. Update the app to keep going. Your chats are safe on your Mac.'
+            : 'This app is newer than Manor on your Mac. Update Manor there and this phone continues by itself.'}
+        </Text>
+      </View>
+    </SafeAreaView>
+  )
 }
 
 /** Shows the app once a Mac is connected, and the way to connect to one until then. */
@@ -55,7 +74,7 @@ export function ConnectGate({ children }: { children: ReactNode }) {
     )
   }
 
-  if (connection.devServer !== null || connection.credential !== null) return children
+  if (connection.devServer !== null || connection.credential !== null) return <UpdateGate>{children}</UpdateGate>
 
   const pair = async (text: string, source: 'scan' | 'paste' | 'link') => {
     setPairing(source)

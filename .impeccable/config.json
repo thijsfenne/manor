@@ -26,7 +26,7 @@
         "rule": "design-system-color",
         "value": "#7c8da6",
         "createdAt": "2026-08-24T15:39:59.971Z",
-        "reason": "Agent: fixed Side chat voice accent is persona identity data, which DESIGN.md explicitly exempts from chrome palette tokens"
+        "reason": "Bot: fixed Side chat voice accent is persona identity data, which DESIGN.md explicitly exempts from chrome palette tokens"
       },
       {
         "rule": "design-system-color",
@@ -48,13 +48,13 @@
         "rule": "design-system-color",
         "value": "#08090a",
         "createdAt": "2026-08-25T21:10:08.003Z",
-        "reason": "Agent: native semantic fallback mirrors Manor's existing --color-bg token"
+        "reason": "Bot: native semantic fallback mirrors Manor's existing --color-bg token"
       },
       {
         "rule": "design-system-color",
         "value": "#26262b",
         "createdAt": "2026-08-25T21:10:36.583Z",
-        "reason": "Agent: native semantic fallback mirrors Manor's existing --color-user-bg token"
+        "reason": "Bot: native semantic fallback mirrors Manor's existing --color-user-bg token"
       },
       {
         "rule": "design-system-color",

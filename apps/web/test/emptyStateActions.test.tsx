@@ -52,8 +52,8 @@ describe('the button of an empty view opens the Settings page that fills it', ()
 
 describe('the button of an empty list', () => {
   it('brings every skill back after a filter without hits', () => {
-    const skill = { id: 'alpha', name: 'Alpha', description: '', agentIds: [] }
-    const view = <SkillsView agents={[]} skills={[skill] as never} candidates={[]} notice={null} requestEvents={requestEvents} onListCandidates={() => true} onImport={() => true} onDelete={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} />
+    const skill = { id: 'alpha', name: 'Alpha', description: '', botIds: [] }
+    const view = <SkillsView bots={[]} skills={[skill] as never} candidates={[]} notice={null} requestEvents={requestEvents} onListCandidates={() => true} onImport={() => true} onDelete={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} />
     act(() => { tree = create(view) })
     act(() => tree.root.findByType('input').props.onChange({ target: { value: 'nothing like this' }, currentTarget: { value: 'nothing like this' } }))
     expect(JSON.stringify(tree.toJSON())).toContain('No matching skills')
@@ -63,9 +63,9 @@ describe('the button of an empty list', () => {
   })
 
   it('starts a new task when only earlier tasks are left', () => {
-    const ended = { id: 'call', projectId: null, chatId: 'dm', agentId: 'smith', name: 'Call', prompt: '', cron: '', runAt: 1, nextRunAt: null, lastRunAt: 1, enabled: false, endState: 'done', endedAt: 1, action: 'remind' } as unknown as Routine
+    const ended = { id: 'call', projectId: null, chatId: 'dm', botId: 'smith', name: 'Call', prompt: '', cron: '', runAt: 1, nextRunAt: null, lastRunAt: 1, enabled: false, endState: 'done', endedAt: 1, action: 'remind' } as unknown as Routine
     press(
-      <ChatRoutines chatId="dm" agentId="smith" routines={[ended]} loaded histories={{}} projects={[]} chats={[]} agents={[]} notice={null} requestEvents={requestEvents} onRequestHistory={() => {}} onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} selectedId={null} onSelect={() => {}} />,
+      <ChatRoutines chatId="dm" botId="smith" routines={[ended]} loaded histories={{}} projects={[]} chats={[]} bots={[]} notice={null} requestEvents={requestEvents} onRequestHistory={() => {}} onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} selectedId={null} onSelect={() => {}} />,
       'New task',
     )
     expect(tree.root.findAllByType('h2').map((title) => title.props.children)).toContain('New task')
@@ -74,7 +74,7 @@ describe('the button of an empty list', () => {
   it('starts a session from a workspace without chats', () => {
     const startChat = vi.fn()
     const kit = {
-      manor: { workspace: { hasDirectory: true, chats: [], agents: [], projects: [] }, status: 'live', browserUse: {} },
+      manor: { workspace: { hasDirectory: true, chats: [], bots: [], projects: [] }, status: 'live', browserUse: {} },
       phone: false, open: null, railItems: [], running: [], activeLayout: [], focusMode: false, sidebarCollapsed: false,
       stage: { visibleSplit: null, roomUp: false, ratio: {} },
       split: { overviewShown: false, sidebarFull: false },

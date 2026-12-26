@@ -1,11 +1,11 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { cleanDraft, draftOf } from '../src/persona'
 import { emptyWorkspace, personaOf, reduce } from '../src/state'
 
 describe('draftOf', () => {
-  it('keeps the personas an existing agent may summon', () => {
-    const agent = {
+  it('keeps the personas an existing bot may summon', () => {
+    const bot = {
       id: 'smith',
       name: 'Smith',
       color: '#818791',
@@ -19,9 +19,9 @@ describe('draftOf', () => {
       description: 'Builds the house.',
       role: 'Engineer',
       isCos: false,
-    } as AgentConfig
+    } as BotConfig
 
-    expect(draftOf(agent).mentionAllowlist).toEqual(['argus'])
+    expect(draftOf(bot).mentionAllowlist).toEqual(['argus'])
   })
 })
 
@@ -39,7 +39,7 @@ describe('the silhouette a persona was given', () => {
     description: 'Builds screens.',
     role: 'Front-end',
     isCos: false,
-  } as AgentConfig
+  } as BotConfig
 
   it('opens the form on the shape she is wearing', () => {
     expect(draftOf({ ...base, avatarShape: 'sun' }).avatarShape).toBe('sun')
@@ -52,13 +52,13 @@ describe('the silhouette a persona was given', () => {
   })
 
   it('refreshes the face when only its tone changes, including a reset to the default', () => {
-    const original = reduce(emptyWorkspace, { type: 'roster', agents: [base] })
-    const changed = reduce(original, { type: 'roster', agents: [{ ...base, avatarTone: 0.1 }] })
+    const original = reduce(emptyWorkspace, { type: 'roster', bots: [base] })
+    const changed = reduce(original, { type: 'roster', bots: [{ ...base, avatarTone: 0.1 }] })
     expect(changed).not.toBe(original)
-    expect(personaOf(changed.agents, base.id).avatarTone).toBe(0.1)
-    expect(reduce(changed, { type: 'roster', agents: [{ ...base, avatarTone: 0.1 }] })).toBe(changed)
-    const reset = reduce(changed, { type: 'roster', agents: [base] })
-    expect(personaOf(reset.agents, base.id).avatarTone).toBeUndefined()
+    expect(personaOf(changed.bots, base.id).avatarTone).toBe(0.1)
+    expect(reduce(changed, { type: 'roster', bots: [{ ...base, avatarTone: 0.1 }] })).toBe(changed)
+    const reset = reduce(changed, { type: 'roster', bots: [base] })
+    expect(personaOf(reset.bots, base.id).avatarTone).toBeUndefined()
   })
 
   it('goes on the wire as absent rather than empty when she has none', () => {

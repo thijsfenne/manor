@@ -1,5 +1,5 @@
 import { ArtboardIcon, BoxIcon, BubbleChatIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
-import { numberedMarks, quoteExcerpt, shortUrl, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { numberedMarks, quoteExcerpt, shortUrl, quoteText, type BotConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
 import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { accentStyle } from '../accent'
@@ -87,22 +87,22 @@ export function SkillChip({ skill }: { skill: SkillConfig }) {
 
 /**
  * One named persona, wherever a mention of it is drawn: the sent bubble, the composer and
- * an agent's own markdown through `useAgentMentions`. It carries the mentioned
- * agent's accent rather than the speaker's, so a delegation shows the colour of
+ * a bot's own markdown through `useBotMentions`. It carries the mentioned
+ * bot's accent rather than the speaker's, so a delegation shows the colour of
  * whoever was summoned.
  */
-export function AgentChip({ agent }: { agent: AgentConfig }) {
+export function BotChip({ bot }: { bot: BotConfig }) {
   return (
     <span
       data-inline-chip
-      data-agent-chip
+      data-bot-chip
       className={`${INLINE_CHIP} whitespace-normal text-[var(--accent-fg)]`}
-      style={accentStyle(agent.color)}
+      style={accentStyle(bot.color)}
     >
       <span className="mr-[3px] inline-block align-[-0.2em]">
-        <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={15} />
+        <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={15} />
       </span>
-      {agent.name}
+      {bot.name}
     </span>
   )
 }
@@ -147,8 +147,8 @@ export function ImageRefChip({ number, images }: { number: number; images?: read
 }
 
 /** Where a quote came from, in the words of its hover card. Undefined when nothing is worth naming. */
-function quoteSource(quote: InlineQuote, agents: readonly AgentConfig[], showAuthor: boolean) {
-  if (quote.kind === 'message') return quoteAuthorName(quote, agents, showAuthor)
+function quoteSource(quote: InlineQuote, bots: readonly BotConfig[], showAuthor: boolean) {
+  if (quote.kind === 'message') return quoteAuthorName(quote, bots, showAuthor)
   if (quote.kind === 'layer') return quote.frameTitle === '' ? quote.label : `${quote.label} in ${quote.frameTitle}`
   return quote.kind === 'note' ? quote.path.split('/').pop() : quote.context.label
 }
@@ -162,7 +162,7 @@ function quoteSource(quote: InlineQuote, agents: readonly AgentConfig[], showAut
 export function QuoteRefChip({ number, quote, sent }: {
   number: number
   quote: InlineQuote
-  sent?: { agents: readonly AgentConfig[]; showAuthor: boolean; onOpenSource?: (eventId: string) => void }
+  sent?: { bots: readonly BotConfig[]; showAuthor: boolean; onOpenSource?: (eventId: string) => void }
 }) {
   const content = (
     <>
@@ -174,11 +174,11 @@ export function QuoteRefChip({ number, quote, sent }: {
   return <SentQuoteChip number={number} quote={quote} content={content} {...sent} />
 }
 
-function SentQuoteChip({ number, quote, content, agents, showAuthor, onOpenSource }: {
+function SentQuoteChip({ number, quote, content, bots, showAuthor, onOpenSource }: {
   number: number
   quote: InlineQuote
   content: ReactNode
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   showAuthor: boolean
   onOpenSource?: (eventId: string) => void
 }) {
@@ -194,7 +194,7 @@ function SentQuoteChip({ number, quote, content, agents, showAuthor, onOpenSourc
     if (!pinned.current) scheduleHide()
   }
   useDismiss(card?.open === true, close, { within: [anchorRef, cardRef] })
-  const source = quoteSource(quote, agents, showAuthor)
+  const source = quoteSource(quote, bots, showAuthor)
   const openSource = quote.kind === 'message' && onOpenSource !== undefined ? () => { close(); onOpenSource(quote.eventId) } : undefined
   return (
     <>

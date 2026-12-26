@@ -6,7 +6,7 @@ import { HugeiconsIcon } from '@hugeicons/react-native'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type ScrollView } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { acceptWorkProposal } from '@manor/client-runtime/work-proposals'
 import { WORK_RESULT_CONNECTION_LOST, openWorkDecisions, workConfirmTitle, workDecisionCounts, workDecisionsShown, workResultActionLabels, type OpenWorkDecision, type Row, type WorkHandoffRow, type WorkResult } from '@manor/client-runtime/state'
 import { useWorkProposal } from '@/lib/useWorkProposal'
@@ -41,7 +41,7 @@ const GROW = { duration: 220, easing: Easing.bezier(0.16, 1, 0.3, 1), reduceMoti
 const SHRINK = { duration: 160, easing: Easing.bezier(0.4, 0, 1, 1), reduceMotion: ReduceMotion.System }
 
 interface RowProps {
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onReject: (handoffId: string) => void
   onReveal: (rowKey: string) => void
   /** What to change is written on the card, which comes into the composer's place to take it. */
@@ -204,14 +204,14 @@ function DecisionPill({ open, expanded, room, onExpand, children }: {
   )
 }
 
-function DecisionRows({ open, listed = false, agents, onReject, onReveal, onRequestChanges }: RowProps & {
+function DecisionRows({ open, listed = false, bots, onReject, onReveal, onRequestChanges }: RowProps & {
   open: readonly OpenWorkDecision[]
   listed?: boolean
 }) {
   return open.map((decision) => (
     <Animated.View key={decision.row.key} entering={FADE_IN} exiting={FADE_OUT}>
       {decision.kind === 'proposal'
-        ? <ProposalRow listed={listed} row={decision.row} agents={agents} onReject={onReject} onReveal={onReveal} />
+        ? <ProposalRow listed={listed} row={decision.row} bots={bots} onReject={onReject} onReveal={onReveal} />
         : <ResultRow listed={listed} row={decision.row} result={decision.row.report!} onReveal={onReveal} onRequestChanges={onRequestChanges} />}
     </Animated.View>
   ))
@@ -239,15 +239,15 @@ export function WaitingDock({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-function ProposalRow({ listed, row, agents, onReject, onReveal }: {
+function ProposalRow({ listed, row, bots, onReject, onReveal }: {
   listed: boolean
   row: WorkHandoffRow
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onReject: (handoffId: string) => void
   onReveal: (rowKey: string) => void
 }) {
   const { acceptWorkHandoff } = useWorkspaceActions()
-  const proposal = useWorkProposal(row, agents)
+  const proposal = useWorkProposal(row, bots)
   const followUp = row.followUp
   const action = followUp === undefined ? 'Accept' : 'Send to Session'
   return (
@@ -264,7 +264,7 @@ function ProposalRow({ listed, row, agents, onReject, onReveal }: {
         action,
         busy: proposal.accepting,
         disabled: proposal.accepting,
-        onPress: () => void acceptWorkProposal(row, agents, acceptWorkHandoff),
+        onPress: () => void acceptWorkProposal(row, bots, acceptWorkHandoff),
       }}
     />
   )

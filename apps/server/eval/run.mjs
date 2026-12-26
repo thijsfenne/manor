@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Plays recorded situations against a real, throwaway Manor and grades what the agent did.
+// Plays recorded situations against a real, throwaway Manor and grades what the bot did.
 // README.md explains the case folder. `node run.mjs --help` lists the options.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -111,14 +111,14 @@ function setUp(run, entry, model, effort, shift) {
       args: [path.join(here, 'stub-connector.mjs'), copy, path.join(run, 'connector.jsonl'), name],
     }
   })
-  const agentId = entry.agent?.id ?? 'sage'
+  const botId = entry.bot?.id ?? 'sage'
   const room = entry.room ?? 'session'
   writeFileSync(path.join(run, 'setup.json'), JSON.stringify({
-    room, user: entry.user ?? 'Sam', records: { subagentPolicy: { current: REVIEW_POLICY }, ...entry.records }, agentId, connectors, goal: entry.goal !== false,
-    agents: room === 'dm' ? [{
-      id: agentId, name: 'Sage', color: '#7a8', driver: 'claude', model, effort, role: '', description: '', isCos: false, mentionAllowlist: [],
+    room, user: entry.user ?? 'Sam', records: { subagentPolicy: { current: REVIEW_POLICY }, ...entry.records }, botId, connectors, goal: entry.goal !== false,
+    bots: room === 'dm' ? [{
+      id: botId, name: 'Sage', color: '#7a8', driver: 'claude', model, effort, role: '', description: '', isCos: false, mentionAllowlist: [],
       allowedTools: ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'WebSearch', 'WebFetch'], memoryScope: true, mcpServers: [], skillIds: [],
-      ...entry.agent, character: fill(entry.persona) ?? 'You are Sage, a practical assistant.',
+      ...entry.bot, character: fill(entry.persona) ?? 'You are Sage, a practical assistant.',
     }] : [],
     runtime: { driver: 'claude', model, effort },
     message: entry.message,
@@ -150,7 +150,7 @@ function evidence(folder) {
       }
     }
   }
-  const said = events.filter((event) => event.type === 'agent_message').map((event) => event.text)
+  const said = events.filter((event) => event.type === 'bot_message').map((event) => event.text)
   const work = path.join(folder, 'work')
   return {
     folder, events, calls, usage, said, final: said.at(-1) ?? '', connector: lines(path.join(folder, 'connector.jsonl')), children: lines(path.join(folder, 'children.jsonl')),
@@ -172,7 +172,7 @@ function fingerprint(entry, model, effort, code) {
 function codeHash(source) {
   const hash = createHash('sha256')
   const add = (file) => { if (statSync(file).isDirectory()) { for (const name of readdirSync(file).sort()) add(path.join(file, name)) } else hash.update(readFileSync(file)) }
-  for (const name of ['apps/server/src', 'apps/server/prompts', 'apps/server/agent-shell.sh', 'packages/contracts/src']) if (existsSync(path.join(source, name))) add(path.join(source, name))
+  for (const name of ['apps/server/src', 'apps/server/prompts', 'apps/server/bot-shell.sh', 'packages/contracts/src']) if (existsSync(path.join(source, name))) add(path.join(source, name))
   return hash.digest('hex')
 }
 
@@ -311,7 +311,7 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
       else { send({ type: 'open_chat', chatId: chat }); send({ type: 'send_message', chatId: chat, text: fill(entry.message), requestId: 'say' }) }
     }
     const dial = (tries) => {
-      socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` })
+      socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=2`, { origin: `http://127.0.0.1:${port}` })
       socket.on('open', begin)
       socket.on('error', () => { if (tries === 0) reject(new Error('Manor did not start')); else setTimeout(() => dial(tries - 1), 250) })
       socket.on('message', (raw) => {
@@ -320,10 +320,10 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
         if (message.type === 'ack' && message.requestId === 'accept') { chat = message.workChatId; send({ type: 'open_chat', chatId: chat }) }
         if (message.chatId !== undefined && chat !== undefined && message.chatId !== chat) return
         // Anything a turn does means it still runs, also when its start came before the room was open.
-        if (message.type === 'delta' || (message.type === 'event' && ['tool_use', 'tool_result', 'agent_message'].includes(message.event?.type))) clearTimeout(quiet)
+        if (message.type === 'delta' || (message.type === 'event' && ['tool_use', 'tool_result', 'bot_message'].includes(message.event?.type))) clearTimeout(quiet)
         if (message.type === 'turn_state') { if (message.state === 'running') running.add(message.turnId); else { running.delete(message.turnId); ended = true } if (message.state === 'error') { finish({ invalid: 'the turn crashed' }); return } settle() }
         if (message.type === 'turn_background') { background = (message.agents ?? 0) + (message.commands ?? 0); settle() }
-        // A turn can end while its background job runs on; Manor wakes the agent when that job is done.
+        // A turn can end while its background job runs on; Manor wakes the bot when that job is done.
         if (message.backgroundChatIds !== undefined) { working = message.backgroundChatIds.includes(chat); settle() }
         if (message.type === 'event' && message.event?.type === 'user_input_request') {
           const { requestId, questions } = message.event

@@ -6,10 +6,10 @@ import { RIGHT_PANEL_MOTION_MS, type TileBox } from '../useRightPanel'
 import { swallowReleaseClick } from './TileDrag'
 
 /**
- * What a drag carries onto the stage: a thread, a fresh session, or an agent, whose
+ * What a drag carries onto the stage: a thread, a fresh session, or a bot, whose
  * DM opens beside the stage, or a DM draft when she has none yet.
  */
-export type SplitDragItem = { kind: 'chat'; chatId: string } | { kind: 'agent'; agentId: string } | { kind: 'new' }
+export type SplitDragItem = { kind: 'chat'; chatId: string } | { kind: 'bot'; botId: string } | { kind: 'new' }
 
 /** Where a drop is taken (`area`) and the pane it would open (`box`), on screen. */
 export interface SplitDropTarget {

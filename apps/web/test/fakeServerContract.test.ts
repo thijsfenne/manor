@@ -65,15 +65,15 @@ describe('fake server contract', () => {
       (message) => message.type === 'snapshot' && message.chatId === 'pair-nova-sage',
     )
     expect(snapshot?.type === 'snapshot' ? snapshot.events : []).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'user_message', source: 'agent_relay', authorAgentId: 'nova' }),
-      expect.objectContaining({ type: 'agent_message', agentId: 'sage' }),
+      expect.objectContaining({ type: 'user_message', source: 'bot_relay', authorBotId: 'nova' }),
+      expect.objectContaining({ type: 'bot_message', botId: 'sage' }),
     ]))
     const targetDm = messages.find(
       (message) => message.type === 'snapshot' && message.chatId === 'dm-sage',
     )
     expect(targetDm?.type === 'snapshot' ? targetDm.events : []).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'agent_relay', phase: 'received', peerAgentId: 'nova' }),
-      expect.objectContaining({ type: 'agent_relay', phase: 'sent', peerAgentId: 'nova' }),
+      expect.objectContaining({ type: 'bot_relay', phase: 'received', peerBotId: 'nova' }),
+      expect.objectContaining({ type: 'bot_relay', phase: 'sent', peerBotId: 'nova' }),
     ]))
   }, 15_000)
 })

@@ -38,7 +38,7 @@ describe('hide and lock', () => {
     expect(styleOf(toggleLayers(locked, ['l2'], 'locked'), 'l2')).toBe(styleOf(tree, 'l2'))
   })
 
-  it('survives a save and a reload, through the same allowlists as an agent’s frame', () => {
+  it('survives a save and a reload, through the same allowlists as a bot’s frame', () => {
     const tree = toggleLayers(toggleLayers(load(CARD), ['l1'], 'hidden'), ['l7'], 'locked')
     const again = reload(tree)
     expect(ownHidden(again, 'l1')).toBe(true)

@@ -178,7 +178,7 @@ export type PlanEnd = 'running' | 'compacting' | 'ended' | 'reached'
 
 /**
  * A plan as its card reads it: a sequence with at most one spinner. While the turn runs
- * the first step the agent marked in progress keeps it and any later one waits; while the
+ * the first step the bot marked in progress keeps it and any later one waits; while the
  * turn compacts that step pauses instead, keeping its place without the spin. Once the
  * turn is over nothing reads as still to do: a turn that reached its goal claimed every
  * step verified, and any other ends the steps it never ticked as skipped.

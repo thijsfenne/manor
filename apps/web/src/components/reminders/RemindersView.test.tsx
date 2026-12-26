@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, Chat, Reminder, ReminderList } from '@manor/contracts'
+import type { BotConfig, Chat, Reminder, ReminderList } from '@manor/contracts'
 import type { RequestResponse } from '../../useRequest'
 import type { RemindersSnapshot } from '@manor/client-runtime/reminders'
 import { RemindersSidebar } from './RemindersSidebar'
@@ -38,7 +38,7 @@ vi.mock('motion/react', async (original) => {
 })
 
 const chat = {
-  agents: [{ id: 'chief', name: 'Chief', color: 'teal', isCos: true }] as unknown as AgentConfig[],
+  bots: [{ id: 'chief', name: 'Chief', color: 'teal', isCos: true }] as unknown as BotConfig[],
   chats: [{ id: 'chief-dm', kind: 'dm', memberIds: ['chief'], archivedAt: null }] as unknown as Chat[],
   chatDoor: { staged: {}, creating: false, canStartChat: true, stage: vi.fn(), openChat: vi.fn(), openDm: vi.fn(), startChat: vi.fn() },
 }

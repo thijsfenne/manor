@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp01Icon, CellsIcon, CircleCheckIcon, DashedLineCircleIcon } from '@hugeicons/core-free-icons'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { acceptWorkProposal, setWorkChangesOpen } from '@manor/client-runtime/work-proposals'
 import { WORK_RESULT_CONNECTION_LOST, openWorkDecisions, workConfirmTitle, workDecisionCounts, workDecisionsShown, workResultActionLabels, type OpenWorkDecision, type Row, type WorkHandoffRow, type WorkResult } from '../state'
@@ -149,7 +149,7 @@ function DecisionPill({ open, expanded, onExpand, footerRef, children }: {
 }
 
 interface RowProps {
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onAcceptProposal: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
   onRejectProposal: (handoffId: string) => void
   resultActions: WorkResultActions
@@ -157,7 +157,7 @@ interface RowProps {
   onReveal: (rowKey: string, focus?: string) => void
 }
 
-function DecisionRows({ open, listed = false, agents, onAcceptProposal, onRejectProposal, resultActions, readiness, onReveal }: RowProps & {
+function DecisionRows({ open, listed = false, bots, onAcceptProposal, onRejectProposal, resultActions, readiness, onReveal }: RowProps & {
   open: readonly OpenWorkDecision[]
   listed?: boolean
 }) {
@@ -177,7 +177,7 @@ function DecisionRows({ open, listed = false, agents, onAcceptProposal, onReject
             transition={FADE}
           >
             {decision.kind === 'proposal'
-              ? <ProposalRow listed={listed} row={decision.row} agents={agents} onAccept={onAcceptProposal} onReject={onRejectProposal} onReveal={onReveal} />
+              ? <ProposalRow listed={listed} row={decision.row} bots={bots} onAccept={onAcceptProposal} onReject={onRejectProposal} onReveal={onReveal} />
               : <ResultRow listed={listed} row={decision.row} result={decision.row.report!} actions={resultActions} {...(readiness === undefined ? {} : { readiness })} onReveal={onReveal} />}
           </motion.li>
         ))}
@@ -186,15 +186,15 @@ function DecisionRows({ open, listed = false, agents, onAcceptProposal, onReject
   )
 }
 
-function ProposalRow({ listed, row, agents, onAccept, onReject, onReveal }: {
+function ProposalRow({ listed, row, bots, onAccept, onReject, onReveal }: {
   listed: boolean
   row: WorkHandoffRow
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onAccept: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
   onReject: (handoffId: string) => void
   onReveal: (rowKey: string) => void
 }) {
-  const proposal = useWorkProposal(row, agents)
+  const proposal = useWorkProposal(row, bots)
   const followUp = row.followUp
   const action = followUp === undefined ? 'Accept' : 'Send to Session'
   return (
@@ -210,7 +210,7 @@ function ProposalRow({ listed, row, agents, onAccept, onReject, onReveal }: {
         label: proposal.accepting ? (followUp === undefined ? 'Accepting…' : 'Sending…') : action,
         action,
         disabled: proposal.accepting,
-        onClick: () => void acceptWorkProposal(row, agents, onAccept),
+        onClick: () => void acceptWorkProposal(row, bots, onAccept),
       }}
     />
   )

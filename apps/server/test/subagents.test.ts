@@ -3,7 +3,7 @@ import {
   SUBAGENT_VOICE,
   checkSubagentChoice,
   subagentChoices,
-  type AgentConfig,
+  type BotConfig,
   type RuntimeEvent,
   type ServerMessage,
   type SubagentPolicy,
@@ -39,8 +39,8 @@ describe('the subagent policy check', () => {
     expect(checkSubagentChoice(policy, 'smith', 'gpt-6.1-sol', 'max')).toEqual({ ok: false, reason: 'max effort is not allowed for subagents in Settings.' })
     // Grok stops at Extra: a level the model would quietly lower is refused, not clamped.
     expect(checkSubagentChoice(policy, 'smith', 'grok-4.6', 'max')).toEqual({ ok: false, reason: 'grok-4.6 does not support max effort; it takes low, medium, high, xhigh.' })
-    expect(checkSubagentChoice(policy, 'sage', 'gpt-6.1-sol', 'low')).toEqual({ ok: false, reason: "gpt-6.1-sol is not allowed for this agent's subagents." })
-    expect(checkSubagentChoice(policy, 'sage', 'claude-sonnet-5-5', 'high')).toEqual({ ok: false, reason: "high effort is not allowed for this agent's subagents." })
+    expect(checkSubagentChoice(policy, 'sage', 'gpt-6.1-sol', 'low')).toEqual({ ok: false, reason: "gpt-6.1-sol is not allowed for this bot's subagents." })
+    expect(checkSubagentChoice(policy, 'sage', 'claude-sonnet-5-5', 'high')).toEqual({ ok: false, reason: "high effort is not allowed for this bot's subagents." })
     expect(checkSubagentChoice(policy, 'sage', 'claude-sonnet-5-5', 'low')).toMatchObject({ ok: true })
   })
 
@@ -62,9 +62,9 @@ describe('the subagent policy check', () => {
 })
 
 /** The parent of most cases: a lead on Codex, whose own models are the GPT ones. */
-const codexSmith: AgentConfig = { ...smith, driver: 'codex', model: 'gpt-6.1-sol' }
-const claudeSmith: AgentConfig = { ...smith, driver: 'claude', model: 'claude-opus-5-5' }
-const antigravitySmith: AgentConfig = { ...smith, driver: 'antigravity', model: 'antigravity:pro' }
+const codexSmith: BotConfig = { ...smith, driver: 'codex', model: 'gpt-6.1-sol' }
+const claudeSmith: BotConfig = { ...smith, driver: 'claude', model: 'claude-opus-5-5' }
+const antigravitySmith: BotConfig = { ...smith, driver: 'antigravity', model: 'antigravity:pro' }
 
 /** A driver whose turns finish only when the test says so. */
 function controllableDriver() {
@@ -80,7 +80,7 @@ function controllableDriver() {
     answer(index: number, text: string) {
       const turn = turns[index]!
       turn.queue.push({ type: 'message', messageId: 'm1', text })
-      turn.queue.push({ type: 'result', text, usage: { inputTokens: 100, outputTokens: 10 }, reportedModel: turn.input.agent.model ?? '' })
+      turn.queue.push({ type: 'result', text, usage: { inputTokens: 100, outputTokens: 10 }, reportedModel: turn.input.bot.model ?? '' })
       turn.queue.close()
     },
   }
@@ -89,22 +89,22 @@ function controllableDriver() {
 async function setup(options: {
   policy?: SubagentPolicy
   waitMs?: number
-  parent?: AgentConfig
+  parent?: BotConfig
   parentEnded?: () => boolean
   nestedMcp?: ConstructorParameters<typeof Subagents>[0]['nestedMcp']
   offModels?: () => readonly string[]
 } = {}) {
-  const store = createMemoryStore({ agents: [smith] })
+  const store = createMemoryStore({ bots: [smith] })
   const parentChat = (await store.listChats())[0]!
   const driver = controllableDriver()
   const emitted: ServerMessage[] = []
   const changed = vi.fn()
-  const workspace: ParentWorkspace = { agent: options.parent ?? codexSmith, cwd: '/scratch', repoPaths: ['/repo'] }
+  const workspace: ParentWorkspace = { bot: options.parent ?? codexSmith, cwd: '/scratch', repoPaths: ['/repo'] }
   const subagents = new Subagents({
     store,
     policy: () => options.policy ?? policy,
     parent: (context) => context.turnId === 'turn_1' && options.parentEnded?.() !== true ? workspace : undefined,
-    agentName: (agentId) => (agentId === 'smith' ? 'Smith' : agentId),
+    botName: (botId) => (botId === 'smith' ? 'Smith' : botId),
     startTurn: driver.startTurn,
     append: async (chatId, draft) => { await store.appendEvent(chatId, draft) },
     emit: (message) => emitted.push(message),
@@ -113,7 +113,7 @@ async function setup(options: {
     ...(options.nestedMcp === undefined ? {} : { nestedMcp: options.nestedMcp }),
     ...(options.offModels === undefined ? {} : { offModels: options.offModels }),
   })
-  const context = { chatId: parentChat.id, agentId: 'smith', turnId: 'turn_1' }
+  const context = { chatId: parentChat.id, botId: 'smith', turnId: 'turn_1' }
   return { store, parentChat, driver, emitted, changed, subagents, context }
 }
 
@@ -123,8 +123,8 @@ describe('a delegated child', () => {
     const pending = subagents.delegate(context, { task: 'Count the files. Report the number.', model: 'gpt-6.1-sol', effort: 'high' })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     const { input } = driver.turns[0]!
-    expect(input.agent).toMatchObject({ id: SUBAGENT_VOICE.id, driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', memoryScope: false, allowedTools: ['Bash'] })
-    expect(input.agent.character).not.toContain('Your role')
+    expect(input.bot).toMatchObject({ id: SUBAGENT_VOICE.id, driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', memoryScope: false, allowedTools: ['Bash'] })
+    expect(input.bot.character).not.toContain('Your role')
     expect(input.catchUp).toHaveLength(1)
     expect(input.catchUp[0]).toMatchObject({ text: 'Count the files. Report the number.' })
     expect(input).toMatchObject({ cwd: '/scratch', repoPaths: ['/repo'], infrastructure: true })
@@ -136,11 +136,11 @@ describe('a delegated child', () => {
     const child = await store.getChat(report.taskId)
     expect(child).toMatchObject({
       kind: 'subagent', parentChatId: parentChat.id, title: 'Count the files',
-      subagent: { agentId: 'smith', turnId: 'turn_1', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', state: 'done', depth: 1 },
+      subagent: { botId: 'smith', turnId: 'turn_1', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', state: 'done', depth: 1 },
     })
     const childEvents = await store.loadEvents(report.taskId)
-    expect(childEvents.map((event) => event.type)).toEqual(['user_message', 'agent_message', 'turn_result'])
-    expect(childEvents[0]).toMatchObject({ source: 'subagent_task', authorAgentId: 'smith' })
+    expect(childEvents.map((event) => event.type)).toEqual(['user_message', 'bot_message', 'turn_result'])
+    expect(childEvents[0]).toMatchObject({ source: 'subagent_task', authorBotId: 'smith' })
     const parentEvents = await store.loadEvents(parentChat.id)
     expect(parentEvents[0]).toMatchObject({
       type: 'tool_use', tool: 'spawn_subagent', turnId: 'turn_1',
@@ -162,7 +162,7 @@ describe('a delegated child', () => {
     await expect(subagents.result(later, started.taskId)).resolves.toMatchObject({ status: 'done', result: 'Plan in one line.' })
     // Settled and no longer live: read back from the store.
     await expect(subagents.result(later, started.taskId)).resolves.toMatchObject({ status: 'done', result: 'Plan in one line.' })
-    await expect(subagents.result({ ...later, agentId: 'sage' }, started.taskId)).rejects.toThrow('another agent')
+    await expect(subagents.result({ ...later, botId: 'sage' }, started.taskId)).rejects.toThrow('another bot')
     expect((await store.getChat(started.taskId))?.subagent?.state).toBe('done')
     // The ended turn cannot start a new child.
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'low' })).rejects.toThrow('can no longer start')
@@ -264,7 +264,7 @@ describe('a delegated child', () => {
       const brief = { task: 'Work.', model: 'antigravity:pro', effort: 'high', wait: false } as const
       await subagents.delegate(context, brief)
       await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
-      expect(driver.turns[0]!.input).toMatchObject({ infrastructure: true, delegated: true, agent: { driver: 'antigravity', model: 'antigravity:pro' } })
+      expect(driver.turns[0]!.input).toMatchObject({ infrastructure: true, delegated: true, bot: { driver: 'antigravity', model: 'antigravity:pro' } })
     } finally {
       setAntigravityModels([])
     }
@@ -286,12 +286,12 @@ describe('a delegated child', () => {
     const started = await subagents.delegate(context, { task: 'Work.', model: 'gpt-6.1-sol', effort: 'low', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(driver.turns[0]!.input.mcpServers).toBeUndefined()
-    const asChild = { chatId: started.taskId, agentId: SUBAGENT_VOICE.id, turnId: subagents.activeTurn(started.taskId)!.turnId }
+    const asChild = { chatId: started.taskId, botId: SUBAGENT_VOICE.id, turnId: subagents.activeTurn(started.taskId)!.turnId }
     await expect(subagents.delegate(asChild, { task: 'More.', model: 'gpt-6.1-sol', effort: 'low' })).rejects.toThrow('delegation by subagents off')
   })
 
   it('lets a nested child delegate only on a provider that holds the wait, listing its persona\'s models', async () => {
-    const nestedMcp = vi.fn((_chatId: string, _agent: unknown, _turnId: string, personaId: string) => ({
+    const nestedMcp = vi.fn((_chatId: string, _bot: unknown, _turnId: string, personaId: string) => ({
       server: { id: 'builtin_manor', name: 'manor', command: 'node', args: [personaId], envKeys: [], description: '', writes: false, effectPolicy: 'trusted' as const, tools: [], readOnlyTools: [], schemaChars: 0 },
       disabledTools: [],
     }))
@@ -304,7 +304,7 @@ describe('a delegated child', () => {
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![3]).toBe('smith')
     expect(driver.turns[0]!.input.mcpServers).toHaveLength(1)
-    const character = driver.turns[0]!.input.agent.character
+    const character = driver.turns[0]!.input.bot.character
     expect(character).toContain('delegate_task')
     expect(character).toContain(subagentReviewRule(policy.reviewers, subagentChoices(nested, 'smith')))
     // The child is a lead on its own provider now: its work stays there, whatever its parent runs on.
@@ -317,8 +317,8 @@ describe('a delegated child', () => {
     await vi.waitFor(() => expect(attended.driver.turns).toHaveLength(1))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(attended.driver.turns[0]!.input.mcpServers).toBeUndefined()
-    expect(attended.driver.turns[0]!.input.agent.character).toContain('Do not delegate')
-    expect(attended.driver.turns[0]!.input.agent.character).not.toContain('For code review, use')
+    expect(attended.driver.turns[0]!.input.bot.character).toContain('Do not delegate')
+    expect(attended.driver.turns[0]!.input.bot.character).not.toContain('For code review, use')
   })
 })
 
@@ -352,7 +352,7 @@ describe('own provider for work, any provider to judge', () => {
   })
 
   it('marks each model in subagent_capabilities for work or for judging only, by the lead\'s provider', async () => {
-    const uses = async (parent: AgentConfig) => {
+    const uses = async (parent: BotConfig) => {
       const { subagents, context } = await setup({ parent })
       return Object.fromEntries(((await subagents.capabilities(context)).models as { model: string; use: string }[]).map(({ model, use }) => [model, use]))
     }
@@ -391,11 +391,11 @@ describe('own provider for work, any provider to judge', () => {
         .resolves.toMatchObject({ status: 'running', model: reviewer.model })
     }
     await vi.waitFor(() => expect(driver.turns).toHaveLength(3))
-    expect(driver.turns.map(({ input }) => input.agent.driver)).toEqual(['grok', 'codex', 'claude'])
+    expect(driver.turns.map(({ input }) => input.bot.driver)).toEqual(['grok', 'codex', 'claude'])
     // A reviewer keeps its tools: it may run a probe. It is not an adviser.
     for (const { input } of driver.turns) {
       expect(input.readOnly).toBeUndefined()
-      expect(input.agent.character).not.toContain(ADVISER_RULE)
+      expect(input.bot.character).not.toContain(ADVISER_RULE)
     }
     const launches = (await store.loadEvents(parentChat.id)).filter((event) => event.type === 'tool_use')
     expect(launches).toHaveLength(3)
@@ -406,7 +406,7 @@ describe('own provider for work, any provider to judge', () => {
   })
 
   it('lets another provider advise: read-only, without delegating, and never as the code review', async () => {
-    const nestedMcp = vi.fn((_chatId: string, _agent: unknown, _turnId: string, personaId: string) => ({
+    const nestedMcp = vi.fn((_chatId: string, _bot: unknown, _turnId: string, personaId: string) => ({
       server: { id: 'builtin_manor', name: 'manor', command: 'node', args: [personaId], envKeys: [], description: '', writes: false, effectPolicy: 'trusted' as const, tools: [], readOnlyTools: [], schemaChars: 0 },
       disabledTools: [],
     }))
@@ -416,14 +416,14 @@ describe('own provider for work, any provider to judge', () => {
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     const { input } = driver.turns[0]!
     expect(input.readOnly).toBe(true)
-    expect(input.agent).toMatchObject({ driver: 'codex', model: 'gpt-6.1-sol', allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] })
-    expect(input.agent.character).toContain(ADVISER_RULE)
+    expect(input.bot).toMatchObject({ driver: 'codex', model: 'gpt-6.1-sol', allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] })
+    expect(input.bot.character).toContain(ADVISER_RULE)
     // Delegation by subagents is on, and an adviser still gets no Manor tools and no rule for them.
     expect(nestedMcp).not.toHaveBeenCalled()
     expect(input.mcpServers).toBeUndefined()
-    expect(input.agent.character).toContain('Do not delegate')
-    expect(input.agent.character).not.toContain(SUBAGENT_ADVICE_RULE)
-    const asAdviser = { chatId: started.taskId, agentId: SUBAGENT_VOICE.id, turnId: subagents.activeTurn(started.taskId)!.turnId }
+    expect(input.bot.character).toContain('Do not delegate')
+    expect(input.bot.character).not.toContain(SUBAGENT_ADVICE_RULE)
+    const asAdviser = { chatId: started.taskId, botId: SUBAGENT_VOICE.id, turnId: subagents.activeTurn(started.taskId)!.turnId }
     await expect(subagents.delegate(asAdviser, work('gpt-6.1-sol'))).rejects.toThrow('An adviser answers the question itself and starts no subagent.')
 
     // Its own marker, on the child and on the launch row: nothing that reads `review` sees an adviser.
@@ -452,7 +452,7 @@ describe('own provider for work, any provider to judge', () => {
     await expect(subagents.delegate(context, brief)).rejects.toThrow('runs on another provider than yours')
     await expect(subagents.delegate(context, { ...brief, advice: true })).resolves.toMatchObject({ status: 'running' })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
-    expect(driver.turns[0]!.input).toMatchObject({ readOnly: true, delegated: true, agent: { driver: 'antigravity' } })
+    expect(driver.turns[0]!.input).toMatchObject({ readOnly: true, delegated: true, bot: { driver: 'antigravity' } })
   })
 
   it('lets an Antigravity model review for a lead on another provider, reading only', async () => {
@@ -463,8 +463,8 @@ describe('own provider for work, any provider to judge', () => {
     const started = await subagents.delegate(context, brief)
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     const { input } = driver.turns[0]!
-    expect(input).toMatchObject({ readOnly: true, delegated: true, repoPaths: ['/repo'], agent: { driver: 'antigravity', model: 'antigravity:pro' } })
-    expect(input.agent.character).toContain(READING_REVIEWER_RULE)
+    expect(input).toMatchObject({ readOnly: true, delegated: true, repoPaths: ['/repo'], bot: { driver: 'antigravity', model: 'antigravity:pro' } })
+    expect(input.bot.character).toContain(READING_REVIEWER_RULE)
     const child = (await store.getChat(started.taskId))!.subagent!
     expect(child).toMatchObject({ review: true })
     expect(child).not.toHaveProperty('advice')
@@ -480,7 +480,7 @@ describe('own provider for work, any provider to judge', () => {
 })
 
 describe('a child that needs the user', () => {
-  const manorTools = (_chatId: string, _agent: unknown, _turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => ({
+  const manorTools = (_chatId: string, _bot: unknown, _turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => ({
     server: { id: 'builtin_manor', name: 'manor', command: 'node', args: [personaId], envKeys: [], description: '', writes: false, effectPolicy: 'trusted' as const, tools: tools.ask ? ['ask_user'] : [], readOnlyTools: [], schemaChars: 0 },
     disabledTools: [],
   })
@@ -496,14 +496,14 @@ describe('a child that needs the user', () => {
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![4]).toEqual({ ask: true, delegate: false })
-    expect(driver.turns[0]!.input.agent.character).toContain('ask_user')
+    expect(driver.turns[0]!.input.bot.character).toContain('ask_user')
 
     const attended = await setup({ policy: withAntigravity, nestedMcp, parent: antigravitySmith })
     await attended.subagents.delegate(attended.context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
     await vi.waitFor(() => expect(attended.driver.turns).toHaveLength(1))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(attended.driver.turns[0]!.input.mcpServers).toBeUndefined()
-    expect(attended.driver.turns[0]!.input.agent.character).toContain('Nobody can answer questions')
+    expect(attended.driver.turns[0]!.input.bot.character).toContain('Nobody can answer questions')
   })
 
   it('records the question in its own thread, lists it for the parent, and clears it on the answer', async () => {
@@ -601,11 +601,11 @@ describe('ending a child early', () => {
   it('ends children a restart cut off and closes their launch rows', async () => {
     const { store, parentChat } = await setup()
     const child = await store.createSubagentChat(parentChat.id, 'Orphan', {
-      agentId: 'smith', turnId: 'turn_old', toolCallId: 'subagent_old', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low',
+      botId: 'smith', turnId: 'turn_old', toolCallId: 'subagent_old', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low',
       state: 'running', startedAt: 1, depth: 1,
     })
     const fresh = new Subagents({
-      store, policy: () => DEFAULT_SUBAGENT_POLICY, parent: () => undefined, agentName: (id) => id,
+      store, policy: () => DEFAULT_SUBAGENT_POLICY, parent: () => undefined, botName: (id) => id,
       startTurn: () => { throw new Error('nothing runs at boot') }, append: async () => undefined, emit: () => undefined, changed: () => undefined,
     })
     await expect(fresh.recover()).resolves.toBe(1)
@@ -619,10 +619,10 @@ describe("a provider's own helper", () => {
   it("is stamped with the turn's provider and listed until its result or its turn's end", async () => {
     const { subagents, changed, parentChat } = await setup()
     const chatId = parentChat.id
-    const launch = { type: 'tool_use', agentId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', tool: 'spawn_subagent', subagent: { title: 'full standards' } } as const
+    const launch = { type: 'tool_use', botId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', tool: 'spawn_subagent', subagent: { title: 'full standards' } } as const
     expect(subagents.noteNative(chatId, launch, 'codex')).toMatchObject({ subagent: { title: 'full standards', driver: 'codex' } })
     // A Claude Task that named no brief still gets its row and its mark.
-    expect(subagents.noteNative(chatId, { type: 'tool_use', agentId: 'argus', turnId: 'turn_a', toolCallId: 'call_2', tool: 'Task' }, 'claude'))
+    expect(subagents.noteNative(chatId, { type: 'tool_use', botId: 'argus', turnId: 'turn_a', toolCallId: 'call_2', tool: 'Task' }, 'claude'))
       .toMatchObject({ subagent: { driver: 'claude' } })
     expect(subagents.nativeRunning()).toMatchObject([
       { parentChatId: chatId, turnId: 'turn_a', toolCallId: 'call_1', driver: 'codex', title: 'full standards' },
@@ -640,7 +640,7 @@ describe("a provider's own helper", () => {
     expect(changed).toHaveBeenCalledTimes(2)
 
     // Its result takes it off the list; the turn's end takes whatever is left.
-    subagents.noteNative(chatId, { type: 'tool_result', agentId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', outcome: 'success' }, 'codex')
+    subagents.noteNative(chatId, { type: 'tool_result', botId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', outcome: 'success' }, 'codex')
     expect(subagents.nativeRunning().map((helper) => helper.toolCallId)).toEqual(['call_2'])
     subagents.closeTurn('turn_a')
     expect(subagents.nativeRunning()).toEqual([])
@@ -649,16 +649,16 @@ describe("a provider's own helper", () => {
 
   it('lists its title with credentials redacted, as the transcript stores it', async () => {
     const { subagents, parentChat } = await setup()
-    subagents.noteNative(parentChat.id, { type: 'tool_use', agentId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', tool: 'spawn_subagent', subagent: { title: 'use ghp_abcdefghijklmnopqrstuvwxyz0123 here' } }, 'codex')
+    subagents.noteNative(parentChat.id, { type: 'tool_use', botId: 'argus', turnId: 'turn_a', toolCallId: 'call_1', tool: 'spawn_subagent', subagent: { title: 'use ghp_abcdefghijklmnopqrstuvwxyz0123 here' } }, 'codex')
     expect(subagents.nativeRunning()[0]?.title).toBe('use [redacted] here')
   })
 })
 
 describe('the sidebar listing', () => {
   it('keeps every running child and the three newest finished ones per parent', async () => {
-    const store = createMemoryStore({ agents: [smith] })
+    const store = createMemoryStore({ bots: [smith] })
     const parent = (await store.listChats())[0]!
-    const base = { agentId: 'smith', turnId: 't', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low', depth: 1 } as const
+    const base = { botId: 'smith', turnId: 't', driver: 'codex', model: 'gpt-6.1-sol', effort: 'low', depth: 1 } as const
     for (let index = 0; index < 5; index += 1) {
       const chat = await store.createSubagentChat(parent.id, `Done ${index}`, { ...base, toolCallId: `s${index}`, state: 'running', startedAt: index + 1 })
       await store.endSubagent(chat.id, { state: 'done', endedAt: index + 2 })

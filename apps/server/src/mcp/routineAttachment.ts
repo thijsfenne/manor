@@ -15,7 +15,7 @@ export function routineMcpAttachment(
       command: '',
       args: ['--broker-url', brokerUrl],
       envKeys: [],
-      description: 'List, create, update and cancel routines and one-time reminders in this agent’s direct message.',
+      description: 'List, create, update and cancel routines and one-time reminders in this bot’s direct message.',
       writes: true,
       effectPolicy: 'trusted',
       tools: [...ROUTINE_TOOL_NAMES],

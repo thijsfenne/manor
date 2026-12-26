@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshIcon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Chat, Project } from '@manor/contracts'
+import type { BotConfig, Chat, Project } from '@manor/contracts'
 import type { createWorkspaceCommands } from '@manor/client-runtime/commands'
 import { mailCards, type MailState } from '@manor/client-runtime/mail'
 import {
@@ -39,9 +39,9 @@ const PANE_TRAVEL = 'min-h-0 min-w-0 duration-[280ms] ease-[var(--ease-arrive)] 
  * The Mail door: the stage, and through the two sidebar slots the list beside it and the
  * triage button in its title row. Its keys work only while it is on screen.
  */
-export function MailView({ mail, agents, projects, chats, chatDoor, status, commands, settingsOpen, sidebarSlot, actionSlot, sidebarCollapsed, onToggleSidebar }: {
+export function MailView({ mail, bots, projects, chats, chatDoor, status, commands, settingsOpen, sidebarSlot, actionSlot, sidebarCollapsed, onToggleSidebar }: {
   mail: MailState
-  agents: AgentConfig[]
+  bots: BotConfig[]
   projects: readonly Project[]
   chats: readonly Chat[]
   chatDoor: ChatDoor
@@ -71,7 +71,7 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
   // Where a Shift click starts: the card last clicked, else the open mail.
   const anchor = useRef<string | null>(null)
   const thread = openId === null ? null : mail.threads[openId] ?? null
-  const agent = cosOf(agents)
+  const bot = cosOf(bots)
   const headerRows = useHeaderRows()
   const search = useRef<HTMLInputElement>(null)
   const [adding, setAdding] = useState<string | null>(null)
@@ -256,7 +256,7 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
     sending: replying?.sendId !== undefined && mail.results[replying.sendId] === undefined,
   }
   const added = adding === null ? undefined : mail.threads[adding]
-  const runTriage = agent === null ? undefined : () => { commands.runMailTriage() }
+  const runTriage = bot === null ? undefined : () => { commands.runMailTriage() }
 
   return (
     <section aria-label="Mail" className={`relative grid min-h-0 min-w-0 ${headerRows} overflow-hidden bg-bg`}>
@@ -269,8 +269,8 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
       {actionSlot === null || snapshot === null ? null : createPortal(
         <>
           <IconButton icon={RefreshIcon} size={28} label="Check for new mail" onClick={refresh} />
-          {agent === null ? null : (
-            <MailTriageButton agent={agent} triage={snapshot.triage} unlabelled={unlabelled} onRun={() => { commands.runMailTriage() }} />
+          {bot === null ? null : (
+            <MailTriageButton bot={bot} triage={snapshot.triage} unlabelled={unlabelled} onRun={() => { commands.runMailTriage() }} />
           )}
         </>,
         actionSlot,
@@ -289,13 +289,13 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
         <div className={`relative overflow-hidden ${PANE_TRAVEL} ${replying === null ? '' : 'border-l border-line'}`}
           style={{ flex: `0 1 ${replying === null ? '0px' : 'min(420px, 60%)'}` }}>
           {replying === null || thread === null ? null : (
-            <MailDraftPane key={thread.threadId} thread={thread} agent={agent} reply={replying} drafts={draftsState}
+            <MailDraftPane key={thread.threadId} thread={thread} bot={bot} reply={replying} drafts={draftsState}
               onChange={(change) => changeMailReply(thread.threadId, change)} onClose={closeReply} onStart={startDraft} onStop={() => stopDraft(replying.draftId)} onSend={send} />
           )}
         </div>
       </div>
       {added === undefined ? null : (
-        <MailAddToChatDialog thread={added} agents={agents} chats={chats}
+        <MailAddToChatDialog thread={added} bots={bots} chats={chats}
           door={chatDoor} onClose={() => setAdding(null)} />
       )}
     </section>

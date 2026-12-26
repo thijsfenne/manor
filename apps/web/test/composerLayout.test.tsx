@@ -1,4 +1,4 @@
-import type { AgentConfig, SkillConfig } from '@manor/contracts'
+import type { BotConfig, SkillConfig } from '@manor/contracts'
 import { stageCommandContext } from '@manor/client-runtime/chat-commands'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
@@ -15,10 +15,10 @@ vi.mock('@lexical/react/LexicalRichTextPlugin', () => ({
   RichTextPlugin: ({ contentEditable, placeholder }: { contentEditable: ReactNode; placeholder: ReactNode }) => <>{contentEditable}{placeholder}</>,
 }))
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', driver: 'claude', model: 'claude-opus-5', effort: 'high', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', driver: 'claude', model: 'claude-opus-5', effort: 'high', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('sage', 'Sage'), agent('smith', 'Smith')]
+const ROSTER = [bot('sage', 'Sage'), bot('smith', 'Smith')]
 
 /** One imported skill, so a `$` has something real to be gated against. */
 const SKILLS = [
@@ -34,7 +34,7 @@ const CONTROL_ROW = 'mt-2 flex items-center gap-2'
 const render = (props: { controls?: boolean }) =>
   renderToStaticMarkup(
     <Composer
-      agents={ROSTER}
+      bots={ROSTER}
       onSend={() => true}
       canSend
       blockedNote=""
@@ -65,14 +65,14 @@ describe('the composer layout', () => {
   it('does not draw a context ring beside send', () => {
     const html = render({})
 
-    expect(html).not.toContain('Context per agent')
+    expect(html).not.toContain('Context per bot')
     expect(html).not.toContain('Context window')
   })
 
   it('draws the Single Work meter when the caller hands one', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         contextMeter={{ used: 44_000, window: 258_000 }}
         onSend={() => true}
         canSend
@@ -82,15 +82,15 @@ describe('the composer layout', () => {
 
     expect(html).toContain('Context window 17%, 44k/258k')
     expect(html.indexOf('Context window 17%')).toBeLessThan(html.indexOf('Send (Enter)'))
-    expect(html).not.toContain('Context per agent')
+    expect(html).not.toContain('Context per bot')
     expect(html).not.toContain('Session cost')
   })
 
   it('lifts a reply without outlining it', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
-        replyTo={{ turnId: 'reply-1', agentId: 'sage', text: 'Earlier reply' }}
+        bots={ROSTER}
+        replyTo={{ turnId: 'reply-1', botId: 'sage', text: 'Earlier reply' }}
         onSend={() => true}
         canSend
         blockedNote=""
@@ -104,7 +104,7 @@ describe('the composer layout', () => {
   it('says why sending is off', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         onSend={() => true}
         canSend={false}
         blockedNote="Disconnected, sending is paused"
@@ -114,11 +114,11 @@ describe('the composer layout', () => {
     expect(html).toContain('Disconnected, sending is paused')
   })
 
-  it('does not offer or highlight agent mentions in a DM', () => {
+  it('does not offer or highlight bot mentions in a DM', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
-        allowAgentMentions={false}
+        bots={ROSTER}
+        allowBotMentions={false}
         placeholder="Message Sage. $ for a skill."
         onSend={() => true}
         canSend
@@ -127,18 +127,18 @@ describe('the composer layout', () => {
     )
 
     expect(html).toContain('placeholder="Message Sage. $ for a skill."')
-    expect(html).not.toContain('@ for an agent')
+    expect(html).not.toContain('@ for a bot')
   })
 
   it('offers every imported skill in a bare session without a persona', () => {
     writeDraft('single-skill', { text: '$di', images: [], files: [] })
     const html = renderToStaticMarkup(
       <Composer
-        agents={[]}
+        bots={[]}
         draftKey="single-skill"
         skills={SKILLS}
         allSkillsAvailable
-        allowAgentMentions={false}
+        allowBotMentions={false}
         allowWorkDestination={false}
         onSend={() => true}
         canSend
@@ -156,41 +156,41 @@ describe('the composer layout', () => {
    */
   it('gives a DM one menu, for the persona it is addressed to', () => {
     const html = renderToStaticMarkup(
-      <RuntimeControls agents={[ROSTER[0]!]} overrides={{}} disabled={false} onChange={() => {}} />,
+      <RuntimeControls bots={[ROSTER[0]!]} overrides={{}} disabled={false} onChange={() => {}} />,
     )
 
     expect(html).toContain('Sage, provider, model, reasoning and speed for this chat')
     expect(html).not.toContain('Smith')
     // The facepile's own trigger copy, which a one-persona row must never fall back to.
-    expect(html).not.toContain('Model and reasoning per agent')
+    expect(html).not.toContain('Model and reasoning per bot')
   })
 
   it('folds a small Session roster into the facepile instead of bare model menus', () => {
-    const team = ['Wren', 'Argus', 'Ellis'].map((name) => agent(name.toLowerCase(), name))
+    const team = ['Wren', 'Argus', 'Ellis'].map((name) => bot(name.toLowerCase(), name))
     const html = renderToStaticMarkup(
-      <RuntimeControls agents={team} overrides={{}} disabled={false} onChange={() => {}} />,
+      <RuntimeControls bots={team} overrides={{}} disabled={false} onChange={() => {}} />,
     )
 
-    expect(html).toContain('Model and reasoning per agent, for this chat')
+    expect(html).toContain('Model and reasoning per bot, for this chat')
     expect(html.match(/-ml-1.5 flex/g)).toHaveLength(3)
     expect(html).toContain('>Wren, Argus, Ellis<')
   })
 
   it('shows every Work face and a change mark instead of a count', () => {
     const house = ['Jeeves', 'Sage', 'Smith', 'Wren', 'Argus', 'Iris'].map((name) =>
-      agent(name.toLowerCase(), name),
+      bot(name.toLowerCase(), name),
     )
     const html = renderToStaticMarkup(
       <RuntimeControls
-        agents={house}
+        bots={house}
         overrides={{ smith: { model: 'claude-opus-5' } }}
         disabled={false}
         onChange={() => {}}
       />,
     )
 
-    expect(html).toContain('Model and reasoning per agent, for this chat')
-    expect(html).not.toContain('6 agents')
+    expect(html).toContain('Model and reasoning per bot, for this chat')
+    expect(html).not.toContain('6 bots')
     expect(html).not.toContain('pinned')
     expect(html).toContain('changed from default')
     expect(html.match(/-ml-1.5 flex/g)).toHaveLength(6)
@@ -217,25 +217,25 @@ describe('the plus menu', () => {
   })
 
   it('names all targets the one @ menu holds, in a project with files', () => {
-    expect(plusMentionLabel(true, true)).toBe('Mention an agent, file or browser')
+    expect(plusMentionLabel(true, true)).toBe('Mention a bot, file or browser')
   })
 
   it('offers the browser alongside personas without a linked folder', () => {
-    expect(plusMentionLabel(true, false)).toBe('Mention an agent or browser')
+    expect(plusMentionLabel(true, false)).toBe('Mention a bot or browser')
   })
 
   it('puts a direct finger-sized mention control on the phone', () => {
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} touchMode onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} touchMode onSend={() => true} canSend blockedNote="" />,
     )
 
-    expect(html).toContain('aria-label="Mention an agent, browser or Sessions"')
+    expect(html).toContain('aria-label="Mention a bot, browser or Sessions"')
     expect(html).toContain('min-w-11')
     expect(html).toContain('h-11 w-11')
   })
 
   // A DM still has the integrated browser, without addressing another persona.
-  it('drops the agent half in a DM', () => {
+  it('drops the bot half in a DM', () => {
     expect(plusMentionLabel(false, true)).toBe('Reference a file or browser')
     expect(plusMentionLabel(false, false)).toBe('Use the Manor browser')
     expect(plusMentionLabel(false, false, { browser: false })).toBeNull()
@@ -250,8 +250,8 @@ describe('the plus menu', () => {
     const bare = (allowSkills: boolean) =>
       renderToStaticMarkup(
         <Composer
-          agents={ROSTER}
-          allowAgentMentions={false}
+          bots={ROSTER}
+          allowBotMentions={false}
           allowAttachments={false}
           allowWorkDestination={false}
           allowBrowserMentions={false}
@@ -270,7 +270,7 @@ describe('the plus menu', () => {
   it('keeps contenteditable on desktop and the native textarea on touch surfaces', () => {
     const desktop = render({})
     const touch = renderToStaticMarkup(
-      <Composer agents={ROSTER} touchMode onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} touchMode onSend={() => true} canSend blockedNote="" />,
     )
 
     expect(desktop).toContain('data-composer-editor="true"')
@@ -292,7 +292,7 @@ describe('a composer picking up a draft', () => {
     writeDraft('chat-a', { text: 'half a thought', images: [], files: [] })
 
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="chat-a" onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} draftKey="chat-a" onSend={() => true} canSend blockedNote="" />,
     )
 
     expect(html).not.toContain('title="Send (Enter)" disabled=""')
@@ -302,7 +302,7 @@ describe('a composer picking up a draft', () => {
     writeDraft('chat-a', { text: 'half a thought', images: [], files: [] })
 
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="chat-b" onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} draftKey="chat-b" onSend={() => true} canSend blockedNote="" />,
     )
 
     expect(html).toContain('disabled="" title="Send (Enter)"')
@@ -323,7 +323,7 @@ describe('the recipient label', () => {
   it('names the fallback on an unmarked draft', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         showRecipients
         fallbackTargets={[ROSTER[0]!]}
         onSend={() => true}
@@ -341,7 +341,7 @@ describe('the recipient label', () => {
     writeDraft('grp', { text: '@Sage kijk je mee', images: [], files: [] })
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         draftKey="grp"
         showRecipients
         memberIds={['smith']}
@@ -358,7 +358,7 @@ describe('the recipient label', () => {
   it('does not name a follow-up while a turn is still in flight', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         showRecipients
         recipientsUnknown
         fallbackTargets={[ROSTER[0]!]}
@@ -377,7 +377,7 @@ describe('the recipient label', () => {
     writeDraft('busy', { text: '@Smith pak jij dit', images: [], files: [] })
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         draftKey="busy"
         showRecipients
         recipientsUnknown
@@ -392,13 +392,13 @@ describe('the recipient label', () => {
     expect(html).not.toContain('>…<')
   })
 
-  it('names the one agent a message would steer instead of "…"', () => {
+  it('names the one bot a message would steer instead of "…"', () => {
     const html = renderToStaticMarkup(
       <Composer
-        agents={ROSTER}
+        bots={ROSTER}
         showRecipients
         recipientsUnknown
-        steeredAgent={ROSTER[1]!}
+        steeredBot={ROSTER[1]!}
         fallbackTargets={[ROSTER[0]!]}
         onSend={() => true}
         canSend
@@ -417,7 +417,7 @@ describe('the recipient label', () => {
     vi.stubGlobal('window', { ...target, setTimeout, clearTimeout })
   }
 
-  it('opens a menu of the seated agents and puts the chosen one at the head of the draft', () => {
+  it('opens a menu of the seated bots and puts the chosen one at the head of the draft', () => {
     stubListeners()
     writeDraft('pick', { text: 'kijk even mee', images: [], files: [] })
     const sent: string[] = []
@@ -425,7 +425,7 @@ describe('the recipient label', () => {
     act(() => {
       tree = create(
         <Composer
-          agents={ROSTER}
+          bots={ROSTER}
           draftKey="pick"
           showRecipients
           memberIds={['sage', 'smith']}
@@ -445,14 +445,14 @@ describe('the recipient label', () => {
     act(() => tree.unmount())
   })
 
-  it('leaves a draft that already mentions the chosen agent as it is', () => {
+  it('leaves a draft that already mentions the chosen bot as it is', () => {
     stubListeners()
     writeDraft('again', { text: '@Sage kijk even mee', images: [], files: [] })
     const sent: string[] = []
     let tree!: ReactTestRenderer
     act(() => {
       tree = create(
-        <Composer agents={ROSTER} draftKey="again" showRecipients onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />,
+        <Composer bots={ROSTER} draftKey="again" showRecipients onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />,
       )
     })
     act(() => tree.root.findByProps({ 'aria-haspopup': 'menu', title: 'Sends to Sage' }).props.onClick())
@@ -469,7 +469,7 @@ describe('the recipient label', () => {
     let tree!: ReactTestRenderer
     act(() => {
       tree = create(
-        <Composer agents={ROSTER} draftKey="swap" showRecipients memberIds={['sage', 'smith']} onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />,
+        <Composer bots={ROSTER} draftKey="swap" showRecipients memberIds={['sage', 'smith']} onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />,
       )
     })
     act(() => tree.root.findByProps({ 'aria-haspopup': 'menu', title: 'Sends to Sage' }).props.onClick())
@@ -484,16 +484,16 @@ describe('the recipient label', () => {
 describe('Work as a composer destination', () => {
   afterEach(clearDrafts)
 
-  const renderWork = (text: string, allowAgentMentions = true, allowWorkDestination = true) => {
+  const renderWork = (text: string, allowBotMentions = true, allowWorkDestination = true) => {
     writeDraft('work-destination', { text, images: [], files: [] })
     return renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="work-destination" allowAgentMentions={allowAgentMentions}
+      <Composer bots={ROSTER} draftKey="work-destination" allowBotMentions={allowBotMentions}
         allowWorkDestination={allowWorkDestination} allowBrowserMentions={false} onSend={() => true} canSend blockedNote="" />,
     )
   }
 
-  it.each([true, false])('offers Work independently of agent mentions (%s)', (allowAgentMentions) => {
-    const html = renderWork('@wo', allowAgentMentions)
+  it.each([true, false])('offers Work independently of bot mentions (%s)', (allowBotMentions) => {
+    const html = renderWork('@wo', allowBotMentions)
     expect(html).toContain('role="option"')
     expect(html).toContain('>Sessions</span>')
     expect(html).toContain('>Destination</span>')
@@ -506,7 +506,7 @@ describe('Work as a composer destination', () => {
     const sent: string[] = []
     let tree!: ReactTestRenderer
     act(() => {
-      tree = create(<Composer agents={[]} draftKey="work-send" allowAgentMentions={false}
+      tree = create(<Composer bots={[]} draftKey="work-send" allowBotMentions={false}
         allowBrowserMentions={false}
         onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />)
     })
@@ -528,10 +528,10 @@ describe('Work as a composer destination', () => {
 describe('the explicit browser suggestion', () => {
   afterEach(clearDrafts)
 
-  it.each([true, false])('offers the integrated browser with agent mentions enabled: %s', (allowAgentMentions) => {
+  it.each([true, false])('offers the integrated browser with bot mentions enabled: %s', (allowBotMentions) => {
     writeDraft('browser', { text: 'Use @bro', images: [], files: [] })
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="browser" allowAgentMentions={allowAgentMentions} allowWorkDestination={false} onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} draftKey="browser" allowBotMentions={allowBotMentions} allowWorkDestination={false} onSend={() => true} canSend blockedNote="" />,
     )
     expect(html).toContain('Integrated Manor browser')
     expect(html).toContain('>@browser<')
@@ -540,7 +540,7 @@ describe('the explicit browser suggestion', () => {
   it('does not advertise the browser in a tool-free side chat', () => {
     writeDraft('browser', { text: '@bro', images: [], files: [] })
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="browser" allowBrowserMentions={false} allowWorkDestination={false} onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} draftKey="browser" allowBrowserMentions={false} allowWorkDestination={false} onSend={() => true} canSend blockedNote="" />,
     )
     expect(html).not.toContain('Integrated Manor browser')
   })
@@ -552,7 +552,7 @@ describe('the desktop computer suggestion', () => {
   it('offers Computer Use as an @ mention on desktop', () => {
     writeDraft('computer', { text: 'Use @comp', images: [], files: [] })
     const html = renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="computer" allowComputerMentions onSend={() => true} canSend blockedNote="" />,
+      <Composer bots={ROSTER} draftKey="computer" allowComputerMentions onSend={() => true} canSend blockedNote="" />,
     )
     expect(html).toContain('Use Mac apps through Cua')
     expect(html).toContain('>Computer Use<')
@@ -562,7 +562,7 @@ describe('the desktop computer suggestion', () => {
   it('does not offer Computer Use in a phone layout or without the desktop capability', () => {
     writeDraft('computer', { text: '@comp', images: [], files: [] })
     const renderComputer = (props: { touchMode?: boolean; allowComputerMentions?: boolean }) => renderToStaticMarkup(
-      <Composer agents={ROSTER} draftKey="computer" onSend={() => true} canSend blockedNote="" {...props} />,
+      <Composer bots={ROSTER} draftKey="computer" onSend={() => true} canSend blockedNote="" {...props} />,
     )
     expect(renderComputer({ touchMode: true, allowComputerMentions: true })).not.toContain('Use Mac apps through Cua')
     expect(renderComputer({ allowComputerMentions: false })).not.toContain('Use Mac apps through Cua')
@@ -575,7 +575,7 @@ it('only enables predictions in idle composers without menus or staged chips', (
     let view!: ReactTestRenderer
     act(() => {
       view = create(
-        <Composer draftKey="room" agents={ROSTER} commandContext={() => stageCommandContext(true)}
+        <Composer draftKey="room" bots={ROSTER} commandContext={() => stageCommandContext(true)}
           prediction={{ chatId: 'room', turnId: 'last' }} running={running}
           onSend={() => true} canSend blockedNote="" />,
       )

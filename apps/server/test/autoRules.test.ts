@@ -24,9 +24,9 @@ function service(autoRules: ReturnType<typeof createAutoRulesFile>) {
   const broadcast: ServerMessage[] = []
   const replies: ServerMessage[] = []
   const manor = new ManorService({
-    store: createMemoryStore({ agents: roster }),
-    agents: () => roster,
-    setAgents: () => {},
+    store: createMemoryStore({ bots: roster }),
+    bots: () => roster,
+    setBots: () => {},
     mcpServers: () => [],
     setMcpServers: () => {},
     resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),

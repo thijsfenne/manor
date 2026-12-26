@@ -10,7 +10,7 @@ import { emptyThread, rowsOf, sameStructure, type LiveTurn, type Row } from './s
  */
 
 type Kind = 'dm' | 'project'
-type Turn = { turnId: string; agentId: string; calls: string[]; message?: string }
+type Turn = { turnId: string; botId: string; calls: string[]; message?: string }
 
 function random(seed: number): () => number {
   let state = seed
@@ -42,7 +42,7 @@ class RandomThread {
     this.next = random(seed)
     this.older = Array.from({ length: 4 }, (_, index) => this.event(index % 2 === 0
       ? { type: 'user_message', text: 'Earlier', mentions: [] }
-      : { type: 'tool_use', turnId: 'turn-0', agentId: 'sage', toolCallId: `old-${index}`, tool: 'Read' }))
+      : { type: 'tool_use', turnId: 'turn-0', botId: 'sage', toolCallId: `old-${index}`, tool: 'Read' }))
   }
 
   chance = (share: number): boolean => this.next() < share
@@ -63,7 +63,7 @@ class RandomThread {
 
   liveTurns(): LiveTurn[] {
     return this.open.filter((turn) => turn.turnId.length % 2 === 0).map((turn) => ({
-      turnId: turn.turnId, agentId: turn.agentId, messages: [], state: 'running', startedAt: 1,
+      turnId: turn.turnId, botId: turn.botId, messages: [], state: 'running', startedAt: 1,
     }))
   }
 
@@ -78,12 +78,12 @@ class RandomThread {
     this.add({ type: 'user_message', text: 'Go on', mentions: [], ...this.chance(0.2) ? { source: 'background_wake' } : {} })
     // Older threads used a turn id again after a restart of the server.
     const turnId = this.ended.length > 0 && this.chance(0.2) ? this.pick(this.ended).turnId : `turn-${this.count}`
-    this.open.push({ turnId, agentId: this.pick(['sage', 'finch']), calls: [] })
+    this.open.push({ turnId, botId: this.pick(['sage', 'finch']), calls: [] })
   }
 
   private step(turn: Turn): void {
-    const { turnId, agentId, calls } = turn
-    const own = { turnId, agentId, ...calls.length > 0 && this.chance(0.2) ? { parentToolCallId: this.pick(calls) } : {} }
+    const { turnId, botId, calls } = turn
+    const own = { turnId, botId, ...calls.length > 0 && this.chance(0.2) ? { parentToolCallId: this.pick(calls) } : {} }
     const kind = this.next()
     if (kind < 0.42) {
       const again = calls.length > 0 && this.chance(0.08)
@@ -98,22 +98,22 @@ class RandomThread {
       })
     } else if (kind < 0.75 && calls.length > 0) {
       this.add({
-        type: 'tool_result', turnId, agentId, toolCallId: this.chance(0.03) ? 'unknown' : this.pick(calls), outcome: this.pick(['success', 'success', 'error', 'stopped']),
+        type: 'tool_result', turnId, botId, toolCallId: this.chance(0.03) ? 'unknown' : this.pick(calls), outcome: this.pick(['success', 'success', 'error', 'stopped']),
         ...this.chance(0.2) ? { output: 'All good', reportedModel: 'model-a', edits: [{ path: 'other.md', after: 'c' }] } : {},
       })
     } else if (kind < 0.84) this.add({ type: 'reasoning', ...own, text: 'Thinking' })
-    else if (kind < 0.92) this.add({ type: 'todo_update', turnId, agentId, todos: [{ text: 'Draft it', status: this.pick(['pending', 'in_progress', 'completed']) }] })
+    else if (kind < 0.92) this.add({ type: 'todo_update', turnId, botId, todos: [{ text: 'Draft it', status: this.pick(['pending', 'in_progress', 'completed']) }] })
     else {
       turn.message = `message-${this.count}`
       this.add({
-        type: 'agent_message', turnId, agentId, messageId: turn.message, text: this.chance(0.9) ? 'Here is what I found' : '',
+        type: 'bot_message', turnId, botId, messageId: turn.message, text: this.chance(0.9) ? 'Here is what I found' : '',
         ...this.chance(0.2) ? { images: [{ name: 'shot.png', src: '/shot.png' }] } : {},
       })
     }
   }
 
   private other(turn: Turn): void {
-    const own = { turnId: turn.turnId, agentId: turn.agentId }
+    const own = { turnId: turn.turnId, botId: turn.botId }
     const late = this.ended.length > 0 ? this.pick(this.ended) : turn
     const held = this.pick(this.events)
     this.pick<() => void>([
@@ -121,7 +121,7 @@ class RandomThread {
       () => this.add({ type: 'user_message', text: 'Later', mentions: [], dispatchState: 'pending' }),
       // Behind an event that landed already, or behind one of the next ones, which may be a step.
       () => this.add({ type: 'user_message', text: 'After that', mentions: [], queuedAfter: this.chance(0.3) ? held.id : `evt_${this.count + 3}` }),
-      () => { if (late.calls.length > 0) this.add({ type: 'tool_result', turnId: late.turnId, agentId: late.agentId, toolCallId: this.pick(late.calls), outcome: 'success', output: 'Done after all' }) },
+      () => { if (late.calls.length > 0) this.add({ type: 'tool_result', turnId: late.turnId, botId: late.botId, toolCallId: this.pick(late.calls), outcome: 'success', output: 'Done after all' }) },
       () => this.add({ type: 'file_delivery', ...own, file: this.pick([{ id: 'f1', name: 'plan.html', mime: 'text/html', size: 4, src: '/plan.html' }, { id: 'f2', name: 'plan.pdf', mime: 'application/pdf', size: 4, src: '/plan.pdf' }]) }),
       () => this.add({ type: 'connect_request', ...own, connectId: 'connect-1', kind: 'composio', app: 'gmail' }),
       () => this.add({ type: 'connect_status', connectId: 'connect-1', status: 'connected' }),
@@ -129,12 +129,12 @@ class RandomThread {
       () => this.add(this.pick([{ type: 'outbound_draft_closed', draftId: 'draft-1', outcome: 'submitted' }, { type: 'outbound_draft_reopened', draftId: 'draft-1' }])),
       () => this.add({ type: 'user_input_request', ...own, requestId: `ask-${this.count % 4}`, questions: [] }),
       () => this.add({ type: 'user_input_response', ...own, requestId: `ask-${this.count % 4}`, answers: [] }),
-      () => this.add({ type: 'agent_relay', phase: 'sent', ...own, relayId: 'relay-1', fromAgentId: turn.agentId, toAgentId: 'finch', text: 'Look?' }),
+      () => this.add({ type: 'bot_relay', phase: 'sent', ...own, relayId: 'relay-1', fromBotId: turn.botId, toBotId: 'finch', text: 'Look?' }),
       () => this.add({ type: 'system_note', kind: 'info', text: 'Wrote it', projectFileWrite: { action: 'write', path: 'notes.md', turnId: this.pick([turn.turnId, `turn-${this.count + 2}`]) } }),
-      () => this.add({ type: 'system_note', kind: 'info', text: 'Reached', workGoalHandoffId: 'work-1', agentId: turn.agentId }),
+      () => this.add({ type: 'system_note', kind: 'info', text: 'Reached', workGoalHandoffId: 'work-1', botId: turn.botId }),
       () => this.add({ type: 'system_note', kind: 'info', text: 'Carried on', ...own, ...this.chance(0.5) ? { trace: true } : {} }),
       // An event changes in place: a reaction, a sent message that starts.
-      () => this.rewrite(this.events.indexOf(held), held.type === 'user_message' ? { dispatchState: 'started' } : held.type === 'agent_message' ? { reaction: { emoji: '👍', ts: 1 } } : {}),
+      () => this.rewrite(this.events.indexOf(held), held.type === 'user_message' ? { dispatchState: 'started' } : held.type === 'bot_message' ? { reaction: { emoji: '👍', ts: 1 } } : {}),
       // A reconnect brings the thread again, as other objects.
       () => { this.events = this.events.map((event) => freeze({ ...event })) },
       // Progressive open puts an older stretch in front.
@@ -150,7 +150,7 @@ class RandomThread {
 
 const thread = (events: ThreadEvent[], liveTurns: LiveTurn[] = []) => ({ ...emptyThread, events, liveTurns })
 
-/** How often `type` was read on the agent's own events: a replay reads it on every one of them. */
+/** How often `type` was read on the bot's own events: a replay reads it on every one of them. */
 function counted(events: readonly ThreadEvent[]): { events: ThreadEvent[]; reads: () => number } {
   let reads = 0
   return {
@@ -160,8 +160,8 @@ function counted(events: readonly ThreadEvent[]): { events: ThreadEvent[]; reads
   }
 }
 
-const toolUse = (id: string, turnId: string) => ({ id, ts: 5, type: 'tool_use', turnId, agentId: 'sage', toolCallId: `call-${id}`, tool: 'Read' }) as ThreadEvent
-const toolResult = (id: string, call: string, turnId: string, outcome = 'success') => ({ id, ts: 6, type: 'tool_result', turnId, agentId: 'sage', toolCallId: `call-${call}`, outcome }) as ThreadEvent
+const toolUse = (id: string, turnId: string) => ({ id, ts: 5, type: 'tool_use', turnId, botId: 'sage', toolCallId: `call-${id}`, tool: 'Read' }) as ThreadEvent
+const toolResult = (id: string, call: string, turnId: string, outcome = 'success') => ({ id, ts: 6, type: 'tool_result', turnId, botId: 'sage', toolCallId: `call-${call}`, outcome }) as ThreadEvent
 const question = (id: string) => ({ id, ts: 4, type: 'user_message', text: 'Go on', mentions: [] }) as unknown as ThreadEvent
 
 describe('rows of a thread whose open turn grows', () => {
@@ -202,13 +202,13 @@ describe('rows of a thread whose open turn grows', () => {
   // What a next step needs and the turn's own row does not hold, each once by name.
   it.each<[string, ThreadEvent[]]>([
     ['pictures after a delivered page stay hidden', [
-      { id: 'page', ts: 5, type: 'file_delivery', turnId: 'live', agentId: 'sage', file: { id: 'f1', name: 'plan.html', mime: 'text/html', size: 4, src: '/plan.html' } } as ThreadEvent,
+      { id: 'page', ts: 5, type: 'file_delivery', turnId: 'live', botId: 'sage', file: { id: 'f1', name: 'plan.html', mime: 'text/html', size: 4, src: '/plan.html' } } as ThreadEvent,
       { ...toolUse('shot', 'live'), images: [{ target: 'shot.png', src: '/shot.png' }] } as ThreadEvent,
-      { id: 'say', ts: 6, type: 'agent_message', turnId: 'live', agentId: 'sage', text: '', images: [{ name: 'shot.png', src: '/shot.png' }] } as unknown as ThreadEvent,
+      { id: 'say', ts: 6, type: 'bot_message', turnId: 'live', botId: 'sage', text: '', images: [{ name: 'shot.png', src: '/shot.png' }] } as unknown as ThreadEvent,
     ]],
     ['a call id from before a steer still finds its first step', [
       toolUse('one', 'live'), toolResult('one-done', 'one', 'live'),
-      { id: 'say', ts: 6, type: 'agent_message', turnId: 'live', agentId: 'sage', messageId: 'm1', text: 'Halfway' } as ThreadEvent,
+      { id: 'say', ts: 6, type: 'bot_message', turnId: 'live', botId: 'sage', messageId: 'm1', text: 'Halfway' } as ThreadEvent,
       { ...question('steer'), steersTurnId: 'live' } as ThreadEvent,
       toolUse('two', 'live'), { ...toolUse('one', 'live'), id: 'one-again' }, toolResult('one-late', 'one', 'live', 'error'),
     ]],
@@ -232,7 +232,7 @@ describe('rows of a thread whose open turn grows', () => {
   it('reads none of a 2,000-row thread again for a tool event', () => {
     const past = Array.from({ length: 1000 }, (_, index) => [
       question(`q${index}`), toolUse(`u${index}`, `t${index}`), toolResult(`r${index}`, `u${index}`, `t${index}`),
-      { id: `d${index}`, ts: 7, type: 'turn_result', turnId: `t${index}`, agentId: 'sage', usage: {} } as unknown as ThreadEvent,
+      { id: `d${index}`, ts: 7, type: 'turn_result', turnId: `t${index}`, botId: 'sage', usage: {} } as unknown as ThreadEvent,
     ]).flat()
     const { events, reads } = counted([...past, question('now'), toolUse('first', 'live')])
     let grown = events

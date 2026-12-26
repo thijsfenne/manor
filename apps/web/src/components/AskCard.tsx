@@ -7,7 +7,7 @@ import {
   USER_INPUT_ANSWER_MAX,
   isSkippedAnswer,
   userInputAnswerText,
-  type AgentConfig,
+  type BotConfig,
   type SecretLoginAnswer,
   type UserInputAnswers,
   type UserInputQuestion,
@@ -78,7 +78,7 @@ interface AskCardProps {
 }
 
 /**
- * The question an agent is blocked on, one step at a time. Picking an option answers
+ * The question a bot is blocked on, one step at a time. Picking an option answers
  * and moves on in a single click; only the free line, a question that takes several
  * answers and a card that can close without one need a separate act. Skip passes one
  * question, the cross passes the rest: both send, because a card that merely disappeared
@@ -301,14 +301,14 @@ export function AskCard({ questions, accent, connected = true, more = 0, onSubmi
               label={collapsed ? 'Show the question' : 'Fold the question away'}
               onClick={() => setCollapsed((current) => !current)}
             />
-            {/* One question has nothing left to pass: Skip already lets the agent decide. */}
+            {/* One question has nothing left to pass: Skip already lets the bot decide. */}
             {total === 1 && onCancel === undefined ? null : (
               <IconButton
                 icon={Cancel01Icon}
                 iconSize={14}
                 size={26}
                 disabled={locked && onCancel === undefined}
-                label={onCancel === undefined ? 'Skip all of it and let the agent decide' : 'Close without changing anything'}
+                label={onCancel === undefined ? 'Skip all of it and let the bot decide' : 'Close without changing anything'}
                 onClick={onDismiss}
               />
             )}
@@ -485,7 +485,7 @@ function KeyCap({ number }: { number: number }) {
  */
 export function AskDock({
   rows,
-  agents,
+  bots,
   connected = true,
   chatId,
   onAnswer,
@@ -499,7 +499,7 @@ export function AskDock({
   changeAnswer = null,
 }: {
   rows: Row[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** False while the socket is down, which is what locks the card it draws. */
   connected?: boolean
   onAnswer?: (requestId: string, answers: UserInputAnswers) => boolean
@@ -531,7 +531,7 @@ export function AskDock({
   const ask = changeAnswer !== null
     ? {
         requestId: `change:${changeAnswer.noteId}`,
-        agentId: changeAnswer.answer.agentId,
+        botId: changeAnswer.answer.botId,
         more: 0,
         questions: changeAnswer.answer.questions.map((question) => {
           const given = changeAnswer.answer.answers[question.id]
@@ -557,7 +557,7 @@ export function AskDock({
     : threadQuestion !== null && onAnswerThread !== undefined
       ? {
           requestId: threadQuestion.requestId,
-          agentId: threadQuestion.agentId,
+          botId: threadQuestion.botId,
           more: threadQuestion.more,
           // The session's title heads every question, so the card says who is asking.
           questions: threadQuestion.questions.map((question) => ({ ...question, header: `${threadQuestion.title} asks` })),
@@ -566,7 +566,7 @@ export function AskDock({
       : subagentQuestion !== null && onAnswerThread !== undefined
         ? {
             requestId: subagentQuestion.requestId,
-            agentId: SUBAGENT_VOICE.id,
+            botId: SUBAGENT_VOICE.id,
             more: subagentQuestion.more,
             questions: subagentQuestion.questions.map((question) => ({ ...question, header: `${subagentQuestion.title} asks` })),
             onSubmit: (answers: UserInputAnswers) => onAnswerThread(subagentQuestion.childChatId, subagentQuestion.requestId, answers),
@@ -576,7 +576,7 @@ export function AskDock({
   const secret = changeAnswer !== null
     ? null
     : own !== null && !routed
-      ? secretAsk(own.questions[0], chatId, personaOf(agents, own.agentId).name)
+      ? secretAsk(own.questions[0], chatId, personaOf(bots, own.botId).name)
       : own === null ? secretAsk(threadQuestion?.questions[0], threadQuestion?.sessionChatId, threadQuestion?.title) : null
   // The thread's advice goes only on its own question's card, never on a chat's own ask.
   const advice = ask !== null && ask.requestId === threadQuestion?.requestId ? threadAdvice?.get(ask.requestId) : undefined
@@ -604,14 +604,14 @@ export function AskDock({
               key={ask.requestId}
               question={secret.question}
               who={secret.who}
-              accent={personaOf(agents, ask.agentId).color}
+              accent={personaOf(bots, ask.botId).color}
               connected={connected}
               onAnswer={(value, login) => onAnswerSecret?.(secret.chatId, ask.requestId, value, login) ?? false}
             />
           ) : <AskCard
             key={ask.requestId}
             questions={ask.questions}
-            accent={personaOf(agents, ask.agentId).color}
+            accent={personaOf(bots, ask.botId).color}
             connected={connected}
             more={ask.more}
             onSubmit={ask.onSubmit}

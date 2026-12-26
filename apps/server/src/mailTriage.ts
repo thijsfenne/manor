@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { MAIL_INBOX_WINDOW, type AgentConfig, type AttachedMcpServer, type TurnInput } from '@manor/contracts'
-import { mailDefaultAgent, mailTurnAgent, type MailAgentRuntime } from './mailDraft.js'
+import { MAIL_INBOX_WINDOW, type BotConfig, type AttachedMcpServer, type TurnInput } from '@manor/contracts'
+import { mailDefaultBot, mailTurnBot, type MailBotRuntime } from './mailDraft.js'
 import type { MailCache } from './mailCache.js'
 import type { MailModule } from './mailModule.js'
 import { MAIL_TRIAGE_THREAD_PREFIX, mailTriagePrompt, type MailTriageEntry } from './mailPrompt.js'
@@ -54,8 +54,8 @@ function parseClaim(value: string | undefined): { owner: string; at: number } | 
 }
 
 interface MailTriageOptions {
-  module: Pick<MailModule, 'cache' | 'unsorted' | 'refresh' | 'triageCandidates' | 'setAgentLabel' | 'setTriageRunning' | 'recordTriageRun' | 'broadcastState'>
-  runtime?: MailAgentRuntime
+  module: Pick<MailModule, 'cache' | 'unsorted' | 'refresh' | 'triageCandidates' | 'setBotLabel' | 'setTriageRunning' | 'recordTriageRun' | 'broadcastState'>
+  runtime?: MailBotRuntime
   toolHost?: MailToolHost
   account: () => string
   now: () => number
@@ -66,7 +66,7 @@ interface MailTriageOptions {
 }
 
 /**
- * The triage run: turns of the default agent over the unsorted threads, a batch of
+ * The triage run: turns of the default bot over the unsorted threads, a batch of
  * the newest at a time, each turn with exactly one tool, `mail_set_label`. Daily at
  * 07:30 on the server that runs routines, on demand on any server, and when the open
  * Mail view looks at the mailbox and finds new mail. It labels in
@@ -87,12 +87,12 @@ export class MailTriage {
 
   /**
    * The open Mail view just polled the mailbox: runs when that left a thread unsorted
-   * that no run here has ended on. A thread the agent skipped and a run that failed
+   * that no run here has ended on. A thread the bot skipped and a run that failed
    * wait for a click or the daily run, so looking again never repeats a turn.
    */
   async look(): Promise<void> {
     const { runtime, toolHost } = this.options
-    if (this.running || runtime === undefined || toolHost === undefined || mailDefaultAgent(runtime) === undefined) return
+    if (this.running || runtime === undefined || toolHost === undefined || mailDefaultBot(runtime) === undefined) return
     const waiting = await this.unsortedThreads()
     if ([...waiting].some((threadId) => !this.left.has(threadId))) await this.run()
   }
@@ -158,8 +158,8 @@ export class MailTriage {
   private async label(screened: boolean): Promise<string | undefined> {
     const { module, runtime, toolHost } = this.options
     if (runtime === undefined || toolHost === undefined) return 'Labelling mail is not available on this Manor.'
-    const agent = mailDefaultAgent(runtime)
-    if (agent === undefined) return 'There is no default agent to label mail.'
+    const bot = mailDefaultBot(runtime)
+    if (bot === undefined) return 'There is no default bot to label mail.'
     await module.refresh()
     if (!screened) await this.options.screen?.()
     // A thread the model skips waits for the next run, so it never crowds out an older one.
@@ -174,12 +174,12 @@ export class MailTriage {
       for (const entry of entries) offered.add(entry.card.threadId)
       const threads = new Map(entries.map((entry) => [entry.id, entry.card.threadId]))
       const answered = new Set<string>()
-      const labeller = (id: string, label: Parameters<MailModule['setAgentLabel']>[1], why: string) => {
+      const labeller = (id: string, label: Parameters<MailModule['setBotLabel']>[1], why: string) => {
         const threadId = threads.get(id)
         if (threadId === undefined) throw new Error(`${id} is not a mail of this run.`)
         answered.add(id)
         if (module.cache?.inboxThread(threadId) === undefined) return `${id} has left the Inbox; nothing was set.`
-        if (!module.setAgentLabel(threadId, label, why)) return `The user already labelled ${id}; that label stays.`
+        if (!module.setBotLabel(threadId, label, why)) return `The user already labelled ${id}; that label stays.`
         void module.broadcastState().catch(() => undefined)
         return `${id} is labelled ${label}.`
       }
@@ -192,8 +192,8 @@ export class MailTriage {
       try {
         const threadId = `${MAIL_TRIAGE_THREAD_PREFIX}${randomUUID()}`
         const cwd = await runtime.ensureScratchDir(threadId)
-        const input = mailTriageTurnInput(agent, threadId, cwd, mailTriagePrompt(entries, this.options.account(), this.options.important?.() ?? ''), attached)
-        const handle = runtime.resolveDriver(input.agent).startTurn(input)
+        const input = mailTriageTurnInput(bot, threadId, cwd, mailTriagePrompt(entries, this.options.account(), this.options.important?.() ?? ''), attached)
+        const handle = runtime.resolveDriver(input.bot).startTurn(input)
         let timedOut = false
         const timer = setTimeout(() => {
           timedOut = true
@@ -207,10 +207,10 @@ export class MailTriage {
         } finally {
           clearTimeout(timer)
         }
-        if (timedOut) return `${agent.name} took too long; ${answered.size} of ${entries.length} mails in the last batch were labelled.`
+        if (timedOut) return `${bot.name} took too long; ${answered.size} of ${entries.length} mails in the last batch were labelled.`
         if (failure !== undefined) return failure
         // A provider that cannot reach the tool ends quietly; that is a failed run, not an empty one.
-        if (answered.size === 0) return `${agent.name} set no labels in this run.`
+        if (answered.size === 0) return `${bot.name} set no labels in this run.`
       } finally {
         toolHost.unmount(capability)
       }
@@ -223,9 +223,9 @@ export class MailTriage {
  * The triage turn: a disposable thread whose only tool is the run's `mail_set_label`
  * endpoint. No folders, no other MCP server, no built-in tools, no skills, no memory.
  */
-export function mailTriageTurnInput(agent: AgentConfig, threadId: string, cwd: string, prompt: string, tool: AttachedMcpServer): TurnInput {
+export function mailTriageTurnInput(bot: BotConfig, threadId: string, cwd: string, prompt: string, tool: AttachedMcpServer): TurnInput {
   return {
-    agent: mailTurnAgent(agent),
+    bot: mailTurnBot(bot),
     threadId,
     cwd,
     repoPaths: [],

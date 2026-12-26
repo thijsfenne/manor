@@ -6,9 +6,9 @@ import { rowsOf } from './transcriptState'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
 
 const opened: WorkspaceState = { ...emptyWorkspace, threads: { work: emptyThread, other: emptyThread } }
-const running: ServerMessage = { type: 'turn_state', chatId: 'work', turnId: 't1', agentId: 'sage', state: 'running', startedAt: 1 }
+const running: ServerMessage = { type: 'turn_state', chatId: 'work', turnId: 't1', botId: 'sage', state: 'running', startedAt: 1 }
 const delta = (text: string, messageId = 'm1'): ServerMessage =>
-  ({ type: 'delta', chatId: 'work', turnId: 't1', agentId: 'sage', messageId, text })
+  ({ type: 'delta', chatId: 'work', turnId: 't1', botId: 'sage', messageId, text })
 
 const apply = (state: WorkspaceState, ...messages: ServerMessage[]) =>
   messages.reduce((next, message) => reduce(next, message, 5), state)
@@ -37,12 +37,12 @@ describe('quiet workspace', () => {
 
   it.each<[string, ServerMessage]>([
     ['a new message', delta('Next', 'm2')],
-    ['a turn ending', { type: 'turn_state', chatId: 'work', turnId: 't1', agentId: 'sage', state: 'done' }],
-    ['a second turn starting', { ...running, turnId: 't2', agentId: 'smith' }],
-    ['a context reading', { type: 'turn_context', chatId: 'work', turnId: 't1', agentId: 'sage', context: { contextTokens: 9, compacting: true } }],
-    ['background work', { type: 'turn_background', chatId: 'work', turnId: 't1', agentId: 'sage', agents: 1, commands: 0 }],
-    ['an event', { type: 'event', chatId: 'work', event: { id: 'e1', ts: 4, type: 'tool_use', turnId: 't1', agentId: 'sage', toolCallId: 'c1', tool: 'Read', detail: 'a.ts' } }],
-    ['usage', { type: 'usage', chatId: 'work', perAgent: {} }],
+    ['a turn ending', { type: 'turn_state', chatId: 'work', turnId: 't1', botId: 'sage', state: 'done' }],
+    ['a second turn starting', { ...running, turnId: 't2', botId: 'smith' }],
+    ['a context reading', { type: 'turn_context', chatId: 'work', turnId: 't1', botId: 'sage', context: { contextTokens: 9, compacting: true } }],
+    ['background work', { type: 'turn_background', chatId: 'work', turnId: 't1', botId: 'sage', agents: 1, commands: 0 }],
+    ['an event', { type: 'event', chatId: 'work', event: { id: 'e1', ts: 4, type: 'tool_use', turnId: 't1', botId: 'sage', toolCallId: 'c1', tool: 'Read', detail: 'a.ts' } }],
+    ['usage', { type: 'usage', chatId: 'work', perBot: {} }],
   ])('passes %s through', (_name, message) => {
     const toQuiet = createQuietWorkspace()
     const live = apply(opened, running, delta('Hello'))
@@ -116,7 +116,7 @@ describe('quiet workspace', () => {
       opened,
       { type: 'event', chatId: 'work', event: { id: 'u1', ts: 1, type: 'user_message', text: 'Write it', mentions: [] } },
       running,
-      { type: 'event', chatId: 'work', event: { id: 'e1', ts: 4, type: 'tool_use', turnId: 't1', agentId: 'sage', toolCallId: 'c1', tool: 'Read', detail: 'a.ts' } },
+      { type: 'event', chatId: 'work', event: { id: 'e1', ts: 4, type: 'tool_use', turnId: 't1', botId: 'sage', toolCallId: 'c1', tool: 'Read', detail: 'a.ts' } },
       delta('Hello there'),
       steer,
       delta(', and more', 'm2'),

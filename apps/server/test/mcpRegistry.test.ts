@@ -1,4 +1,4 @@
-import type { AgentConfig, McpServerConfig } from '@manor/contracts'
+import type { BotConfig, McpServerConfig } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { resolveAttachments } from '../src/mcp/attachments.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
@@ -17,7 +17,7 @@ const server = (id: string, name: string, tools: string[] = ['a', 'b']): McpServ
   schemaChars: 1_000,
 })
 
-const agent = (mcpServers: AgentConfig['mcpServers']): AgentConfig => ({
+const bot = (mcpServers: BotConfig['mcpServers']): BotConfig => ({
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -34,11 +34,11 @@ const agent = (mcpServers: AgentConfig['mcpServers']): AgentConfig => ({
 
 describe('resolveAttachments', () => {
   it('gives a persona with no attachments nothing to render', () => {
-    expect(resolveAttachments(agent([]), [server('s1', 'supabase')])).toEqual([])
+    expect(resolveAttachments(bot([]), [server('s1', 'supabase')])).toEqual([])
   })
 
   it('fills in the registry row and keeps the persona exclusions', () => {
-    const resolved = resolveAttachments(agent([{ serverId: 's1', disabledTools: ['b'] }]), [server('s1', 'supabase')])
+    const resolved = resolveAttachments(bot([{ serverId: 's1', disabledTools: ['b'] }]), [server('s1', 'supabase')])
     expect(resolved).toHaveLength(1)
     expect(resolved[0]?.server.name).toBe('supabase')
     expect(resolved[0]?.disabledTools).toEqual(['b'])
@@ -49,16 +49,16 @@ describe('resolveAttachments', () => {
     // turns would invalidate the cached conversation prefix for nothing.
     const registry = [server('s1', 'alpha'), server('s2', 'beta')]
     const attachments = [{ serverId: 's2', disabledTools: [] }, { serverId: 's1', disabledTools: [] }]
-    expect(resolveAttachments(agent(attachments), registry).map((a) => a.server.name)).toEqual(['alpha', 'beta'])
+    expect(resolveAttachments(bot(attachments), registry).map((a) => a.server.name)).toEqual(['alpha', 'beta'])
   })
 
   it('drops an attachment whose server is gone rather than failing the turn', () => {
-    expect(resolveAttachments(agent([{ serverId: 'deleted', disabledTools: [] }]), [server('s1', 'x')])).toEqual([])
+    expect(resolveAttachments(bot([{ serverId: 'deleted', disabledTools: [] }]), [server('s1', 'x')])).toEqual([])
   })
 
   it('excludes unavailable connectors without losing persona attachments', () => {
     const saved = server('s1', 'composio')
-    const holder = agent([{ serverId: saved.id, disabledTools: ['b'] }])
+    const holder = bot([{ serverId: saved.id, disabledTools: ['b'] }])
     expect(resolveAttachments(holder, [{ ...saved, unavailable: 'Reconnect required.' }])).toEqual([])
     expect(resolveAttachments(holder, [saved])).toEqual([{ server: saved, disabledTools: ['b'] }])
   })
@@ -81,8 +81,8 @@ describe('the registry in the store', () => {
   it('detaches a deleted server from every persona holding it', async () => {
     // No foreign key does this: the attachment list is a JSON field. Without it a
     // persona would keep an id nothing can resolve.
-    const holder = agent([{ serverId: 'mcp_1', disabledTools: [] }])
-    const store = createMemoryStore({ agents: [holder] })
+    const holder = bot([{ serverId: 'mcp_1', disabledTools: [] }])
+    const store = createMemoryStore({ bots: [holder] })
     await store.saveMcpServer(draft, probed)
     await store.deleteMcpServer('mcp_1')
     expect(await store.listMcpServers()).toEqual([])
@@ -90,8 +90,8 @@ describe('the registry in the store', () => {
   })
 
   it('leaves the attachments of other personas alone', async () => {
-    const keeper = { ...agent([{ serverId: 'mcp_2', disabledTools: [] }]), id: 'smith', name: 'Smith' }
-    const store = createMemoryStore({ agents: [agent([{ serverId: 'mcp_1', disabledTools: [] }]), keeper] })
+    const keeper = { ...bot([{ serverId: 'mcp_2', disabledTools: [] }]), id: 'smith', name: 'Smith' }
+    const store = createMemoryStore({ bots: [bot([{ serverId: 'mcp_1', disabledTools: [] }]), keeper] })
     await store.saveMcpServer(draft, probed)
     await store.saveMcpServer({ ...draft, name: 'context7' }, probed)
     await store.deleteMcpServer('mcp_1')

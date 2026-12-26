@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { contextEvents, modelTextOf, type AgentConfig, type ThreadEvent, type TurnHandle } from '@manor/contracts'
+import { contextEvents, modelTextOf, type BotConfig, type ThreadEvent, type TurnHandle } from '@manor/contracts'
 import type { EffectRequest } from './effectCapability.js'
 import type { SideAttempt } from './sideAttempts.js'
 import { effectReviewArguments } from './effectReviewInput.js'
@@ -38,7 +38,7 @@ const CHARACTER = [
 ].join(' ')
 
 /**
- * Where the review may run. Not every signed-in provider: a wrong ALLOW lets an agent
+ * Where the review may run. Not every signed-in provider: a wrong ALLOW lets a bot
  * send, buy or delete, so only runtimes that are known to answer without tools and
  * with a model that was looked at for this job are on the list. Without any of them
  * the review does not run and the user is asked, which is `confirm` by another name.
@@ -48,7 +48,7 @@ export const EFFECT_REVIEW_RUNTIMES = {
   claude: { runtime: 'claude', model: 'claude-sonnet-5-5' },
 } as const satisfies Record<string, Pick<SideAttempt, 'runtime' | 'model'>>
 
-const reviewer: AgentConfig = {
+const reviewer: BotConfig = {
   id: 'manor-effect-reviewer',
   name: 'Permission reviewer',
   color: '',
@@ -70,7 +70,7 @@ export function effectReviewContext(events: readonly ThreadEvent[]): string[] {
   let denied = false
   // What `/clear` took from the model grants nothing either.
   for (const event of contextEvents(events)) {
-    if (event.type === 'user_message' && event.source === undefined && event.authorAgentId === undefined) {
+    if (event.type === 'user_message' && event.source === undefined && event.authorBotId === undefined) {
       messages.push(modelTextOf(event))
       denied = false
     } else if (event.type === 'user_input_response' && event.answers.allow_effect !== undefined && event.answers.allow_effect !== 'Allow once') {
@@ -122,7 +122,7 @@ export function createEffectReviewer(options: {
       const [attempt] = options.attempts
       if (attempt === undefined) return false
       handle = attempt.driver.startTurn({
-        agent: { ...reviewer, driver: attempt.runtime, model: attempt.model },
+        bot: { ...reviewer, driver: attempt.runtime, model: attempt.model },
         threadId: `effect_${randomUUID()}`,
         cwd,
         repoPaths: [],

@@ -1,7 +1,7 @@
 import PencilEdit02Icon from '@hugeicons/core-free-icons/PencilEdit02Icon'
 import type { FaceState } from '@manor/client-runtime/face-activity'
 import type { DmStatus } from '@manor/client-runtime/turn-trace'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, ZoomIn, ZoomOut, type SharedValue } from 'react-native-reanimated'
@@ -55,7 +55,7 @@ export const DM_OVERVIEW_HEADER_HEIGHT = DM_HEADER_HEIGHT + ROLE_TOP + ROLE_LINE
 export const DM_BUTTON_TOP = FACE / 2 - 22
 
 interface DmIdentityProps {
-  agent: AgentConfig
+  bot: BotConfig
   /**
    * 0 in the DM, where her name sits on a glass pill; 1 on her overview, where the pill
    * is gone, the name sits a little lower and her role stands under it. Between the two
@@ -83,14 +83,14 @@ interface DmIdentityProps {
  * While she works the pill says what she is doing instead of her name; her overview
  * always names her.
  */
-export function DmIdentity({ agent, progress, open, onPress, working = false, face, status, onEdit }: DmIdentityProps) {
-  const hasRole = agent.role !== ''
-  const looks = { color: agent.color, finish: agent.avatarFinish, name: agent.name, shape: agent.avatarShape, size: FACE, src: agent.avatar, tone: agent.avatarTone }
+export function DmIdentity({ bot, progress, open, onPress, working = false, face, status, onEdit }: DmIdentityProps) {
+  const hasRole = bot.role !== ''
+  const looks = { color: bot.color, finish: bot.avatarFinish, name: bot.name, shape: bot.avatarShape, size: FACE, src: bot.avatar, tone: bot.avatarTone }
   const foot = faceFootOf(looks)
   const standsAt = { transform: [{ translateY: foot === undefined ? 0 : PILL_TOP - (foot.seam / 100) * FACE }] }
   const doing = useDmStatusLabel(open ? undefined : status)
   // A screen reader still hears who this is while the pill shows her status.
-  const named = hasRole ? `${agent.name}, ${agent.role}` : agent.name
+  const named = hasRole ? `${bot.name}, ${bot.role}` : bot.name
   const said = doing === undefined ? named : `${named}, ${doing.replace(/…$/u, '')}`
   // Reduced motion fades the overview, so the name takes its place at once instead of sinking.
   const still = useReducedMotion()
@@ -135,13 +135,13 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
               </Animated.View>
             )}
             <Animated.View style={name}>
-              <NameLine name={agent.name} status={doing} waiting={status?.waiting === true} />
+              <NameLine name={bot.name} status={doing} waiting={status?.waiting === true} />
             </Animated.View>
           </View>
         </View>
         {hasRole ? (
           <Animated.View pointerEvents="none" style={[styles.roleSlot, role]}>
-            <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.role}>{agent.role}</Text>
+            <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.role}>{bot.role}</Text>
           </Animated.View>
         ) : null}
       </Pressable>
@@ -149,7 +149,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
       {open && onEdit !== undefined ? (
         <View pointerEvents="box-none" style={[styles.editRow, standsAt]}>
           <Animated.View entering={ZoomIn.duration(200)} exiting={ZoomOut.duration(150)}>
-            <GlassIconButton accessibilityLabel={`Edit ${agent.name}'s face`} icon={PencilEdit02Icon} iconSize={17} onPress={onEdit} size={EDIT} />
+            <GlassIconButton accessibilityLabel={`Edit ${bot.name}'s face`} icon={PencilEdit02Icon} iconSize={17} onPress={onEdit} size={EDIT} />
           </Animated.View>
         </View>
       ) : null}

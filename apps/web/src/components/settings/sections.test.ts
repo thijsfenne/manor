@@ -39,8 +39,8 @@ describe('the settings nav search', () => {
     for (const query of ['model rules', 'auto mode', 'session cards']) expect(ids(query)).toEqual(['auto'])
   })
 
-  it('finds the Simulator and the default agent on their own pages', () => {
+  it('finds the Simulator and the default bot on their own pages', () => {
     expect(pageAfterSearch(SETTINGS_GROUPS, 'simulator', 'general')).toBe('panels')
-    expect(pageAfterSearch(SETTINGS_GROUPS, 'default agent', 'general')).toBe('agents')
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'default bot', 'general')).toBe('bots')
   })
 })

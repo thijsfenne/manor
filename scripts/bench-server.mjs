@@ -182,7 +182,7 @@ function processes(serverPid) {
 
 /** A client that keeps the directory and tells when a chat's turn speaks and ends. */
 async function connect() {
-  const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ws`)
+  const socket = new WebSocket(`ws://127.0.0.1:${PORT}/ws?wire=2`)
   const waiting = new Map()
   let bytes = 0
   socket.addEventListener('message', (event) => {

@@ -54,7 +54,7 @@ export function workMcpServer(argv: readonly string[]): McpToolServer {
     async callTool(rawName, arguments_, capability) {
       const parsed = WorkToolInputSchema.safeParse(arguments_)
       if (rawName !== WORK_TOOL_NAME) throw new Error(`Unknown tool ${rawName}.`)
-      // Agents call this tool from memory, so the refusal says which field is wrong.
+      // Bots call this tool from memory, so the refusal says which field is wrong.
       if (!parsed.success) throw new Error(`start_work received invalid fields. ${z.prettifyError(parsed.error)}`)
       const response = await fetch(brokerUrl, {
         method: 'POST',

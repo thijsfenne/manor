@@ -1,4 +1,4 @@
-import type { AgentConfig, TurnInput } from '@manor/contracts'
+import type { BotConfig, TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexAppServerArgs, buildCodexTurnRequest } from '../src/drivers/codexDriver.js'
@@ -10,7 +10,7 @@ const attachment = skillMcpAttachment(
   'opaque-capability',
 )
 
-const agent = (driver: AgentConfig['driver']): AgentConfig => ({
+const bot = (driver: BotConfig['driver']): BotConfig => ({
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -25,8 +25,8 @@ const agent = (driver: AgentConfig['driver']): AgentConfig => ({
   character: 'You are Sage.',
 })
 
-const turn = (driver: AgentConfig['driver']): TurnInput => ({
-  agent: agent(driver),
+const turn = (driver: BotConfig['driver']): TurnInput => ({
+  bot: bot(driver),
   threadId: 'chat',
   cwd: '/tmp/manor/chat',
   catchUp: [],

@@ -503,7 +503,7 @@ describe('executeBrowserAction', () => {
     let clicked = false
     fakeDesktop(broker, (req) => {
       if (req.tool === 'browser_snapshot') {
-        if (sealed) return { ok: false, error: 'This page received a secret, so agents cannot read it.' }
+        if (sealed) return { ok: false, error: 'This page received a secret, so bots cannot read it.' }
         return {
           ok: true,
           result: pageSnapshot({

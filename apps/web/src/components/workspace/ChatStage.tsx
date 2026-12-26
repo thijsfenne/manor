@@ -9,7 +9,7 @@ import { ChatPane } from '../ChatPane'
 import { ChatPanelRegion, type SidebarRoom } from '../ChatPanelRegion'
 import { BrowserPreview } from '../BrowserPreview'
 import { SimulatorFloat } from '../SimulatorPanel'
-import { ExternalLinkProvider, type ShowAgentBrowser } from '../ExternalLink'
+import { ExternalLinkProvider, type ShowBotBrowser } from '../ExternalLink'
 import { ConnectCardProvider } from '../ConnectCards'
 import { DesignCardProvider } from '../../canvas/DesignChangeCards'
 import { chatHelperFlags } from '../../chatHelpers'
@@ -102,12 +102,12 @@ export interface StageKit {
   sendToChat: Manor['sendToChat']
   openWebsiteUrl: (url: string, chatId?: string) => boolean
   /** The Browsing line's Show; absent without the desktop Browser. */
-  showAgentBrowser: ShowAgentBrowser | undefined
+  showBotBrowser: ShowBotBrowser | undefined
   sendToBrowser: (url: string) => Promise<void>
   openSessionDiff: (chatId: string) => void
-  editAgent: (agentId: string) => void
-  /** Opens the blank agent form set to a Session agent. */
-  newSessionAgent: () => void
+  editBot: (botId: string) => void
+  /** Opens the blank bot form set to a Session bot. */
+  newSessionBot: () => void
   leaveFocusMode: () => void
   onDialogChange: (open: boolean) => void
 }
@@ -151,14 +151,14 @@ export function ChatStage({
   const draftNamedProject = draftProject !== undefined && !isHomeRoom(draftProject.id) ? draftProject : undefined
   // The header names a draft's project only while the bar does: the home room stays under the hood.
   const headerProject = draftProject === undefined ? openProject : draftNamedProject
-  const draftAgent = workspace.agents.find((agent) => agent.id === dialogs.draftAgentId)
-  /** The persona an open DM is addressed to; a DM has no agents panel to set her in. */
-  const dmAgent =
-    open?.kind === 'dm' ? workspace.agents.find((agent) => agent.id === open.memberIds[0]) : undefined
-  const headerAgent = draftAgent ?? dmAgent
+  const draftBot = workspace.bots.find((bot) => bot.id === dialogs.draftBotId)
+  /** The persona an open DM is addressed to; a DM has no bots panel to set her in. */
+  const dmBot =
+    open?.kind === 'dm' ? workspace.bots.find((bot) => bot.id === open.memberIds[0]) : undefined
+  const headerBot = draftBot ?? dmBot
   // A DM not written to yet has no chat, so no pin to replace.
-  const draftRuntime = newChatDraft?.target.kind === 'dm' && namesDmRuntime(draftAgent) ? (
-    <DmRuntimePicker key={draftAgent.id} agent={draftAgent} disabled={status !== 'live'} onSaveAgent={manor.saveAgent} />
+  const draftRuntime = newChatDraft?.target.kind === 'dm' && namesDmRuntime(draftBot) ? (
+    <DmRuntimePicker key={draftBot.id} bot={draftBot} disabled={status !== 'live'} onSaveBot={manor.saveBot} />
   ) : undefined
 
   const paneSlot = (side: 'left' | 'right'): TopBarSlot | null =>
@@ -234,7 +234,7 @@ export function ChatStage({
       >
         <WorkspaceHeader
           title={newChatDraft?.target.kind === 'dm' ? 'New chat' : ''}
-          persona={headerAgent}
+          persona={headerBot}
           project={newChatDraft?.target.kind === 'dm' ? draftNamedProject : undefined}
           {...(draftRuntime === undefined ? {} : { runtime: draftRuntime })}
           status={status}
@@ -249,7 +249,7 @@ export function ChatStage({
         />
         {paneFocused ? null : <div aria-hidden="true" className="split-focus-overlay" />}
         {newChatDraft === null ? null : (
-          <DraftStage draft={newChatDraft} inPane phone={phone} theme={theme} manor={manor} dialogs={dialogs} pageContexts={kit.pageContexts} onNewSessionAgent={kit.newSessionAgent} />
+          <DraftStage draft={newChatDraft} inPane phone={phone} theme={theme} manor={manor} dialogs={dialogs} pageContexts={kit.pageContexts} onNewSessionBot={kit.newSessionBot} />
         )}
       </div>
     )
@@ -355,7 +355,7 @@ export function ChatStage({
       <>
       <WorkspaceHeader
         title={newChatDraft === null ? 'No chat open' : newChatDraft.target.kind === 'dm' ? 'New chat' : ''}
-        persona={headerAgent}
+        persona={headerBot}
         {...(draftRuntime === undefined ? {} : { runtime: draftRuntime })}
         project={newChatDraft === null ? headerProject : newChatDraft.target.kind === 'dm' ? headerProject : undefined}
         status={status}
@@ -369,21 +369,21 @@ export function ChatStage({
                 dialogs.openProjectDialog({ mode: 'edit', projectId: headerProject.id }),
             }
           : {})}
-        {...(headerAgent === undefined
+        {...(headerBot === undefined
           ? {}
-          : // The face in the header opens Agent settings beside the DM, as the rail door does.
-            { onEditPersona: () => kit.editAgent(headerAgent.id) })}
+          : // The face in the header opens Bot settings beside the DM, as the rail door does.
+            { onEditPersona: () => kit.editBot(headerBot.id) })}
       />
 
       {newChatDraft !== null ? (
-        <DraftStage draft={newChatDraft} inPane={false} phone={phone} theme={theme} manor={manor} dialogs={dialogs} pageContexts={kit.pageContexts} onNewSessionAgent={kit.newSessionAgent} />
+        <DraftStage draft={newChatDraft} inPane={false} phone={phone} theme={theme} manor={manor} dialogs={dialogs} pageContexts={kit.pageContexts} onNewSessionBot={kit.newSessionBot} />
       ) : (
         <main className="flex min-h-0 min-w-0 justify-center bg-bg">
           {workspace.hasDirectory && workspace.chats.length === 0 ? (
             <EmptyState
               icon={BubbleChatIcon}
               title="No chats yet"
-              description="Start a session here, or pick an agent in the sidebar."
+              description="Start a session here, or pick a bot in the sidebar."
               action={{ label: 'New session', disabled: !canStartChat, onClick: () => nav.startChat() }}
             />
           ) : (
@@ -433,7 +433,7 @@ export function StageChatPane({
   const { openChat, setChatSettled, openRoutines, goBack } = nav
   const { focusSplitSide, closeSplitSide } = split
   const { openFileFor, reviewerFor } = kit.panels
-  const { subagentPath, pushSubagentView, popSubagentView, draftActionsFor, leaveFocusMode, editAgent, openSessionDiff, sendToChat, openWebsiteUrl } = kit
+  const { subagentPath, pushSubagentView, popSubagentView, draftActionsFor, leaveFocusMode, editBot, openSessionDiff, sendToChat, openWebsiteUrl } = kit
   const { openProjectDialog, bornChat, newChatDraft } = dialogs
   // Both halves of a project room stay live: no scrim, no muted title (2026-10-11).
   const paneFocused = visibleSplit === null || roomUp || visibleSplit.focus === side
@@ -449,7 +449,7 @@ export function StageChatPane({
       <SessionsOverviewDoor
         threadId={chat.id}
         overview={sessionOverview}
-        agents={workspace.agents}
+        bots={workspace.bots}
         onOpen={openChat}
         onRevealProposal={(rowKey) => reveal(chat.id, { rowKey })}
         onSetSettled={setChatSettled}
@@ -499,15 +499,15 @@ export function StageChatPane({
     // cannot browse files, and a click on a visible panel must close that panel.
     onSelect: (id: RailItem['id']) => toggleFor(chat.id, id, paneLayout),
   }
-  const agentsDoor = kit.railItems.find((item) => item.id === 'agents')
-  const phoneAgents = !phone || !chrome.doors || open === null || open.kind === 'pair' || (open.mode === 'single' && agentsDoor === undefined) || newChatDraft !== null ? undefined : (
-    <PhoneAgentsButton className="relative block" running={kit.running.length > 0 || agentsDoor?.busy === true}
-      selected={layoutHas(kit.activeLayout, 'agents')} onClick={() => showPanel('agents')} />
+  const botsDoor = kit.railItems.find((item) => item.id === 'bots')
+  const phoneBots = !phone || !chrome.doors || open === null || open.kind === 'pair' || (open.mode === 'single' && botsDoor === undefined) || newChatDraft !== null ? undefined : (
+    <PhoneBotsButton className="relative block" running={kit.running.length > 0 || botsDoor?.busy === true}
+      selected={layoutHas(kit.activeLayout, 'bots')} onClick={() => showPanel('bots')} />
   )
   const reply = replyOf(chat.id)
   const ownBrowser = hasOwnBrowserPanel(chat, kit.stage.roomThreadOf(chat.id) !== undefined)
   // A subagent view covers the panel, so Show would open nothing in sight.
-  const showBrowser = ownBrowser && !chrome.panelHidden ? kit.showAgentBrowser : undefined
+  const showBrowser = ownBrowser && !chrome.panelHidden ? kit.showBotBrowser : undefined
   return (
   <ExternalLinkProvider open={openWebsiteUrl} chatId={chat.id} picksPageContext={ownBrowser}
     {...(showBrowser === undefined ? {} : { showBrowser })}>
@@ -549,7 +549,7 @@ export function StageChatPane({
     {...(chat.projectId === null || !workspace.projects.some((project) => project.id === chat.projectId && !isFolder(project))
       ? {}
       : { onEditProject: () => openProjectDialog({ mode: 'edit', projectId: chat.projectId! }) })}
-    onEditPersona={editAgent}
+    onEditPersona={editBot}
     onUndoMemoryWrite={manor.undoMemoryWrite}
     {...(revealEvent?.chatId === chat.id ? { revealEvent, onEventRevealed: clearRevealEvent } : {})}
     changingAnswer={answerChange?.chatId === chat.id ? answerChange.noteId : null}
@@ -565,7 +565,7 @@ export function StageChatPane({
     askSessionRepo={manor.askSessionRepo}
     requestEvents={manor.requestEvents}
     findInChat={manor.findInChat}
-    onOpenAgentRelay={openChat}
+    onOpenRelay={openChat}
     onOpenReport={(sessionId) => {
       // Focus mode hides a turn's work, where a report written before goal_reached sits.
       leaveFocusMode()
@@ -595,7 +595,7 @@ export function StageChatPane({
     answerSecretRequest={manor.answerSecretRequest}
     changeSessionAnswer={manor.changeSessionAnswer}
     setChatOverride={manor.setChatOverride}
-    saveAgent={manor.saveAgent}
+    saveBot={manor.saveBot}
     askCheckoutStatus={manor.askCheckoutStatus}
     askProjectCheckout={manor.askProjectCheckout}
     listRepoFiles={manor.listRepoFiles}
@@ -612,8 +612,8 @@ export function StageChatPane({
       : { onQuote: (next: MessageQuote) => insertQuoteIntoDraft(chat.id, { kind: 'message', ...next }) })}
     outboundActions={draftActionsFor(chat.id)}
     {...(pane !== undefined ? { trailing: pane.trailing }
-      : settleControl !== null ? { trailing: phoneAgents !== undefined && agentsDoor !== undefined && visibleSplit === null ? <>{phoneAgents}{settleControl}</> : settleControl }
-      : overviewDoor === null && visibleSplit === null && phoneAgents !== undefined ? { trailing: phoneAgents } : {})}
+      : settleControl !== null ? { trailing: phoneBots !== undefined && botsDoor !== undefined && visibleSplit === null ? <>{phoneBots}{settleControl}</> : settleControl }
+      : overviewDoor === null && visibleSplit === null && phoneBots !== undefined ? { trailing: phoneBots } : {})}
     {...(overviewDoor !== null ? { endControl: overviewDoor } : roomDoor !== null ? { endControl: roomDoor } : {})}
     {...(backToSessions === undefined ? {} : { parent: { label: 'Sessions', onClick: backToSessions, back: true }, inRoom: true })}
     {...(bornChat !== null && bornChat.chatId === chat.id
@@ -686,7 +686,7 @@ function StagePanel({ kit, chat, layout, availableWidth, hidden = false, sidebar
     onEditGroup={() => openGroupDialog({ mode: 'edit', chatId: chat.id })}
     diffScope={panels.diffViews[chat.id] ?? SESSION_SCOPE}
     onDiffScope={(scope) => setDiffScope(chat.id, scope)}
-    onToggleDiff={(shown) => toggleFor(chat.id, 'diff', shown, 'agents')}
+    onToggleDiff={(shown) => toggleFor(chat.id, 'diff', shown, 'bots')}
     onOpenFile={(path) => openFileFor(chat, path)}
     subagentPath={kit.subagentPath(chat.id)}
     onOpenSubagent={(toolCallId) => kit.pushSubagentView(chat.id, toolCallId)}
@@ -710,7 +710,7 @@ function paneRailFor({ manor, phone, hasVault, browserBridge, stage, subagentPat
     canBrowseFiles: project !== undefined && project.repoPaths.length > 0 && status === 'live',
     hasVault,
     hasBrowser: browserBridge !== undefined,
-    hasRoster: chatRoster(workspace.agents, chat, ids).length > 0,
+    hasRoster: chatRoster(workspace.bots, chat, ids).length > 0,
     hasRepo: chatHasRepo(workspace, chat),
     projectThread: isProjectThread(workspace, chat.id),
     sidebar: stage.canSplit,
@@ -720,8 +720,8 @@ function paneRailFor({ manor, phone, hasVault, browserBridge, stage, subagentPat
   })
 }
 
-/** The phone's way to the agents panel, which it has no rail for; dotted while someone works. */
-function PhoneAgentsButton({ className, running, selected, onClick }: {
+/** The phone's way to the bots panel, which it has no rail for; dotted while someone works. */
+function PhoneBotsButton({ className, running, selected, onClick }: {
   className: string
   running: boolean
   selected: boolean
@@ -733,7 +733,7 @@ function PhoneAgentsButton({ className, running, selected, onClick }: {
         icon={BotIcon}
         iconSize={18}
         size={44}
-        label={running ? 'Agents, someone is working' : 'Agents in this chat'}
+        label={running ? 'Bots, someone is working' : 'Bots in this chat'}
         selected={selected}
         onClick={onClick}
       />

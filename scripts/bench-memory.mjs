@@ -472,7 +472,7 @@ async function populateChat(title, projectId, turns, toolsPerTurn) {
       const tid = 'evt_' + evSeq
       insertStmt.run(chat.id, tid, JSON.stringify({
         id: tid, ts: 1730000000000 + evSeq * 1000, type: 'tool_use',
-        agentId: 'single', turnId: 'turn_' + chat.id + '_' + t,
+        botId: 'single', turnId: 'turn_' + chat.id + '_' + t,
         toolCallId: 'call_' + evSeq, tool: s % 2 === 0 ? 'Read' : 'Edit',
         detail: 'apps/server/src/module_' + s + '.ts ' + filler.slice(0, 600),
         status: 'done',
@@ -484,8 +484,8 @@ async function populateChat(title, projectId, turns, toolsPerTurn) {
     const replyText = 'Reply ' + t + ' for ' + title + '.\\n\\n' + filler + (t % 3 === 0 ? codeBlock : '')
     lastPreview = 'Reply ' + t + ' for ' + title
     insertStmt.run(chat.id, aid, JSON.stringify({
-      id: aid, ts: 1730000000000 + evSeq * 1000, type: 'agent_message',
-      agentId: 'single', turnId: 'turn_' + chat.id + '_' + t,
+      id: aid, ts: 1730000000000 + evSeq * 1000, type: 'bot_message',
+      botId: 'single', turnId: 'turn_' + chat.id + '_' + t,
       messageId: 'msg_' + evSeq, text: replyText,
       usage: { inputTokens: 1400, outputTokens: 320 },
     }))
@@ -494,7 +494,7 @@ async function populateChat(title, projectId, turns, toolsPerTurn) {
     const rid = 'evt_' + evSeq
     insertStmt.run(chat.id, rid, JSON.stringify({
       id: rid, ts: 1730000000000 + evSeq * 1000, type: 'turn_result',
-      agentId: 'single', turnId: 'turn_' + chat.id + '_' + t,
+      botId: 'single', turnId: 'turn_' + chat.id + '_' + t,
       ok: true, durationMs: 950, usage: { inputTokens: 1400, outputTokens: 320 },
     }))
     count++
@@ -829,7 +829,7 @@ async function runHeavyScenario() {
     await sleep(600)
 
     // Trigger 2 concurrent streaming turns over WebSocket on two chats and confirm both stay active concurrently
-    const ws = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+    const ws = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws?wire=2`)
     let dirMsg = null
     const streamingChats = new Set()
     ws.addEventListener('message', (ev) => {

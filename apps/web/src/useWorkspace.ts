@@ -3,7 +3,7 @@ import type { MailCommands } from './components/mail/MailView'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { markFields, type ProjectMarkChoice } from './projectAppearance'
 import {
-  type AgentDraft,
+  type BotDraft,
   type ComposioAlias,
   type AutoRulesDraft,
   type BrowserSessionState,
@@ -171,10 +171,10 @@ export interface Manor {
   status: ConnectionStatus
   getProjectMemory: (projectId: string, requestId: string) => boolean
   getChatSummary: (chatId: string, requestId: string) => boolean
-  getAgentNotes: (agentId: string, requestId: string) => boolean
+  getBotNotes: (botId: string, requestId: string) => boolean
   /** Undo on one line a memory tool wrote; the server refuses it when that line changed since. */
   undoMemoryWrite: (chatId: string, writeId: string, requestId: string) => boolean
-  /** Sets or, with `null`, takes off the user's reaction on an agent's message in a DM. */
+  /** Sets or, with `null`, takes off the user's reaction on a bot's message in a DM. */
   setReaction: (chatId: string, eventId: string, emoji: string | null) => boolean
   /** The same Undo from a memory notice, whose card is gone: the outcome comes back as a toast. */
   undoNoticeWrite: (chatId: string, writeId: string) => boolean
@@ -186,7 +186,7 @@ export interface Manor {
   requestEvents: RequestEvents
   requestPrediction: RequestPrediction
   /**
-   * Which agent, if any, holds each chat's shared browser this instant. Host-local
+   * Which bot, if any, holds each chat's shared browser this instant. Host-local
    * rather than workspace state: only the Electron window has a browser, and only it
    * can answer for one.
    */
@@ -292,8 +292,8 @@ export interface Manor {
   /** Turns Manor's Tailscale HTTPS mapping on or off; the broadcast carries the new state. */
   setTailscaleServe: (on: boolean, requestId?: string) => boolean
   /** Asks for a one-time pairing link, into `workspace.pairingLink`. */
-  /** With an agent, the device that pairs reaches only her DM; `personName` says who uses it. */
-  createPairingLink: (requestId?: string, limit?: { agentId: string; personName?: string }) => boolean
+  /** With a bot, the device that pairs reaches only her DM; `personName` says who uses it. */
+  createPairingLink: (requestId?: string, limit?: { botId: string; personName?: string }) => boolean
   /** Removes a paired device and closes its open connection. */
   revokeDevice: (deviceId: string, requestId?: string) => boolean
   /** Shows a listed log file in Finder on the Mac. */
@@ -396,11 +396,11 @@ export interface Manor {
    * roster for every client, or a notice to this one and a household unchanged.
    * Both return false when the socket was down and nothing went out, because the
    * dialog above them shows a pending state and a pending state must not lie.
-   * `interview` on a create opens the new agent's DM on the interview that writes its
+   * `interview` on a create opens the new bot's DM on the interview that writes its
    * instructions.
    */
-  saveAgent: (agent: AgentDraft, requestId: string, interview?: boolean) => boolean
-  deleteAgent: (agentId: string, requestId: string) => boolean
+  saveBot: (bot: BotDraft, requestId: string, interview?: boolean) => boolean
+  deleteBot: (botId: string, requestId: string) => boolean
   saveMcpServer: (server: McpServerDraft, requestId: string) => boolean
   verifyMcpServer: (serverId: string, requestId: string) => boolean
   /** Tests Manor's managed mymind key pair through a read-only API endpoint. */
@@ -442,7 +442,7 @@ export interface Manor {
   listComposioApps: () => boolean
   /** Opens a fresh sign-in for one app under one alias; the page follows it live. */
   connectComposioApp: (toolkit: string, alias: ComposioAlias, requestId: string) => boolean
-  /** Removes the app's accounts under that alias for every agent. */
+  /** Removes the app's accounts under that alias for every bot. */
   disconnectComposioApp: (toolkit: string, alias: ComposioAlias | null, requestId: string) => boolean
   /** Sends the Composio API key once; the server checks it with Composio before it keeps it. */
   setComposioKey: (key: string, requestId: string) => boolean
@@ -504,7 +504,7 @@ export interface Manor {
   /** Asks for the Auto mode rule file; the answer lands in `workspace.autoRules`. */
   requestAutoRules: () => void
   /**
-   * Replaces the Auto rule file whole. Same request contract as `saveAgent`: an ack
+   * Replaces the Auto rule file whole. Same request contract as `saveBot`: an ack
    * on success, a notice with the refused rule's reason otherwise.
    */
   saveAutoRules: (rules: AutoRulesDraft, requestId: string) => boolean
@@ -594,12 +594,12 @@ export interface Manor {
    */
   openExternalUrl: (url: string) => boolean
   /**
-   * Pin a model/effort for one agent in the open chat, for this chat only. The
+   * Pin a model/effort for one bot in the open chat, for this chat only. The
    * override sent replaces what the server holds; an empty one clears the pin.
    * The answer is a `chat_overrides` broadcast, so the control never has to
    * guess whether its click landed.
    */
-  setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
+  setChatOverride: (botId: string, override: ChatOverride, chatId?: string) => boolean
 }
 
 /** How long a hidden window may hold a message back while the notch status shows its state. */
@@ -911,7 +911,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         if (desktopBrowser() !== undefined) {
           send({ type: 'browser_host_ready', ...(desktopComputer() === undefined ? {} : { computerStop: true as const }) })
         }
-        // Any web window can draw a canvas frame for an agent's view_frame.
+        // Any web window can draw a canvas frame for a bot's view_frame.
         send({ type: 'canvas_host_ready' })
         // Whether the Mail door shows at all is the answer to this one.
         send({ type: 'mail_load' })
@@ -956,7 +956,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           for (const listener of requestListeners.current) listener(parsed)
           return
         }
-        if ((parsed.type === 'project_memory' || parsed.type === 'chat_summary' || parsed.type === 'agent_notes') && parsed.requestId !== undefined) {
+        if ((parsed.type === 'project_memory' || parsed.type === 'chat_summary' || parsed.type === 'bot_notes') && parsed.requestId !== undefined) {
           const response: RequestResponse = { ...parsed, requestId: parsed.requestId }
           for (const listener of requestListeners.current) listener(response)
         }
@@ -1017,22 +1017,22 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           // The user's, which is the same moment the desktop host holds its input.
           const { chatId, actor, turnId } = parsed
           const stillUsing = browserCursors.begin(chatId, actor.id, turnId)
-          setBrowserUse((current) => ({ ...current, [chatId]: { agentId: actor.id, agentName: actor.name } }))
-          // Agents browse in the background: nothing here opens the panel, the turn's Browsing line offers it.
+          setBrowserUse((current) => ({ ...current, [chatId]: { botId: actor.id, botName: actor.name } }))
+          // Bots browse in the background: nothing here opens the panel, the turn's Browsing line offers it.
           setBrowserActivity((current) => ({
             ...current,
-            [chatId]: { agentId: actor.id, agentName: actor.name },
+            [chatId]: { botId: actor.id, botName: actor.name },
           }))
           void (async () => {
             const browser = desktopBrowser()
             try {
-              await browser?.beginAgentUse?.(chatId)
+              await browser?.beginBotUse?.(chatId)
             } catch {
               // Lifetime is optional. The tool still has to answer.
             }
             const reply = stillUsing()
               ? await answerBrowserTool(parsed, browser, stillUsing)
-              : { type: 'browser_tool_result' as const, requestId: parsed.requestId, ok: false as const, error: 'Browser agent use stopped.' }
+              : { type: 'browser_tool_result' as const, requestId: parsed.requestId, ok: false as const, error: 'Browser bot use stopped.' }
             browserCursors.finish(stillUsing)
             setBrowserActivity((current) => omit(current, chatId))
             send(reply)
@@ -1307,7 +1307,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
   const createPairingLink = useCallback(
-    (requestId?: string, limit?: { agentId: string; personName?: string }) =>
+    (requestId?: string, limit?: { botId: string; personName?: string }) =>
       send({ type: 'create_pairing_link', ...limit, ...(requestId === undefined ? {} : { requestId }) }),
     [send],
   )
@@ -1345,8 +1345,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     (chatId: string, requestId: string) => send({ type: 'get_chat_summary', chatId, requestId }),
     [send],
   )
-  const getAgentNotes = useCallback(
-    (agentId: string, requestId: string) => send({ type: 'get_agent_notes', agentId, requestId }),
+  const getBotNotes = useCallback(
+    (botId: string, requestId: string) => send({ type: 'get_bot_notes', botId, requestId }),
     [send],
   )
   const undoMemoryWrite = useCallback(
@@ -1760,30 +1760,30 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
 
   // Same rule as createProject: the old answer was about the draft as it was, and
   // a refusal left over from the previous Save would read as this one's.
-  const saveAgent = useCallback(
-    (agent: AgentDraft, requestId: string, interview = false) => {
+  const saveBot = useCallback(
+    (bot: BotDraft, requestId: string, interview = false) => {
       setWorkspace(clearNotice)
-      return send({ type: 'save_agent', agent, requestId, ...(interview ? { interview: true as const } : {}) })
+      return send({ type: 'save_bot', bot, requestId, ...(interview ? { interview: true as const } : {}) })
     },
     [send],
   )
 
   const setChatOverride = useCallback(
-    (agentId: string, override: ChatOverride, chatId = openIdRef.current) => {
+    (botId: string, override: ChatOverride, chatId = openIdRef.current) => {
       if (chatId === null) return false
       const requestId = crypto.randomUUID()
       overrideRequests.current.set(requestId, chatId)
-      if (commands.setChatOverride(chatId, agentId, override, requestId)) return true
+      if (commands.setChatOverride(chatId, botId, override, requestId)) return true
       overrideRequests.current.delete(requestId)
       return false
     },
     [commands],
   )
 
-  const deleteAgent = useCallback(
-    (agentId: string, requestId: string) => {
+  const deleteBot = useCallback(
+    (botId: string, requestId: string) => {
       setWorkspace(clearNotice)
-      return send({ type: 'delete_agent', agentId, requestId })
+      return send({ type: 'delete_bot', botId, requestId })
     },
     [send],
   )
@@ -1819,7 +1819,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     return send({ type: 'verify_mymind' })
   }, [send])
 
-  // Same rule as saveAgent: the previous answer was about the draft as it was, and a
+  // Same rule as saveBot: the previous answer was about the draft as it was, and a
   // refusal left over from the last Save would read as this one's.
   const saveRoutine = useCallback(
     (routine: RoutineDraft, requestId: string) => {
@@ -1921,7 +1921,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     requestPrediction,
     getProjectMemory,
     getChatSummary,
-    getAgentNotes,
+    getBotNotes,
     undoMemoryWrite,
     setReaction,
     undoNoticeWrite,
@@ -1996,8 +1996,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     reviseWorkGoal,
     retryWorkCompletion,
     approveMergeFix,
-    saveAgent,
-    deleteAgent,
+    saveBot,
+    deleteBot,
     saveMcpServer,
     verifyMcpServer,
     verifyMyMind,
@@ -2073,7 +2073,7 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next
 }
 
-/** Saved-login metadata is for the user's chrome only; agents get the tab strip without it. */
+/** Saved-login metadata is for the user's chrome only; bots get the tab strip without it. */
 function withoutPasswords(state: BrowserSessionState): BrowserSessionState {
   return { ...state, tabs: state.tabs.map(({ passwords: _passwords, ...tab }) => tab) }
 }
@@ -2092,7 +2092,7 @@ function fillSecret(browser: DesktopBrowserBridge, chatId: string, arguments_: R
   return browser.fillSecret(chatId, { tabId, pageId, origin, value, ...(login?.data === undefined ? {} : { login: login.data }) })
 }
 
-/** The two server-built steps of an agent's saved-login fill; the password stays in the desktop host. */
+/** The two server-built steps of a bot's saved-login fill; the password stays in the desktop host. */
 function fillSavedLogin(browser: DesktopBrowserBridge, chatId: string, arguments_: Record<string, unknown>) {
   if (browser.findSavedLogin === undefined || browser.fillSavedLogin === undefined) {
     throw new Error('This Manor desktop app is too old to fill saved logins.')
@@ -2115,7 +2115,7 @@ export async function answerBrowserTool(
   stillUsing: () => boolean = () => true,
 ): Promise<Extract<ClientMessage, { type: 'browser_tool_result' }>> {
   const proceed = () => {
-    if (!stillUsing()) throw new Error('Browser agent use stopped.')
+    if (!stillUsing()) throw new Error('Browser bot use stopped.')
   }
   if (browser === undefined) {
     return {

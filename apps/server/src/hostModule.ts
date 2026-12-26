@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from '@manor/contracts'
+import { WIRE_VERSION, type ClientMessage, type ServerMessage } from '@manor/contracts'
 import { listDirectories } from './browse.js'
 import type { ExternalFileOpener } from './externalFiles.js'
 import type { Effort } from '@manor/contracts'
@@ -103,6 +103,7 @@ export class HostModule {
   capabilities(): ServerMessage {
     return {
       type: 'host_capabilities',
+      wire: WIRE_VERSION,
       externalBrowser: this.options.externalBrowser ?? null,
       repoFileApps: this.options.externalFiles?.apps ?? [],
       reminders: this.options.reminders === true,

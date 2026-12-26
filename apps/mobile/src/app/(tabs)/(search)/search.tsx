@@ -66,7 +66,7 @@ export default function SearchScreen() {
   const keyboardUp = useKeyboardState((state) => state.isVisible)
   useBenchScreen('search', true)
 
-  const agents = listed.agents
+  const bots = listed.bots
   const searching = needle !== ''
   // Every DM, group, project thread and Session, settled and archived ones included, the way the Mac's palette finds them.
   // Built only while there is a query: the tab stays mounted behind the others.
@@ -131,7 +131,7 @@ export default function SearchScreen() {
     return (
       <SectionScaffold onBack={() => setNote(null)} title={basename(note)}>
         <FileBrowser
-          agents={agents}
+          bots={bots}
           emptyText=""
           files={vault.files ?? []}
           live={live}
@@ -158,7 +158,7 @@ export default function SearchScreen() {
   }
   // Named the way the transcript names the same message.
   const authorOf = (result: SearchResult) => result.kind !== 'message' ? ''
-    : result.agentId === undefined ? 'You' : personaOf(agents, result.agentId).name
+    : result.botId === undefined ? 'You' : personaOf(bots, result.botId).name
 
   const empty = needle === ''
     ? { title: 'Search everything', copy: 'Chats, messages and notes from your Mac.' }

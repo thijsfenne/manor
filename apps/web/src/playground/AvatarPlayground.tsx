@@ -140,7 +140,7 @@ export function AvatarPlayground() {
       <aside aria-label="Face settings" className="flex w-80 flex-none flex-col gap-4 overflow-y-auto border-r border-line p-5">
         <header className="flex flex-col gap-1">
           <h1 className="text-[16px] font-medium">Avatar playground</h1>
-          <p className={formHintClass}>Drawn by @manor/blobatar. Nothing here is saved or reaches a persona.</p>
+          <p className={formHintClass}>Drawn by @manor/blobatar. Nothing here is saved or reaches a bot.</p>
         </header>
 
         <Button
@@ -223,7 +223,7 @@ export function AvatarPlayground() {
         </section>
 
         <section aria-label="Face traits" className="flex flex-col gap-3 border-t border-line pt-4">
-          <p className={formHintClass}>Pinned for every persona in blob-shapes. Reduced-motion working pins the gaze again.</p>
+          <p className={formHintClass}>Pinned for every bot in blob-shapes. Reduced-motion working pins the gaze again.</p>
           {Object.keys(BLOB_FACE_TRAITS).map((key) => (
             <Range
               key={key}

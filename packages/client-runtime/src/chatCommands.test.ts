@@ -46,14 +46,14 @@ describe('a goal set in its own Session', () => {
   })
 
   it('leaves a proposed brief its card', () => {
-    expect(project({ sourceTurnId: 'turn_1', supportingAgentIds: [], supportingAgentNames: [] })[0]).toMatchObject({ kind: 'work_handoff' })
+    expect(project({ sourceTurnId: 'turn_1', supportingBotIds: [], supportingBotNames: [] })[0]).toMatchObject({ kind: 'work_handoff' })
   })
 })
 
 describe('the context ring', () => {
   it('empties after a rollover compact', () => {
     const events = [
-      { id: 'result', ts: 1, type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 't', contextTokens: 100_000 },
+      { id: 'result', ts: 1, type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 't', contextTokens: 100_000 },
       { id: 'note', ts: 2, type: 'system_note', kind: 'info', text: ROLLOVER_COMPACT_DONE },
     ] as unknown as ThreadEvent[]
     expect(latestSessionContext(events).used).toBeUndefined()

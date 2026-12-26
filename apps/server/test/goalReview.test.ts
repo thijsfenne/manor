@@ -4,17 +4,17 @@ import { changedAfterResult, goalReviewBlock } from '../src/goalReview.js'
 
 let seq = 0
 const base = () => ({ id: `e${++seq}`, chatId: 'c', createdAt: seq })
-const turn = (agentId: string, turnId: string, changed: boolean | string = false) => ({
-  ...base(), type: 'turn_result', agentId, turnId,
+const turn = (botId: string, turnId: string, changed: boolean | string = false) => ({
+  ...base(), type: 'turn_result', botId, turnId,
   ...(changed === false ? {} : {
     fileChanges: [{ path: changed === true ? '/repo/a.ts' : changed, status: 'edited', added: 1, removed: 0, edits: [] }],
   }),
 })
 const pass = (turnId: string, tool = 'mcp__manor__review_passed') => [
-  { ...base(), type: 'tool_use', agentId: 'argus', turnId, toolCallId: `${turnId}_call`, tool },
-  { ...base(), type: 'tool_result', agentId: 'argus', turnId, toolCallId: `${turnId}_call`, outcome: 'success' },
+  { ...base(), type: 'tool_use', botId: 'argus', turnId, toolCallId: `${turnId}_call`, tool },
+  { ...base(), type: 'tool_result', botId: 'argus', turnId, toolCallId: `${turnId}_call`, outcome: 'success' },
 ]
-const say = (agentId: string, turnId: string, text: string) => ({ ...base(), type: 'agent_message', agentId, turnId, text })
+const say = (botId: string, turnId: string, text: string) => ({ ...base(), type: 'bot_message', botId, turnId, text })
 const gate = (events: unknown[]) => goalReviewBlock(events as ThreadEvent[], 'Argus')
 
 describe('goalReviewBlock', () => {
@@ -27,7 +27,7 @@ describe('goalReviewBlock', () => {
   })
 
   it('refuses code a stopped or failed turn changed, when a later turn marks the goal', () => {
-    const stopped = { ...base(), type: 'system_note', kind: 'aborted', text: "Smith's turn was stopped.", agentId: 'smith', turnId: 't1', changedFiles: ['/repo/a.ts'] }
+    const stopped = { ...base(), type: 'system_note', kind: 'aborted', text: "Smith's turn was stopped.", botId: 'smith', turnId: 't1', changedFiles: ['/repo/a.ts'] }
     expect(gate([stopped, turn('smith', 't2')])).toBeDefined()
     expect(gate([stopped, ...pass('t3'), turn('argus', 't3'), turn('smith', 't4')])).toBeUndefined()
   })
@@ -38,12 +38,12 @@ describe('goalReviewBlock', () => {
 
   it('counts a checkout Manor could not measure as changed code', () => {
     expect(gate([{ ...turn('smith', 't1'), fileChangesFailed: true }])).toBeDefined()
-    expect(gate([{ ...base(), type: 'system_note', kind: 'error', text: 'failed', agentId: 'smith', turnId: 't1', fileChangesFailed: true }])).toBeDefined()
+    expect(gate([{ ...base(), type: 'system_note', kind: 'error', text: 'failed', botId: 'smith', turnId: 't1', fileChangesFailed: true }])).toBeDefined()
   })
 
   it('lets an earlier pass lapse when a later review stops or fails', () => {
     const passedOnce = [turn('smith', 't1', true), ...pass('t2'), turn('argus', 't2')]
-    const failedRecheck = { ...base(), type: 'system_note', kind: 'error', text: 'Argus could not answer.', agentId: 'argus', turnId: 't3' }
+    const failedRecheck = { ...base(), type: 'system_note', kind: 'error', text: 'Argus could not answer.', botId: 'argus', turnId: 't3' }
     expect(gate(passedOnce)).toBeUndefined()
     expect(gate([...passedOnce, failedRecheck])).toBeDefined()
     expect(gate([...passedOnce, failedRecheck, ...pass('t4'), turn('argus', 't4')])).toBeUndefined()
@@ -82,7 +82,7 @@ describe('goalReviewBlock', () => {
   })
 
   it('ignores a pass from anyone but Argus', () => {
-    const forged = pass('t2').map((event) => ({ ...event, agentId: 'smith' }))
+    const forged = pass('t2').map((event) => ({ ...event, botId: 'smith' }))
     expect(gate([turn('smith', 't1', true), ...forged, turn('smith', 't2')])).toBeDefined()
   })
 })

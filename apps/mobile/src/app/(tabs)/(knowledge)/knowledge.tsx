@@ -23,7 +23,7 @@ export default function KnowledgeScreen() {
  */
 function Vault() {
   const vault = useWorkspaceSelector((workspace) => workspace.vault)
-  const agents = useWorkspaceSelector((workspace) => workspace.agents)
+  const bots = useWorkspaceSelector((workspace) => workspace.bots)
   const status = useWorkspaceStatus()
   const { listVault, readVaultFile } = useWorkspaceActions()
   const [place, setPlace] = useState<BrowserPlace>(ROOT_PLACE)
@@ -56,7 +56,7 @@ function Vault() {
       <EmptyState icon={BookOpen01Icon} title="No Knowledge folder on this Mac" body="Check Settings → Memory & knowledge on your Mac." />
   ) : (
     <FileBrowser
-      agents={agents}
+      bots={bots}
       emptyText="The vault is empty, or Manor is not allowed to read it."
       files={vault.status === 'unknown' ? null : vault.files}
       live={live}

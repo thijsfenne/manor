@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type CSSProperties } from 'react'
 import { ArrowLeft01Icon, ArrowRight01Icon, Search01Icon, LayoutAlignLeftIcon } from '@hugeicons/core-free-icons'
 import { desktopTitleBarIsInset } from '../desktopBrowser'
+import { connectionLabel } from '@manor/client-runtime/connection'
 import type { ConnectionStatus } from '../useWorkspace'
 import { IconButton } from './ui/IconButton'
 
@@ -151,7 +152,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
   const coveredProps = covered ? { inert: '' } : {}
   const connection = status === 'live' ? null : (
     <span data-top-bar-status="" className={`order-2 ml-auto flex-none pl-1 text-meta font-medium text-dim ${status === 'connecting' ? 'late-note' : ''}`}>
-      {status === 'connecting' ? 'Connecting…' : 'Offline'}
+      {connectionLabel(status)}
     </span>
   )
 

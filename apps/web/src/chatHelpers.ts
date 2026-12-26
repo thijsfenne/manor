@@ -9,7 +9,7 @@ import { chatSubagents, subagentStateOf } from './turnTrace'
  * whether any helper in this chat or the level on stage is working, which dots the door.
  * Booleans, so the rail keeps its identity while a reply streams. A DM lists none:
  * helpers are Session work. A project thread has none either (the narrow layout would
- * otherwise show a door for them), so only Sessions carry the Agents door.
+ * otherwise show a door for them), so only Sessions carry the Bots door.
  */
 export function chatHelperFlags(workspace: WorkspaceShape, thread: ThreadShape, chat: Chat, path: readonly string[]) {
   if (chat.kind === 'dm' || isProjectThread(workspace, chat.id)) return { hasHelpers: false, helpersRunning: false }

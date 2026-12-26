@@ -110,7 +110,7 @@ export function NewChatModeControl({
     {
       value: 'house',
       label: 'Multiple',
-      hint: 'Your agents work on this together.',
+      hint: 'Your bots work on this together.',
       tabId: `${idPrefix}-house`,
       panelId,
       ...(multipleDisabled ? { disabled: true } : {}),

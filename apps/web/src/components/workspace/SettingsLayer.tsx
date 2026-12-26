@@ -12,14 +12,14 @@ const SettingsHost = retryableLazy(() => import('../settings/SettingsHost').then
 
 /**
  * Settings, from the account popover or ⌘, on the page shown last, or one of the doors into a page: the Auto
- * mode gear, Agent settings for an agent without a DM, and any page `openSettingsAt` names
+ * mode gear, Bot settings for a bot without a DM, and any page `openSettingsAt` names
  * (Voice, from the composer's dictation popover). Each page reads what it shows on the
- * way in, so a stale copy is never what a form saves back. New agent is not a page:
+ * way in, so a stale copy is never what a form saves back. New bot is not a page:
  * it leaves Settings (asking about an unsaved edit) and opens the short form over the
  * workspace. Also owns ⌘, itself, which opens Settings as on any Mac app and inside
  * Settings changes nothing.
  */
-export function useSettingsDoors(settings: SettingsController, dismissNotice: () => void, openNewAgent: () => void) {
+export function useSettingsDoors(settings: SettingsController, dismissNotice: () => void, openNewBot: () => void) {
   const openSettings = useCallback(() => {
     dismissNotice()
     settings.open()
@@ -28,7 +28,7 @@ export function useSettingsDoors(settings: SettingsController, dismissNotice: ()
     dismissNotice()
     settings.open('auto')
   }, [dismissNotice, settings.open])
-  const editAgent = useCallback((agentId: string) => settings.open('agents', agentId), [settings.open])
+  const editBot = useCallback((botId: string) => settings.open('bots', botId), [settings.open])
   useEffect(() => subscribeSettingsRequests((section) => {
     dismissNotice()
     settings.open(section)
@@ -58,9 +58,9 @@ export function useSettingsDoors(settings: SettingsController, dismissNotice: ()
     [settings.location, settings.guard, settings.dismiss],
   )
 
-  const newAgent = useMemo(() => leaveSettingsThen(openNewAgent), [leaveSettingsThen, openNewAgent])
+  const newBot = useMemo(() => leaveSettingsThen(openNewBot), [leaveSettingsThen, openNewBot])
 
-  return { openSettings, openAutoRules, editAgent, newAgent, leaveSettingsThen }
+  return { openSettings, openAutoRules, editBot, newBot, leaveSettingsThen }
 }
 
 /**
@@ -73,8 +73,8 @@ export function SettingsLayer({
   manor,
   theme,
   account,
-  onNewAgent,
-  onEditAgent,
+  onNewBot,
+  onEditBot,
   onDialogChange,
 }: {
   location: SettingsLocation
@@ -82,9 +82,9 @@ export function SettingsLayer({
   manor: Manor
   theme: ReturnType<typeof useTheme>
   account: { onForget: () => void } | undefined
-  onNewAgent: () => void
-  /** Agent settings wherever that agent's editor lives: its DM, or this page. */
-  onEditAgent: (agentId: string) => void
+  onNewBot: () => void
+  /** Bot settings wherever that bot's editor lives: its DM, or this page. */
+  onEditBot: (botId: string) => void
   onDialogChange: (open: boolean) => void
 }) {
   // The modal itself is not lazy, so a page that fails to load or throws shows Try again
@@ -106,8 +106,8 @@ export function SettingsLayer({
           theme={theme}
           {...(account === undefined ? {} : { account })}
           providerUpdates={manor.workspace.providerUpdates}
-          onNewAgent={onNewAgent}
-          onEditAgent={onEditAgent}
+          onNewBot={onNewBot}
+          onEditBot={onEditBot}
           onDialogChange={onDialogChange}
         />
       </ViewBoundary>

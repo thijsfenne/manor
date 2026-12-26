@@ -44,7 +44,7 @@ const MAX_TOOL_IMAGE_BYTES = 25 * 1024 * 1024
 
 /**
  * The stems of the pictures users attached in one chat. `materialiseImages` writes each
- * to the thread's `attachments` folder under that stem, which is the path the agent reads.
+ * to the thread's `attachments` folder under that stem, which is the path the bot reads.
  */
 function userImageStems(events: readonly ThreadEvent[]): Set<string> {
   const stems = new Set<string>()
@@ -168,7 +168,7 @@ export function createChatMedia(options: {
   const linkEvent = (chatId: string, event: ThreadEvent): ThreadEvent => {
     if (event.type === 'file_delivery') return { ...event, file: linkFile(chatId, event.id, event.file) }
     if (event.type === 'tool_use') return linkToolImages(chatId, event)
-    if (event.type !== 'user_message' && event.type !== 'agent_message') return event
+    if (event.type !== 'user_message' && event.type !== 'bot_message') return event
     const documents = event.type === 'user_message' && event.documents !== undefined
       ? event.documents.map((document, index) => linkDocument(chatId, event.id, index, document))
       : undefined
@@ -387,7 +387,7 @@ export function createChatMedia(options: {
       response.end(bytes)
       return
     }
-    const images = event?.type === 'user_message' || event?.type === 'agent_message' ? event.images : undefined
+    const images = event?.type === 'user_message' || event?.type === 'bot_message' ? event.images : undefined
     const match = DATA_URL.exec(images?.[Number(indexPart)]?.dataUrl ?? '')
     if (match === null) return missing()
     const bytes = Buffer.from(match[2]!, 'base64')

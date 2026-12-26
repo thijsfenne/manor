@@ -1,7 +1,7 @@
-import type { AgentConfig, ClientMessage, EventSync, MessageSender, SecretLoginAnswer, ServerMessage, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, ClientMessage, EventSync, MessageSender, SecretLoginAnswer, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { SINGLE_CHAT_VOICE, isModelOnlyMessage, placeQuotesAfterText, splitUserMessage, summaryInContext } from '@manor/contracts'
 import { NEW_CHAT_TITLE, type GenerateChatTitle } from './chatTitle.js'
-import { composeAgentNotesBundle } from './agentNotes.js'
+import { composeBotNotesBundle } from './botNotes.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import type { GuestMessage } from './deviceScope.js'
 import { listDmFiles } from './dmFiles.js'
@@ -16,7 +16,7 @@ import { MAX_STRETCH_BYTES, NEWEST_BYTES, OLDER_START_BYTES, OLDER_WINDOW, nextO
 type ChatMessage = Extract<
   ClientMessage,
   {
-    type: 'open_chat' | 'load_older' | 'get_chat_summary' | 'get_agent_notes' | 'get_dm_files' | 'send_message' | 'stop' | 'stop_background' | 'answer_user_input' | 'answer_secret_request' | 'submit_outbound_draft' | 'discard_outbound_draft' | 'snooze_outbound_draft' | 'ignore_outbound_draft' | 'restore_outbound_draft' | 'outbound_thread_read' | 'set_chat_override'
+    type: 'open_chat' | 'load_older' | 'get_chat_summary' | 'get_bot_notes' | 'get_dm_files' | 'send_message' | 'stop' | 'stop_background' | 'answer_user_input' | 'answer_secret_request' | 'submit_outbound_draft' | 'discard_outbound_draft' | 'snooze_outbound_draft' | 'ignore_outbound_draft' | 'restore_outbound_draft' | 'outbound_thread_read' | 'set_chat_override'
   }
 >
 
@@ -41,12 +41,12 @@ const MAX_PACED_CHATS = 50
 
 interface ChatModuleOptions {
   store: ChatStore
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   orchestrator: ChatRuntime
   broadcast: (message: ServerMessage) => void
   broadcastDirectory: () => Promise<void>
   /** The user's name under a message in a DM they share with a limited phone; nothing in any other DM. */
-  ownerSender?: (agentId: string) => MessageSender | undefined
+  ownerSender?: (botId: string) => MessageSender | undefined
   answerUserInput?: (
     chatId: string,
     requestId: string,
@@ -79,11 +79,11 @@ export class ChatModule {
 
   constructor(private readonly options: ChatModuleOptions) {}
 
-  /** The same notes, under the same conditions, that the agent's DM and Session turns inject. */
-  private async injectedNotes(agentId: string | undefined) {
-    const agent = this.options.agents().find((candidate) => candidate.id === agentId)
-    if (agent?.memoryScope !== true) return undefined
-    const bundle = await composeAgentNotesBundle(this.options.memoryTarget, agent.id)
+  /** The same notes, under the same conditions, that the bot's DM and Session turns inject. */
+  private async injectedNotes(botId: string | undefined) {
+    const bot = this.options.bots().find((candidate) => candidate.id === botId)
+    if (bot?.memoryScope !== true) return undefined
+    const bundle = await composeBotNotesBundle(this.options.memoryTarget, bot.id)
     return bundle.sources[0]
   }
 
@@ -188,15 +188,15 @@ export class ChatModule {
         })
         return
       }
-      case 'get_agent_notes': {
-        if (!this.options.agents().some((agent) => agent.id === message.agentId)) {
-          reply({ type: 'notice', kind: 'error', text: `There is no agent ${message.agentId} to read notes for.` })
+      case 'get_bot_notes': {
+        if (!this.options.bots().some((bot) => bot.id === message.botId)) {
+          reply({ type: 'notice', kind: 'error', text: `There is no bot ${message.botId} to read notes for.` })
           return
         }
-        const notes = await this.injectedNotes(message.agentId)
+        const notes = await this.injectedNotes(message.botId)
         reply({
-          type: 'agent_notes',
-          agentId: message.agentId,
+          type: 'bot_notes',
+          botId: message.botId,
           ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
           ...(notes === undefined ? {} : { notes }),
         })
@@ -230,7 +230,7 @@ export class ChatModule {
       case 'send_message':
         const room = await this.options.store.getChat(message.chatId)
         if (room?.kind === 'pair') {
-          reply({ type: 'notice', kind: 'error', text: 'Agent pair chats are view-only.' })
+          reply({ type: 'notice', kind: 'error', text: 'Bot pair chats are view-only.' })
           return
         }
         if (room?.kind === 'subagent') {
@@ -238,8 +238,8 @@ export class ChatModule {
           return
         }
         const placed = placeQuotesAfterText(message)
-        const dmAgentId = room?.kind === 'dm' ? room.memberIds[0] : undefined
-        const sender = guest?.sender ?? (dmAgentId === undefined ? undefined : this.options.ownerSender?.(dmAgentId))
+        const dmBotId = room?.kind === 'dm' ? room.memberIds[0] : undefined
+        const sender = guest?.sender ?? (dmBotId === undefined ? undefined : this.options.ownerSender?.(dmBotId))
         await this.runNotifyingExchange(message.chatId, () =>
           this.options.orchestrator.submitUserMessage(
             message.chatId,
@@ -272,7 +272,7 @@ export class ChatModule {
       }
       case 'answer_secret_request':
         if (this.options.answerSecretRequest?.(message.chatId, message.requestId, message.value, message.login) !== true) {
-          reply({ type: 'notice', kind: 'error', text: 'That secret request is gone, and nothing was kept. Ask the agent to request it again.' })
+          reply({ type: 'notice', kind: 'error', text: 'That secret request is gone, and nothing was kept. Ask the bot to request it again.' })
         }
         return
       case 'submit_outbound_draft': {
@@ -333,25 +333,25 @@ export class ChatModule {
         // Persona existence is a roster rule rather than a store shape rule.
         const pinnedRoom = await this.options.store.getChat(message.chatId)
         const pinned = pinnedRoom?.mode === 'single'
-          ? message.agentId === SINGLE_CHAT_VOICE.id
-          : this.options.agents().some((agent) => agent.id === message.agentId)
+          ? message.botId === SINGLE_CHAT_VOICE.id
+          : this.options.bots().some((bot) => bot.id === message.botId)
         if (!pinned) {
           reply({
             type: 'notice',
             kind: 'error',
-            text: `There is no persona ${message.agentId} to pin runtime settings for.`,
+            text: `There is no bot ${message.botId} to pin runtime settings for.`,
           })
           return
         }
         if (pinnedRoom?.kind === 'pair') {
-          reply({ type: 'notice', kind: 'error', text: 'Agent pair chats are view-only.' })
+          reply({ type: 'notice', kind: 'error', text: 'Bot pair chats are view-only.' })
           return
         }
         if (pinnedRoom?.kind === 'side') {
           reply({
             type: 'notice',
             kind: 'error',
-            text: 'A side chat runs on its own model, so it takes no per-persona pin.',
+            text: 'A side chat runs on its own model, so it takes no pin per bot.',
           })
           return
         }
@@ -359,7 +359,7 @@ export class ChatModule {
         // running, and that turn would write its old session back after the delete.
         // Session provenance already prevents a different provider from resuming it.
         try {
-          await this.options.orchestrator.setOverride(message.chatId, message.agentId, message.override)
+          await this.options.orchestrator.setOverride(message.chatId, message.botId, message.override)
         } catch (error: unknown) {
           const why = error instanceof Error ? error.message : 'the store refused it'
           reply({ type: 'notice', kind: 'error', text: `Those runtime settings could not be pinned: ${why}.` })
@@ -368,7 +368,7 @@ export class ChatModule {
         this.options.broadcast({
           type: 'chat_overrides',
           chatId: message.chatId,
-          perAgent: await this.options.orchestrator.overrides(message.chatId),
+          perBot: await this.options.orchestrator.overrides(message.chatId),
         })
         if (pinnedRoom?.mode === 'single') await this.options.broadcastDirectory()
         ack()

@@ -1,4 +1,4 @@
-import type { AgentConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, ThreadEvent } from '@manor/contracts'
 import { act, create } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
@@ -17,31 +17,31 @@ vi.mock('../src/components/TurnStatus', () => ({
   TurnStatus: () => { counter.renders += 1; return null },
 }))
 
-const agent = {
+const bot = {
   id: 'smith', name: 'Smith', color: '#c77dbb', driver: 'mock',
   allowedTools: [], mcpServers: [], memoryScope: false, character: '', effort: 'medium',
   description: '', role: '', isCos: false,
-} satisfies AgentConfig
-const agents = [agent]
+} satisfies BotConfig
+const bots = [bot]
 const skills: [] = []
 
 describe('finished transcript rows', () => {
   it('skip rendering when only parent callbacks change', () => {
     const events: ThreadEvent[] = Array.from({ length: 50 }, (_, index) => ({
       id: `event_${index}`, ts: index, type: 'turn_result',
-      agentId: 'smith', turnId: `turn_${index}`,
+      botId: 'smith', turnId: `turn_${index}`,
     }))
     const rows = rowsOf({ ...emptyThread, events }, 'project')
     const actions = { threads: {} }
-    const render = (draftActions = actions, roster = agents) => (
-      <Transcript rows={rows} agents={roster} skills={skills} hasSnapshot
+    const render = (draftActions = actions, roster = bots) => (
+      <Transcript rows={rows} bots={roster} skills={skills} hasSnapshot
         draftActions={draftActions} onOpenFile={() => {}} onReply={() => {}} />
     )
     let tree: ReturnType<typeof create>
     act(() => { tree = create(render()) })
     const mounted = counter.renders
     // A new roster reaches every status line, which shows the counter counts.
-    act(() => { tree.update(render(actions, [...agents])) })
+    act(() => { tree.update(render(actions, [...bots])) })
     const withNewRoster = counter.renders - mounted
     act(() => { tree.update(render(actions)) })
     // The status line does not read the draft actions, so the compiled row keeps it.
@@ -60,8 +60,8 @@ describe('finished transcript rows', () => {
   })
   it('keep a user message still when the open handler is new, and open through the newest one', () => {
     const rows = rowsOf({ ...emptyThread, events: [{ id: 'event_ask', ts: 1, type: 'user_message', text: 'Where is the plan?', mentions: [] }] }, 'project')
-    const render = (onOpenAgentRelay: (chatId: string) => void) => (
-      <Transcript rows={rows} agents={agents} skills={skills} hasSnapshot onOpenAgentRelay={onOpenAgentRelay} />
+    const render = (onOpenRelay: (chatId: string) => void) => (
+      <Transcript rows={rows} bots={bots} skills={skills} hasSnapshot onOpenRelay={onOpenRelay} />
     )
     let tree: ReturnType<typeof create>
     act(() => { tree = create(render(() => {})) })

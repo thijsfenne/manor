@@ -15,7 +15,7 @@ struct Rest: Codable, Equatable {
 struct Row: Codable, Equatable {
   let chatId: String
   let title: String
-  /// The project or the agent; empty when the title already says it.
+  /// The project or the bot; empty when the title already says it.
   let detail: String
 }
 

@@ -89,12 +89,12 @@ async function main() {
   for (const server of servers) collection<McpServerConfig>('mcpServers').set(server.id, server)
 
   const roster = await store.loadRoster()
-  const agents = Array.from({ length: 5 }, (_, at) => ({
+  const bots = Array.from({ length: 5 }, (_, at) => ({
     ...roster[at % roster.length]!, id: `bench-${at}`, name: `Bench ${at}`, isCos: false, driver: 'claude' as const, mcpServers: servers.map((server) => ({ serverId: server.id, disabledTools: [] })),
   }))
-  for (const agent of agents) collection<unknown>('agents').set(agent.id, agent)
+  for (const bot of bots) collection<unknown>('bots').set(bot.id, bot)
   const dms: string[] = []
-  for (const agent of agents) dms.push((await store.createChat({ kind: 'dm', memberIds: [agent.id] })).id)
+  for (const bot of bots) dms.push((await store.createChat({ kind: 'dm', memberIds: [bot.id] })).id)
 
   const template = await store.createChat({ kind: 'project', mode: 'single', projectId: project.id, title: 'Template' })
   const chats = collection<Chat>('chats')
@@ -115,11 +115,11 @@ async function main() {
       confirm = write(at, { type: 'user_message', text: prose(600, turn), mentions: [], dispatchState: 'completed' })
       for (let call = 0; call < 12; call += 1) {
         const toolCallId = `call-${sequence}`
-        write(at, { type: 'tool_use', agentId: 'single', turnId, toolCallId, tool: 'Read', subject: `/tmp/bench/${call}.md`, detail: prose(1_200, call) })
-        write(at, { type: 'tool_result', agentId: 'single', turnId, toolCallId, tool: 'Read', outcome: 'success', subject: prose(1_200, call) })
+        write(at, { type: 'tool_use', botId: 'single', turnId, toolCallId, tool: 'Read', subject: `/tmp/bench/${call}.md`, detail: prose(1_200, call) })
+        write(at, { type: 'tool_result', botId: 'single', turnId, toolCallId, tool: 'Read', outcome: 'success', subject: prose(1_200, call) })
       }
-      write(at, { type: 'agent_message', agentId: 'single', turnId, messageId: `message-${sequence}`, text: prose(1_600, turn) })
-      write(at, { type: 'turn_result', agentId: 'single', turnId, driver: 'claude', usage: { inputTokens: 40_000, outputTokens: 1_200 } })
+      write(at, { type: 'bot_message', botId: 'single', turnId, messageId: `message-${sequence}`, text: prose(1_600, turn) })
+      write(at, { type: 'turn_result', botId: 'single', turnId, driver: 'claude', usage: { inputTokens: 40_000, outputTokens: 1_200 } })
     }
     metadata.set(chatId, { preview: prose(120, turns), fromUser: false, participants: { single: turns } })
     return confirm
@@ -145,9 +145,9 @@ async function main() {
     // Half of the stuck results are an earlier round of a Session that went on.
     const earlier = stuck !== undefined && blocked! >= 5
     handoffs.set(`handoff-${at}`, {
-      id: `handoff-${at}`, sourceChatId: dms[0]!, sourceTurnId: `turn-${at}`, assignmentKey: `bench-${at}`, authorAgentId: agents[0]!.id,
+      id: `handoff-${at}`, sourceChatId: dms[0]!, sourceTurnId: `turn-${at}`, assignmentKey: `bench-${at}`, authorBotId: bots[0]!.id,
       workChatId: chatId, projectId: project.id, projectName: project.name, title: `Session ${at} about the bench`, summary: prose(240, at), task: prose(3_000, at),
-      leadAgentId: 'single', leadAgentName: 'Single', supportingAgentIds: [], supportingAgentNames: [],
+      leadBotId: 'single', leadBotName: 'Single', supportingBotIds: [], supportingBotNames: [],
       state: active ? 'active' : 'settled', result: prose(400, at), resultAt: created, version: 4, createdAt: created, acceptedAt: created,
       goalReachedAt: created, goalReport: { result: prose(200, at), points: [prose(80, at)] }, goalConfirmedAt: created,
       goalChangedFiles: done.repos[0]!.files.map((name) => `${repo}/${name}`),
@@ -161,7 +161,7 @@ async function main() {
     const parent = `chat-session-${at % SESSIONS}`
     chats.set(chatId, {
       ...template, id: chatId, kind: 'subagent', mode: undefined, parentChatId: parent, title: `Child task ${at} of the bench`, createdAt: created, lastMessageAt: created, settledAt: created,
-      subagent: { agentId: 'single', turnId: `turn-${at}`, toolCallId: `call-${at}`, driver: 'claude', model: 'claude-haiku-5-5', effort: 'high', state: 'done', startedAt: created, endedAt: created, depth: 1 },
+      subagent: { botId: 'single', turnId: `turn-${at}`, toolCallId: `call-${at}`, driver: 'claude', model: 'claude-haiku-5-5', effort: 'high', state: 'done', startedAt: created, endedAt: created, depth: 1 },
     })
     metadata.set(chatId, { preview: prose(120, at), fromUser: false, participants: { single: 1 } })
   }

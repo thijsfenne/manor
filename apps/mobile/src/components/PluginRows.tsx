@@ -12,7 +12,7 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 export const byName = (left: { name: string }, right: { name: string }) =>
   left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
 
-/** One MCP server, read-only: Plugins lists the house's, an agent's overview the ones she holds. */
+/** One MCP server, read-only: Plugins lists the house's, a bot's overview the ones she holds. */
 export function ConnectorRow({ server }: { server: McpServerConfig }) {
   return (
     <PluginRow

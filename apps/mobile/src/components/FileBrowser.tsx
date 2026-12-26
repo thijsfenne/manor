@@ -4,7 +4,7 @@ import FileEmpty02Icon from '@hugeicons/core-free-icons/FileEmpty02Icon'
 import Folder01Icon from '@hugeicons/core-free-icons/Folder01Icon'
 import Search01Icon from '@hugeicons/core-free-icons/Search01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig, RepoFileResult } from '@manor/contracts'
+import type { BotConfig, RepoFileResult } from '@manor/contracts'
 import { basename, dirname, entriesUnder, resolveRelativeFileLink, type TreeEntry } from '@manor/client-runtime/file-tree'
 import { languageOf } from '@manor/client-runtime/highlight'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -60,7 +60,7 @@ interface FileBrowserProps {
   preview: { path: string; result: RepoFileResult | null } | null
   /** False while the socket is down, the one reason nothing can load. */
   live: boolean
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onRead: (path: string) => void
   emptyText: string
   /**
@@ -80,7 +80,7 @@ interface FileBrowserProps {
  * vault and a repo are both a list of paths and the phone should walk them the
  * same way. Read-only: editing from a bus is a persona's job, not a thumb's.
  */
-export function FileBrowser({ place, onPlace, files, truncated, preview, live, agents, onRead, emptyText, resolveWikilink, pictures }: FileBrowserProps) {
+export function FileBrowser({ place, onPlace, files, truncated, preview, live, bots, onRead, emptyText, resolveWikilink, pictures }: FileBrowserProps) {
   const [query, setQuery] = useState('')
   const still = useReducedMotion()
 
@@ -126,7 +126,7 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, a
     }
     return (
       <Animated.View entering={still ? undefined : SlideInRight.duration(220)} exiting={still ? undefined : FadeOut.duration(80)} key={place.file} style={styles.fill}>
-        <Preview agents={agents} links={links} path={place.file} pictures={pictures} preview={preview} />
+        <Preview bots={bots} links={links} path={place.file} pictures={pictures} preview={preview} />
       </Animated.View>
     )
   }
@@ -193,14 +193,14 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, a
 function Preview({
   path,
   preview,
-  agents,
+  bots,
   links,
   pictures,
 }: {
   path: string
   pictures?: VaultPictures
   preview: { path: string; result: RepoFileResult | null } | null
-  agents: AgentConfig[]
+  bots: BotConfig[]
   links: MarkdownLinks
 }) {
   const result = preview?.path === path ? preview.result : null
@@ -212,7 +212,7 @@ function Preview({
   if (/\.(md|markdown)$/i.test(path)) {
     const { notes } = links
     const reading = {
-      agents,
+      bots,
       sources: false,
       text: pictures === undefined ? result.content : withVaultPictures(result.content, path, pictures),
       vaultImages: pictures !== undefined,

@@ -43,7 +43,7 @@ import { registerFileIpc } from './deliveredFiles'
 import { registerFolderDialogIpc } from './folderDialog'
 import { registerLocalAccessIpc } from './localAccess'
 import { allowsBrowserPagePermission, allowsRendererPermission } from './permissions'
-import { loadRenderer } from './rendererLoad'
+import { loadRenderer, messagePage } from './rendererLoad'
 import { listLocalServers } from './localServers'
 import { DEFAULT_RENDERER_URL, isAllowedRendererNavigation, resolveRendererUrl } from './rendererUrl'
 import { bundledServerEntry, serverElsewhere, startBundledServer, waitForManor } from './bundledServer'
@@ -255,9 +255,15 @@ async function ensureServer(): Promise<boolean> {
     embeddedDriver.start()
     app.on('will-quit', () => embeddedDriver?.stop())
   }
+  let updating: BrowserWindow | null = null
   try {
     const server = await startBundledServer({
       entry, execPath: process.execPath, resourcesPath: process.resourcesPath,
+      onUpdating: (child) => {
+        updating = showUpdating()
+        // Quitting now would otherwise leave that server running without an app.
+        app.once('will-quit', () => child.kill('SIGTERM'))
+      },
       ...(driver === null || embeddedDriver === null ? {} : { computer: { driver, socket: embeddedDriver.socket } }),
     })
     process.env.MANOR_DESKTOP_URL = `${server.origin}/`
@@ -290,7 +296,17 @@ async function ensureServer(): Promise<boolean> {
     dialog.showErrorBox('Manor could not start', messageOf(error))
     app.quit()
     return false
+  } finally {
+    const window = updating as BrowserWindow | null
+    if (window !== null && !window.isDestroyed()) window.destroy()
   }
+}
+
+/** Says why no window opens yet: an update of the stored data can take minutes. */
+function showUpdating(): BrowserWindow {
+  const window = new BrowserWindow({ width: 420, height: 160, resizable: false, minimizable: false, title: 'Manor', backgroundColor: 'black' })
+  void window.loadURL(messagePage('<p>Manor is updating your data.</p><p>This can take a few minutes. Your chats stay as they are.</p>')).catch(() => undefined)
+  return window
 }
 
 async function createWindow(): Promise<void> {
@@ -480,17 +496,17 @@ function registerBrowserIpc(): void {
     if (browserManager === null && !browserProfileStarted) return
     ;(await readyManager(event)).setSettledChats(settledBrowserChats)
   })
-  ipcMain.handle('manor:browser:begin-agent-use', async (event, chatId: unknown) => {
-    (await readyManager(event)).beginAgentUse(checkedChatId(chatId))
+  ipcMain.handle('manor:browser:begin-bot-use', async (event, chatId: unknown) => {
+    (await readyManager(event)).beginBotUse(checkedChatId(chatId))
   })
-  ipcMain.handle('manor:browser:interrupt-agent-input', async (event, chatId: unknown) => {
-    await (await readyManager(event)).interruptAgentInput(checkedChatId(chatId))
+  ipcMain.handle('manor:browser:interrupt-bot-input', async (event, chatId: unknown) => {
+    await (await readyManager(event)).interruptBotInput(checkedChatId(chatId))
   })
-  ipcMain.handle('manor:browser:end-agent-use', async (event, chatId: unknown) => {
-    await (await readyManager(event)).endAgentUse(checkedChatId(chatId))
+  ipcMain.handle('manor:browser:end-bot-use', async (event, chatId: unknown) => {
+    await (await readyManager(event)).endBotUse(checkedChatId(chatId))
   })
   ipcMain.handle('manor:browser:start-preview', async (event, chatId: unknown, subscriptionId: unknown, mode: unknown) => {
-    if (mode !== undefined && mode !== 'agent' && mode !== 'manual') throw new Error('Invalid browser preview mode.')
+    if (mode !== undefined && mode !== 'bot' && mode !== 'manual') throw new Error('Invalid browser preview mode.')
     await (await readyManager(event)).startPreview(checkedChatId(chatId), checkedChatId(subscriptionId), mode)
   })
   ipcMain.handle('manor:browser:stop-preview', async (event, subscriptionId: unknown) => {

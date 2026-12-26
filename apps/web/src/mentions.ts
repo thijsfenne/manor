@@ -1,5 +1,5 @@
-import { imageRefSpans, parseMentions, mentionSpans, quoteRefSpans, sessionRefSpans, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
-import { agentMentionSpans } from '@manor/client-runtime/mentions'
+import { imageRefSpans, parseMentions, mentionSpans, quoteRefSpans, sessionRefSpans, type BotConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { botMentionSpans } from '@manor/client-runtime/mentions'
 
 export { parseMentions, mentionSpans }
 // Shared with the native client; the routing and completion readers live in the
@@ -18,19 +18,19 @@ export {
   applyMention,
   applySkill,
   insertTrigger,
-  matchAgents,
+  matchBots,
   matchesBrowserMention,
   matchesWorkMention,
   matchFiles,
   matchImageRefs,
   matchSkills,
   replyFallbackTargets,
-  roomAgents,
+  roomBots,
 } from '@manor/client-runtime/mentions'
 
 export type MentionSegment =
   | { kind: 'text'; text: string }
-  | { kind: 'agent'; text: string; agent: AgentConfig }
+  | { kind: 'bot'; text: string; bot: BotConfig }
   | { kind: 'browser'; text: string }
   | { kind: 'computer'; text: string }
   | { kind: 'work'; text: string }
@@ -63,7 +63,7 @@ const TRAILING = /[.,;:!?)\]}'"]+$/
  */
 export function mentionSegments(
   text: string,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   skills: readonly SkillConfig[] = [],
   /** The draft's or message's own pictures; `[Image #n]` past the last is prose. */
   imageCount = 0,
@@ -72,7 +72,7 @@ export function mentionSegments(
   /** The Sessions a project thread message names; `[Session #n]` past the last is prose. */
   sessions: readonly SessionMention[] = [],
 ): MentionSegment[] {
-  const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]))
+  const byName = new Map(bots.map((bot) => [bot.name.toLowerCase(), bot]))
   const bySkillId = new Map(skills.map((skill) => [skill.id, skill]))
 
   type Mark = { start: number; end: number; segment: Exclude<MentionSegment, { kind: 'text' }> }
@@ -95,15 +95,15 @@ export function mentionSegments(
     marks.push({ start: span.start, end, segment: { kind, text: text.slice(span.start, end) } })
   }
 
-  for (const span of agentMentionSpans(text, agents)) {
-    const agent = byName.get(span.handle.toLowerCase())
-    if (agent === undefined) continue
+  for (const span of botMentionSpans(text, bots)) {
+    const bot = byName.get(span.handle.toLowerCase())
+    if (bot === undefined) continue
     const end = span.start + 1 + span.handle.length
     if (marks.some((mark) => span.start < mark.end && end > mark.start)) continue
     marks.push({
       start: span.start,
       end,
-      segment: { kind: 'agent', text: text.slice(span.start, end), agent },
+      segment: { kind: 'bot', text: text.slice(span.start, end), bot },
     })
   }
 
@@ -168,17 +168,17 @@ interface MdNode {
 }
 
 /**
- * The same chips, inside an agent's own markdown: a persona handing work to another
+ * The same chips, inside a bot's own markdown: a persona handing work to another
  * persona names it exactly the way the user does, and it should read the same way.
  *
  * Personas only. A file or skill token is a chip in the composer because the user
- * picked it from a menu there; in agent prose a path is prose, and `mentionSegments`
+ * picked it from a menu there; in bot prose a path is prose, and `mentionSegments`
  * hands every segment back with its original text, so leaving those alone loses
  * nothing of what was written. The chip element is a `span` carrying the handle,
- * matched by the component `useAgentMentions` merges in.
+ * matched by the component `useBotMentions` merges in.
  */
-export function remarkAgentMentions(agents: readonly AgentConfig[]) {
-  return () => (tree: MdNode) => walkChips(tree, (value) => value.includes('@') ? expandChips(mentionSegments(value, agents), false) : null)
+export function remarkBotMentions(bots: readonly BotConfig[]) {
+  return () => (tree: MdNode) => walkChips(tree, (value) => value.includes('@') ? expandChips(mentionSegments(value, bots), false) : null)
 }
 
 /**
@@ -187,10 +187,10 @@ export function remarkAgentMentions(agents: readonly AgentConfig[]) {
  * picked them from the composer's menu, so the bubble keeps showing what they picked.
  * Each becomes a `span` carrying what it names, matched by `useMessageChips`.
  */
-export function remarkMessageChips(agents: readonly AgentConfig[], skills: readonly SkillConfig[], files: readonly string[] = [], imageCount = 0, quotes: readonly InlineQuote[] = [], sessions: readonly SessionMention[] = []) {
+export function remarkMessageChips(bots: readonly BotConfig[], skills: readonly SkillConfig[], files: readonly string[] = [], imageCount = 0, quotes: readonly InlineQuote[] = [], sessions: readonly SessionMention[] = []) {
   const chips = (value: string) =>
     value.includes('@') || value.includes('$') || (imageCount > 0 && value.includes('[Image #')) || (quotes.length > 0 && value.includes('[Quote #')) || (sessions.length > 0 && value.includes('[Session #'))
-      ? expandChips(mentionSegments(value, agents, skills, imageCount, quotes, sessions), true)
+      ? expandChips(mentionSegments(value, bots, skills, imageCount, quotes, sessions), true)
       : null
   return () => (tree: MdNode) => {
     walkChips(tree, files.length === 0 ? chips : (value) => {
@@ -249,13 +249,13 @@ const MARKDOWN_CLOSERS = /[*_~`]+$/
  * path opened (`[@Manor/a_b.ts](url)`, `[@Manor/a_b.ts][ref]`). `@Manor/src/__tests__`
  * keeps its underscores and `@Manor/app/[id].tsx` its brackets.
  */
-export function shieldFileChips(text: string, agents: readonly AgentConfig[]): { text: string; files: string[] } {
+export function shieldFileChips(text: string, bots: readonly BotConfig[]): { text: string; files: string[] } {
   if (!text.includes('@') || text.includes('\uE000')) return { text, files: [] }
   const files: string[] = []
   let out = ''
   let at = 0
   let offset = 0
-  for (const segment of mentionSegments(text, agents)) {
+  for (const segment of mentionSegments(text, bots)) {
     const start = offset
     offset += segment.text.length
     if (segment.kind !== 'file') continue
@@ -300,7 +300,7 @@ function restoreShielded(node: MdNode & { url?: string }, files: readonly string
 
 /**
  * A single newline is a line break, the way the user typed it. Markdown folds it into a
- * space, which is right for an agent's wrapped prose and wrong for a message whose
+ * space, which is right for a bot's wrapped prose and wrong for a message whose
  * lines were each pressed out with Shift+Enter. Code keeps its own newlines; it is
  * not a text node.
  */
@@ -339,7 +339,7 @@ function walkChips(node: MdNode, expand: (value: string) => MdNode[] | null, int
 /** What a chip span says it names. Read back by the component that draws it. */
 function chipProperties(segment: Exclude<MentionSegment, { kind: 'text' }>): Record<string, string> {
   switch (segment.kind) {
-    case 'agent': return { 'data-mention': segment.agent.name }
+    case 'bot': return { 'data-mention': segment.bot.name }
     case 'skill': return { 'data-skill': segment.skill.id }
     case 'file': return { 'data-file': segment.path }
     case 'image': return { 'data-image': String(segment.number) }
@@ -350,7 +350,7 @@ function chipProperties(segment: Exclude<MentionSegment, { kind: 'text' }>): Rec
 }
 
 function expandChips(segments: MentionSegment[], every: boolean): MdNode[] | null {
-  const chip = (segment: MentionSegment) => segment.kind !== 'text' && (every || segment.kind === 'agent')
+  const chip = (segment: MentionSegment) => segment.kind !== 'text' && (every || segment.kind === 'bot')
   if (!segments.some(chip)) return null
   return segments.map((segment) =>
     segment.kind !== 'text' && chip(segment)

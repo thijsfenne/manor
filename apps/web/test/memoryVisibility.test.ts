@@ -59,14 +59,14 @@ describe('settledLabel', () => {
 
 describe('finishedSilent', () => {
   const turn = (patch: Partial<TurnRow>): TurnRow =>
-    ({ kind: 'turn', key: 't', turnId: 't', agentId: 'smith', activities: [], segments: [], answer: [], ...patch }) as TurnRow
+    ({ kind: 'turn', key: 't', turnId: 't', botId: 'smith', activities: [], segments: [], answer: [], ...patch }) as TurnRow
 
   it('flags a finished turn that worked and then said nothing', () => {
     expect(finishedSilent(turn({ segments: [{ kind: 'work', key: 'w', steps: [] }] }))).toBe(true)
   })
 
   it('says nothing about a turn that is still running', () => {
-    expect(finishedSilent(turn({ live: { turnId: 't', agentId: 'smith', state: 'running', startedAt: 1, messages: [] } }))).toBe(
+    expect(finishedSilent(turn({ live: { turnId: 't', botId: 'smith', state: 'running', startedAt: 1, messages: [] } }))).toBe(
       false,
     )
   })

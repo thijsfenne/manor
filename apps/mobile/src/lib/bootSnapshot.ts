@@ -3,7 +3,7 @@ import { ServerMessageSchema, type DirectoryMessage, type EventSync, type Server
 
 /**
  * What a cold start draws before its socket has brought anything: the last listing,
- * household and profile the Mac sent, the agent this phone is limited to, and the chat
+ * household and profile the Mac sent, the bot this phone is limited to, and the chat
  * that was open when the app left, kept in the app's cache folder. Without that limit a
  * shared DM would draw each person's bubbles in the other's colour until the Mac answers. The socket names the listing as `since`, so the Mac
  * answers with a patch instead of the listing whole, and asks for the chat from its
@@ -23,7 +23,7 @@ type RecordedMessage = Extract<ServerMessage, { type: RecordedType }>
 type ThreadMessage = Extract<ServerMessage, { type: 'snapshot' }>
 export type BootMessage = RecordedMessage | ThreadMessage
 
-const FORMAT = 3
+const FORMAT = 4
 
 /** Every link the Mac signs rides in one of these fields, and each is optional in the contract. */
 const LINK_KEYS = new Set(['src', 'repoIconSrc'])

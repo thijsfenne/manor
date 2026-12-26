@@ -57,12 +57,12 @@ function unmergedBranch(source: string, branch: string): void {
 }
 
 function house() {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const replies: ServerMessage[] = []
   const manor = new ManorService({
     store,
-    agents: () => roster,
-    setAgents: () => undefined,
+    bots: () => roster,
+    setBots: () => undefined,
     mcpServers: () => [],
     setMcpServers: () => undefined,
     resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),

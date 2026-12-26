@@ -27,8 +27,8 @@ describe('sent confirmation', () => {
 
     expect(await drafts.submit(chatId, draftId, 'Here it is.')).toBe(true)
     const events = await store.loadEvents(chatId)
-    expect(events.map((event) => event.type)).toEqual(['outbound_draft', 'outbound_draft_submission', 'outbound_draft_submission', 'agent_message'])
-    expect(events.at(-1)).toMatchObject({ type: 'agent_message', agentId: 'marlow', turnId: 'turn_1', text: sentConfirmation(gmail) })
+    expect(events.map((event) => event.type)).toEqual(['outbound_draft', 'outbound_draft_submission', 'outbound_draft_submission', 'bot_message'])
+    expect(events.at(-1)).toMatchObject({ type: 'bot_message', botId: 'marlow', turnId: 'turn_1', text: sentConfirmation(gmail) })
   })
 
   for (const [label, result] of [
@@ -41,13 +41,13 @@ describe('sent confirmation', () => {
       const drafts = new OutboundDrafts({ store, send: port(result), emit: () => undefined })
       const { draftId } = await drafts.record(chatId, 'marlow', 'turn_1', gmail)
       await drafts.submit(chatId, draftId, 'Here it is.')
-      expect((await store.loadEvents(chatId)).some((event) => event.type === 'agent_message')).toBe(false)
+      expect((await store.loadEvents(chatId)).some((event) => event.type === 'bot_message')).toBe(false)
     })
   }
 })
 
 describe('connect card before a draft', () => {
-  const context = { chatId: '', agentId: 'marlow', turnId: 'turn_1' }
+  const context = { chatId: '', botId: 'marlow', turnId: 'turn_1' }
 
   it('lands the draft at once with its sender when the channel can send', async () => {
     const { store, chatId } = await chatStore()
@@ -170,7 +170,7 @@ describe('sending through Composio', () => {
     const { store, chatId } = await chatStore()
     const unreadable: ComposioOutbound = { ...composio().outbound, execute: async () => ({ status: 'unknown', message: 'timeout' }) }
     const drafts = new OutboundDrafts({ store, send: sender(unreadable), emit: () => undefined })
-    expect(await drafts.prepare({ chatId, agentId: 'marlow', turnId: 'turn_1' }, gmail))
+    expect(await drafts.prepare({ chatId, botId: 'marlow', turnId: 'turn_1' }, gmail))
       .toEqual({ notConnected: 'failed', reason: 'the Gmail address could not be read' })
     expect(await store.loadEvents(chatId)).toEqual([])
   })
@@ -208,7 +208,7 @@ describe('a Gmail reply', () => {
     const { store, chatId } = await chatStore()
     const { send, sent } = routed('native')
     const drafts = new OutboundDrafts({ store, send, emit: () => undefined })
-    const result = await drafts.prepare({ chatId, agentId: 'marlow', turnId: 'turn_1' }, reply)
+    const result = await drafts.prepare({ chatId, botId: 'marlow', turnId: 'turn_1' }, reply)
     expect(await drafts.submit(chatId, (result as { draftId: string }).draftId, 'Body', 'A new title')).toBe(true)
     expect(sent[0]?.subject).toBe('Re: Portfolio')
   })
@@ -217,7 +217,7 @@ describe('a Gmail reply', () => {
     for (const [kind, expected] of [['native', undefined], ['composio', false]] as const) {
       const { store, chatId } = await chatStore()
       const drafts = new OutboundDrafts({ store, send: routed(kind).send, emit: () => undefined })
-      await drafts.prepare({ chatId, agentId: 'marlow', turnId: 'turn_1' }, reply)
+      await drafts.prepare({ chatId, botId: 'marlow', turnId: 'turn_1' }, reply)
       const [event] = await store.loadEvents(chatId)
       expect(event?.type === 'outbound_draft' ? event.fullThread : 'missing').toBe(expected)
     }

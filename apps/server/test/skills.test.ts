@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileS
 import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentConfig, ServerMessage, SkillConfig } from '@manor/contracts'
+import type { BotConfig, ServerMessage, SkillConfig } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { discoverSkills, parseSkillDocument } from '../src/skills/discovery.js'
 import { parseSkillInvocations } from '../src/skills/invocation.js'
@@ -328,19 +328,19 @@ describe('skill usage telemetry', () => {
 describe('the skill registry in the store', () => {
   it('owns the imported copy and detaches it from every persona on delete', async () => {
     const store = createMemoryStore({
-      agents: [{ ...sage, skillIds: ['brainstorm'] }, { ...smith, skillIds: ['brainstorm'] }],
+      bots: [{ ...sage, skillIds: ['brainstorm'] }, { ...smith, skillIds: ['brainstorm'] }],
     })
     await store.saveSkill(skill)
     await store.deleteSkill('brainstorm')
 
     expect(await store.listSkills()).toEqual([])
-    expect((await store.loadRoster()).every((agent) => (agent.skillIds ?? []).length === 0)).toBe(true)
+    expect((await store.loadRoster()).every((bot) => (bot.skillIds ?? []).length === 0)).toBe(true)
   })
 
   it('imports by opaque candidate id, broadcasts the registry, and refreshes candidates', async () => {
     const cos = { ...sage, isCos: true }
-    const store = createMemoryStore({ agents: [cos] })
-    let agents: readonly AgentConfig[] = [cos]
+    const store = createMemoryStore({ bots: [cos] })
+    let bots: readonly BotConfig[] = [cos]
     let skills: readonly SkillConfig[] = []
     let currentUsage = { count: 4, lastUsedAt: '2026-08-24T10:00:00Z' }
     const broadcast: ServerMessage[] = []
@@ -359,8 +359,8 @@ describe('the skill registry in the store', () => {
     }]
     const manor = new ManorService({
       store,
-      agents: () => agents,
-      setAgents: (next) => { agents = next },
+      bots: () => bots,
+      setBots: (next) => { bots = next },
       mcpServers: () => [],
       setMcpServers: () => undefined,
       skills: () => skills,
@@ -383,7 +383,7 @@ describe('the skill registry in the store', () => {
 
     await manor.handle({ type: 'import_skill', candidateId: 'skill_opaque', requestId: 'skill-import' }, reply)
     expect(skills).toEqual([skill])
-    expect(agents[0]?.skillIds).toEqual(['brainstorm'])
+    expect(bots[0]?.skillIds).toEqual(['brainstorm'])
     expect(broadcast).toContainEqual({
       type: 'skills',
       skills: [{ ...skill, usageCount: 4, lastUsedAt: '2026-08-24T10:00:00Z' }],
@@ -404,21 +404,21 @@ describe('the skill registry in the store', () => {
 
     await manor.handle({ type: 'delete_skill', skillId: 'brainstorm', requestId: 'skill-delete' }, reply)
     expect(skills).toEqual([])
-    expect(agents[0]?.skillIds).toEqual([])
+    expect(bots[0]?.skillIds).toEqual([])
     expect(replies.at(-1)).toEqual({ type: 'ack', requestId: 'skill-delete' })
   })
 
   it('leaves later imports unattached once the chief of staff has a curated set', async () => {
     const existing = { ...skill, id: 'goal', name: 'Goal' }
     const cos = { ...sage, isCos: true, skillIds: ['goal'] }
-    const store = createMemoryStore({ agents: [cos] })
+    const store = createMemoryStore({ bots: [cos] })
     await store.saveSkill(existing)
-    let agents: readonly AgentConfig[] = [cos]
+    let bots: readonly BotConfig[] = [cos]
     let skills: readonly SkillConfig[] = [existing]
     const manor = new ManorService({
       store,
-      agents: () => agents,
-      setAgents: (next) => { agents = next },
+      bots: () => bots,
+      setBots: (next) => { bots = next },
       mcpServers: () => [],
       setMcpServers: () => undefined,
       skills: () => skills,
@@ -442,7 +442,7 @@ describe('the skill registry in the store', () => {
 
     await manor.handle({ type: 'import_skill', candidateId: 'skill_later' }, () => undefined)
 
-    expect(agents[0]?.skillIds).toEqual(['goal'])
+    expect(bots[0]?.skillIds).toEqual(['goal'])
     expect(skills.map((item) => item.id)).toEqual(['goal', 'brainstorm'])
   })
 })

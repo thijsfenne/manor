@@ -112,7 +112,7 @@ describe('iCloud calendar create', () => {
     expect(() => parseCalendarCreate({ ...base, start: '2026-10-25T03:00', durationMinutes: 30 })).not.toThrow()
   })
 
-  it('never lets CalDAV error text reach the agent', () => {
+  it('never lets CalDAV error text reach the bot', () => {
     const error = safeCalDavError('read events', new Error('401 Unauthorized: Authorization: Basic dXNlcjpzZWNyZXQ= password=hunter2'))
     expect(error.message).toBe('iCloud CalDAV could not read events (HTTP 401).')
   })

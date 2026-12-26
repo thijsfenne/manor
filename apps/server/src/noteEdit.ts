@@ -1,8 +1,8 @@
-import { NOTE_AI_DEFAULTS, NOTE_AI_MAX_CHARS, driverForModel, type AgentConfig, type Driver, type Effort } from '@manor/contracts'
+import { NOTE_AI_DEFAULTS, NOTE_AI_MAX_CHARS, driverForModel, type BotConfig, type Driver, type Effort } from '@manor/contracts'
 import { randomUUID } from 'node:crypto'
-import { INFRASTRUCTURE_COLOR } from './agents.js'
+import { INFRASTRUCTURE_COLOR } from './bots.js'
 
-export const NOTE_EDIT_AGENT_ID = 'manor-note-editor'
+export const NOTE_EDIT_BOT_ID = 'manor-note-editor'
 /** A note edit is waited on with the note open, so it ends well before a real turn's allowance. */
 const NOTE_EDIT_TIMEOUT_MS = 180_000
 /** How much of the note on each side of a selection travels as context. */
@@ -48,8 +48,8 @@ export interface NoteEditRun {
 
 export type EditNote = (request: NoteEditRequest, runtime: { model: string; effort: Effort }) => NoteEditRun
 
-const noteEditAgent = (character: string, model: string, effort: Effort): AgentConfig => ({
-  id: NOTE_EDIT_AGENT_ID,
+const noteEditBot = (character: string, model: string, effort: Effort): BotConfig => ({
+  id: NOTE_EDIT_BOT_ID,
   name: 'Note editor',
   color: INFRASTRUCTURE_COLOR,
   character,
@@ -131,7 +131,7 @@ export function fitNoteEdit(original: string, raw: string): string {
 
 interface NoteEditorOptions {
   /** The runtime interface's own resolve, so the mock answers under `MANOR_DRIVER=mock`. */
-  resolve: (agent: AgentConfig) => Driver
+  resolve: (bot: BotConfig) => Driver
   ensureScratchDir: (threadId: string) => Promise<string>
   timeoutMs?: number
 }
@@ -155,9 +155,9 @@ export function createNoteEditor({ resolve, ensureScratchDir, timeoutMs = NOTE_E
     const run = async (): Promise<NoteEditResult | null> => {
       const cwd = await ensureScratchDir(threadId)
       if (stopped) return null
-      const agent = noteEditAgent(request.selection === undefined ? NOTE_CHARACTER : SELECTION_CHARACTER, runtime.model, runtime.effort)
-      const handle = resolve(agent).startTurn({
-        agent,
+      const bot = noteEditBot(request.selection === undefined ? NOTE_CHARACTER : SELECTION_CHARACTER, runtime.model, runtime.effort)
+      const handle = resolve(bot).startTurn({
+        bot,
         threadId,
         cwd,
         repoPaths: [],

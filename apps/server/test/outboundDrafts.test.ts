@@ -199,7 +199,7 @@ describe('outbound drafts', () => {
     })
     await store.appendEvent(chat.id, {
       type: 'outbound_draft_submission',
-      agentId: 'marlow',
+      botId: 'marlow',
       turnId: 'turn_1',
       draftId,
       submissionId: '11111111-1111-4111-8111-111111111111',
@@ -471,7 +471,7 @@ it('keeps the rich document on an orphaned send claim after restart', async () =
   const [project] = await store.listProjects()
   const chat = await store.createChat({ projectId: project!.id, title: 'Drafts', memberIds: [] })
   const slackRichText = { type: 'rich_text' as const, elements: [{ type: 'rich_text_section' as const, elements: [{ type: 'text' as const, text: 'Keep', style: { italic: true } }] }] }
-  await store.appendEvent(chat.id, { type: 'outbound_draft_submission', agentId: 'smith', turnId: 'turn', draftId: 'draft', submissionId: '11111111-1111-4111-8111-111111111111', status: 'started', channel: 'slack', to: 'Self', slackChannelId: 'D12345678', body: 'Keep', slackRichText })
+  await store.appendEvent(chat.id, { type: 'outbound_draft_submission', botId: 'smith', turnId: 'turn', draftId: 'draft', submissionId: '11111111-1111-4111-8111-111111111111', status: 'started', channel: 'slack', to: 'Self', slackChannelId: 'D12345678', body: 'Keep', slackRichText })
   const drafts = new OutboundDrafts({ store, send: new RecordingOutboundSend(), emit: () => undefined })
   expect(await drafts.reconcileStarted()).toBe(1)
   expect((await store.loadEvents(chat.id)).at(-1)).toMatchObject({ status: 'uncertain', slackRichText })

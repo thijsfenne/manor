@@ -13,7 +13,7 @@ import { useWindowInsets } from '@/lib/windowInsets'
 export interface QuoteSelectionSource {
   eventId: string
   text: string
-  agentId?: string
+  botId?: string
 }
 
 /** Native selection stays native; this sheet only adds Manor's quote action to it. */
@@ -29,7 +29,7 @@ export function QuoteSelectionSheet({
   const insets = useWindowInsets()
   const [range, setRange] = useState({ start: 0, end: 0 })
   if (source === null) return null
-  const quote = quoteFromRange(source.eventId, source.text, range.start, range.end, source.agentId)
+  const quote = quoteFromRange(source.eventId, source.text, range.start, range.end, source.botId)
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible>
       <View style={styles.scrim}>

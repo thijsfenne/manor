@@ -8,7 +8,7 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   id: 'routine_1',
   projectId: null,
   chatId: 'dm_1',
-  agentId: 'sage',
+  botId: 'sage',
   name: 'Mention watch',
   description: '',
   prompt: 'Check Slack.',
@@ -49,13 +49,13 @@ const prompt = (id: string, ts: number, routineId = 'routine_1'): ThreadEvent =>
 const result = (
   id: string,
   ts: number,
-  agentId = 'sage',
+  botId = 'sage',
   routineOutcome?: 'quiet' | 'publish',
 ): ThreadEvent => ({
   id,
   ts,
   type: 'turn_result',
-  agentId,
+  botId,
   turnId: `turn_${id}`,
   routineOutcome,
 })
@@ -148,13 +148,13 @@ describe('dmRoutineHistory', () => {
   it('carries the answer after the last tool call and any error, not the narration', () => {
     const events: ThreadEvent[] = [
       prompt('prompt_1', 100),
-      { id: 'pre', ts: 101, type: 'agent_message', agentId: 'sage', turnId: 't', text: 'I will check Slack.' },
-      { id: 'tool', ts: 102, type: 'tool_use', agentId: 'sage', turnId: 't', tool: 'Bash' },
-      { id: 'answer', ts: 103, type: 'agent_message', agentId: 'sage', turnId: 't', text: 'Two tickets need you.' },
+      { id: 'pre', ts: 101, type: 'bot_message', botId: 'sage', turnId: 't', text: 'I will check Slack.' },
+      { id: 'tool', ts: 102, type: 'tool_use', botId: 'sage', turnId: 't', tool: 'Bash' },
+      { id: 'answer', ts: 103, type: 'bot_message', botId: 'sage', turnId: 't', text: 'Two tickets need you.' },
       { id: 'note', ts: 104, type: 'system_note', kind: 'error', text: 'Linear timed out once.' },
       result('result_1', 105, 'sage', 'publish'),
       prompt('prompt_2', 200),
-      { id: 'long', ts: 201, type: 'agent_message', agentId: 'sage', turnId: 't2', text: 'x'.repeat(ROUTINE_RESULT_MAX_CHARS + 10) },
+      { id: 'long', ts: 201, type: 'bot_message', botId: 'sage', turnId: 't2', text: 'x'.repeat(ROUTINE_RESULT_MAX_CHARS + 10) },
       result('result_2', 202, 'sage', 'publish'),
     ]
 
@@ -169,16 +169,16 @@ describe('dmRoutineHistory', () => {
 
 describe('routineRuns for a DM routine', () => {
   const seeded = async (fires: number, chatterAfterFirst: number) => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const saved = await store.saveRoutine({
-      projectId: null, chatId, agentId: 'sage', name: 'Mention watch', prompt: 'Check Slack.',
+      projectId: null, chatId, botId: 'sage', name: 'Mention watch', prompt: 'Check Slack.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
     })
     for (let index = 0; index < fires; index += 1) {
       await store.appendEvent(chatId, { type: 'user_message', text: 'Check Slack.', mentions: [], source: 'routine', routineId: saved.id })
-      await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: `t${index}`, text: `Answer ${index}` })
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: `t${index}`, routineOutcome: 'publish' })
+      await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: `t${index}`, text: `Answer ${index}` })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: `t${index}`, routineOutcome: 'publish' })
       for (let line = 0; index === 0 && line < chatterAfterFirst; line += 1) {
         await store.appendEvent(chatId, { type: 'user_message', text: `Line ${line}`, mentions: [] })
       }
@@ -215,18 +215,18 @@ describe('routineRuns for a DM routine', () => {
 
 describe('routineRuns for a project routine', () => {
   it('reads one run per thread, keeps a later reply out, and fails a thread with no prompt', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const saved = await store.saveRoutine({
-      projectId, chatId: null, agentId: 'sage', name: 'Triage', prompt: 'Check Slack.',
+      projectId, chatId: null, botId: 'sage', name: 'Triage', prompt: 'Check Slack.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
     })
     const answered = await store.createChat({ projectId, kind: 'run', routineId: saved.id, title: 'Triage' })
     await store.appendEvent(answered.id, { type: 'user_message', text: 'Check Slack.', mentions: [], source: 'routine', routineId: saved.id })
-    await store.appendEvent(answered.id, { type: 'agent_message', agentId: 'sage', turnId: 't', text: 'Nothing needed a ticket.' })
-    await store.appendEvent(answered.id, { type: 'turn_result', agentId: 'sage', turnId: 't', routineOutcome: 'quiet' })
+    await store.appendEvent(answered.id, { type: 'bot_message', botId: 'sage', turnId: 't', text: 'Nothing needed a ticket.' })
+    await store.appendEvent(answered.id, { type: 'turn_result', botId: 'sage', turnId: 't', routineOutcome: 'quiet' })
     await store.appendEvent(answered.id, { type: 'user_message', text: 'Are you sure?', mentions: [] })
-    await store.appendEvent(answered.id, { type: 'agent_message', agentId: 'sage', turnId: 't2', text: 'Yes.' })
+    await store.appendEvent(answered.id, { type: 'bot_message', botId: 'sage', turnId: 't2', text: 'Yes.' })
     // Runs sort by the millisecond they were made in.
     await new Promise((resolve) => setTimeout(resolve, 2))
     const broken = await store.createChat({ projectId, kind: 'run', routineId: saved.id, title: 'Triage' })

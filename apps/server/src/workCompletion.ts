@@ -700,7 +700,7 @@ async function ownChangeBase(
 export type DirtyOwnersLookup = (sourcePath: string, files: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]>>
 
 /**
- * Success comes from Git, never from an agent's final sentence, and it asks one thing:
+ * Success comes from Git, never from a bot's final sentence, and it asks one thing:
  * are this Session's confirmed changes on the branch they were meant for. That is the
  * Session's branch, or for an approved merge the branch it merges into. Three readings,
  * in order. A file has landed when a commit since the confirmation holds exactly its
@@ -873,7 +873,7 @@ export function stopLine(held: WorkCompletion, events: readonly ThreadEvent[]): 
   let failure: string | undefined
   for (const event of events.slice(from + 1).reverse()) {
     if (event.type === 'system_note' && event.kind === 'error') failure ??= event.text.split('\n')[0]!.trim() || undefined
-    if (event.type !== 'agent_message') continue
+    if (event.type !== 'bot_message') continue
     const found = /(?:^|\n)[\s>*_#-]*(Real failure|Your choice)[*_]*:[*_]*\s*([^\n]+)/.exec(event.text)
     if (found === null) continue
     const rest = found[2]!.replace(/[*_`]+/g, '').trim()

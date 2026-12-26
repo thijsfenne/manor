@@ -16,7 +16,7 @@ import {
   type ServerMessage,
 } from '@manor/contracts'
 import { MailCache } from './mailCache.js'
-import { MailDrafts, type MailAgentRuntime } from './mailDraft.js'
+import { MailDrafts, type MailBotRuntime } from './mailDraft.js'
 import { MailSender } from './mailSend.js'
 import { rasterMime } from './chatMedia.js'
 import { MailAttachmentsTooLarge, normalAddress, type MailSource } from './mailSource.js'
@@ -35,8 +35,8 @@ interface MailModuleOptions {
   projectIds: () => Promise<Iterable<string>>
   broadcast: (message: ServerMessage) => void
   now?: () => number
-  /** Runs the default agent for drafts and triage; without it both answer that they are unavailable. */
-  runtime?: MailAgentRuntime
+  /** Runs the default bot for drafts and triage; without it both answer that they are unavailable. */
+  runtime?: MailBotRuntime
   /** The user's Send goes through this port; without it a send is refused. */
   send?: OutboundSendPort
   /** Serves the triage run's one tool, the server's MCP HTTP host. */
@@ -131,11 +131,11 @@ export function mailReplyFor(messages: readonly MailMessage[], account: string, 
  * cache answers at once, a poll on focus brings it up to date, and the only mailbox
  * write is the user's Archive and its Undo, and the only send is the user's Send.
  * With the mail watch off (Settings → Mail, the default), mail that arrives never starts
- * an agent turn by itself: only a reply draft the user asked for and the triage run
+ * a bot turn by itself: only a reply draft the user asked for and the triage run
  * (scheduled, the user's click, or the open Mail view finding new mail on its poll) do.
  * With it on, `MailWatch` on the server that runs routines notices new Inbox mail within
  * a minute and, inside the user's window, starts the same triage run, a draft for Needs
- * attention and one report turn in the chosen agent's DM. Drafts and triage go through
+ * attention and one report turn in the chosen bot's DM. Drafts and triage go through
  * `MailDrafts` and `MailTriage`, neither of which can reach Archive or Send, and the
  * watch is handed neither.
  *
@@ -319,7 +319,7 @@ export class MailModule {
     return { thread, uids: inbox.uids }
   }
 
-  /** The cards a triage run has to sort: no label yet, or one the agent gave under older rules. */
+  /** The cards a triage run has to sort: no label yet, or one the bot gave under older rules. */
   async unsorted(): Promise<MailCard[]> {
     const { cards } = await this.state()
     const { cache } = this
@@ -350,9 +350,9 @@ export class MailModule {
     return out
   }
 
-  /** The triage agent's label. Refused (false) where the user already set one. Call `broadcastState` after a batch. */
-  setAgentLabel(threadId: string, label: MailLabel, why: string): boolean {
-    return this.cache?.setLabel(threadId, label, 'agent', why, this.now()) ?? false
+  /** The triage bot's label. Refused (false) where the user already set one. Call `broadcastState` after a batch. */
+  setBotLabel(threadId: string, label: MailLabel, why: string): boolean {
+    return this.cache?.setLabel(threadId, label, 'bot', why, this.now()) ?? false
   }
 
   async setTriageRunning(running: boolean): Promise<void> {

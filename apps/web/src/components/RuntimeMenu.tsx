@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowDown01Icon, FlashIcon, RefreshIcon, Settings01Icon } from '@hugeicons/core-free-icons'
 import { FlashIcon as FlashSolidIcon } from '@manor/client-runtime/solid-icons'
-import type { AgentConfig, ChatOverride, DriverName } from '@manor/contracts'
+import type { BotConfig, ChatOverride, DriverName } from '@manor/contracts'
 import {
   activeEffort,
   activeModel,
@@ -35,11 +35,11 @@ import { SegmentedControl, type SymbolSegmentOption } from './ui/SegmentedContro
 import { useHostAuto } from '../useHostAuto'
 import { useOffModels } from '../useOffModels'
 
-type RuntimeDefaults = Pick<AgentConfig, 'driver' | 'model' | 'effort'>
+type RuntimeDefaults = Pick<BotConfig, 'driver' | 'model' | 'effort'>
 
 interface RuntimeMenuProps {
-  agent: AgentConfig
-  /** This chat's pin for this agent; empty when the roster config is in charge. */
+  bot: BotConfig
+  /** This chat's pin for this bot; empty when the roster config is in charge. */
   override: ChatOverride
   disabled: boolean
   /** Limits a voice without a persona to providers its runtime supports. */
@@ -51,7 +51,7 @@ interface RuntimeMenuProps {
   allowAuto?: boolean
   /** Offers Persistent where the model has it. Only a Single chat's own picker does. */
   allowPersistent?: boolean
-  /** What Default marks, where that is not the agent's own: Single's synthetic voice follows its pin. */
+  /** What Default marks, where that is not the bot's own: Single's synthetic voice follows its pin. */
   defaults?: RuntimeDefaults
   /** Which way the menu opens: up from a composer's bottom row, down from a row high on a page. */
   drop?: 'up' | 'down'
@@ -69,7 +69,7 @@ interface RuntimeMenuProps {
  * one persona `RuntimeControls` folds these into one panel instead.
  */
 export function RuntimeMenu({
-  agent,
+  bot,
   override,
   disabled,
   allowedDrivers,
@@ -87,9 +87,9 @@ export function RuntimeMenu({
   const popoverRef = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
   const liveLabel = {
-    driver: effectiveDriver(agent, override),
-    pending: isAutoPending(agent, override, hostAuto),
-    parts: runtimeParts(agent, override, hostAuto),
+    driver: effectiveDriver(bot, override),
+    pending: isAutoPending(bot, override, hostAuto),
+    parts: runtimeParts(bot, override, hostAuto),
   }
   // The opening label keeps sizing the button until dismissal, including its mark
   // and speed badge. No measurement or width animation can move the click target.
@@ -113,7 +113,7 @@ export function RuntimeMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={title ?? `${agent.name}, provider, model, reasoning and speed for this chat`}
+        title={title ?? `${bot.name}, provider, model, reasoning and speed for this chat`}
         aria-label={`Change model and reasoning, ${liveLabel.parts.model} ${liveLabel.parts.effort}`}
         onClick={() => setFrozenLabel((current) => current === null ? liveLabel : null)}
       >
@@ -137,7 +137,7 @@ export function RuntimeMenu({
               transition={reduce ? INSTANT : TEXT_SWAP}
             >
               <span className="truncate">
-                {effortsFor(liveLabel.driver, activeModel(agent, override)).length > 1 ? 'Select effort' : 'Select model'}
+                {effortsFor(liveLabel.driver, activeModel(bot, override)).length > 1 ? 'Select effort' : 'Select model'}
               </span>
             </motion.span>
           ) : null}
@@ -159,7 +159,7 @@ export function RuntimeMenu({
         role="menu"
       >
         <RuntimeSections
-          agent={agent}
+          bot={bot}
           override={override}
           allowedDrivers={allowedDrivers}
           layout="split"
@@ -224,7 +224,7 @@ function useFitInside(
   return fit
 }
 
-/** The split picker's card and its width, shared with the Model field of Agent settings. */
+/** The split picker's card and its width, shared with the Model field of Bot settings. */
 export const SPLIT_PICKER_SHELL = 'overflow-hidden rounded-panel border border-line surface-floating'
 export const SPLIT_PICKER_WIDTH = 'w-[360px] max-w-[calc(100vw-24px)]'
 
@@ -240,7 +240,7 @@ export const SPLIT_PICKER_WIDTH = 'w-[360px] max-w-[calc(100vw-24px)]'
  * chat runs, with a dot on its provider, until a model is picked.
  */
 export function RuntimeSections({
-  agent,
+  bot,
   override,
   onChange,
   onConfigureAuto,
@@ -249,10 +249,10 @@ export function RuntimeSections({
   allowSpeed = true,
   allowAuto = true,
   allowPersistent = false,
-  defaults = agent,
+  defaults = bot,
   marksDefault = true,
 }: {
-  agent: AgentConfig
+  bot: BotConfig
   override: ChatOverride
   onChange: (override: ChatOverride) => void
   /** Puts the surface around these sections away as the rule file opens over it. */
@@ -263,18 +263,18 @@ export function RuntimeSections({
   allowAuto?: boolean
   allowPersistent?: boolean
   defaults?: RuntimeDefaults
-  /** False where the pick is the agent's own setting: nothing is a pin, so no Default mark and no reset. */
+  /** False where the pick is the bot's own setting: nothing is a pin, so no Default mark and no reset. */
   marksDefault?: boolean
 }) {
   const hostAuto = useHostAuto()
   const off = useOffModels()
-  const driver = effectiveDriver(agent, override)
+  const driver = effectiveDriver(bot, override)
   const [looking, setLooking] = useState<DriverName>()
-  const model = activeModel(agent, override)
-  const effort = activeEffort(agent, override)
+  const model = activeModel(bot, override)
+  const effort = activeEffort(bot, override)
   const effortOptions = (allowPersistent ? chatEffortsFor : effortsFor)(driver, model)
-  const defaultEffort = activeEffort(agent, { ...override, effort: defaults.effort })
-  const speed = activeSpeed(agent, override)
+  const defaultEffort = activeEffort(bot, { ...override, effort: defaults.effort })
+  const speed = activeSpeed(bot, override)
   const fastCapable = allowSpeed && supportsFastMode(driver)
   const autoControl = allowAuto && hostAuto && driver !== 'mock' ? (
     <RuntimeAutoToggle
@@ -283,7 +283,7 @@ export function RuntimeSections({
       {...(onConfigureAuto === undefined ? {} : { onConfigure: onConfigureAuto })}
     />
   ) : null
-  const providers = providerRowsFor(agent, override, off)
+  const providers = providerRowsFor(bot, override, off)
     .filter((option) => allowedDrivers === undefined || allowedDrivers.includes(option.value))
   const viewed = providers.find((option) => option.value === looking)?.value ?? driver
   const providerOptions: readonly SymbolSegmentOption<DriverName>[] = providers.map((option) => {
@@ -303,7 +303,7 @@ export function RuntimeSections({
   })
   const pickModel = (value: string | undefined, on: DriverName) => {
     setLooking(undefined)
-    onChange(withModel(agent, override, value, on))
+    onChange(withModel(bot, override, value, on))
   }
 
   const providerControl = (
@@ -321,7 +321,7 @@ export function RuntimeSections({
 
   // Every provider's list keeps the longest list's height, so looking at another provider
   // never resizes the menu under the pointer.
-  const tallestModelList = Math.max(0, ...providers.map((option) => modelRowsFor(agent, override, off, option.value).length))
+  const tallestModelList = Math.max(0, ...providers.map((option) => modelRowsFor(bot, override, off, option.value).length))
   const modelHeading = <p className="m-0 px-3 pt-1.5 pb-0.5 text-meta font-medium text-dim">Model</p>
 
   const scrollableSettings = tallestModelList === 0 ? null : (
@@ -329,7 +329,7 @@ export function RuntimeSections({
       {MODELS[viewed].length > 0 ? (
         <div className="col-start-1 row-start-1">
           {modelHeading}
-          {modelRowsFor(agent, override, off, viewed).map((row) => (
+          {modelRowsFor(bot, override, off, viewed).map((row) => (
             <MenuRow
               key={row.value}
               label={row.label}
@@ -369,7 +369,7 @@ export function RuntimeSections({
             label="Fast mode"
             selected={speed === 'fast'}
             aria-pressed={speed === 'fast'}
-            onClick={() => onChange(withSpeed(agent, override, speed === 'fast' ? 'standard' : 'fast'))}
+            onClick={() => onChange(withSpeed(bot, override, speed === 'fast' ? 'standard' : 'fast'))}
           />
         ) : <span aria-hidden="true" />}
         <span className="truncate text-center text-label font-medium text-text">
@@ -383,7 +383,7 @@ export function RuntimeSections({
             size={24}
             label="Reset reasoning to default"
             disabled={effort === defaultEffort}
-            onClick={() => onChange(withEffort(agent, override, defaults.effort))}
+            onClick={() => onChange(withEffort(bot, override, defaults.effort))}
           />
         ) : <span aria-hidden="true" />}
       </div>
@@ -391,7 +391,7 @@ export function RuntimeSections({
         label="Reasoning effort"
         options={effortOptions}
         value={effort}
-        onChange={(next) => onChange(withEffort(agent, override, next))}
+        onChange={(next) => onChange(withEffort(bot, override, next))}
       />
     </div>
   ) : null

@@ -23,7 +23,7 @@ import {
  * Complete and delete are gated outside this process. The effect broker always asks
  * the user and renders the card from the same arguments with the same parser
  * (`remindersWrite.ts`), so what they approve is what happens. Create runs without a
- * card, the user's call, and the agent names what it added in its reply.
+ * card, the user's call, and the bot names what it added in its reply.
  */
 
 const LIST_MAX = 300
@@ -207,7 +207,7 @@ export function reminderLine(reminder: Reminder, state: Pick<RemindersState, 'li
 
 /**
  * The reminder the approval card named, or a refusal. The card shows title and list,
- * so the id must still carry both; otherwise the agent re-reads and asks again.
+ * so the id must still carry both; otherwise the bot re-reads and asks again.
  */
 export function approvedReminder(found: Reminder | undefined, lists: readonly ReminderList[], target: ReminderTarget): Reminder {
   if (found === undefined) throw new Error('No reminder has that id any more. Nothing was changed; read list_reminders again.')
@@ -230,13 +230,13 @@ const sharedLists = (env: NodeJS.ProcessEnv = process.env): string[] =>
   (env['MANOR_REMINDERS_SHARED_LISTS'] ?? '').split(',').map((title) => title.trim().toLowerCase()).filter((title) => title !== '')
 
 /**
- * Agents never delete from a shared list, approved or not: the reminder would vanish
+ * Bots never delete from a shared list, approved or not: the reminder would vanish
  * for the other person too. The user deletes those themselves, in Reminders or the Manor door.
  */
 export function refuseSharedDelete(list: ReminderList | undefined): void {
   if (list === undefined) throw new Error('That reminder’s list is unknown. Nothing was deleted; read list_reminders again.')
   if (list.shared || sharedLists().includes(list.title.trim().toLowerCase())) {
-    throw new Error(`“${list.title}” is shared, and agents do not delete from shared lists. Nothing was deleted; the user can delete it themselves.`)
+    throw new Error(`“${list.title}” is shared, and bots do not delete from shared lists. Nothing was deleted; the user can delete it themselves.`)
   }
 }
 

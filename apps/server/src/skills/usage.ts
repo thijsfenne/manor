@@ -1,4 +1,4 @@
-import type { AgentConfig, SkillConfig } from '@manor/contracts'
+import type { BotConfig, SkillConfig } from '@manor/contracts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -9,7 +9,7 @@ export interface SkillUsage {
   lastUsedAt?: string
 }
 
-export type SkillUsageDriver = Exclude<AgentConfig['driver'], 'mock'>
+export type SkillUsageDriver = Exclude<BotConfig['driver'], 'mock'>
 
 const LastUsedAtSchema = z.string().datetime({ offset: true })
 const writes = new Map<string, Promise<void>>()
@@ -121,7 +121,7 @@ async function writeSkillUsage(
 export function recordSkillUsage(
   usagePath: string,
   skillIds: readonly string[],
-  driver: AgentConfig['driver'],
+  driver: BotConfig['driver'],
   usedAt = new Date().toISOString(),
 ): Promise<void> {
   if (skillIds.length === 0 || driver === 'mock') return Promise.resolve()

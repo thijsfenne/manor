@@ -59,7 +59,7 @@ test('effort stays a closed enum, and claude stays a driver', () => {
 
 test('Auto survives runtime draft and pin commands without becoming a chat provider', () => {
   const override = { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium', auto: true, autoResolved: true }
-  const command = ClientMessageSchema.parse({ type: 'set_chat_override', chatId: 'chat', agentId: 'sage', override })
+  const command = ClientMessageSchema.parse({ type: 'set_chat_override', chatId: 'chat', botId: 'sage', override })
   assert.deepEqual(command.type === 'set_chat_override' && command.override, override)
   const draft = ClientMessageSchema.parse({ type: 'create_chat', projectId: 'project', overrides: { sage: { auto: true } } })
   assert.deepEqual(draft.type === 'create_chat' && draft.overrides, { sage: { auto: true } })
@@ -126,14 +126,14 @@ test('an event image is bytes or a link, and an attachment a client sends is onl
   assert.equal(ImageAttachmentSchema.safeParse({ name: 'a.png', src: '/media/c/e/0/sig' }).success, false)
 })
 
-import { addsAgentMention } from './index.js'
+import { addsBotMention } from './index.js'
 
-test('addsAgentMention fires on a fresh persona tag, not on edits around an old one', () => {
-  const agents = [{ id: 'smith', name: 'Smith' }, { id: 'nova', name: 'Nova' }]
-  assert.equal(addsAgentMention('ask ', 'ask @Smith ', agents), true)
-  assert.equal(addsAgentMention('ask @Smith ', 'ask @Smith about this', agents), false)
-  assert.equal(addsAgentMention('ask @Smith ', 'ask @Smith and @nova', agents), true)
-  assert.equal(addsAgentMention('ask ', 'ask @browser and mail me@smith.nl', agents), false)
+test('addsBotMention fires on a fresh persona tag, not on edits around an old one', () => {
+  const bots = [{ id: 'smith', name: 'Smith' }, { id: 'nova', name: 'Nova' }]
+  assert.equal(addsBotMention('ask ', 'ask @Smith ', bots), true)
+  assert.equal(addsBotMention('ask @Smith ', 'ask @Smith about this', bots), false)
+  assert.equal(addsBotMention('ask @Smith ', 'ask @Smith and @nova', bots), true)
+  assert.equal(addsBotMention('ask ', 'ask @browser and mail me@smith.nl', bots), false)
 })
 
 test('goal claims need a ref above stated, and an old goal note without claims still parses', () => {
@@ -158,16 +158,16 @@ import { applyDirectoryPatch, directoryPatch, type Chat, type DirectoryMessage, 
 const listedProject: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project' }
 const listedChat = (id: string, extra: Partial<Chat> = {}): Chat => ({
   id, projectId: listedProject.id, kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null }, ...extra,
 })
 const listedHandoff = (id: string, extra: Partial<WorkHandoff> = {}): WorkHandoff => ({
   id, sourceChatId: 'a', sourceTurnId: 't', workChatId: null, projectId: listedProject.id, projectName: listedProject.name,
-  title: id, leadAgentId: 'wren', leadAgentName: 'Wren', supportingAgentIds: [], supportingAgentNames: [],
+  title: id, leadBotId: 'wren', leadBotName: 'Wren', supportingBotIds: [], supportingBotNames: [],
   acceptedAt: 1, state: 'active', result: null, resultAt: null, version: 1, createdAt: 1, ...extra,
 })
 const listedChild: SubagentSummary = {
-  id: 'child', parentChatId: 'a', title: 'Check', agentId: 'sage', turnId: 't', toolCallId: 'call',
+  id: 'child', parentChatId: 'a', title: 'Check', botId: 'sage', turnId: 't', toolCallId: 'call',
   driver: 'claude', model: 'claude-sonnet-5', effort: 'high', state: 'running', startedAt: 1, depth: 1,
 }
 const [chatA, chatB, chatC] = [listedChat('a'), listedChat('b'), listedChat('c')]

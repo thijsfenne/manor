@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Store } from '../store.js'
 import type { StoreConfig } from '../config.js'
-import { SqliteRecords } from './sqliteDatabase.js'
+import { SqliteRecords, type OpenSqliteOptions } from './sqliteDatabase.js'
 import { createSqliteStore } from './sqliteStore.js'
 import { createMemoryStore } from './memoryStore.js'
 
@@ -12,16 +12,16 @@ export const FRESH_DATABASE_MARK = 'fresh'
 /**
  * The one place a resolved config becomes a store. Nothing else constructs one.
  * A database file that does not exist yet is a first run: it starts as an empty
- * house, with no agents and no projects, and the onboarding fills it. An existing
+ * house, with no bots and no projects, and the onboarding fills it. An existing
  * file must carry the first-run mark, or the `verified` mark of a database that
  * was imported from Postgres before the importer was deleted, so a half-written
  * database never serves chats. The server's owner claim creates the
  * file before this runs, hence the size test.
  */
-export function createStore(config: StoreConfig, options: { migrate?: boolean } = {}): Store & { db?: DatabaseSync; close?: () => void } {
+export function createStore(config: StoreConfig, options: OpenSqliteOptions = {}): Store & { db?: DatabaseSync; close?: () => void } {
   if (config.kind === 'sqlite') {
     const firstRun = !existsSync(config.filename) || statSync(config.filename).size === 0
-    const store = createSqliteStore({ ...config, ...(options.migrate === undefined ? {} : { migrate: options.migrate }) })
+    const store = createSqliteStore({ ...config, ...options })
     const origin = new SqliteRecords<unknown>(store.db, 'migration')
     if (firstRun) origin.set(FRESH_DATABASE_MARK, { at: Date.now() })
     else if (!origin.has('verified') && !origin.has(FRESH_DATABASE_MARK)) {

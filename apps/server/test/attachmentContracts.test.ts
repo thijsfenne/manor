@@ -131,7 +131,7 @@ describe('message attachment contracts', () => {
 })
 
 describe('message reply contracts', () => {
-  const replyTo = { turnId: 'turn_1', agentId: 'sage', text: 'The source answer.' }
+  const replyTo = { turnId: 'turn_1', botId: 'sage', text: 'The source answer.' }
 
   it('carries one complete reply target on the send and durable event', () => {
     expect(ClientMessageSchema.safeParse({
@@ -152,14 +152,14 @@ describe('message reply contracts', () => {
       type: 'send_message',
       chatId: 'chat_1',
       text: 'Why?',
-      replyTo: { agentId: 'sage', text: 'No source turn.' },
+      replyTo: { botId: 'sage', text: 'No source turn.' },
     }).success).toBe(false)
   })
 })
 
 
 describe('inline quote contracts', () => {
-  const message = { kind: 'message', eventId: 'evt_source', text: 'Selected words', agentId: 'sage' }
+  const message = { kind: 'message', eventId: 'evt_source', text: 'Selected words', botId: 'sage' }
   const note = { kind: 'note', path: 'inbox/untitled.md', text: 'Selected words' }
   const quotes = [message, note]
   const send = { type: 'send_message', chatId: 'chat_1', text: 'Why [Quote #1] or [Quote #2]?', quotes }

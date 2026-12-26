@@ -105,7 +105,7 @@ describe('PasswordAutofill', () => {
     expect(right.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, { username: 'sam', password: 'secret' })
   })
 
-  describe('an agent\'s fill request', () => {
+  describe('a bot\'s fill request', () => {
     const PASSWORD = 'correct-horse-battery-staple'
 
     it('names the origin and username but never the password, before and after the fill', async () => {
@@ -114,13 +114,13 @@ describe('PasswordAutofill', () => {
       const contents = page('https://example.com/login')
       guestAnswers(contents, true)
 
-      const lookup = await autofill.agentLookup(contents)
+      const lookup = await autofill.botLookup(contents)
       expect(lookup).toEqual({ pageId: contents.id, origin: 'https://example.com', login: { id: saved.id, username: 'sam' }, passwordField: true })
-      const filled = await autofill.agentFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id })
+      const filled = await autofill.botFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id })
       expect(filled).toEqual({ username: 'sam' })
       expect(JSON.stringify([lookup, filled])).not.toContain(PASSWORD)
       // Only the page itself was handed the password.
-      expect(contents.mainFrame.send).toHaveBeenLastCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ password: PASSWORD, agent: true }))
+      expect(contents.mainFrame.send).toHaveBeenLastCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ password: PASSWORD, bot: true }))
     })
 
     it('refuses when the page moved to another origin before Fill was clicked', async () => {
@@ -128,11 +128,11 @@ describe('PasswordAutofill', () => {
       const saved = store.save('https://example.com', 'sam', PASSWORD)
       const contents = page('https://example.com/login')
       guestAnswers(contents, true)
-      const lookup = await autofill.agentLookup(contents)
+      const lookup = await autofill.botLookup(contents)
       contents.mainFrame.send.mockClear()
 
       contents.mainFrame.url = 'https://phish.test/login'
-      await expect(autofill.agentFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id }))
+      await expect(autofill.botFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id }))
         .rejects.toThrow('The page moved from example.com to phish.test before Fill was clicked, so nothing was filled.')
       expect(contents.mainFrame.send).not.toHaveBeenCalled()
     })
@@ -142,9 +142,9 @@ describe('PasswordAutofill', () => {
       const saved = store.save('https://example.com', 'sam', PASSWORD)
       const first = page('https://example.com/login')
       guestAnswers(first, true)
-      const lookup = await autofill.agentLookup(first)
+      const lookup = await autofill.botLookup(first)
       const replacement = page('https://example.com/login')
-      await expect(autofill.agentFill(replacement, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id }))
+      await expect(autofill.botFill(replacement, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id }))
         .rejects.toThrow(/closed or replaced/)
       expect(replacement.mainFrame.send).not.toHaveBeenCalled()
     })
@@ -154,8 +154,8 @@ describe('PasswordAutofill', () => {
       const saved = store.save('https://example.com', 'sam', 'p@ss word!')
       const contents = page('https://example.com/login')
       guestAnswers(contents, true)
-      const lookup = await autofill.agentLookup(contents)
-      await autofill.agentFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id })
+      const lookup = await autofill.botLookup(contents)
+      await autofill.botFill(contents, { pageId: lookup.pageId, origin: lookup.origin, loginId: saved.id })
       const echoed = autofill.redact({
         url: 'https://example.com/login?password=p%40ss+word%21',
         console: ['typed p@ss word!'],
@@ -172,7 +172,7 @@ describe('PasswordAutofill', () => {
       store.save('https://example.com', 'sam', PASSWORD)
       const contents = page('https://login.example.com/')
       guestAnswers(contents, true)
-      expect(await autofill.agentLookup(contents)).toEqual({ pageId: contents.id, origin: 'https://login.example.com', passwordField: true })
+      expect(await autofill.botLookup(contents)).toEqual({ pageId: contents.id, origin: 'https://login.example.com', passwordField: true })
     })
 
     it('holds the page out of screenshots after a fill, until it loads a page whose address carries no password', async () => {
@@ -181,7 +181,7 @@ describe('PasswordAutofill', () => {
       const contents = page('https://example.com/login')
       guestAnswers(contents, true)
       expect(autofill.holds(contents)).toBe(false)
-      await autofill.agentFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: saved.id })
+      await autofill.botFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: saved.id })
       expect(autofill.holds(contents)).toBe(true)
       contents.emit('did-navigate', {}, `https://example.com/echo?password=${PASSWORD}`)
       expect(autofill.holds(contents)).toBe(true)
@@ -191,12 +191,12 @@ describe('PasswordAutofill', () => {
       expect(autofill.fillsInto(contents)).toBe(1)
     })
 
-    it('refuses a password too short to keep out of the agent\'s view, before any card', async () => {
+    it('refuses a password too short to keep out of the bot\'s view, before any card', async () => {
       const { autofill, store, page, guestAnswers } = await fixture()
       store.save('https://example.com', 'sam', 'abc')
       const contents = page('https://example.com/login')
       guestAnswers(contents, true)
-      await expect(autofill.agentLookup(contents)).rejects.toThrow(/too short/)
+      await expect(autofill.botLookup(contents)).rejects.toThrow(/too short/)
     })
 
     it('rejects a fill the page had no password field for', async () => {
@@ -204,7 +204,7 @@ describe('PasswordAutofill', () => {
       const saved = store.save('https://example.com', 'sam', PASSWORD)
       const contents = page('https://example.com/login')
       guestAnswers(contents, false)
-      await expect(autofill.agentFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: saved.id }))
+      await expect(autofill.botFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: saved.id }))
         .rejects.toThrow(/could not fill the saved password/)
     })
   })
@@ -220,9 +220,9 @@ describe('a secret card fill', () => {
     guestAnswers(contents, true)
     const value = 'card-only-value'
 
-    const { pageId } = await autofill.agentField(contents)
-    await autofill.agentFillSecret(contents, { pageId, origin: 'https://example.com', value })
-    expect(contents.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ username: '', password: value, agent: true }))
+    const { pageId } = await autofill.botField(contents)
+    await autofill.botFillSecret(contents, { pageId, origin: 'https://example.com', value })
+    expect(contents.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ username: '', password: value, bot: true }))
     expect(autofill.sealed(contents)).toBe(true)
     expect(autofill.redact(`echo ${value}`)).toBe(`echo ${value}`)
 
@@ -241,18 +241,18 @@ describe('a secret card fill', () => {
     const contents = page('https://example.com/login')
     autofill.watch('tab', contents, vi.fn())
     guestAnswers(contents, true)
-    const first = await autofill.agentField(contents)
-    await autofill.agentFillSecret(contents, { pageId: first.pageId, origin: 'https://example.com', value: '123456' })
+    const first = await autofill.botField(contents)
+    await autofill.botFillSecret(contents, { pageId: first.pageId, origin: 'https://example.com', value: '123456' })
 
     contents.mainFrame.url = 'https://123456.example.net/'
     contents.emit('did-navigate', {}, 'https://123456.example.net/')
 
     expect(autofill.sealedOrigin(contents)).toBe('https://example.com')
-    const second = await autofill.agentField(contents)
+    const second = await autofill.botField(contents)
     expect(second.origin).toBe('https://example.com')
-    await expect(autofill.agentFillSecret(contents, { pageId: second.pageId, origin: second.origin, value: 'code' })).rejects.toThrow('another site')
-    await expect(autofill.agentLookup(contents)).rejects.toThrow('received a secret')
-    await expect(autofill.agentFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: 'x' })).rejects.toThrow('received a secret')
+    await expect(autofill.botFillSecret(contents, { pageId: second.pageId, origin: second.origin, value: 'code' })).rejects.toThrow('another site')
+    await expect(autofill.botLookup(contents)).rejects.toThrow('received a secret')
+    await expect(autofill.botFill(contents, { pageId: contents.id, origin: 'https://example.com', loginId: 'x' })).rejects.toThrow('received a secret')
   })
 
   it('seals the opener of a popup that takes the value, on its own origin, only when the fill goes ahead', async () => {
@@ -261,12 +261,12 @@ describe('a secret card fill', () => {
     const opener = page('https://app.example.com/')
     autofill.watch('tab', popup, vi.fn())
     guestAnswers(popup, true)
-    const { pageId } = await autofill.agentField(popup)
+    const { pageId } = await autofill.botField(popup)
 
-    await expect(autofill.agentFillSecret(popup, { pageId: pageId + 1, origin: 'https://accounts.example.com', value: 'value' }, opener)).rejects.toThrow('nothing was filled')
+    await expect(autofill.botFillSecret(popup, { pageId: pageId + 1, origin: 'https://accounts.example.com', value: 'value' }, opener)).rejects.toThrow('nothing was filled')
     expect(autofill.sealed(opener)).toBe(false)
 
-    await autofill.agentFillSecret(popup, { pageId, origin: 'https://accounts.example.com', value: 'value' }, opener)
+    await autofill.botFillSecret(popup, { pageId, origin: 'https://accounts.example.com', value: 'value' }, opener)
     expect(autofill.sealedOrigin(opener)).toBe('https://app.example.com')
   })
 
@@ -275,8 +275,8 @@ describe('a secret card fill', () => {
     const contents = page('https://example.com/login')
     autofill.watch('tab', contents, vi.fn())
     guestAnswers(contents, true)
-    const { pageId } = await autofill.agentField(contents)
-    await autofill.agentFillSecret(contents, { pageId, origin: 'https://example.com', value: 'card-only-value' })
+    const { pageId } = await autofill.botField(contents)
+    await autofill.botFillSecret(contents, { pageId, origin: 'https://example.com', value: 'card-only-value' })
 
     submit(contents, { kind: 'username', username: 'card-only-value' })
     autofill.unseal(contents)
@@ -290,9 +290,9 @@ describe('a secret card fill', () => {
     const contents = page('https://example.com/login')
     autofill.watch('tab', contents, vi.fn())
     guestAnswers(contents, true)
-    const { pageId } = await autofill.agentField(contents)
+    const { pageId } = await autofill.botField(contents)
 
-    await autofill.agentFillSecret(contents, { pageId, origin: 'https://example.com', value: '42' })
+    await autofill.botFillSecret(contents, { pageId, origin: 'https://example.com', value: '42' })
 
     expect(autofill.sealed(contents)).toBe(true)
   })
@@ -301,10 +301,10 @@ describe('a secret card fill', () => {
     const { autofill, page, guestAnswers } = await fixture()
     const contents = page('https://example.com/login')
     guestAnswers(contents, true)
-    const { pageId } = await autofill.agentField(contents)
+    const { pageId } = await autofill.botField(contents)
 
     contents.emit('did-navigate-in-page', {}, 'https://example.com/login#next', true)
-    await expect(autofill.agentFillSecret(contents, { pageId, origin: 'https://example.com', value: 'card-only-value' })).rejects.toThrow('nothing was filled')
+    await expect(autofill.botFillSecret(contents, { pageId, origin: 'https://example.com', value: 'card-only-value' })).rejects.toThrow('nothing was filled')
     expect(autofill.sealed(contents)).toBe(false)
   })
 
@@ -312,13 +312,13 @@ describe('a secret card fill', () => {
     const { autofill, page, guestAnswers } = await fixture()
     const contents = page('https://example.com/login')
     guestAnswers(contents, true)
-    const target = { pageId: (await autofill.agentField(contents)).pageId, origin: 'https://example.com', value: 'long-enough' }
+    const target = { pageId: (await autofill.botField(contents)).pageId, origin: 'https://example.com', value: 'long-enough' }
     guestAnswers(contents, false)
 
-    await expect(autofill.agentFillSecret(page('https://example.com/'), target)).rejects.toThrow('nothing was filled')
-    await expect(autofill.agentFillSecret(contents, { ...target, origin: 'https://elsewhere.test' })).rejects.toThrow('another site')
+    await expect(autofill.botFillSecret(page('https://example.com/'), target)).rejects.toThrow('nothing was filled')
+    await expect(autofill.botFillSecret(contents, { ...target, origin: 'https://elsewhere.test' })).rejects.toThrow('another site')
     expect(autofill.sealed(contents)).toBe(false)
-    await expect(autofill.agentFillSecret(contents, target)).rejects.toThrow('could not fill')
+    await expect(autofill.botFillSecret(contents, target)).rejects.toThrow('could not fill')
     expect(autofill.sealed(contents)).toBe(true)
   })
 })
@@ -343,14 +343,14 @@ describe('a sign-in card fill', () => {
     const contents = page('https://shop.example/login')
     autofill.watch('tab', contents, vi.fn())
     guestAnswers(contents, true)
-    const { pageId } = await autofill.agentField(contents)
+    const { pageId } = await autofill.botField(contents)
     const target = { pageId, origin: 'https://shop.example', value: 'card-only-value' }
 
-    await expect(autofill.agentFillSecret(contents, { ...target, login: { username: 'sam', save: false } })).resolves.toEqual({ saved: false })
-    expect(contents.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ username: 'sam', password: 'card-only-value', agent: true }))
+    await expect(autofill.botFillSecret(contents, { ...target, login: { username: 'sam', save: false } })).resolves.toEqual({ saved: false })
+    expect(contents.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ username: 'sam', password: 'card-only-value', bot: true }))
     expect(store.list()).toEqual([])
 
-    await expect(autofill.agentFillSecret(contents, { ...target, login: { username: 'sam', save: true } })).resolves.toEqual({ saved: true })
+    await expect(autofill.botFillSecret(contents, { ...target, login: { username: 'sam', save: true } })).resolves.toEqual({ saved: true })
     expect(store.list()).toEqual([expect.objectContaining({ origin: 'https://shop.example', username: 'sam' })])
     expect(autofill.sealed(contents)).toBe(true)
   })
@@ -361,14 +361,14 @@ describe('a sign-in card fill', () => {
     autofill.watch('tab', contents, vi.fn())
     const { sent, reply } = twoStep()
     guestReplies(contents, reply)
-    const field = await autofill.agentField(contents)
+    const field = await autofill.botField(contents)
     expect(field).toMatchObject({ passwordField: false, usernameField: true })
 
-    await autofill.agentFillSecret(contents, { pageId: field.pageId, origin: field.origin, value: 'card-only-value', login: { username: 'sam', save: false } })
+    await autofill.botFillSecret(contents, { pageId: field.pageId, origin: field.origin, value: 'card-only-value', login: { username: 'sam', save: false } })
     const steps = sent.filter((request) => request.probe === undefined)
     expect(steps).toEqual([
-      expect.objectContaining({ step: 'username', username: 'sam', agent: true }),
-      expect.objectContaining({ username: 'sam', password: 'card-only-value', agent: true }),
+      expect.objectContaining({ step: 'username', username: 'sam', bot: true }),
+      expect.objectContaining({ username: 'sam', password: 'card-only-value', bot: true }),
     ])
     // The username step never carries the password.
     expect(JSON.stringify(steps[0])).not.toContain('card-only-value')
@@ -379,12 +379,12 @@ describe('a sign-in card fill', () => {
     const contents = page('https://shop.example/login')
     autofill.watch('tab', contents, vi.fn())
     guestReplies(contents, () => true)
-    const { pageId } = await autofill.agentField(contents)
+    const { pageId } = await autofill.botField(contents)
     guestReplies(contents, (request) => {
       if (request.probe === true) contents.emit('did-navigate-in-page', {}, 'https://shop.example/login#other', true)
       return true
     })
-    await expect(autofill.agentFillSecret(contents, { pageId, origin: 'https://shop.example', value: 'card-only-value', login: { username: 'sam', save: true } }))
+    await expect(autofill.botFillSecret(contents, { pageId, origin: 'https://shop.example', value: 'card-only-value', login: { username: 'sam', save: true } }))
       .rejects.toThrow('the password was not filled')
     expect(contents.mainFrame.send).not.toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ password: 'card-only-value' }))
   })
@@ -399,15 +399,15 @@ describe('a sign-in card fill', () => {
         if (request.step === 'username') moved.mainFrame.url = 'https://elsewhere.test/login'
         return request.probe !== true
       })
-      const first = await autofill.agentField(moved)
-      await expect(autofill.agentFillSecret(moved, { pageId: first.pageId, origin: first.origin, value: 'v', login: { username: 'sam', save: true } }))
+      const first = await autofill.botField(moved)
+      await expect(autofill.botFillSecret(moved, { pageId: first.pageId, origin: first.origin, value: 'v', login: { username: 'sam', save: true } }))
         .rejects.toThrow('another site')
 
       const stuck = page('https://shop.example/login')
       autofill.watch('stuck', stuck, vi.fn())
       guestReplies(stuck, (request) => request.probe !== true)
-      const second = await autofill.agentField(stuck)
-      const filling = autofill.agentFillSecret(stuck, { pageId: second.pageId, origin: second.origin, value: 'v', login: { username: 'sam', save: true } })
+      const second = await autofill.botField(stuck)
+      const filling = autofill.botFillSecret(stuck, { pageId: second.pageId, origin: second.origin, value: 'v', login: { username: 'sam', save: true } })
       const failed = expect(filling).rejects.toThrow('no password field appeared')
       await vi.advanceTimersByTimeAsync(16_000)
       await failed
@@ -442,7 +442,7 @@ async function fixture() {
   const submit = (contents: FakeContents, payload: unknown, frame: { url: string } = contents.mainFrame) => {
     ipc.emit(PASSWORD_CAPTURE_CHANNEL, { sender: contents, senderFrame: frame } as unknown as IpcMainEvent, payload)
   }
-  /** The guest script's answer to each probe, step or agent fill, from the page's main frame. */
+  /** The guest script's answer to each probe, step or bot fill, from the page's main frame. */
   const guestReplies = (contents: FakeContents, reply: (request: Record<string, unknown>) => boolean) => {
     contents.mainFrame.send.mockImplementation((_channel: string, request: Record<string, unknown>) => {
       if (request.requestId === undefined) return

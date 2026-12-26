@@ -1,6 +1,6 @@
 # Secret requests
 
-An agent that needs a login, pairing code or token calls `request_secret` and names where the value goes. The user sees a masked card with the destination, enters the value, and Manor delivers it once. The agent hears only the outcome, and the transcript keeps only `Used once`, `Not delivered`, `Declined` or `Timed out`.
+A bot that needs a login, pairing code or token calls `request_secret` and names where the value goes. The user sees a masked card with the destination, enters the value, and Manor delivers it once. The bot hears only the outcome, and the transcript keeps only `Used once`, `Not delivered`, `Declined` or `Timed out`.
 
 ## Sub-features
 
@@ -9,13 +9,13 @@ An agent that needs a login, pairing code or token calls `request_secret` and na
 - `declined` ends it with `"status":"declined"`.
 - `stopped` closes the card on Stop; the transcript shows `Closed. The turn ended or Manor restarted, so no value is held.`
 - `posted` is the Codex and Antigravity shape: the attempt ends on the card, and the result opens the next attempt.
-- `browser-card` names the site of the open page, and Use once fills its password field. Manor keeps no copy, so the page is sealed: agents cannot read it or what it leads to until `browser_navigate` goes to a new address.
-- `sign-in-card` (`login: true`) has a Username field (prefilled when the agent names one), the password field, `Save in Manor` and `Sign in`. Manor fills both; on a username-only step it continues and fills the password once that field appears on the same tab and origin (15 s). The agent hears the username, `saved`, never the password.
+- `browser-card` names the site of the open page, and Use once fills its password field. Manor keeps no copy, so the page is sealed: bots cannot read it or what it leads to until `browser_navigate` goes to a new address.
+- `sign-in-card` (`login: true`) has a Username field (prefilled when the bot names one), the password field, `Save in Manor` and `Sign in`. Manor fills both; on a username-only step it continues and fills the password once that field appears on the same tab and origin (15 s). The bot hears the username, `saved`, never the password.
 - `no-shell` refuses a command secret in a turn without a shell.
 
 ## How to get to it (user POV)
 
-- In a real turn, an agent's `request_secret` call. On the spike, send `mock secret command`, `mock secret browser`, `mock secret login`, `mock secret command posted` or `mock secret browser posted`.
+- In a real turn, a bot's `request_secret` call. On the spike, send `mock secret command`, `mock secret browser`, `mock secret login`, `mock secret command posted` or `mock secret browser posted`.
 
 ## Driving it with control-manor
 

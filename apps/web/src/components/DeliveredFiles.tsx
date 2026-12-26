@@ -8,7 +8,7 @@ import {
   PlusSignIcon,
   ZoomInAreaIcon,
 } from '@hugeicons/core-free-icons'
-import type { AgentConfig, DeliveredFile } from '@manor/contracts'
+import type { BotConfig, DeliveredFile } from '@manor/contracts'
 import {
   createPageSizer,
   deliveredPageUrl,
@@ -29,26 +29,26 @@ import { desktopFiles } from '../desktopBrowser'
 import { DeliveredFileCard, FILE_CARD_COLUMNS } from './DeliveredFileCard'
 import { DISCLOSURE } from '../motion'
 import { BROWSER_EXPANDED_KEY, expandPanel } from '../useFilesPanel'
-import { AgentBubble } from './Bubbles'
+import { BotBubble } from './Bubbles'
 import { useLinkChatId, useOpenWebsite, usePicksPageContext } from './ExternalLink'
 import { Dialog } from './ui/Dialog'
 import { IconButton } from './ui/IconButton'
 import { MiddleCut } from './MiddleCut'
 import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
 
-const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
+const FileViewer = retryableLazy(() => import('./bots/FileViewer').then((module) => module.FileViewer))
 
 /** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as cards. */
-export function DeliveredBlock({ files, color, agents, bubble = false }: {
+export function DeliveredBlock({ files, color, bots, bubble = false }: {
   files: readonly DeliveredFile[]
   color: string
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   bubble?: boolean
 }) {
   const { rows, pictures } = splitDeliveredFiles(files, [])
   return (
     <>
-      {pictures.length === 0 ? null : <AgentBubble bubble={bubble} color={color} text="" agents={agents} images={pictures} />}
+      {pictures.length === 0 ? null : <BotBubble bubble={bubble} color={color} text="" bots={bots} images={pictures} />}
       <DeliveredFiles files={rows} />
     </>
   )

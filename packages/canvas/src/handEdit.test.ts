@@ -144,7 +144,7 @@ describe('patchStyle and readStyle', () => {
     expect(patchStyle('background: white; padding: 4px', { padding: null, 'border-radius': '6px' })).toEqual({ style: 'background: white; border-radius: 6px', dropped: [] })
   })
 
-  it('runs a typed value through the same allowlist as agent HTML', () => {
+  it('runs a typed value through the same allowlist as bot HTML', () => {
     const tree = load('<div style="padding: 4px">x</div>')
     // What a user could type into the fill field.
     const result = setLayerStyle(tree, 'l1', { 'background-color': 'url(https://example.com/x.png)' })

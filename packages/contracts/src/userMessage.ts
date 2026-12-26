@@ -14,7 +14,7 @@
 interface UserMessageParts {
   text: string
   instruction?: string | undefined
-  source?: 'routine' | 'work_handoff' | 'agent_relay' | 'subagent_task' | 'background_wake' | 'project_thread' | undefined
+  source?: 'routine' | 'work_handoff' | 'bot_relay' | 'subagent_task' | 'background_wake' | 'project_thread' | undefined
   threadReason?: string | undefined
   confirmRequest?: unknown
   mergeTrouble?: unknown
@@ -71,7 +71,7 @@ export function isModelOnlyMessage(event: UserMessageParts): boolean {
  * an event that set the line.
  */
 export function saidByUser(event: { type: string; source?: unknown }): boolean | undefined {
-  if (event.type === 'agent_message') return false
+  if (event.type === 'bot_message') return false
   return event.type === 'user_message' && event.source === undefined ? true : undefined
 }
 
@@ -85,7 +85,7 @@ export type TurnEnding = 'finished' | 'failed' | 'stopped'
  */
 export function turnEnding(event: { type: string; kind?: unknown; turnId?: unknown; trace?: unknown; interrupted?: unknown }): TurnEnding | undefined {
   if (event.type === 'turn_result') return 'finished'
-  if (event.type === 'agent_message') return event.interrupted === true ? undefined : 'finished'
+  if (event.type === 'bot_message') return event.interrupted === true ? undefined : 'finished'
   if (event.type !== 'system_note' || event.turnId === undefined || event.trace === true) return undefined
   return event.kind === 'error' ? 'failed' : event.kind === 'aborted' ? 'stopped' : undefined
 }

@@ -3,14 +3,14 @@ import { mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import type { AgentConfig, Driver, RuntimeEvent, TurnInput } from '@manor/contracts'
+import type { BotConfig, Driver, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createClaudeDriver } from '../src/drivers/claudeDriver.js'
 import { createCodexDriver } from '../src/drivers/codexDriver.js'
 import { createGrokDriver } from '../src/drivers/grokDriver.js'
 import { TurnIdleGate } from '../src/drivers/turnTimers.js'
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -55,7 +55,7 @@ afterAll(() => {
 })
 
 const turnInput = (): TurnInput => ({
-  agent: sage,
+  bot: sage,
   threadId: 'chat_1',
   cwd: scratch,
   catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'hi', mentions: ['sage'] }],
@@ -73,17 +73,17 @@ const factories: [string, (idleGate: TurnIdleGate, spawnFn: () => FakeChild) => 
   [
     'claude',
     (idleGate, spawnFn) =>
-      createClaudeDriver({ agents: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
+      createClaudeDriver({ bots: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
   ],
   [
     'grok',
     (idleGate, spawnFn) =>
-      createGrokDriver({ agents: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
+      createGrokDriver({ bots: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
   ],
   [
     'codex',
     (idleGate, spawnFn) =>
-      createCodexDriver({ agents: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
+      createCodexDriver({ bots: () => [sage], spawnFn, idleGate, idleTimeoutMs: 40, timeoutMs: 10_000 }),
   ],
 ]
 

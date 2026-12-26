@@ -18,7 +18,7 @@ export interface BrowserHostSocket {
 export interface BrowserActor {
   id: string
   name: string
-  /** Set for an agent's MCP call, so the desktop can cancel it with exactly that turn. */
+  /** Set for a bot's MCP call, so the desktop can cancel it with exactly that turn. */
   turnId?: string
 }
 
@@ -273,9 +273,9 @@ export class BrowserBroker {
         timer: setTimeout(() => {
           const lock = this.locks.get(chatId)
           if (lock !== undefined) lock.waiting = lock.waiting.filter((candidate) => candidate !== waiter)
-          const holder = lock?.holder.name ?? 'Another agent'
+          const holder = lock?.holder.name ?? 'Another bot'
           reject(new Error(
-            `${holder} is using this chat's browser. Only one agent drives it at a time; say so and try again later.`,
+            `${holder} is using this chat's browser. Only one bot drives it at a time; say so and try again later.`,
           ))
         }, this.lockWaitMs),
       }

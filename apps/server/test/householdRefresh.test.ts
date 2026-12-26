@@ -1,4 +1,4 @@
-import type { AgentConfig, Driver, ServerMessage } from '@manor/contracts'
+import type { BotConfig, Driver, ServerMessage } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { ManorService } from '../src/service.js'
@@ -6,16 +6,16 @@ import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { gated, roster, scratchFor, seededChat, until } from './helpers.js'
 
 async function house(driver: Driver = createMockDriver({ deltaDelayMs: 0 })) {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { projectId } = await seededChat(store)
   const messages: ServerMessage[] = []
   const deleted: string[][] = []
-  let agents: readonly AgentConfig[] = await store.loadRoster()
+  let bots: readonly BotConfig[] = await store.loadRoster()
   const service = new ManorService({
     store,
-    agents: () => agents,
-    setAgents: (next) => {
-      agents = next
+    bots: () => bots,
+    setBots: (next) => {
+      bots = next
     },
     mcpServers: () => [],
     setMcpServers: () => undefined,
@@ -25,20 +25,20 @@ async function house(driver: Driver = createMockDriver({ deltaDelayMs: 0 })) {
     onChatsDeleted: (chatIds) => deleted.push([...chatIds]),
   })
   await service.primeHouseholdState()
-  return { store, projectId, service, messages, deleted, agents: () => agents }
+  return { store, projectId, service, messages, deleted, bots: () => bots }
 }
 
 describe('external household changes', () => {
   it('reloads a directly changed persona into the live roster once', async () => {
     const test = await house()
-    const sage = test.agents().find((agent) => agent.id === 'sage')
+    const sage = test.bots().find((bot) => bot.id === 'sage')
     if (sage === undefined) throw new Error('missing Sage fixture')
-    await test.store.saveAgent({ ...sage, description: 'Changed outside Manor.' })
+    await test.store.saveBot({ ...sage, description: 'Changed outside Manor.' })
 
-    await test.service.refreshHousehold({ resource: 'agents', event: 'update', id: 'sage' })
-    await test.service.refreshHousehold({ resource: 'agents', event: 'reconnect' })
+    await test.service.refreshHousehold({ resource: 'bots', event: 'update', id: 'sage' })
+    await test.service.refreshHousehold({ resource: 'bots', event: 'reconnect' })
 
-    expect(test.agents().find((agent) => agent.id === 'sage')?.description).toBe('Changed outside Manor.')
+    expect(test.bots().find((bot) => bot.id === 'sage')?.description).toBe('Changed outside Manor.')
     expect(test.messages.filter((message) => message.type === 'roster')).toHaveLength(1)
   })
 
@@ -47,7 +47,7 @@ describe('external household changes', () => {
     await test.store.saveRoutine({
       projectId: test.projectId,
       chatId: null,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Morning brief',
       description: 'Summarises what changed overnight.',
       prompt: 'What changed overnight?',
@@ -74,7 +74,7 @@ describe('external household changes', () => {
     const routine = await test.store.saveRoutine({
       projectId: null,
       chatId: dm.id,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Mention watch',
       description: '',
       prompt: 'Check for new mentions.',
@@ -101,13 +101,13 @@ describe('external household changes', () => {
     await running
   })
 
-  it('cleans up cascaded run chats after an agent delete missed while offline', async () => {
+  it('cleans up cascaded run chats after a bot delete missed while offline', async () => {
     const gate = gated()
     const test = await house(gate.driver)
     const routine = await test.store.saveRoutine({
       projectId: test.projectId,
       chatId: null,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Morning brief',
       description: '',
       prompt: 'What changed overnight?',
@@ -128,8 +128,8 @@ describe('external household changes', () => {
     const running = test.service.runRoutineTurn(routine, run.id)
     await until(() => gate.forChat(run.id).length === 1, 'the external-delete run to start')
 
-    await test.store.deleteAgent('sage')
-    await test.service.refreshHousehold({ resource: 'agents', event: 'reconnect' })
+    await test.store.deleteBot('sage')
+    await test.service.refreshHousehold({ resource: 'bots', event: 'reconnect' })
     // Ordinary broadcasts can race ahead of the queued delete. Neither may
     // erase the older snapshot needed for runtime and native cleanup.
     await test.service.broadcastRoutines()

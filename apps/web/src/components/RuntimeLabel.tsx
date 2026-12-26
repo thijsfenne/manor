@@ -7,7 +7,7 @@ import { Icon } from './Icon'
  * one string, because every compact surface must render the parts the same way.
  *
  * The wrapper carries the width cap; the model truncates inside it so a long name
- * eats itself rather than pushing the level out of the row. The agents roster leaves
+ * eats itself rather than pushing the level out of the row. The bots roster leaves
  * the level out and mutes the model, so the names lead its rows.
  */
 export function RuntimeLabel({

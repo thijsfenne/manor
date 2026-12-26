@@ -8,7 +8,7 @@ import { INSTANT, LINE_REVEAL, LINE_REVEAL_FROM, LINE_REVEAL_REST, LINE_SETTLE_O
 import { fileLines, lineKeys, type FileLine } from '../projectFileLines'
 import type { RequestEvents } from '../useRequest'
 import type { ConnectionStatus } from '../useWorkspace'
-import { ChatSummaryView, useChatSummary } from './AgentMemory'
+import { ChatSummaryView, useChatSummary } from './BotMemory'
 import { ExternalLink } from './ExternalLink'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
@@ -54,7 +54,7 @@ const fallbackTitle = (path: string): string =>
     .replace(/^./, (letter) => letter.toUpperCase())
 
 /**
- * Frontmatter and the server's Notes source markers route the file for agents; the
+ * Frontmatter and the server's Notes source markers route the file for bots; the
  * user-facing detail starts at the memory itself.
  */
 export const projectMemoryBody = (content: string): string =>

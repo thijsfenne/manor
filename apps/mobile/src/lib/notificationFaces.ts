@@ -1,4 +1,4 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import Constants from 'expo-constants'
 import { Directory, File, Paths } from 'expo-file-system'
 import { Platform } from 'react-native'
@@ -6,7 +6,7 @@ import { Platform } from 'react-native'
 /**
  * The persona faces an iOS notification shows as its sender. The app draws each face
  * while it runs and leaves it in the app group, where the notification extension reads
- * `faces/<agent id>` (a PNG, or a portrait as the persona stored it) for the `agentId` a push carries. A face that is missing there
+ * `faces/<bot id>` (a PNG, or a portrait as the persona stored it) for the `botId` a push carries. A face that is missing there
  * leaves the push a plain notice, so nothing here may block or fail loudly.
  */
 
@@ -19,16 +19,16 @@ const DRAWING = 3
 /** The ids the extension accepts as a file name; anything else stays a plain notice. */
 const FILE_SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 
-export type FaceAgent = Pick<AgentConfig, 'id' | 'name' | 'color' | 'avatar' | 'avatarShape' | 'avatarTone' | 'avatarFinish'>
+export type FaceBot = Pick<BotConfig, 'id' | 'name' | 'color' | 'avatar' | 'avatarShape' | 'avatarTone' | 'avatarFinish'>
 
 /** Everything that changes how a face looks, so a face is drawn again only when it would look different. */
-export function faceSignature(agent: FaceAgent): string {
-  return [DRAWING, agent.name, agent.color, agent.avatarShape ?? '', agent.avatarTone ?? '', agent.avatarFinish ?? '', hash(agent.avatar ?? '')].join('|')
+export function faceSignature(bot: FaceBot): string {
+  return [DRAWING, bot.name, bot.color, bot.avatarShape ?? '', bot.avatarTone ?? '', bot.avatarFinish ?? '', hash(bot.avatar ?? '')].join('|')
 }
 
 /** The first persona whose face the extension does not have as she looks now. */
-export function nextFaceToDraw(agents: readonly FaceAgent[], drawn: Readonly<Record<string, string>>): FaceAgent | undefined {
-  return agents.find((agent) => FILE_SAFE_ID.test(agent.id) && drawn[agent.id] !== faceSignature(agent))
+export function nextFaceToDraw(bots: readonly FaceBot[], drawn: Readonly<Record<string, string>>): FaceBot | undefined {
+  return bots.find((bot) => FILE_SAFE_ID.test(bot.id) && drawn[bot.id] !== faceSignature(bot))
 }
 
 /** The portrait's bytes as base64, for a persona who wears a picture instead of a drawn face. */
@@ -60,14 +60,14 @@ export function readDrawn(folder: Directory): Record<string, string> {
 }
 
 /** Writes one persona's face as `signature` and returns the record of saved faces with it. */
-export function saveFace(folder: Directory, agentId: string, signature: string, png: string, saved: Readonly<Record<string, string>>): Record<string, string> {
-  const next = { ...saved, [agentId]: signature }
+export function saveFace(folder: Directory, botId: string, signature: string, png: string, saved: Readonly<Record<string, string>>): Record<string, string> {
+  const next = { ...saved, [botId]: signature }
   try {
     if (!folder.exists) folder.create({ intermediates: true })
-    new File(folder, agentId).write(png.replace(/\s+/g, ''), { encoding: 'base64' })
+    new File(folder, botId).write(png.replace(/\s+/g, ''), { encoding: 'base64' })
     new File(folder, MANIFEST).write(JSON.stringify(next))
   } catch (error) {
-    console.warn('manor mobile could not save a notification face', agentId, error)
+    console.warn('manor mobile could not save a notification face', botId, error)
     return saved
   }
   return next

@@ -11,13 +11,13 @@ function setup(manual = false) {
   const unsubscribe = vi.fn()
   const startPreview = vi.fn(async (_chatId: string, _id: string) => {})
   const stopPreview = vi.fn(async (_id: string) => {})
-  const endAgentUse = vi.fn(async () => {})
-  const bridge = { webviews: {}, hide: vi.fn(async () => {}), show: vi.fn(async () => {}), startPreview, stopPreview, endAgentUse,
+  const endBotUse = vi.fn(async () => {})
+  const bridge = { webviews: {}, hide: vi.fn(async () => {}), show: vi.fn(async () => {}), startPreview, stopPreview, endBotUse,
     onPreview: (listener: (update: BrowserPreviewUpdate) => void) => { listeners.push(listener); return unsubscribe },
   } as unknown as DesktopBrowserBridge
-  const props = { manual, chatId: 'one', bridge, activity: manual ? undefined : { agentId: 'wren', agentName: 'Wren' },
+  const props = { manual, chatId: 'one', bridge, activity: manual ? undefined : { botId: 'wren', botName: 'Wren' },
     sidebarOpen: false, onOpen: vi.fn(), onStop: vi.fn(), onDismiss: vi.fn(),
-    turns: [{ agentId: 'wren', turnId: 'wren-turn' }, { agentId: 'smith', turnId: 'smith-turn' }],
+    turns: [{ botId: 'wren', turnId: 'wren-turn' }, { botId: 'smith', turnId: 'smith-turn' }],
   }
   let tree: ReactTestRenderer
   act(() => { tree = create(<BrowserPreview {...props} />) })
@@ -25,7 +25,7 @@ function setup(manual = false) {
     listeners[index]!({ chatId: 'one', subscriptionId: startPreview.mock.calls[index]![1],
       status: 'frame', tabId: 'tab', screenshot: 'data:image/jpeg;base64,fixture', width: 800, height: 600, ...over } as BrowserPreviewUpdate)
   })
-  return { tree: tree!, props, emit, startPreview, stopPreview, endAgentUse, unsubscribe }
+  return { tree: tree!, props, emit, startPreview, stopPreview, endBotUse, unsubscribe }
 }
 
 describe('live browser preview', () => {
@@ -47,12 +47,12 @@ describe('live browser preview', () => {
     act(() => tree.unmount())
   })
 
-  it('floats without an agent or retained frame and stays subscribed through agent completion', () => {
+  it('floats without a bot or retained frame and stays subscribed through bot completion', () => {
     const { tree, props, emit, startPreview, stopPreview } = setup(true)
     expect(startPreview).toHaveBeenCalledWith('one', expect.any(String), 'manual')
     expect(tree.root.findByProps({ role: 'status' }).children).toContain('Waiting for the browser…')
     emit()
-    act(() => tree.update(<BrowserPreview {...props} activity={{ agentId: 'wren', agentName: 'Wren' }} />))
+    act(() => tree.update(<BrowserPreview {...props} activity={{ botId: 'wren', botName: 'Wren' }} />))
     act(() => tree.update(<BrowserPreview {...props} />))
     expect(startPreview).toHaveBeenCalledOnce()
     expect(stopPreview).not.toHaveBeenCalled()
@@ -78,10 +78,10 @@ describe('live browser preview', () => {
   })
 
   it('stops only the owning persona and clears native input immediately', () => {
-    const { tree, props, endAgentUse } = setup()
-    act(() => tree.root.findByType('section').findAllByType('button').find((node) => node.props['aria-label'] === 'Stop browser agent')!.props.onClick())
+    const { tree, props, endBotUse } = setup()
+    act(() => tree.root.findByType('section').findAllByType('button').find((node) => node.props['aria-label'] === 'Stop browser bot')!.props.onClick())
     expect(props.onStop.mock.calls).toEqual([['wren-turn']])
-    expect(endAgentUse).toHaveBeenCalledWith('one')
+    expect(endBotUse).toHaveBeenCalledWith('one')
     expect(tree.root.findAllByType('button').find((node) => node.props['aria-label'] === 'Stopping browser')!.props.disabled).toBe(true)
     act(() => tree.unmount())
   })
@@ -142,8 +142,8 @@ describe('live browser preview', () => {
 
 describe('browser preview dismissal', () => {
   it('releases the live slot and subscription without stopping either persona, and only reopens explicitly', async () => {
-    const { tree, props, emit, startPreview, stopPreview, endAgentUse, unsubscribe } = setup(true)
-    const activity = { agentId: 'wren', agentName: 'Wren' }
+    const { tree, props, emit, startPreview, stopPreview, endBotUse, unsubscribe } = setup(true)
+    const activity = { botId: 'wren', botName: 'Wren' }
     act(() => tree.update(<BrowserPreview {...props} activity={activity} />))
     emit()
     act(() => tree.root.findByProps({ 'aria-label': 'Hide browser preview' }).props.onClick())
@@ -154,9 +154,9 @@ describe('browser preview dismissal', () => {
     expect(stopPreview).toHaveBeenCalledWith(startPreview.mock.calls[0]![1])
     expect(unsubscribe).toHaveBeenCalledOnce()
     expect(props.onStop).not.toHaveBeenCalled()
-    expect(endAgentUse).not.toHaveBeenCalled()
+    expect(endBotUse).not.toHaveBeenCalled()
     emit({ screenshot: 'late' })
-    act(() => tree.update(<BrowserPreview {...props} manual={false} dismissed activity={{ agentId: 'smith', agentName: 'Smith' }} />))
+    act(() => tree.update(<BrowserPreview {...props} manual={false} dismissed activity={{ botId: 'smith', botName: 'Smith' }} />))
     expect(tree.toJSON()).toBeNull()
     expect(startPreview).toHaveBeenCalledOnce()
     act(() => tree.update(<BrowserPreview {...props} dismissed={false} />))
@@ -165,12 +165,12 @@ describe('browser preview dismissal', () => {
     emit()
     expect(tree.root.findAllByProps({ 'data-browser-slot': 'floating' })).toHaveLength(1)
     expect(props.onStop).not.toHaveBeenCalled()
-    expect(endAgentUse).not.toHaveBeenCalled()
+    expect(endBotUse).not.toHaveBeenCalled()
     act(() => tree.unmount())
   })
 
   it.each(['stopped', 'completed'] as const)('hides the last image after the preview is %s', async (status) => {
-    const { tree, props, emit, startPreview, endAgentUse } = setup()
+    const { tree, props, emit, startPreview, endBotUse } = setup()
     emit()
     if (status === 'stopped') emit({ status: 'stopped' })
     else act(() => tree.update(<BrowserPreview {...props} activity={undefined} />))
@@ -183,7 +183,7 @@ describe('browser preview dismissal', () => {
     expect(tree.toJSON()).toBeNull()
     expect(startPreview).toHaveBeenCalledOnce()
     expect(props.onStop).not.toHaveBeenCalled()
-    expect(endAgentUse).not.toHaveBeenCalled()
+    expect(endBotUse).not.toHaveBeenCalled()
     act(() => tree.unmount())
   })
 })

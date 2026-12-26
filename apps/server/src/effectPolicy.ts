@@ -18,7 +18,7 @@ import {
 } from './mcp/remindersWrite.js'
 import { isNonArrayRecord } from './isRecord.js'
 
-export type ConnectorEffect = 'read' | 'trusted_write' | 'confirm_write' | 'agent_message'
+export type ConnectorEffect = 'read' | 'trusted_write' | 'confirm_write' | 'bot_message'
 
 export const BROWSER_FILL_LOGIN_TOOL = 'browser_fill_login' satisfies BrowserToolName
 
@@ -116,8 +116,8 @@ const APPROVAL_CARDS = new Map<string, ReadonlyMap<string, ApprovalCard>>([
   [BUILT_IN_BROWSER_MCP_NAME, new Map([[BROWSER_FILL_LOGIN_TOOL, {
     question: (arguments_: unknown) => fillLoginQuestion(arguments_),
     choices: {
-      allow: { label: 'Fill', description: 'Manor fills the saved login into this page. The agent never sees the password.' },
-      deny: { label: "Don't fill", description: 'Nothing is filled. The agent hears that you declined.' },
+      allow: { label: 'Fill', description: 'Manor fills the saved login into this page. The bot never sees the password.' },
+      deny: { label: "Don't fill", description: 'Nothing is filled. The bot hears that you declined.' },
       desktopOnly: true,
     },
     humanOnly: true,

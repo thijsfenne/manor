@@ -61,7 +61,7 @@ export function createRepeatWatch() {
   }
   return {
     observe(call: ToolUse): boolean {
-      // A helper's own calls are another agent's steps and neither count nor break the run.
+      // A helper's own calls are another bot's steps and neither count nor break the run.
       if (call.parentToolCallId !== undefined) return false
       const key = isWaiting(call) ? undefined : callKey(call)
       if (key === undefined) {
@@ -100,7 +100,7 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-/** What the agent is told, mid-turn or at the start of the resumed attempt. Never stored. */
+/** What the bot is told, mid-turn or at the start of the resumed attempt. Never stored. */
 export const repeatNudge = (call: RepeatedCall): Extract<ThreadEvent, { type: 'system_note' }> => ({
   id: `repeat_nudge_${randomUUID()}`,
   ts: Date.now(),

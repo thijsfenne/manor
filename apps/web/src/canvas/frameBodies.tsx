@@ -116,7 +116,7 @@ export function DesignPreview({ design, held, width, height }: {
   const margin = Math.round(Math.min(width, height) * 0.12)
   const scale = bounds === null ? 1 : Math.min(1, (width - 2 * margin) / bounds.width, (height - 2 * margin) / bounds.height)
   return (
-    // The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme,
+    // The bot's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme,
     // unless the user gave the design a canvas colour of its own.
     <div aria-hidden="true" className="pointer-events-none grid w-full shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ height, ...(background === undefined ? {} : { backgroundColor: background }) }}>
       {bounds === null ? null : (

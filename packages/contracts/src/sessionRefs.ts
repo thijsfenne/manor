@@ -4,7 +4,7 @@ import type { RefSpan } from './imageRefs.js'
 /**
  * One Session a project thread message names, `[Session #2]`: the second entry of the
  * message's `sessions`. Built like `[Quote #n]`: the composer and the sent bubble draw it
- * as a pill with the title, while the id travels in the list, so the thread's agent gets
+ * as a pill with the title, while the id travels in the list, so the thread's bot gets
  * an unambiguous reference however many Sessions share a title. The server takes the
  * title from the Session itself and accepts only Sessions of the thread's own project.
  */

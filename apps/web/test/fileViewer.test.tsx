@@ -1,7 +1,7 @@
 import type { DmFile } from '@manor/contracts'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FileViewer } from '../src/components/agents/FileViewer'
+import { FileViewer } from '../src/components/bots/FileViewer'
 
 vi.mock('react-dom', async (original) => ({ ...await original<typeof import('react-dom')>(), createPortal: (child: unknown) => child }))
 vi.mock('motion/react', () => ({

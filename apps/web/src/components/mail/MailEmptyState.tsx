@@ -29,7 +29,7 @@ export function MailEmptyState({ kind, selected = 0, triage, unlabelled, onTriag
   selected?: number
   triage: MailTriageState
   unlabelled: number
-  /** Absent when there is no agent to run the labelling. */
+  /** Absent when there is no bot to run the labelling. */
   onTriage?: (() => void) | undefined
 }) {
   const now = useMinuteClock()

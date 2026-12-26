@@ -6,7 +6,7 @@
  * layout shift (CLS + element bounding-box shift in px), scroll drift, late parts,
  * and fast 10-chat switching across chats (small DM, long project thread, Session
  * with result cards, picture-heavy chat) and every other screen (Mail, Knowledge,
- * Files, Design, Scheduled, Agents, Sessions, Usage, Settings, and the Agent settings,
+ * Files, Design, Scheduled, Bots, Sessions, Usage, Settings, and the Bot settings,
  * Design and Browser panels) — first open and warm, chats also after an app restart, quiet
  * and under repeatable heavy-load profiles. A screen is opened as a hand does it: the pointer
  * reaches the door 120 ms before the press.
@@ -483,7 +483,7 @@ if (!smallDm) smallDm = await store.createChat({ kind: 'dm', title: marlow.name,
 const insertStmt = store.db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
 const metaStmt = store.db.prepare("INSERT INTO records(collection, key, value) VALUES('transcriptMetadata', ?, ?) ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value")
 
-function fillChat(chatId: string, turns: number, toolsPerTurn: number, agentId: string, marker: string) {
+function fillChat(chatId: string, turns: number, toolsPerTurn: number, botId: string, marker: string) {
   const filler = 'Measured transcript paragraph with **bold** details, \`inlineCode\`, and clear spacing for realistic rendering. '.repeat(3)
   let seq = 0
   // The last event ends now, as the listing says it does, so the chat's disk copy counts as current.
@@ -502,15 +502,15 @@ function fillChat(chatId: string, turns: number, toolsPerTurn: number, agentId: 
       const sId = chatId.slice(0, 6) + '_t_' + t + '_' + s
       insertStmt.run(chatId, sId, JSON.stringify({
         id: sId, ts: baseTs + seq * 1000, type: 'tool_use',
-        agentId, turnId: 'turn_' + t, toolCallId: 'call_' + t + '_' + s,
+        botId, turnId: 'turn_' + t, toolCallId: 'call_' + t + '_' + s,
         tool: 'Read', detail: 'src/components/module_' + ((s % 10) + 1) + '.ts', status: 'done',
       }))
     }
     seq += 1
     const aId = chatId.slice(0, 6) + '_a_' + t
     insertStmt.run(chatId, aId, JSON.stringify({
-      id: aId, ts: baseTs + seq * 1000, type: 'agent_message',
-      agentId, turnId: 'turn_' + t, messageId: 'msg_' + t,
+      id: aId, ts: baseTs + seq * 1000, type: 'bot_message',
+      botId, turnId: 'turn_' + t, messageId: 'msg_' + t,
       text: t === turns - 1
         ? 'FINAL_MARKER_' + marker + ': Everything is ready and verified.'
         : (t % 4 === 0 ? 'Done.' : 'Reply #' + t + ' for ' + marker + '.\\n\\n' + filler),
@@ -520,7 +520,7 @@ function fillChat(chatId: string, turns: number, toolsPerTurn: number, agentId: 
     const rId = chatId.slice(0, 6) + '_r_' + t
     insertStmt.run(chatId, rId, JSON.stringify({
       id: rId, ts: baseTs + seq * 1000, type: 'turn_result',
-      agentId, turnId: 'turn_' + t, ok: true, durationMs: 900,
+      botId, turnId: 'turn_' + t, ok: true, durationMs: 900,
       usage: { inputTokens: 1200, outputTokens: 280 },
     }))
   }
@@ -559,8 +559,8 @@ if (!picDm) picDm = await store.createChat({ kind: 'dm', title: sage.name, membe
     const aId = 'pic_a_' + i
     const isLast = i === 3
     insertStmt.run(picDm.id, aId, JSON.stringify({
-      id: aId, ts: baseTs + seq * 1000, type: 'agent_message',
-      agentId: sage.id, turnId: 'pic_turn_' + i, messageId: 'pic_msg_' + i,
+      id: aId, ts: baseTs + seq * 1000, type: 'bot_message',
+      botId: sage.id, turnId: 'pic_turn_' + i, messageId: 'pic_msg_' + i,
       text: isLast ? 'FINAL_MARKER_PIC_DM: All 8 screenshots and the HTML report look sharp.' : 'Reviewed batch ' + (i + 1) + ', layout alignment is clean.',
       usage: { inputTokens: 800, outputTokens: 120 },
     }))
@@ -568,7 +568,7 @@ if (!picDm) picDm = await store.createChat({ kind: 'dm', title: sage.name, membe
     const rId = 'pic_r_' + i
     insertStmt.run(picDm.id, rId, JSON.stringify({
       id: rId, ts: baseTs + seq * 1000, type: 'turn_result',
-      agentId: sage.id, turnId: 'pic_turn_' + i, ok: true, durationMs: 600,
+      botId: sage.id, turnId: 'pic_turn_' + i, ok: true, durationMs: 600,
       usage: { inputTokens: 800, outputTokens: 120 },
     }))
   }
@@ -584,7 +584,7 @@ if (!picDm) picDm = await store.createChat({ kind: 'dm', title: sage.name, membe
 const deliveredHtml = readFileSync(deliveredHtmlPath)
 await store.appendEvent(picDm.id, {
   type: 'file_delivery',
-  agentId: sage.id,
+  botId: sage.id,
   turnId: 'pic_turn_3',
   file: {
     id: 'html_doc_1',
@@ -616,10 +616,10 @@ const { handoff } = await store.reserveWorkHandoff({
   projectName: 'Atlas',
   title: 'Export Result Session',
   task: 'Deliver the export view with verified screenshots.',
-  leadAgentId: 'single',
-  leadAgentName: 'Claude',
-  supportingAgentIds: [],
-  supportingAgentNames: [],
+  leadBotId: 'single',
+  leadBotName: 'Claude',
+  supportingBotIds: [],
+  supportingBotNames: [],
 })
 await store.finalizeWorkHandoff(handoff.id, resultSession.id, {
   id: 'bench_handoff_start_1',
@@ -632,7 +632,7 @@ await store.acceptWorkHandoff(resultSession.id, [])
 await store.appendEvent(resultSession.id, {
   id: 'bench_result_todo_1',
   type: 'todo_update',
-  agentId: 'single',
+  botId: 'single',
   turnId: 'turn_13',
   title: 'Ship export view',
   todos: [
@@ -697,7 +697,7 @@ for (let i = 1; i <= 3; i += 1) {
     notify: false,
     projectId: atlas.id,
     chatId: null,
-    agentId: marlow.id,
+    botId: marlow.id,
     model: null,
     effort: null,
     runAt: null,
@@ -707,7 +707,7 @@ for (let i = 1; i <= 3; i += 1) {
 }
 
 // 7b. A DM read for months (11,000 events, 40 files) and 16,000 counted turns, for the
-// screens that read a whole history: an agent's Library and the Cost page
+// screens that read a whole history: a bot's Library and the Cost page
 let heavyDm = existingChats.find((c) => c.kind === 'dm' && c.memberIds[0] === smith.id)
 if (!heavyDm) heavyDm = await store.createChat({ kind: 'dm', title: smith.name, memberIds: [smith.id] })
 fillChat(heavyDm.id, 1375, 5, smith.id, 'HEAVY_DM')
@@ -724,7 +724,7 @@ fillChat(heavyDm.id, 1375, 5, smith.id, 'HEAVY_DM')
   }
   for (let i = 0; i < 16_000; i += 1) {
     runs.set('bench-run-' + i, {
-      chatId: heavyDm.id, agentId: [marlow.id, sage.id, smith.id][i % 3], at: Date.now() - i * 600_000,
+      chatId: heavyDm.id, botId: [marlow.id, sage.id, smith.id][i % 3], at: Date.now() - i * 600_000,
       inputTokens: 1200 + i, outputTokens: 280, costUsd: 0.02, reportedModel: 'claude-opus-5-6', driver: 'claude', split: null, reported: true,
     })
   }
@@ -765,7 +765,7 @@ if (process.argv[7] === 'motion') {
   const code = (n: number) => fence + 'ts\\n' + Array.from({ length: 28 }, (_, l) => 'export const value_' + n + '_' + l + ' = compute(' + l + ', { retries: ' + n + ', label: "row ' + l + '" })').join('\\n') + '\\n' + fence
   const table = (n: number) => '| Case | Before | After | Note |\\n| --- | --- | --- | --- |\\n' + Array.from({ length: 10 }, (_, l) => '| case ' + l + ' | ' + (n + l) + ' ms | **' + l + ' ms** | \`src/module_' + l + '.ts\` |').join('\\n')
   const prose = 'A measured paragraph with **bold** details, \`inlineCode\`, a [link](https://example.invalid/page) and enough words to wrap over a few lines of the column. '
-  const fillRich = async (chatId: string, agentId: string, marker: string) => {
+  const fillRich = async (chatId: string, botId: string, marker: string) => {
     const turns = 300
     const start = Date.now() - turns * 60_000
     const prefix = 'rich_' + chatId.slice(0, 6)
@@ -777,11 +777,11 @@ if (process.argv[7] === 'motion') {
       const turnId = 'rich_' + t
       put(prefix + '_u_' + t, { type: 'user_message', text: 'Question ' + t + ' about the plan, long enough to be a normal message.', mentions: [], dispatchState: 'completed',
         ...(t % 6 === 0 ? { images: [{ name: 'shot-' + t + '.png', dataUrl: pngDataUrls[t % 8]!, width: t % 2 === 0 ? 640 : 480, height: t % 2 === 0 ? 380 : 600 }] } : {}) })
-      for (let s = 0; s < 4; s += 1) put(prefix + '_t_' + t + '_' + s, { type: 'tool_use', agentId, turnId, toolCallId: 'rich_call_' + t + '_' + s, tool: 'Read', detail: 'src/lib/module_' + (s + 1) + '.ts', status: 'done' })
+      for (let s = 0; s < 4; s += 1) put(prefix + '_t_' + t + '_' + s, { type: 'tool_use', botId, turnId, toolCallId: 'rich_call_' + t + '_' + s, tool: 'Read', detail: 'src/lib/module_' + (s + 1) + '.ts', status: 'done' })
       const parts = ['## Result ' + t, prose.repeat(3), ...(t % 2 === 0 ? [code(t)] : []), '- first point\\n- second point\\n- third point with \`code\`', ...(t % 3 === 0 ? [table(t)] : []), prose.repeat(2)]
-      put(prefix + '_a_' + t, { type: 'agent_message', agentId, turnId, messageId: 'rich_msg_' + t, text: t === turns - 1 ? 'FINAL_MARKER_' + marker + ': ready.' : parts.join('\\n\\n'), usage: { inputTokens: 1200, outputTokens: 900 } })
-      if (t % 5 === 0) put(prefix + '_f_' + t, { type: 'file_delivery', agentId, turnId, file: { id: 'rich_file_' + t, name: 'report-' + t + '.pdf', mimeType: 'application/pdf', size: 24_000 + t, caption: 'Report ' + t, path: deliveredHtmlPath } })
-      put(prefix + '_r_' + t, { type: 'turn_result', agentId, turnId, ok: true, durationMs: 900, usage: { inputTokens: 1200, outputTokens: 900 } })
+      put(prefix + '_a_' + t, { type: 'bot_message', botId, turnId, messageId: 'rich_msg_' + t, text: t === turns - 1 ? 'FINAL_MARKER_' + marker + ': ready.' : parts.join('\\n\\n'), usage: { inputTokens: 1200, outputTokens: 900 } })
+      if (t % 5 === 0) put(prefix + '_f_' + t, { type: 'file_delivery', botId, turnId, file: { id: 'rich_file_' + t, name: 'report-' + t + '.pdf', mimeType: 'application/pdf', size: 24_000 + t, caption: 'Report ' + t, path: deliveredHtmlPath } })
+      put(prefix + '_r_' + t, { type: 'turn_result', botId, turnId, ok: true, durationMs: 900, usage: { inputTokens: 1200, outputTokens: 900 } })
     }
     metaStmt.run(chatId, JSON.stringify({ eventCount: already + seq, preview: 'FINAL_MARKER_' + marker + ': ready.', fromUser: false, lastActivityAt: start + seq * 8_000, participants: {} }))
     store.db.exec('COMMIT')
@@ -789,7 +789,7 @@ if (process.argv[7] === 'motion') {
   const rich = await store.createChat({ kind: 'project', projectId: quickProject.id, title: 'Rich Session', mode: 'single' })
   await fillRich(rich.id, 'single', 'RICH_SESSION')
   richSession = { id: rich.id, name: 'Rich Session', marker: 'FINAL_MARKER_RICH_SESSION' }
-  // The house has three agents; the small DM goes on as the long one.
+  // The house has three bots; the small DM goes on as the long one.
   await fillRich(smallDm.id, marlow.id, 'RICH_DM')
   // A project thread whose newest row is a proposal that waits: the pill above the composer
   // leaves as its card scrolls into view.
@@ -797,7 +797,7 @@ if (process.argv[7] === 'motion') {
   const waiting = await store.reserveWorkHandoff({
     sourceChatId: studioThread.id, sourceTurnId: 'rich_299', projectId: studio.id, projectName: 'Studio',
     title: 'Waiting proposal', task: 'Deliver the next change and show it with a screenshot.',
-    leadAgentId: 'single', leadAgentName: 'Claude', supportingAgentIds: [], supportingAgentNames: [],
+    leadBotId: 'single', leadBotName: 'Claude', supportingBotIds: [], supportingBotNames: [],
   })
   const waitingChat = await store.createChat({ kind: 'project', projectId: studio.id, title: 'Waiting proposal', mode: 'single' })
   await store.finalizeWorkHandoff(waiting.handoff.id, waitingChat.id, { id: 'bench_waiting_1', type: 'system_note', kind: 'info', text: 'Proposed Waiting proposal', workHandoffId: waiting.handoff.id })
@@ -939,7 +939,7 @@ async function startLoadProfile(kind, fixture) {
 
   // Concurrent streaming turns + periodic directory updates over WebSocket
   const startBgStreaming = async () => {
-    bgWs = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+    bgWs = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws?wire=2`)
     await new Promise((done, reject) => {
       bgWs.addEventListener('open', done, { once: true })
       bgWs.addEventListener('error', reject, { once: true })
@@ -1468,7 +1468,7 @@ async function wheel(pageCdp, speed, ms) {
 }
 
 async function typeText(pageCdp, ms) {
-  const text = 'typing a normal question while the agent writes its answer '
+  const text = 'typing a normal question while the bot writes its answer '
   const start = performance.now()
   for (let index = 0; performance.now() - start < ms; index += 1) {
     const key = text[index % text.length]
@@ -1481,7 +1481,7 @@ async function typeText(pageCdp, ms) {
 /** The four cases in one chat, which is on screen and at its newest message. */
 async function motionCases(pageCdp, chat, prefix) {
   const out = {}
-  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws?wire=2`)
   await new Promise((done, reject) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', reject, { once: true }) })
   let running = false
   socket.addEventListener('message', (event) => {
@@ -1718,8 +1718,8 @@ async function runSingleRound(roundIdx, fixture, runDir) {
 
     const captureBase = args['capture-dir'] && roundIdx === 0 ? args['capture-dir'] : null
 
-    const findAgentBtn = (name) => `
-      const nav = document.querySelector('nav[aria-label="Agents navigation"]');
+    const findBotBtn = (name) => `
+      const nav = document.querySelector('nav[aria-label="Bots navigation"]');
       return [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').includes(${JSON.stringify(name)}));
     `
     const findSessionBtn = (name) => `
@@ -1758,25 +1758,25 @@ async function runSingleRound(roundIdx, fixture, runDir) {
           await sleep(500)
         }
       })
-      await open('Agents', findAgentBtn, fixture.richDm)
+      await open('Bots', findBotBtn, fixture.richDm)
       Object.assign(results.motion, await motionCases(pageCdp, fixture.richDm, 'dm'))
     }
 
     if (PARTS.has('chats')) {
     // --- FIRST OPENS (CHATS) ---
-    await openDestination(pageCdp, 'Agents')
-    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav')
+    await openDestination(pageCdp, 'Bots')
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Bots navigation"]')`, 10_000, 'Bots nav')
     await sleep(250)
 
     results.views.smallDm_first = await measureOpen(pageCdp, {
-      findTargetJs: findAgentBtn(fixture.smallDm.name),
+      findTargetJs: findBotBtn(fixture.smallDm.name),
       expectedHeader: fixture.smallDm.name,
       expectedText: fixture.smallDm.marker,
       capturePath: captureBase ? join(captureBase, `${args.load}-small-dm-first`) : null,
     })
 
     results.views.picDm_first = await measureOpen(pageCdp, {
-      findTargetJs: findAgentBtn(fixture.picDm.name),
+      findTargetJs: findBotBtn(fixture.picDm.name),
       expectedHeader: fixture.picDm.name,
       expectedText: fixture.picDm.marker,
       expectImages: 2,
@@ -1832,18 +1832,18 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       expectedText: fixture.atlasThread.marker,
     })
 
-    await openDestination(pageCdp, 'Agents')
-    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav')
+    await openDestination(pageCdp, 'Bots')
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Bots navigation"]')`, 10_000, 'Bots nav')
     await sleep(150)
 
     results.views.smallDm_warm = await measureOpen(pageCdp, {
-      findTargetJs: findAgentBtn(fixture.smallDm.name),
+      findTargetJs: findBotBtn(fixture.smallDm.name),
       expectedHeader: fixture.smallDm.name,
       expectedText: fixture.smallDm.marker,
     })
 
     results.views.picDm_warm = await measureOpen(pageCdp, {
-      findTargetJs: findAgentBtn(fixture.picDm.name),
+      findTargetJs: findBotBtn(fixture.picDm.name),
       expectedHeader: fixture.picDm.name,
       expectedText: fixture.picDm.marker,
       expectImages: 2,
@@ -1855,11 +1855,11 @@ async function runSingleRound(roundIdx, fixture, runDir) {
 
     // --- OTHER SCREENS (first + warm) ---
     if (PARTS.has('screens')) {
-      // The DM the Agents door lands on, then the thread the Sessions door lands on.
-      await openDestination(pageCdp, 'Agents')
-      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav')
+      // The DM the Bots door lands on, then the thread the Sessions door lands on.
+      await openDestination(pageCdp, 'Bots')
+      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Bots navigation"]')`, 10_000, 'Bots nav')
       await sleep(200)
-      await evalPage(pageCdp, `(() => { ${findAgentBtn(fixture.smallDm.name)} })()?.click()`)
+      await evalPage(pageCdp, `(() => { ${findBotBtn(fixture.smallDm.name)} })()?.click()`)
       await waitForPage(pageCdp, `document.querySelector('.stage-canvas')?.innerText.includes(${JSON.stringify(fixture.smallDm.marker)})`, 10_000, 'small DM before screens')
       await openDestination(pageCdp, 'Sessions')
       await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Sessions navigation"]')`, 10_000, 'Sessions nav')
@@ -1928,9 +1928,9 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       await measureScreen('scheduled_warm', findRailBtn('Scheduled'), 'Daily Digest 1', 'Scheduled')
       await openUsageFromPopover('usage_warm')
 
-      // The Agents and Sessions doors, which land on the chat last read there
+      // The Bots and Sessions doors, which land on the chat last read there
       await measureScreen('sessions_first', findRailBtn('Sessions'), fixture.atlasThread.marker, '')
-      await measureScreen('agents_first', findRailBtn('Agents'), fixture.smallDm.marker, '')
+      await measureScreen('bots_first', findRailBtn('Bots'), fixture.smallDm.marker, '')
 
       // Panels beside the DM, each closed again before the next opens
       const findPanelDoor = (label) => `
@@ -1943,28 +1943,28 @@ async function runSingleRound(roundIdx, fixture, runDir) {
         await sleep(300)
       }
       for (const pass of ['first', 'warm']) {
-        await measurePanel(`panelAgent_${pass}`, 'Agent settings', 'SELECTOR:aside[aria-label="Agent settings"] :is(input, textarea, button[role="switch"])')
+        await measurePanel(`panelBot_${pass}`, 'Bot settings', 'SELECTOR:aside[aria-label="Bot settings"] :is(input, textarea, button[role="switch"])')
         await measurePanel(`panelDesign_${pass}`, 'Design', 'SELECTOR:aside[aria-label="Design"] h2')
         await measurePanel(`panelBrowser_${pass}`, 'Browser', 'SELECTOR:[aria-label="Address"]')
       }
       await measureScreen('sessions_warm', findRailBtn('Sessions'), fixture.atlasThread.marker, '')
 
-      // The pages that read a whole history: the Library in Agent settings, and Usage's Cost
+      // The pages that read a whole history: the Library in Bot settings, and Usage's Cost
       const press = async (js, label) => {
         await waitForPage(pageCdp, `(() => { ${js} })()`, 5_000, label)
         await evalPage(pageCdp, `(() => { ${js} })().click()`)
         await sleep(300)
       }
-      await measureScreen('agents_again', findRailBtn('Agents'), fixture.smallDm.marker, '')
-      await press(findAgentBtn(fixture.heavyDm.name), 'the long DM')
+      await measureScreen('bots_again', findRailBtn('Bots'), fixture.smallDm.marker, '')
+      await press(findBotBtn(fixture.heavyDm.name), 'the long DM')
       await waitForPage(pageCdp, `document.querySelector('.stage-canvas')?.innerText.includes(${JSON.stringify(fixture.heavyDm.marker)})`, 10_000, 'the long DM')
-      await press(findPanelDoor('Agent settings'), 'its Agent settings door')
-      const inSettings = (label) => `return [...document.querySelectorAll('aside[aria-label="Agent settings"] button')].find((b) => (b.getAttribute('aria-label') || b.textContent || '').trim().startsWith(${JSON.stringify(label)}))`
+      await press(findPanelDoor('Bot settings'), 'its Bot settings door')
+      const inSettings = (label) => `return [...document.querySelectorAll('aside[aria-label="Bot settings"] button')].find((b) => (b.getAttribute('aria-label') || b.textContent || '').trim().startsWith(${JSON.stringify(label)}))`
       for (const pass of ['first', 'warm']) {
         await measureScreen(`library_${pass}`, inSettings('Library'), 'SELECTOR:[aria-label="Files shown"]', '')
         await press(inSettings('Back'), 'the way back from Library')
       }
-      await press(findPanelDoor('Agent settings'), 'closing Agent settings')
+      await press(findPanelDoor('Bot settings'), 'closing Bot settings')
       await openUsageFromPopover('usage_again')
       const costTab = `return [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Cost')`
       const limitsTab = `return [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent === 'Limits')`
@@ -1973,8 +1973,8 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       await measureScreen('usageCost_warm', costTab, 'SELECTOR:[role="tabpanel"] > [aria-busy="false"]', '')
       await press(limitsTab, 'the Limits tab')
 
-      // Agents sidebar + Settings modal (opened via Account popover -> Settings)
-      await measureScreen('agents_warm', findRailBtn('Agents'), fixture.heavyDm.marker, '')
+      // Bots sidebar + Settings modal (opened via Account popover -> Settings)
+      await measureScreen('bots_warm', findRailBtn('Bots'), fixture.heavyDm.marker, '')
       const openSettings = async (key) => {
         await evalPage(pageCdp, `
           const acct = document.querySelector('button[aria-label$=", account"]');
@@ -2008,11 +2008,11 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Destinations"]')`, 30_000, 'Destinations nav after restart')
       await sleep(800)
 
-      await openDestination(pageCdp, 'Agents')
-      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav after restart')
+      await openDestination(pageCdp, 'Bots')
+      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Bots navigation"]')`, 10_000, 'Bots nav after restart')
       await sleep(200)
       results.restart.smallDm = await measureOpen(pageCdp, {
-        findTargetJs: findAgentBtn(fixture.smallDm.name),
+        findTargetJs: findBotBtn(fixture.smallDm.name),
         expectedHeader: fixture.smallDm.name,
         expectedText: fixture.smallDm.marker,
       })

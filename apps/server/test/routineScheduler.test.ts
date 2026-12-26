@@ -23,12 +23,12 @@ const AT = (iso: string) => new Date(iso).getTime()
 async function house(now: string, cron = '0 7 * * *', notify = false) {
   vi.useFakeTimers()
   vi.setSystemTime(AT(now))
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { projectId } = await seededChat(store)
   const routine = await store.saveRoutine({
     projectId,
     chatId: null,
-    agentId: 'sage',
+    botId: 'sage',
     name: 'Morning brief',
     prompt: 'What changed overnight?',
     cron,
@@ -44,12 +44,12 @@ async function house(now: string, cron = '0 7 * * *', notify = false) {
 async function dmHouse(now: string, notify = false) {
   vi.useFakeTimers()
   vi.setSystemTime(AT(now))
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
   const routine = await store.saveRoutine({
     projectId: null,
     chatId: dm.id,
-    agentId: 'sage',
+    botId: 'sage',
     name: 'Mention watch',
     prompt: 'Check for new mentions.',
     cron: '0 7 * * *',
@@ -77,12 +77,12 @@ const answering = (store: Store, runs: Routine[] = []) => async (routine: Routin
     routineName: routine.name,
   })
   await store.appendEvent(chatId, {
-    type: 'agent_message',
-    agentId: routine.agentId,
+    type: 'bot_message',
+    botId: routine.botId,
     turnId: 'turn_1',
     text: 'Nothing broke overnight.',
   })
-  await store.appendEvent(chatId, { type: 'turn_result', agentId: routine.agentId, turnId: 'turn_1' })
+  await store.appendEvent(chatId, { type: 'turn_result', botId: routine.botId, turnId: 'turn_1' })
 }
 
 /** A run that produced no `turn_result`: the persona never finished. */
@@ -327,7 +327,7 @@ describe('tickRoutines, failure bookkeeping', () => {
         routineName: entry.name,
       })
       // A finished turn with no message in it at all.
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: entry.agentId, turnId: 'turn_1' })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: entry.botId, turnId: 'turn_1' })
     }
 
     const tick = await tickRoutines({ store, runTurn: quiet, now: AT('2026-08-15T05:00:00Z') })
@@ -343,7 +343,7 @@ describe('tickRoutines, failure bookkeeping', () => {
     // under this one it is in a different thread entirely, which is the stronger
     // version of the same guarantee.
     const elsewhere = await store.createChat({ projectId, kind: 'project', title: 'By hand' })
-    await store.appendEvent(elsewhere.id, { type: 'turn_result', agentId: 'sage', turnId: 'turn_yesterday' })
+    await store.appendEvent(elsewhere.id, { type: 'turn_result', botId: 'sage', turnId: 'turn_yesterday' })
 
     const tick = await tickRoutines({ store, runTurn: silentFailure(store), now: AT('2026-08-15T05:00:00Z') })
 
@@ -354,7 +354,7 @@ describe('tickRoutines, failure bookkeeping', () => {
   it('counts a turn another persona finished as a failure of this routine', async () => {
     const { store, routine } = await house('2026-08-14T09:00:00Z')
     const wrongVoice = async (_entry: Routine, chatId: string) => {
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'smith', turnId: 'turn_1' })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: 'smith', turnId: 'turn_1' })
     }
 
     expect(await tickRoutines({ store, runTurn: wrongVoice, now: AT('2026-08-15T05:00:00Z') })).toMatchObject({
@@ -547,7 +547,7 @@ describe('a direct-message routine', () => {
         await store.appendEvent(chatId, {
           type: 'user_message', text: 'Thanks.', mentions: [], dispatchState: 'pending',
         })
-        await store.appendEvent(chatId, { type: 'turn_result', agentId: entry.agentId, turnId: 'routine-turn' })
+        await store.appendEvent(chatId, { type: 'turn_result', botId: entry.botId, turnId: 'routine-turn' })
       },
     })
     expect(tick).toMatchObject({ kind: 'ran', ok: true })
@@ -574,7 +574,7 @@ describe('a direct-message routine', () => {
     expect((await store.loadEvents(dm.id)).map((event) => event.type)).toEqual([
       'user_message',
       'user_message',
-      'agent_message',
+      'bot_message',
       'turn_result',
     ])
     expect(await store.loadChatOverrides(dm.id)).toEqual({
@@ -585,7 +585,7 @@ describe('a direct-message routine', () => {
 
   it('does not let an older DM answer pass for this run or advance the watermark on failure', async () => {
     const { store, dm, routine } = await dmHouse('2026-08-14T09:00:00Z')
-    await store.appendEvent(dm.id, { type: 'turn_result', agentId: 'sage', turnId: 'turn_old' })
+    await store.appendEvent(dm.id, { type: 'turn_result', botId: 'sage', turnId: 'turn_old' })
 
     const tick = await runRoutineNow({
       store,
@@ -605,7 +605,7 @@ describe('a direct-message routine', () => {
       await store.appendEvent(chatId, {
         type: 'user_message', text: entry.prompt, mentions: [], source: 'routine', routineId: entry.id, routineName: entry.name,
       })
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: entry.agentId, turnId: 'turn_2', routineOutcome: 'publish', routineIncomplete: true })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: entry.botId, turnId: 'turn_2', routineOutcome: 'publish', routineIncomplete: true })
     }
 
     const tick = await runRoutineNow({ store, runTurn: incomplete, routineId: routine.id, now: AT('2026-08-14T16:00:00Z') })
@@ -626,7 +626,7 @@ describe('a direct-message routine', () => {
         routineId: 'routine_other',
         routineName: 'Other routine',
       })
-      await store.appendEvent(chatId, { type: 'turn_result', agentId: entry.agentId, turnId: 'turn_other' })
+      await store.appendEvent(chatId, { type: 'turn_result', botId: entry.botId, turnId: 'turn_other' })
       await store.appendEvent(chatId, {
         type: 'user_message',
         text: entry.prompt,
@@ -686,12 +686,12 @@ const declaring = (store: Store, routineOutcome: 'quiet' | 'publish') => async (
     routineName: routine.name,
   })
   await store.appendEvent(chatId, {
-    type: 'agent_message',
-    agentId: routine.agentId,
+    type: 'bot_message',
+    botId: routine.botId,
     turnId: 'turn_1',
     text: routineOutcome === 'quiet' ? 'Checked 12 threads, nothing new.' : 'Two tickets need you.',
   })
-  await store.appendEvent(chatId, { type: 'turn_result', agentId: routine.agentId, turnId: 'turn_1', routineOutcome })
+  await store.appendEvent(chatId, { type: 'turn_result', botId: routine.botId, turnId: 'turn_1', routineOutcome })
 }
 
 describe('unread runs', () => {
@@ -742,7 +742,7 @@ describe('the routine pin', () => {
       projectId: routine.projectId,
       chatId: routine.chatId,
       id: routine.id,
-      agentId: routine.agentId,
+      botId: routine.botId,
       name: routine.name,
       prompt: routine.prompt,
       cron: routine.cron,
@@ -868,7 +868,7 @@ describe('what a run cost', () => {
     })
     await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: routine.agentId,
+      botId: routine.botId,
       turnId: 'turn_1',
       contextTokens,
     })
@@ -927,7 +927,7 @@ describe('recovering a lost routine completion', () => {
     await silentFailure(store)(routine, dm.id)
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Thanks.', mentions: [], dispatchState: 'pending' })
     expect(await recoverFinishedRoutines(store)).toBe(0)
-    await store.appendEvent(dm.id, { type: 'turn_result', agentId: routine.agentId, turnId: 'routine-turn' })
+    await store.appendEvent(dm.id, { type: 'turn_result', botId: routine.botId, turnId: 'routine-turn' })
     expect(await recoverFinishedRoutines(store)).toBe(1)
     expect(await routineOf(store, routine.id)).toMatchObject({ lastRunAt: now, consecutiveFailures: 0 })
   })
@@ -941,12 +941,12 @@ describe('recovering a lost routine completion', () => {
     await silentFailure(store)(routine, chatId)
     expect(await recoverFinishedRoutines(store)).toBe(0)
     await store.appendEvent(chatId, { type: 'user_message', text: 'Continue', mentions: [] })
-    await store.appendEvent(chatId, { type: 'turn_result', agentId: routine.agentId, turnId: 'follow-up' })
+    await store.appendEvent(chatId, { type: 'turn_result', botId: routine.botId, turnId: 'follow-up' })
     expect(await recoverFinishedRoutines(store)).toBe(1)
     expect(await routineOf(store, routine.id)).toMatchObject({ runningSince: null, lastRunAt: null, consecutiveFailures: 1 })
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject(
       kind === 'dm'
-        ? { type: 'agent_message', text: "Mention watch didn't finish.", turnId: `turn_routine_fail_${routine.id}` }
+        ? { type: 'bot_message', text: "Mention watch didn't finish.", turnId: `turn_routine_fail_${routine.id}` }
         : { type: 'system_note', kind: 'error' },
     )
     expect(await recoverFinishedRoutines(store)).toBe(0)
@@ -960,12 +960,12 @@ describe('recovering a lost routine completion', () => {
     await store.appendEvent(dm.id, {
       type: 'system_note',
       kind: 'error',
-      agentId: routine.agentId,
+      botId: routine.botId,
       turnId: 'later',
       text: 'Sage could not answer: boom',
     })
     expect(await recoverFinishedRoutines(store)).toBe(1)
-    expect((await store.loadEvents(dm.id)).filter((event) => event.type === 'agent_message')).toEqual([
+    expect((await store.loadEvents(dm.id)).filter((event) => event.type === 'bot_message')).toEqual([
       expect.objectContaining({
         text: "Mention watch didn't finish.",
         turnId: `turn_routine_fail_${routine.id}`,

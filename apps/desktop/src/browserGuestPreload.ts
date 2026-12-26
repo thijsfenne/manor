@@ -3,7 +3,7 @@ import { ipcRenderer } from 'electron'
 /**
  * Runs in every browser guest's main frame, in its own isolated world, so the page
  * never sees it. It reports logins the user submits, fills one they picked in Manor's
- * chrome or approved on an agent's card, and hands back the page-first shortcuts
+ * chrome or approved on a bot's card, and hands back the page-first shortcuts
  * the page did not use. The main process decides which site a login belongs to and whether a key counts.
  *
  * A sandboxed preload cannot import a sibling module, so the channel names are
@@ -135,7 +135,7 @@ window.addEventListener('keydown', (event) => {
 }, true)
 
 /**
- * A password an agent asked for is filled for the page, not for the agent's eyes: when
+ * A password a bot asked for is filled for the page, not for the bot's eyes: when
  * the page later turns the field into plain text (a show-password eye) while it still
  * holds that password, the value is cleared, so a screenshot cannot read it.
  */
@@ -149,11 +149,11 @@ function hideFromReveal(field: HTMLInputElement, password: string): void {
 }
 
 /**
- * An agent's fill: a real password field or nothing. The page's own focus and input
+ * A bot's fill: a real password field or nothing. The page's own focus and input
  * handlers run inside the fill, so the field's type is checked again after focusing it
  * and after inserting the password; a field that turned to text is emptied.
  */
-function fillForAgent(passwordField: HTMLInputElement | null, username: string, password: string): boolean {
+function fillForBot(passwordField: HTMLInputElement | null, username: string, password: string): boolean {
   if (passwordField === null || passwordField.type !== 'password') return false
   const usernameField = usernameFor(passwordField, passwordField.form)
   if (usernameField !== null && username !== '') fill(usernameField, username)
@@ -200,9 +200,9 @@ function continueUsernameStep(username: string): boolean {
 
 ipcRenderer.on(FILL_CHANNEL, (_event, request: unknown) => {
   if (typeof request !== 'object' || request === null) return
-  const { username, password, requestId, probe, agent, step } = request as Record<string, unknown>
+  const { username, password, requestId, probe, bot, step } = request as Record<string, unknown>
   const passwordField = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible) ?? null
-  // An agent's request is answered either way; the user's own key fill is not.
+  // A bot's request is answered either way; the user's own key fill is not.
   const answer = (filled: boolean) => {
     if (typeof requestId === 'string') ipcRenderer.send(FILLED_CHANNEL, { requestId, filled })
   }
@@ -216,7 +216,7 @@ ipcRenderer.on(FILL_CHANNEL, (_event, request: unknown) => {
   }
   if (step === 'username') return answer(typeof username === 'string' && continueUsernameStep(username))
   if (typeof username !== 'string' || typeof password !== 'string') return answer(false)
-  if (agent === true) return answer(fillForAgent(passwordField, username, password))
+  if (bot === true) return answer(fillForBot(passwordField, username, password))
   // The user's own key may fill a lone username step too.
   const usernameField = passwordField === null ? loneUsername() : usernameFor(passwordField, passwordField.form)
   if (usernameField !== null && username !== '') fill(usernameField, username)

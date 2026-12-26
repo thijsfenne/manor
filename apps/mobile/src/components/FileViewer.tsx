@@ -6,7 +6,7 @@ import Pdf01Icon from '@hugeicons/core-free-icons/Pdf01Icon'
 import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRightIcon'
 import Video01Icon from '@hugeicons/core-free-icons/Video01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig, DeliveredViewport, DmFile, DmFileKind } from '@manor/contracts'
+import type { BotConfig, DeliveredViewport, DmFile, DmFileKind } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
 import { deliveredPageUrl, deliveredPageWidth, PAGE_LINK_GAP_MS } from '@manor/client-runtime/delivered-page'
 import { dmFileReadsAs, dmFileTypeLabel } from '@manor/client-runtime/dm-files'
@@ -70,7 +70,7 @@ const footerBottom = (inset: number) => Math.max(inset - spacing.md, spacing.sm)
 export function FileViewer(props: {
   files: readonly DmFile[]
   initialId: string
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   viewports?: Readonly<Record<string, DeliveredViewport>>
   onClose: () => void
 }) {
@@ -81,10 +81,10 @@ export function FileViewer(props: {
   )
 }
 
-function FilePager({ files, initialId, agents, viewports, onClose }: {
+function FilePager({ files, initialId, bots, viewports, onClose }: {
   files: readonly DmFile[]
   initialId: string
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   viewports?: Readonly<Record<string, DeliveredViewport>> | undefined
   onClose: () => void
 }) {
@@ -158,7 +158,7 @@ function FilePager({ files, initialId, agents, viewports, onClose }: {
         pagingEnabled
         ref={pager}
         renderItem={({ item, index }) => (
-          <Page active={index === current} agents={agents} file={item} height={height} onTap={toggle} onUnread={reportUnread} onZoomedChange={reportZoom} viewport={viewports?.[item.id]} width={width} />
+          <Page active={index === current} bots={bots} file={item} height={height} onTap={toggle} onUnread={reportUnread} onZoomedChange={reportZoom} viewport={viewports?.[item.id]} width={width} />
         )}
         scrollEnabled={!zoomed}
         showsHorizontalScrollIndicator={false}
@@ -247,12 +247,12 @@ function StripThumb({ file, selected, onPress }: { file: DmFile; selected: boole
   )
 }
 
-function Page({ file, active, width, height, agents, viewport, onTap, onUnread, onZoomedChange }: {
+function Page({ file, active, width, height, bots, viewport, onTap, onUnread, onZoomedChange }: {
   file: DmFile
   active: boolean
   width: number
   height: number
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   viewport: DeliveredViewport | undefined
   onTap: () => void
   onUnread: (id: string, failed: boolean) => void
@@ -263,7 +263,7 @@ function Page({ file, active, width, height, agents, viewport, onTap, onUnread, 
   let body = <FileCard file={file} uri={uri} {...(uri === undefined ? { note: FILE_GONE } : {})} />
   if (uri !== undefined && file.kind === 'image') body = <PictureBody active={active} file={file} height={height} onTap={onTap} onUnread={onUnread} onZoomedChange={onZoomedChange} uri={uri} width={width} />
   else if (uri !== undefined && file.page === true) body = <PageBody file={file} onZoomedChange={onZoomedChange} uri={uri} viewport={viewport} />
-  else if (uri !== undefined && reads !== null) body = <TextBody agents={agents} file={file} onTap={onTap} onUnread={onUnread} reads={reads} uri={uri} />
+  else if (uri !== undefined && reads !== null) body = <TextBody bots={bots} file={file} onTap={onTap} onUnread={onUnread} reads={reads} uri={uri} />
   return <View style={[styles.page, { width }]}>{body}</View>
 }
 
@@ -301,11 +301,11 @@ function PictureBody({ file, uri, active, width, height, onTap, onUnread, onZoom
 const NOTE_LINKS = { notes: UNRESOLVED_NOTES }
 
 /** A text file read whole into the page: markdown as a note reads, anything else in monospace. */
-function TextBody({ file, uri, reads, agents, onTap, onUnread }: {
+function TextBody({ file, uri, reads, bots, onTap, onUnread }: {
   file: DmFile
   uri: string
   reads: 'markdown' | 'text'
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   onTap: () => void
   onUnread: (id: string, failed: boolean) => void
 }) {
@@ -339,7 +339,7 @@ function TextBody({ file, uri, reads, agents, onTap, onUnread }: {
           style={[styles.textContent, { paddingTop: contentTop(insets.top), paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: spacing.lg + insets.left, paddingRight: spacing.lg + insets.right }]}
         >
           {reads === 'markdown' ? (
-            <NoteText agents={agents} links={NOTE_LINKS} path={file.name} text={text} />
+            <NoteText bots={bots} links={NOTE_LINKS} path={file.name} text={text} />
           ) : (
             <Text selectable style={styles.mono}>{text}</Text>
           )}

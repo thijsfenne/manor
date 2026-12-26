@@ -1,5 +1,5 @@
 import type {
-  AgentConfig,
+  BotConfig,
   AttachedMcpServer,
   Chat,
   Driver,
@@ -24,19 +24,19 @@ import { cosRoster, recording, roster, scratchFor, scripted, seededChat } from '
  * sent it.
  */
 interface Options {
-  agents?: readonly AgentConfig[]
+  bots?: readonly BotConfig[]
   skills?: readonly SkillConfig[]
-  routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  routineMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   interactionMcp?: OrchestratorOptions['interactionMcp']
 }
 
 async function harness(driver: Driver, options: Options = {}) {
-  const agents = options.agents ?? roster
-  const store = createMemoryStore({ agents })
+  const bots = options.bots ?? roster
+  const store = createMemoryStore({ bots })
   const { chatId } = await seededChat(store)
   const sent: ServerMessage[] = []
   const orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [],
     skills: () => options.skills ?? [],
@@ -53,7 +53,7 @@ const origin = (overrides: Partial<RoutineOrigin> = {}): RoutineOrigin => ({
   source: 'routine',
   routineId: 'routine_1',
   routineName: 'Morning brief',
-  targetAgentId: 'sage',
+  targetBotId: 'sage',
   previousRunAt: null,
   ...overrides,
 })
@@ -61,7 +61,7 @@ const origin = (overrides: Partial<RoutineOrigin> = {}): RoutineOrigin => ({
 const speakers = (events: readonly { type: string }[]) =>
   events
     .filter((event) => event.type !== 'turn_result' && event.type !== 'reasoning')
-    .map((event) => [event.type, 'agentId' in event ? event.agentId : 'user'])
+    .map((event) => [event.type, 'botId' in event ? event.botId : 'user'])
 
 describe('a routine turn', () => {
   it.each([
@@ -70,9 +70,9 @@ describe('a routine turn', () => {
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
   ] as const)('runs a single $driver routine without a persona roster', async (runtime) => {
     const seen: TurnInput[] = []
-    const { store, orchestrator } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { agents: [] })
+    const { store, orchestrator } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { bots: [] })
     const routine = await store.saveRoutine({
-      projectId: null, chatId: null, agentId: '__single__',
+      projectId: null, chatId: null, botId: '__single__',
       name: 'Inbox sorter', prompt: 'Sort the inbox. @Sage is quoted text.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: false,
       model: runtime.model, effort: runtime.effort,
@@ -80,7 +80,7 @@ describe('a routine turn', () => {
     const result = await runRoutineNow({
       store, routineId: routine.id,
       runTurn: (entry, chatId) => orchestrator.submitUserMessage(chatId, entry.prompt, [], origin({
-        routineId: entry.id, targetAgentId: entry.agentId,
+        routineId: entry.id, targetBotId: entry.botId,
       })),
     })
     expect(result).toMatchObject({ kind: 'ran', ok: true })
@@ -93,7 +93,7 @@ describe('a routine turn', () => {
     // run gets its one outcome nudge.
     expect(seen).toHaveLength(2)
     expect(seen[0]!.contextBlock).toContain(RUN_ROUTINE_OUTCOME_HEADING)
-    expect(seen[0]!.agent).toMatchObject({ id: '__single__', ...runtime, mentionAllowlist: [] })
+    expect(seen[0]!.bot).toMatchObject({ id: '__single__', ...runtime, mentionAllowlist: [] })
     await expect(store.saveRoutine({ ...routine, model: null })).rejects.toThrow('provider, model and effort')
     await expect(store.saveRoutine({ ...routine, projectId: null, chatId: run!.id })).rejects.toThrow('cannot target a direct message')
   })
@@ -104,7 +104,7 @@ describe('a routine turn', () => {
 
     await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin())
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
     const [first] = await store.loadEvents(chatId)
     expect(first).toMatchObject({
       type: 'user_message',
@@ -124,12 +124,12 @@ describe('a routine turn', () => {
   it('skips the chief-of-staff fallback and every other one', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin())
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
   })
 
   it('does not read its own prompt for routing: an @name in it is text, not an instruction', async () => {
@@ -138,7 +138,7 @@ describe('a routine turn', () => {
 
     await orchestrator.submitUserMessage(chatId, 'Ask @Smith about the deploy', [], origin())
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
     expect((await store.loadEvents(chatId))[0]).toMatchObject({ mentions: [] })
   })
 
@@ -151,15 +151,15 @@ describe('a routine turn', () => {
       instructions: 'Generate three distinct approaches before choosing one.',
       sources: ['claude', 'codex'],
     }
-    const skilled = roster.map((agent) => (agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent))
+    const skilled = roster.map((bot) => (bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot))
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: skilled,
+      bots: skilled,
       skills: [brainstorm],
     })
 
     await orchestrator.submitUserMessage(chatId, '$brainstorm what changed overnight?', [], origin())
 
-    expect(seen[0]?.agent.character).not.toContain(brainstorm.instructions)
+    expect(seen[0]?.bot.character).not.toContain(brainstorm.instructions)
     expect((await store.loadEvents(chatId))[0]).not.toHaveProperty('skillIds')
   })
 
@@ -174,7 +174,7 @@ describe('a routine turn', () => {
     )
     const [project] = await store.listProjects()
     const routine = await store.saveRoutine({
-      projectId: project!.id, chatId: null, agentId: 'sage', name: 'Triage', prompt: 'Check Slack.',
+      projectId: project!.id, chatId: null, botId: 'sage', name: 'Triage', prompt: 'Check Slack.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
     })
     const run = await store.createChat({ projectId: project!.id, kind: 'run', routineId: routine.id, title: 'Triage' })
@@ -184,7 +184,7 @@ describe('a routine turn', () => {
     expect(seen).toHaveLength(1)
     expect(seen[0]?.contextBlock).toContain(RUN_ROUTINE_OUTCOME_HEADING)
     const events = await store.loadEvents(run.id)
-    expect(events.flatMap((event) => event.type === 'agent_message' ? [event.text] : [])).toEqual([
+    expect(events.flatMap((event) => event.type === 'bot_message' ? [event.text] : [])).toEqual([
       'Checked 12 threads, nothing new.',
     ])
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'quiet' })
@@ -203,12 +203,12 @@ describe('a routine turn', () => {
 
     await orchestrator.submitUserMessage(dm.id, 'What changed overnight?', [], origin())
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
   })
 
   it('offers routine management only in a manual turn in that persona’s DM', async () => {
     const seen: TurnInput[] = []
-    const issued: { chatId: string; agentId: string; turnId: string }[] = []
+    const issued: { chatId: string; botId: string; turnId: string }[] = []
     const attachment: AttachedMcpServer = {
       server: {
         id: 'builtin_routines',
@@ -237,8 +237,8 @@ describe('a routine turn', () => {
         ]
       }, seen),
       {
-        routineMcp: (issuedChatId, agent, turnId) => {
-          issued.push({ chatId: issuedChatId, agentId: agent.id, turnId })
+        routineMcp: (issuedChatId, bot, turnId) => {
+          issued.push({ chatId: issuedChatId, botId: bot.id, turnId })
           return attachment
         },
       },
@@ -254,7 +254,7 @@ describe('a routine turn', () => {
     expect((seen[1]?.mcpServers ?? []).map((server) => server.server.id)).not.toContain('builtin_routines')
     expect((seen[2]?.mcpServers ?? []).map((server) => server.server.id)).not.toContain('builtin_routines')
     expect(issued).toEqual([
-      { chatId: dm.id, agentId: 'sage', turnId: expect.stringMatching(/^turn_/) },
+      { chatId: dm.id, botId: 'sage', turnId: expect.stringMatching(/^turn_/) },
     ])
   })
 
@@ -300,8 +300,8 @@ describe('a routine turn', () => {
 
 describe('a routine turn delegates nothing', () => {
   /** Smith may summon Sage: the Smith→Argus review shape, on the test roster. */
-  const summonRoster = roster.map((agent) =>
-    agent.id === 'smith' ? { ...agent, mentionAllowlist: ['sage'] } : agent,
+  const summonRoster = roster.map((bot) =>
+    bot.id === 'smith' ? { ...bot, mentionAllowlist: ['sage'] } : bot,
   )
 
   /**
@@ -318,22 +318,22 @@ describe('a routine turn delegates nothing', () => {
         (input) => [
           {
             type: 'result',
-            text: input.agent.id === 'smith' ? '@Sage review this change' : 'Sage answered',
+            text: input.bot.id === 'smith' ? '@Sage review this change' : 'Sage answered',
             sessionId: 's',
           },
         ],
         seen,
       ),
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
-    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetAgentId: 'smith' }))
+    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetBotId: 'smith' }))
 
     // One turn, one voice. The same message without the origin runs two.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'smith'],
+      ['bot_message', 'smith'],
     ])
   })
 
@@ -346,33 +346,33 @@ describe('a routine turn delegates nothing', () => {
         (input) => [
           {
             type: 'result',
-            text: input.agent.id === 'smith' ? '@Sage review this change' : 'Sage answered',
+            text: input.bot.id === 'smith' ? '@Sage review this change' : 'Sage answered',
             sessionId: 's',
           },
         ],
         seen,
       ),
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith build it')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
   })
 
   it('summons nobody from a chief of staff either, whose reach is the widest there is', async () => {
     const seen: TurnInput[] = []
-    const summoningCos = cosRoster.map((agent) =>
-      agent.id === 'marlow' ? { ...agent, mentionAllowlist: ['sage', 'smith'] } : agent,
+    const summoningCos = cosRoster.map((bot) =>
+      bot.id === 'marlow' ? { ...bot, mentionAllowlist: ['sage', 'smith'] } : bot,
     )
     const { orchestrator, chatId } = await harness(
       scripted(() => [{ type: 'result', text: '@Sage and @Smith, over to you', sessionId: 's' }], seen),
-      { agents: summoningCos },
+      { bots: summoningCos },
     )
 
-    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetAgentId: 'marlow' }))
+    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetBotId: 'marlow' }))
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow'])
   })
 })
 
@@ -396,7 +396,7 @@ describe('a routine whose target is unreachable', () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
-    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetAgentId: 'argus' }))
+    await orchestrator.submitUserMessage(chatId, 'What changed overnight?', [], origin({ targetBotId: 'argus' }))
 
     expect(seen).toEqual([])
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({ type: 'system_note', kind: 'error' })
@@ -407,7 +407,7 @@ describe('a file a routine delivers', () => {
   async function runThread(store: Awaited<ReturnType<typeof harness>>['store']): Promise<Chat> {
     const projectId = (await store.listProjects())[0]!.id
     const routine = await store.saveRoutine({
-      projectId, chatId: null, agentId: 'sage', name: 'Morning brief', prompt: 'Make the chart.',
+      projectId, chatId: null, botId: 'sage', name: 'Morning brief', prompt: 'Make the chart.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
     })
     return store.createChat({ projectId, kind: 'run', routineId: routine.id, title: 'Morning brief' })
@@ -437,7 +437,7 @@ describe('a file a routine delivers', () => {
       for (const path of step.deliver ?? []) {
         const name = path.split('/').at(-1)!
         answers.push(await orchestrator.recordFileDelivery(
-          { chatId: room!.id, agentId: 'sage', turnId },
+          { chatId: room!.id, botId: 'sage', turnId },
           { id: `file_${attempt}_${path}`, name, mime: 'text/html', size: 1 }, Buffer.from(String(attempt)), path,
         ))
       }
@@ -457,7 +457,7 @@ describe('a file a routine delivers', () => {
       .map(async (file) => [file.name, Buffer.from((await store.loadDocument(room!.id, file.id))!).toString()]))
     return {
       seen, answers, shownWhileRunning, files,
-      shown: events.flatMap((event) => event.type === 'agent_message' ? [event.text]
+      shown: events.flatMap((event) => event.type === 'bot_message' ? [event.text]
         : event.type === 'file_delivery' ? [`file:${event.file.name}`]
         : event.type === 'system_note' ? [`${event.kind}:${event.text}`] : []),
       result: events.find((event) => event.type === 'turn_result'),
@@ -525,10 +525,10 @@ describe('a file a routine delivers', () => {
     expect(thrown.shown).toEqual(['file:log.html', "Morning brief didn't finish."])
   })
 
-  it('offers the tool to a routine and an ordinary DM turn, never to a conversation between agents', async () => {
+  it('offers the tool to a routine and an ordinary DM turn, never to a conversation between bots', async () => {
     const offered: [string, boolean][] = []
     const { orchestrator, store } = await harness(scripted(() => reply(DM_ROUTINE_QUIET_MARKER), []), {
-      interactionMcp: (chatId, _agent, _turnId, _allowAsk, permissions) => {
+      interactionMcp: (chatId, _bot, _turnId, _allowAsk, permissions) => {
         offered.push([chatId, permissions?.allowDeliver ?? false])
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk: false })
       },

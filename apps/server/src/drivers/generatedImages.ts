@@ -17,9 +17,9 @@ const MIME_TYPES: Record<string, string> = {
 
 // A checkout or an install rewrites thousands of bundled images in one go, and
 // every one of them looks freshly modified. Skipping these keeps the collector
-// pointed at what the agent actually drew.
+// pointed at what the bot actually drew.
 const SKIPPED_DIRECTORIES = new Set([
-  // User inputs materialised for the CLI, not agent output.
+  // User inputs materialised for the CLI, not bot output.
   'attachments',
   '.git',
   '.next',
@@ -38,7 +38,7 @@ interface Candidate {
 }
 
 // A folder below a root that holds `.git` is a checkout: a clone writes every picture in
-// it fresh, and the agent only reads them, so none of it is a picture the agent made.
+// it fresh, and the bot only reads them, so none of it is a picture the bot made.
 async function candidatesUnder(root: string, sinceMs: number, nested = false): Promise<Candidate[]> {
   const rootMetadata = await stat(root).catch(() => undefined)
   if (rootMetadata?.isFile() === true) {
@@ -88,7 +88,7 @@ export async function collectGeneratedImages(
     const bytes = await readFile(resolved).catch(() => undefined)
     if (bytes === undefined) continue
     const dataUrl = `data:${mime};base64,${bytes.toString('base64')}`
-    // The shared contract is the one size boundary for human and agent images.
+    // The shared contract is the one size boundary for human and bot images.
     if (dataUrl.length > MAX_DATA_URL_LENGTH) continue
     images.push({ name: path.basename(resolved), dataUrl })
     if (images.length === MAX_IMAGES) break

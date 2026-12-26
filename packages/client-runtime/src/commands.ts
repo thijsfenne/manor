@@ -45,7 +45,7 @@ import {
 
 export type NewChatTarget =
   | { kind: 'project'; projectId: string; mode?: ChatMode }
-  | { kind: 'dm'; agentId: string }
+  | { kind: 'dm'; botId: string }
   | { kind: 'group'; memberIds: string[]; title?: string }
   /** A session beside the Browser surface: always one model, never personas. */
   | { kind: 'browser' }
@@ -94,7 +94,7 @@ export function createChatMessage(
       : target.kind === 'browser'
         ? { kind: 'browser' as const, mode: 'single' as const }
       : target.kind === 'dm'
-        ? { kind: 'dm' as const, memberIds: [target.agentId] }
+        ? { kind: 'dm' as const, memberIds: [target.botId] }
         : {
             kind: 'group' as const,
             memberIds: target.memberIds,
@@ -358,9 +358,9 @@ export function createWorkspaceCommands(send: Send, update: Update) {
      * The label moves before the send, and steps back at once when the send did not
      * leave. The caller tracks `requestId` so the ack or notice can settle it.
      */
-    setChatOverride: (chatId: string, agentId: string, override: ChatOverride, requestId: string) => {
-      update((state) => echoChatOverride(state, chatId, { requestId, agentId, override }))
-      if (send({ type: 'set_chat_override', chatId, agentId, override, requestId })) return true
+    setChatOverride: (chatId: string, botId: string, override: ChatOverride, requestId: string) => {
+      update((state) => echoChatOverride(state, chatId, { requestId, botId, override }))
+      if (send({ type: 'set_chat_override', chatId, botId, override, requestId })) return true
       update((state) => settleChatOverride(state, chatId, requestId))
       return false
     },

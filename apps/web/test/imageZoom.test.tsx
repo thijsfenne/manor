@@ -11,14 +11,14 @@ const LINKED = 'https://example.com/chart.png'
 
 /**
  * Every picture in the thread is a press away from being readable, whichever route
- * it arrived by: attached to a message, or written into an agent's markdown. The
+ * it arrived by: attached to a message, or written into a bot's markdown. The
  * viewer itself is a portal and needs a DOM, which this suite has not got; what it
  * guards is the wiring, that no surface still renders a dead <img>.
  */
 describe('image zoom', () => {
   it('makes an attached image a control that says what pressing it does', () => {
     const html = renderToStaticMarkup(
-      <UserBubble text="" agents={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
+      <UserBubble text="" bots={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
     )
     expect(html).toContain('aria-label="Enlarge shot.png"')
     expect(html).toContain(`src="${PIXEL}"`)
@@ -26,12 +26,12 @@ describe('image zoom', () => {
 
   it('sets sent images above the bubble as 60px squares, with no empty bubble under them', () => {
     const imageOnly = renderToStaticMarkup(
-      <UserBubble text="" agents={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
+      <UserBubble text="" bots={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
     )
     expect(imageOnly).toContain('h-15 w-15')
     expect(imageOnly).not.toContain('bg-user-bubble')
     const withText = renderToStaticMarkup(
-      <UserBubble text="look" agents={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
+      <UserBubble text="look" bots={[]} skills={[]} images={[{ name: 'shot.png', dataUrl: PIXEL }]} />,
     )
     expect(withText.indexOf('Enlarge shot.png')).toBeLessThan(withText.indexOf('bg-user-bubble'))
   })

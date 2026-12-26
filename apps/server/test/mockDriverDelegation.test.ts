@@ -24,9 +24,9 @@ const interaction: AttachedMcpServer = {
 /** The body the mock sends to the delegate broker for one user line. */
 async function brokerBody(text: string) {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ report: { status: 'done', result: 'ok' } })))
-  const driver = createMockDriver({ agents: () => [marlow], deltaDelayMs: 0, request })
+  const driver = createMockDriver({ bots: () => [marlow], deltaDelayMs: 0, request })
   const input: TurnInput = {
-    agent: marlow,
+    bot: marlow,
     threadId: 'dm_1',
     cwd: '/tmp/manor-test/dm_1',
     repoPaths: [],

@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, ROUTINE_LEASE_MS, type AgentConfig, type Chat, type Routine, type RoutineRun } from '@manor/contracts'
+import { CURRENT_CHECKOUT, ROUTINE_LEASE_MS, type BotConfig, type Chat, type Routine, type RoutineRun } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   describeCron,
@@ -9,7 +9,7 @@ import {
   isRunning,
   latestResultRun,
   routinesNeedAttention,
-  reachableAgents,
+  reachableBots,
   readPreset,
   routineDescriptionProblem,
   routineNextRun,
@@ -26,7 +26,7 @@ const routine = (patch: Partial<Routine> = {}): Routine => ({
   id: 'rt_1',
   projectId: 'project_1',
   chatId: null,
-  agentId: 'smith',
+  botId: 'smith',
   name: 'Morning brief',
   description: 'Summarises what changed overnight.',
   prompt: 'What changed yesterday?',
@@ -53,7 +53,7 @@ const routine = (patch: Partial<Routine> = {}): Routine => ({
   ...patch,
 })
 
-const agent = (id: string, name: string): AgentConfig => ({
+const bot = (id: string, name: string): BotConfig => ({
   id,
   name,
   role: '',
@@ -82,7 +82,7 @@ const chat = (patch: Partial<Chat> = {}): Chat => ({
   createdAt: 0,
   lastMessageAt: 0,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...patch,
   archivedAt: patch.archivedAt ?? null,
@@ -239,18 +239,18 @@ describe('a routine that is running', () => {
 })
 
 describe('the target a routine may name', () => {
-  const household = [agent('smith', 'Smith'), agent('sage', 'Sage')]
+  const household = [bot('smith', 'Smith'), bot('sage', 'Sage')]
 
   // Mirrors the orchestrator's room filter: a target outside a dm's membership is
   // dropped at run time, so a form that offered the household would build routines
   // that can never run.
   it('narrows a dm to the persona whose dm it is', () => {
     const dm = chat({ kind: 'dm', projectId: null, memberIds: ['sage'] })
-    expect(reachableAgents(household, dm).map((entry) => entry.id)).toEqual(['sage'])
+    expect(reachableBots(household, dm).map((entry) => entry.id)).toEqual(['sage'])
   })
 
   it('leaves a project chat open to the whole household', () => {
-    expect(reachableAgents(household, chat()).map((entry) => entry.id)).toEqual(['smith', 'sage'])
+    expect(reachableBots(household, chat()).map((entry) => entry.id)).toEqual(['smith', 'sage'])
   })
 
 

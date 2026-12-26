@@ -17,7 +17,7 @@ export function BrowserPreview({ chatId, bridge, activity, sidebarOpen, manual =
   dismissed?: boolean
   onDismiss(): void
   onOpen(): void
-  turns: readonly { agentId: string; turnId: string }[]
+  turns: readonly { botId: string; turnId: string }[]
   onStop(turnId: string): void
 }) {
   const [frame, setFrame] = useState<Frame>()
@@ -27,13 +27,13 @@ export function BrowserPreview({ chatId, bridge, activity, sidebarOpen, manual =
   const mounted = useRef(true)
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const supported = !!(bridge?.webviews && bridge.startPreview && bridge.stopPreview && bridge.onPreview)
-  const owner = activity?.agentId
+  const owner = activity?.botId
   const previewOwner = manual ? 'manual' : owner
   const slot = useRef<HTMLButtonElement>(null)
   const liveSurface = supported && !dismissed && !sidebarOpen && !!previewOwner && state !== 'stopped' && state !== 'unavailable'
   useBrowserSlot({ bridge, chatId, frame: slot, active: liveSurface, presentation: 'floating',
     onError: () => setState('unavailable') })
-  const ownedTurns = turns.filter((turn) => turn.agentId === owner)
+  const ownedTurns = turns.filter((turn) => turn.botId === owner)
 
   useEffect(() => { setStopping(false) }, [owner])
   useEffect(() => {
@@ -72,7 +72,7 @@ export function BrowserPreview({ chatId, bridge, activity, sidebarOpen, manual =
       : state === 'unavailable' ? 'Browser preview unavailable'
         : state === 'stopped' ? 'Browser preview paused'
           : state === 'waiting' ? 'Waiting for the browser…'
-            : activity ? `${activity.agentName} is using the browser` : 'Live browser preview'
+            : activity ? `${activity.botName} is using the browser` : 'Live browser preview'
 
   return (
     <section aria-label="Browser preview" className={`group/browser-preview pointer-events-auto relative w-96 max-w-full overflow-hidden rounded-panel border border-line shadow-popover ${liveSurface ? 'bg-transparent' : 'bg-surface'}`}>
@@ -86,10 +86,10 @@ export function BrowserPreview({ chatId, bridge, activity, sidebarOpen, manual =
       <div role="group" aria-label="Browser preview controls" className="pointer-events-none absolute top-2 right-2 flex items-center gap-1 rounded-panel border border-line bg-surface/90 p-1 opacity-0 shadow-pill backdrop-blur-md motion-safe:transition-opacity duration-150 group-hover/browser-preview:pointer-events-auto group-hover/browser-preview:opacity-100 group-focus-within/browser-preview:pointer-events-auto group-focus-within/browser-preview:opacity-100">
         <IconButton icon={LayoutAlignRightIcon} label="Open browser sidebar" disabled={!bridge} onClick={onOpen} />
         {live && ownedTurns.length > 0 ? (
-          <IconButton icon={StopIcon} label={stopping ? 'Stopping browser' : 'Stop browser agent'} disabled={stopping} onClick={() => {
+          <IconButton icon={StopIcon} label={stopping ? 'Stopping browser' : 'Stop browser bot'} disabled={stopping} onClick={() => {
             setStopping(true)
             for (const turn of ownedTurns) onStop(turn.turnId)
-            void bridge?.endAgentUse?.(chatId).catch(() => {})
+            void bridge?.endBotUse?.(chatId).catch(() => {})
           }} />
         ) : null}
         <IconButton icon={Cancel01Icon} label="Hide browser preview" onClick={onDismiss} />

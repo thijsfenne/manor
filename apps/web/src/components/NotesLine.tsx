@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { Book02Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { NotesUpdate } from '@manor/contracts'
-import { openAgentPage } from '../agentSettingsIntent'
+import { showBotPage } from '../botSettingsIntent'
 import type { RequestEvents } from '../useRequest'
 import { Icon } from './Icon'
 
@@ -11,8 +11,8 @@ export interface NotesActions {
   connected: boolean
   /** Takes one memory tool write back; the server refuses when the line changed since. */
   undoWrite: (writeId: string, requestId: string) => boolean
-  /** Opens the agent's settings wherever they live: its DM's panel, or Settings. */
-  editAgent: (agentId: string) => void
+  /** Opens the bot's settings wherever they live: its DM's panel, or Settings. */
+  editBot: (botId: string) => void
 }
 
 export const NotesActionsContext = createContext<NotesActions | undefined>(undefined)
@@ -35,20 +35,20 @@ function Line({ icon, children }: { icon: Parameters<typeof Icon>[0]['icon']; ch
 }
 
 /**
- * Under a reply: "Updated its notes +1 line, View" when the agent changed its notes with
- * a file tool, or a memory-off agent's offer, "Add to instructions". The lines it wrote
+ * Under a reply: "Updated its notes +1 line, View" when the bot changed its notes with
+ * a file tool, or a memory-off bot's offer, "Add to instructions". The lines it wrote
  * with `update_notes` are in the footnote above instead, each with its own Undo.
  */
-export function NotesLine({ agentId, update, offer }: {
-  agentId: string
+export function NotesLine({ botId, update, offer }: {
+  botId: string
   update?: NotesUpdate | undefined
   offer?: string | undefined
 }) {
   const actions = useContext(NotesActionsContext)
   if (actions === undefined || (update === undefined && offer === undefined)) return null
   const open = (page: 'notes' | 'instructions', line?: string) => {
-    openAgentPage({ agentId, page, ...(line === undefined ? {} : { line }) })
-    actions.editAgent(agentId)
+    showBotPage({ botId, page, ...(line === undefined ? {} : { line }) })
+    actions.editBot(botId)
   }
   return (
     <div data-chrome="" className="flex min-w-0 flex-col gap-1">

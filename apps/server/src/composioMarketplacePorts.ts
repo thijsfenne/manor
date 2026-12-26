@@ -19,7 +19,7 @@ import {
  */
 const SEND_ALIAS = 'personal'
 
-/** Composio sending on this host's key; nothing here runs inside an agent's turn. */
+/** Composio sending on this host's key; nothing here runs inside a bot's turn. */
 export function liveComposioOutbound(env: NodeJS.ProcessEnv = process.env): ComposioOutbound {
   const apiKey = () => {
     const name = composioApiKeyEnv(env)

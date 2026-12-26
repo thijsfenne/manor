@@ -1,5 +1,5 @@
 import type {
-  AgentConfig,
+  BotConfig,
   WorkflowSuggestion,
   ClientMessage,
   McpHostStatus,
@@ -24,7 +24,7 @@ type ConnectionStore = Pick<
   | 'deleteSkill'
   | 'listMcpServers'
   | 'listSkills'
-  | 'saveAgent'
+  | 'saveBot'
   | 'saveMcpServer'
   | 'saveSkill'
 >
@@ -45,7 +45,7 @@ type ConnectionMessage = Extract<
 
 interface ConnectionModuleOptions {
   store: ConnectionStore
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   mcpServers: () => readonly McpServerConfig[]
   setMcpServers: (servers: readonly McpServerConfig[]) => void
   skills?: () => readonly SkillConfig[]
@@ -262,9 +262,9 @@ export class ConnectionModule {
           return
         }
         await this.options.store.saveSkill(found.skill, found.files)
-        const cos = this.options.agents().find((agent) => agent.isCos)
+        const cos = this.options.bots().find((bot) => bot.isCos)
         if (cos !== undefined && (cos.skillIds ?? []).length === 0) {
-          await this.options.store.saveAgent({
+          await this.options.store.saveBot({
             ...cos,
             skillIds: [...(cos.skillIds ?? []), found.skill.id],
           })

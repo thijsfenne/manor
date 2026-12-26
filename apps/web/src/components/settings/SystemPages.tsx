@@ -306,7 +306,7 @@ export function MemoryPage({ info, settings, connections, onRequest, onCheck, on
           <SettingsGroup title="Folders">
             <FolderRow
               label="Memory folder"
-              description="The daily log, long-term memory, agent notes and the context files."
+              description="The daily log, long-term memory, bot notes and the context files."
               variable="MANOR_MEMORY_DIR"
               {...folder('memoryDir', info.memory)}
               onReveal={() => onReveal('memory')}

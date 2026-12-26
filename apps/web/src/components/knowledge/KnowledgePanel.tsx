@@ -367,7 +367,7 @@ export function KnowledgePanel({
   }, [vault.status, live, onList])
 
   // Disk is the only truth, but the last read is what the editor shows. Re-read the
-  // open note while this panel is up so an agent or Obsidian write appears without
+  // open note while this panel is up so a bot or Obsidian write appears without
   // restarting Manor. A dirty buffer stays sovereign; a read already in flight is
   // not stacked.
   useEffect(() => {

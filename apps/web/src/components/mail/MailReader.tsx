@@ -133,7 +133,7 @@ export function MailReader({ card, thread, error, listed, selected = 0, tab, que
   onAdd: () => void
   onArchive: () => void
   onLink: (address: string, projectId: string | null) => void
-  /** Starts a labelling run; absent when there is no agent to run it. */
+  /** Starts a labelling run; absent when there is no bot to run it. */
   onTriage?: (() => void) | undefined
 }) {
   const now = useMinuteClock()

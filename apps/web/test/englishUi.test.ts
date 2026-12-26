@@ -8,15 +8,33 @@ const root = resolve(import.meta.dirname, '../../..')
 const dutch = /\b(wacht|bevestigen|bevestigd|afgerond|klaar|loopt|projectthread|leerpunten|sessie|sessies|melding|vraagt|meldt|voorkeur|notitie|verwijder|opslaan|annuleren|beantwoord|beëindigd|geantwoord|resultaat|openen)\b/i
 const nativeProjectWords = /\bprojectthread\b|wacht op jou|bevestigen in de|wacht op keuze|leerpunten|start van de projectthread/i
 const nativeStates = /\b(vraag|loopt|lopen)\b/i
+/** The standing assistants are called bots. A subagent keeps its name, and "ai agents" is a marketplace category. */
+const oldBotWords = /(?<![a-z])(?<!sub[- ]?)(?<!\bai )(agents?|personas?)(?![a-z])/i
+/** A sentence, or a label that starts with a capital; anything else is a key, an id or a path. */
+const readable = /^[^/\\]*\s[^/\\]*$|^[A-Z][a-z]+$/
 
-function violations(source: string, file: string, words = dutch): string[] {
+/** Inside `new Error(…)` or a notice's `text:`. */
+function reachesReader(node: ts.Node): boolean {
+  for (let up = node.parent; up !== undefined && !ts.isStatement(up); up = up.parent) {
+    if (ts.isNewExpression(up)) return up.expression.getText().endsWith('Error')
+    if (ts.isObjectLiteralExpression(up)) return /\btype: 'notice'/.test(up.getText()) || /\bok: false\b/.test(up.getText())
+  }
+  return false
+}
+
+const oldNames = (source: string, file: string, counts: (node: ts.Node) => boolean = () => true) =>
+  violations(source, file, oldBotWords, (node, text) => (ts.isJsxText(node) || readable.test(text.trim())) && counts(node))
+
+function violations(
+  source: string, file: string, words = dutch, counts: (node: ts.Node, text: string) => boolean = () => true,
+): string[] {
   if (!words.test(source) && !/\\(?:u|x|[0-7])/.test(source)) return []
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const hits: string[] = []
   const visit = (node: ts.Node) => {
     if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
       || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
-      || ts.isJsxText(node)) && words.test(node.text)) {
+      || ts.isJsxText(node)) && words.test(node.text) && counts(node, node.text)) {
       const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1
       hits.push(`${file}:${line}: ${node.text.trim()}`)
     }
@@ -62,6 +80,26 @@ describe('English interface copy', () => {
       expect(violations(readFileSync(resolve(root, file), 'utf8'), file, nativeStates)).toEqual([])
     }
   })
+
+  it('calls the standing assistants bots in every text a reader can see', () => {
+    const planted = (source: string) => oldNames(source, 'planted.tsx')
+    expect(planted('const label = <span>New agent</span>')).toHaveLength(1)
+    expect(planted('const label = <button aria-label="Agent settings">…</button>')).toHaveLength(1)
+    expect(planted('const label = `${name} is a persona`')).toHaveLength(1)
+    expect(planted('throw new Error(`No agent matches ${name}.`)')).toHaveLength(1)
+    expect(planted('// an agent\nconst label = <span>3 subagents</span>; const kind = "agent"')).toEqual([])
+
+    const clients = ['apps/web/src', 'apps/mobile/src', 'apps/desktop/src', 'packages/client-runtime/src']
+      .flatMap((dir) => sources(resolve(root, dir)))
+    expect(clients.flatMap((file) => oldNames(readFileSync(file, 'utf8'), relative(root, file))),
+      'Call them bots. Subagents keep their name.').toEqual([])
+    // On the server only what reaches a reader counts: a notice, or an error that becomes one.
+    // A driver speaks its provider's language, where "agent" is a protocol word.
+    const drivers = resolve(root, 'apps/server/src/drivers/')
+    expect(sources(resolve(root, 'apps/server/src')).filter((file) => !file.startsWith(drivers)).flatMap((file) =>
+      oldNames(readFileSync(file, 'utf8'), relative(root, file), reachesReader)),
+    'Call them bots. Subagents keep their name.').toEqual([])
+  }, 30_000)
 
   it.each(['Vraag', 'Loopt', 'loopt', 'lopen'])('rejects the planted native thread state %s', (label) => {
     expect(violations(`const label = '${label}'`, 'native-thread.tsx', nativeStates)).toHaveLength(1)

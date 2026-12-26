@@ -1,22 +1,22 @@
 import type { ClientMessage, MessageSender, ServerMessage, ThreadEvent } from '@manor/contracts'
 
 /**
- * A socket from a paired device limited to one agent. It reaches that agent's DM and
+ * A socket from a paired device limited to one bot. It reaches that bot's DM and
  * nothing else: every frame it sends passes `scopeRefusal`, every frame the house would
  * send it passes `scopeOutbound`. Both are allowlists, so a message type added later
  * stays out of a limited device until someone decides it belongs there.
  */
 export interface ScopedSocket {
-  agentId: string
-  /** The agent's DM, the one chat this device may open. */
+  botId: string
+  /** The bot's DM, the one chat this device may open. */
   chatId: string
-  /** Who uses the device, as the agent hears it. */
+  /** Who uses the device, as the bot hears it. */
   personName?: string
   /** Turns seen running in that chat: the only ones this device may stop. */
   turns: Set<string>
 }
 
-export const SCOPE_REFUSAL = 'This device may only talk to its one agent.'
+export const SCOPE_REFUSAL = 'This device may only talk to its one bot.'
 
 /** Why a limited device may not send this frame, or undefined when it may. */
 export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): string | undefined {
@@ -47,14 +47,14 @@ const pick = <T>(record: Record<string, T> | undefined, key: string): Record<str
   record?.[key] === undefined ? undefined : { [key]: record[key] }
 
 /**
- * A breadcrumb of the agent asking another agent names that agent, their private chat
+ * A breadcrumb of the bot asking another bot names that bot, their private chat
  * and a preview of it. The device keeps the breadcrumb without them: dropping it would
  * change the event count a reconnect resumes from, and every reconnect would reload the DM.
  */
 const withoutPeer = (event: ThreadEvent): ThreadEvent => {
-  if (event.type !== 'agent_relay') return event
+  if (event.type !== 'bot_relay') return event
   const { preview: _preview, ...rest } = event
-  return { ...rest, peerAgentId: '', pairChatId: '' }
+  return { ...rest, peerBotId: '', pairChatId: '' }
 }
 
 const noteTurn = (scope: ScopedSocket, turnId: string, running: boolean) => {
@@ -79,7 +79,7 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
     case 'host_capabilities':
       return { type: 'host_capabilities', externalBrowser: null }
     case 'roster':
-      return { type: 'roster', agents: message.agents.filter((agent) => agent.id === scope.agentId) }
+      return { type: 'roster', bots: message.bots.filter((bot) => bot.id === scope.botId) }
     case 'directory': {
       const running = message.runningTurns?.[scope.chatId] ?? []
       for (const turnId of running) noteTurn(scope, turnId, true)
@@ -127,9 +127,9 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
   }
 }
 
-/** What the server adds to a limited device's message: a line for the agent and a name for the transcript. */
+/** What the server adds to a limited device's message: a line for the bot and a name for the transcript. */
 export interface GuestMessage {
-  /** The model-only line in front of the message, so the agent does not take its words for the owner's. */
+  /** The model-only line in front of the message, so the bot does not take its words for the owner's. */
   instruction: string
   sender: MessageSender
 }

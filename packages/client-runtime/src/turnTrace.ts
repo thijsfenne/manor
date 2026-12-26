@@ -1,4 +1,4 @@
-import { EFFORTS, driverForModel, modelLabel, type AgentStatus, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
+import { EFFORTS, driverForModel, modelLabel, type BotStatus, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
 import { emptyThread, isToolStep, liveWritten, perRow, type ReasoningStep, type Row, type ToolStep, type TurnActivity as TurnStep, type TurnRow, type TurnSegment } from './state'
 import { activityDetail, activityKind, currentLabel, elapsedLabel, searchQuery, isBrowserTool, isMemoryWrite, isTaskTool, settledLabel, shortTarget, workedLabel } from './turnLabels'
 import { waitingOn } from './sessionStatus'
@@ -221,14 +221,14 @@ export interface ChatSubagent {
   /** Its own steps, reported by the runtime under this call's id. */
   steps: TurnStep[]
   turnKey: string
-  agentId: string
+  botId: string
   /** The turn that launched it is still going. */
   turnRunning: boolean
 }
 
 const subagentsOf = perRow((turn: TurnRow): ChatSubagent[] => turn.activities
   .filter(isSubagentStep)
-  .map((step) => ({ step, steps: subagentSteps(turn.activities, step), turnKey: turn.key, agentId: turn.agentId, turnRunning: turn.live?.state === 'running' })))
+  .map((step) => ({ step, steps: subagentSteps(turn.activities, step), turnKey: turn.key, botId: turn.botId, turnRunning: turn.live?.state === 'running' })))
 
 /** Every subagent in a chat, newest first, which is the order the rail lists them in. */
 export function chatSubagents(rows: readonly Row[]): ChatSubagent[] {
@@ -340,7 +340,7 @@ export const isWaiting = (turn: TurnRow): boolean =>
 
 /**
  * What a turn that answered still waits on, in the words its status uses: "Waiting on
- * 3 background agents", "on 1 background command", or both kinds named.
+ * 3 background subagents", "on 1 background command", or both kinds named.
  */
 export function backgroundWaitLabel(turn: TurnRow): string | undefined {
   const wait = turn.live?.state === 'running' ? turn.live.background : undefined
@@ -419,7 +419,7 @@ export function hasStatus(turn: TurnRow): boolean {
  *
  * Settled it turns into the record, and the record is about the wait rather than the
  * work: how long it took beats how many calls it made, because the number of steps is
- * the agent's business and the wait was the user's. Only when the clock says nothing
+ * the bot's business and the wait was the user's. Only when the clock says nothing
  * does a non-zero step count carry the line; "No steps" is noise beside a reply.
  */
 export function turnSummary(turn: TurnRow, traceOpen = false): string {
@@ -453,13 +453,13 @@ export function turnSummary(turn: TurnRow, traceOpen = false): string {
 export type DmWorking =
   | { kind: 'turn'; turn: TurnRow }
   | { kind: 'sent' }
-  | { kind: 'consult'; agentId: string; peerAgentId: string }
+  | { kind: 'consult'; botId: string; peerBotId: string }
 
 /**
  * Whether a DM shows its working indicator, and for what.
  *
  * A DM renders a reply only once it is whole, so this is the one sign of life while
- * the agent works. It stands from the send until the reply is complete. A turn that
+ * the bot works. It stands from the send until the reply is complete. A turn that
  * holds for the user's answer or only waits on background work it started has already
  * said its part, so the indicator goes there. A consultation counts while its reply
  * is outstanding and the pair chat still runs (`runningChats`), and only until a later
@@ -486,7 +486,7 @@ export function dmWorking(rows: readonly Row[], runningChats?: ReadonlySet<strin
       continue
     }
     // A handoff expects no reply, so nothing waits on it.
-    if (row.kind !== 'event' || row.event.type !== 'agent_relay' || row.event.handoff === true) continue
+    if (row.kind !== 'event' || row.event.type !== 'bot_relay' || row.event.handoff === true) continue
     const relay = row.event
     if (relay.phase !== 'sent') answered.add(relay.relayId)
     else if (!answered.has(relay.relayId) && (runningChats === undefined || runningChats.has(relay.pairChatId))) {
@@ -495,7 +495,7 @@ export function dmWorking(rows: readonly Row[], runningChats?: ReadonlySet<strin
       // A recoverable error splits a turn into rows, so only its last row tells how it ended.
       const asker = newest ?? [...rows].reverse().find((other): other is TurnRow => other.kind === 'turn' && other.turnId === relay.turnId)
       const broke = asker?.note?.kind === 'aborted' || asker?.note?.kind === 'error'
-      return broke ? undefined : { kind: 'consult', agentId: relay.agentId, peerAgentId: relay.peerAgentId }
+      return broke ? undefined : { kind: 'consult', botId: relay.botId, peerBotId: relay.peerBotId }
     }
   }
   return undefined
@@ -518,13 +518,13 @@ const DM_LONG_TURN_MS = 45_000
 const DM_LONG_TURN_SWAP_MS = 12_000
 const DM_LONG_TURN_LABEL = 'Still on it…'
 const DM_WRITING_LABEL = 'Writing…'
-/** The agent's own status stands this long. A turn that works on past it is doing something else by now. */
+/** The bot's own status stands this long. A turn that works on past it is doing something else by now. */
 const DM_OWN_STATUS_MS = 60_000
 /** A status stays at least this long, so a run of quick calls cannot make it flicker. */
 export const DM_STATUS_HOLD_MS = 3_000
 
 /**
- * What a DM says its agent is doing, apart from the clock. The words move on purpose:
+ * What a DM says its bot is doing, apart from the clock. The words move on purpose:
  * with the reply held back until it is whole, a status that never changes reads as
  * stuck. They name only the kind of work, never a path, argument or output.
  */
@@ -532,7 +532,7 @@ export interface DmStatus {
   /** The fixed words for the work at hand: all there is without a status of her own, and the fallback under one. */
   doing: string
   /** Her own words for it, which go before the fixed ones while they are fresh. */
-  own?: AgentStatus
+  own?: BotStatus
   /** When her turn started. Before `DM_THINKING_MS` she only thinks; a long turn says so. Absent where no turn runs. */
   startedAt?: number
   /** She writes her reply: the words say so at once. */
@@ -541,9 +541,9 @@ export interface DmStatus {
   waiting: boolean
 }
 
-/** The status of a DM whose agent works; `nameOf` names the colleague she asked. */
-export function dmStatus(working: DmWorking, nameOf: (agentId: string) => string): DmStatus {
-  if (working.kind === 'consult') return { doing: `Asking ${nameOf(working.peerAgentId)}…`, writing: false, waiting: false }
+/** The status of a DM whose bot works; `nameOf` names the colleague she asked. */
+export function dmStatus(working: DmWorking, nameOf: (botId: string) => string): DmStatus {
+  if (working.kind === 'consult') return { doing: `Asking ${nameOf(working.peerBotId)}…`, writing: false, waiting: false }
   if (working.kind === 'sent') return { doing: 'Thinking…', writing: false, waiting: false }
   const { turn } = working
   return {
@@ -556,11 +556,11 @@ export function dmStatus(working: DmWorking, nameOf: (agentId: string) => string
 }
 
 /**
- * The status a DM's header shows in place of the agent's name: her work, or that she
+ * The status a DM's header shows in place of the bot's name: her work, or that she
  * holds for the user's answer. The indicator at the foot of a DM goes while she waits
  * (`dmWorking`); the header still says why nothing moves.
  */
-export function dmHeaderStatus(rows: readonly Row[], working: DmWorking | undefined, nameOf: (agentId: string) => string): DmStatus | undefined {
+export function dmHeaderStatus(rows: readonly Row[], working: DmWorking | undefined, nameOf: (botId: string) => string): DmStatus | undefined {
   if (working !== undefined) return dmStatus(working, nameOf)
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index]!
@@ -604,7 +604,7 @@ export function heldStatus(held: HeldStatus, wanted: string, now: number): { hel
   return wait <= 0 ? { held: { label: wanted, since: now }, wait: 0 } : { held, wait }
 }
 
-/** Manor's own servers and the connectors a DM agent reaches for, by the work they stand for. */
+/** Manor's own servers and the connectors a DM bot reaches for, by the work they stand for. */
 const MCP_STATUS: Readonly<Record<string, string>> = {
   mail: 'Checking mail…',
   mail_triage: 'Checking mail…',
@@ -623,7 +623,7 @@ const MCP_STATUS: Readonly<Record<string, string>> = {
 const MCP_TOOL = /^mcp__(.+?)__(.+)$/
 const DRAFT_TOOLS = /^(mail_draft|prepare_outbound_draft|create_draft|update_draft)$/
 const SAVE_TOOLS = /^(update_notes|update_project_file|write_instructions)$/
-const HELP_TOOLS = /^(delegate_task|task_result|message_agent)$/
+const HELP_TOOLS = /^(delegate_task|task_result|message_bot)$/
 /** A file under the user's memory folder, matched on its path as `isMemoryWrite` does for the daily log. */
 const MEMORY_PATH = /(^|\/)memory\//
 
@@ -820,7 +820,7 @@ export const providerHelperKey = ({ step, steps }: ChatSubagent, state: Subagent
  * conversation Manor took part in.
  */
 export function providerHelperThread(subagent: ChatSubagent, state: SubagentState): ThreadShape {
-  const { step, steps, agentId } = subagent
+  const { step, steps, botId } = subagent
   const turnId = step.toolCallId ?? step.key
   const events: ThreadEvent[] = [{
     id: `${turnId}:brief`,
@@ -830,7 +830,7 @@ export function providerHelperThread(subagent: ChatSubagent, state: SubagentStat
     mentions: [],
     source: 'subagent_task',
   }]
-  const base = { agentId, turnId }
+  const base = { botId, turnId }
   let at = step.startedAt
   for (const child of steps) {
     at = Math.max(at, child.startedAt)
@@ -868,10 +868,10 @@ export function providerHelperThread(subagent: ChatSubagent, state: SubagentStat
     }
   }
   if (step.output !== undefined) {
-    events.push({ ...base, id: `${turnId}:answer`, ts: at, type: 'agent_message', messageId: `${turnId}:answer`, text: step.output })
+    events.push({ ...base, id: `${turnId}:answer`, ts: at, type: 'bot_message', messageId: `${turnId}:answer`, text: step.output })
   }
   if (state === 'running') {
-    return { ...emptyThread, events, hasSnapshot: true, liveTurns: [{ turnId, agentId, messages: [], state: 'running', startedAt: step.startedAt }] }
+    return { ...emptyThread, events, hasSnapshot: true, liveTurns: [{ turnId, botId, messages: [], state: 'running', startedAt: step.startedAt }] }
   }
   events.push({ ...base, id: `${turnId}:end`, ts: at, type: 'turn_result' })
   return { ...emptyThread, events, hasSnapshot: true }

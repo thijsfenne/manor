@@ -14,11 +14,11 @@ export function retainedEvidence(events: readonly ThreadEvent[]): string {
       // Effect approval belongs exclusively to its original action, not retained context.
       if ('allow_effect' in event.answers) continue
       const request = requests.get(event.requestId)
-      const matched = request?.agentId === event.agentId && request?.turnId === event.turnId
+      const matched = request?.botId === event.botId && request?.turnId === event.turnId
       answers.set(event.requestId, { at, text: JSON.stringify({
         kind: matched ? 'answered_question' : 'answer_without_matching_question',
         answerEventId: event.id, requestId: event.requestId, at: event.ts,
-        agentId: event.agentId, turnId: event.turnId,
+        botId: event.botId, turnId: event.turnId,
         ...(matched ? { questionEventId: request.id, questions: request.questions } : {}),
         answers: event.answers,
         // Manor's answer from a preference keeps its source past a summary, so it never reads as theirs.

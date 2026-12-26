@@ -28,7 +28,7 @@ const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.md$/
 
 export const LONG_TERM_STARTER = `# Long-term memory
 
-Manor distills each finished day of the daily log into this file and moves the day to memory/daily/archive. Agents with memory on read it at the start of every turn. Edit it freely. Delete it to stop the distilling.
+Manor distills each finished day of the daily log into this file and moves the day to memory/daily/archive. Bots with memory on read it at the start of every turn. Edit it freely. Delete it to stop the distilling.
 `
 
 export type LongTermOp =
@@ -40,7 +40,7 @@ const COMPRESSOR_CHARACTER = [
   "You keep the user's long-term memory for Manor. You get one finished day of their daily log and the current long-term file. Decide what the file should carry on from that day.",
   'Keep: standing preferences and corrections about how the user wants work done; decisions with their reason and the option that lost; facts about people, projects and tools that will still matter in a month; commitments that are still open.',
   'Drop: work that is done and needs no follow-up; routine operations; anything the file already says; anything that only mattered on that day.',
-  `One fact per line, in English whatever the log's language, starting with \`- \`, at most ${LONG_TERM_LINE_MAX} characters, ending with the day in parentheses. Leave out the \`[agent]\` prefix a daily line starts with.`,
+  `One fact per line, in English whatever the log's language, starting with \`- \`, at most ${LONG_TERM_LINE_MAX} characters, ending with the day in parentheses. Leave out the \`[bot]\` prefix a daily line starts with.`,
   'When the day changes or settles something the file already holds, replace or remove that line instead of adding a second one. The file holds the current state, not the history.',
   'The file has a line limit. Near the limit, merge or remove the least useful lines before adding.',
   'Keeping nothing is a valid and common answer.',

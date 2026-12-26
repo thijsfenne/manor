@@ -26,7 +26,7 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /**
  * One delivered file as a card, the same in a DM, a project thread and a Session: a
- * preview of the file on top, then its type and name. It is as wide as an agent's DM
+ * preview of the file on top, then its type and name. It is as wide as a bot's DM
  * bubble may grow and starts where the bubbles start. The whole card is one button:
  * Markdown and text open in the file viewer (`onRead`), which holds Download; anything
  * else opens in the in-app browser, which previews PDFs, Office files and images and

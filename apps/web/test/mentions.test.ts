@@ -1,13 +1,13 @@
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { describe, expect, it } from 'vitest'
-import type { AgentConfig, SkillConfig } from '@manor/contracts'
+import type { BotConfig, SkillConfig } from '@manor/contracts'
 import { activeMention, activeSkill, applySkill, composerShowsRecipients, draftRecipients, eligibleSkills, insertTrigger, matchFiles, matchSkills, mentionSegments, parseMentions, remarkMessageChips, shieldMessageRefs } from '../src/mentions'
 
-const agent = (name: string): AgentConfig =>
-  ({ id: name.toLowerCase(), name, color: '#ffffff' }) as AgentConfig
+const bot = (name: string): BotConfig =>
+  ({ id: name.toLowerCase(), name, color: '#ffffff' }) as BotConfig
 
-const ROSTER = [agent('Sage'), agent('Smith')]
+const ROSTER = [bot('Sage'), bot('Smith')]
 const SKILLS: SkillConfig[] = [
   { id: 'brainstorm', name: 'Brainstorm screen', description: 'Explore alternatives.', instructions: 'Do it.', sources: ['claude'] },
   { id: 'review', name: 'Design review', description: 'Critique the result.', instructions: 'Review it.', sources: ['codex'] },
@@ -18,7 +18,7 @@ const kinds = (text: string) => mentionSegments(text, ROSTER).map((segment) => s
 
 describe('mentionSegments', () => {
   it('paints reserved destinations independently of the persona roster', () => {
-    expect(mentionSegments('@browser and @computer and @Work', [agent('Browser'), agent('Computer'), agent('Work')])).toEqual([
+    expect(mentionSegments('@browser and @computer and @Work', [bot('Browser'), bot('Computer'), bot('Work')])).toEqual([
       { kind: 'browser', text: '@browser' },
       { kind: 'text', text: ' and ' },
       { kind: 'computer', text: '@computer' },
@@ -28,13 +28,13 @@ describe('mentionSegments', () => {
   })
 
   it('tints a known persona and leaves an unknown handle alone', () => {
-    expect(kinds('hi @Sage')).toEqual(['text', 'agent'])
+    expect(kinds('hi @Sage')).toEqual(['text', 'bot'])
     expect(kinds('hi @Nobody')).toEqual(['text'])
   })
 
   it('matches a persona case-insensitively, the way the server resolves it', () => {
     const [segment] = mentionSegments('@sage', ROSTER)
-    expect(segment).toMatchObject({ kind: 'agent', text: '@sage' })
+    expect(segment).toMatchObject({ kind: 'bot', text: '@sage' })
   })
 
   it('reads a path-shaped token as a file without consulting any listing', () => {
@@ -50,7 +50,7 @@ describe('mentionSegments', () => {
     const segments = mentionSegments('ask @Sage, then read @Manor/README.md.', ROSTER)
     expect(segments).toMatchObject([
       { kind: 'text' },
-      { kind: 'agent', text: '@Sage' },
+      { kind: 'bot', text: '@Sage' },
       { kind: 'text', text: ', then read ' },
       { kind: 'file', path: 'Manor/README.md' },
       { kind: 'text', text: '.' },
@@ -82,10 +82,10 @@ describe('mentionSegments', () => {
   // server, so it has to tint — and the recipient label has to say so.
   it('reads a mention out of glued punctuation, the way the server routes it', () => {
     expect(mentionSegments('@Sage,kun je hier naar kijken', ROSTER)).toMatchObject([
-      { kind: 'agent', text: '@Sage' },
+      { kind: 'bot', text: '@Sage' },
       { kind: 'text', text: ',kun je hier naar kijken' },
     ])
-    expect(kinds('@Sage,@Smith overleg even')).toEqual(['agent', 'text', 'agent', 'text'])
+    expect(kinds('@Sage,@Smith overleg even')).toEqual(['bot', 'text', 'bot', 'text'])
   })
 
   // These three used to be a second parser. They are now spans from the same
@@ -93,16 +93,16 @@ describe('mentionSegments', () => {
   it('derives chips from the shared spans, including the compound cases', () => {
     expect(mentionSegments('@@Sage', ROSTER)).toMatchObject([
       { kind: 'text', text: '@' },
-      { kind: 'agent', text: '@Sage' },
+      { kind: 'bot', text: '@Sage' },
     ])
     expect(mentionSegments('@Sage/@Smith', ROSTER)).toMatchObject([
       { kind: 'file', path: 'Sage/' },
-      { kind: 'agent', text: '@Smith' },
+      { kind: 'bot', text: '@Smith' },
     ])
     expect(mentionSegments('@Manor/foo,@Sage', ROSTER)).toMatchObject([
       { kind: 'file', path: 'Manor/foo' },
       { kind: 'text', text: ',' },
-      { kind: 'agent', text: '@Sage' },
+      { kind: 'bot', text: '@Sage' },
     ])
   })
 })
@@ -135,7 +135,7 @@ describe('mentionSegments follows parseMentions', () => {
   for (const text of CASES) {
     it(`keeps every routed persona in "${text}"`, () => {
       const tinted = mentionSegments(text, ROSTER, SKILLS)
-        .flatMap((segment) => (segment.kind === 'agent' ? [segment.agent.id] : []))
+        .flatMap((segment) => (segment.kind === 'bot' ? [segment.bot.id] : []))
       const deduped = tinted.filter((id, index) => tinted.indexOf(id) === index)
       expect(deduped).toEqual(parseMentions(text, ROSTER))
     })
@@ -143,34 +143,34 @@ describe('mentionSegments follows parseMentions', () => {
 })
 
 describe('draftRecipients', () => {
-  const agents = [
-    { ...agent('Marlow'), isCos: true },
-    { ...agent('Sage'), isCos: false },
-    { ...agent('Smith'), isCos: false },
+  const bots = [
+    { ...bot('Marlow'), isCos: true },
+    { ...bot('Sage'), isCos: false },
+    { ...bot('Smith'), isCos: false },
   ]
 
   it('lets a mention win over the fallback', () => {
-    expect(draftRecipients('@Smith pak jij dit op', agents, [agents[1]!]).map((a) => a.name)).toEqual(['Smith'])
+    expect(draftRecipients('@Smith pak jij dit op', bots, [bots[1]!]).map((a) => a.name)).toEqual(['Smith'])
   })
 
   it('falls back to the follow-up target, then the chief of staff', () => {
-    expect(draftRecipients('en dan?', agents, [agents[1]!]).map((a) => a.name)).toEqual(['Sage'])
-    expect(draftRecipients('en dan?', agents).map((a) => a.name)).toEqual(['Marlow'])
+    expect(draftRecipients('en dan?', bots, [bots[1]!]).map((a) => a.name)).toEqual(['Sage'])
+    expect(draftRecipients('en dan?', bots).map((a) => a.name)).toEqual(['Marlow'])
   })
 
   // A group whose chief of staff is not in the room: the message lands and
   // summons nobody, and an explicitly empty fallback must stay empty.
   it('keeps an explicitly empty fallback empty', () => {
-    expect(draftRecipients('en dan?', agents, [])).toEqual([])
+    expect(draftRecipients('en dan?', bots, [])).toEqual([])
   })
 
   it('drops an outsider mention and does not fall back to the chief of staff', () => {
-    expect(draftRecipients('@Sage kijk je mee', agents, [agents[0]!], ['marlow', 'smith'])).toEqual([])
+    expect(draftRecipients('@Sage kijk je mee', bots, [bots[0]!], ['marlow', 'smith'])).toEqual([])
   })
 
   it('keeps a member mention after the room filter', () => {
     expect(
-      draftRecipients('@Smith pak jij dit op', agents, [agents[0]!], ['marlow', 'smith']).map((a) => a.name),
+      draftRecipients('@Smith pak jij dit op', bots, [bots[0]!], ['marlow', 'smith']).map((a) => a.name),
     ).toEqual(['Smith'])
   })
 })
@@ -208,13 +208,13 @@ describe('$ skill autocomplete', () => {
   })
 
   it('uses the chief of staff by default and the intersection for several mentions', () => {
-    const agents = [
-      { ...agent('Marlow'), isCos: true, skillIds: ['brainstorm', 'review'] },
-      { ...agent('Sage'), isCos: false, skillIds: ['brainstorm', 'review'] },
-      { ...agent('Smith'), isCos: false, skillIds: ['review'] },
+    const bots = [
+      { ...bot('Marlow'), isCos: true, skillIds: ['brainstorm', 'review'] },
+      { ...bot('Sage'), isCos: false, skillIds: ['brainstorm', 'review'] },
+      { ...bot('Smith'), isCos: false, skillIds: ['review'] },
     ]
-    expect(eligibleSkills('shape this', agents, SKILLS).map((skill) => skill.id)).toEqual(['brainstorm', 'review'])
-    expect(eligibleSkills('@Sage @Smith shape this', agents, SKILLS).map((skill) => skill.id)).toEqual(['review'])
+    expect(eligibleSkills('shape this', bots, SKILLS).map((skill) => skill.id)).toEqual(['brainstorm', 'review'])
+    expect(eligibleSkills('@Sage @Smith shape this', bots, SKILLS).map((skill) => skill.id)).toEqual(['review'])
   })
 })
 

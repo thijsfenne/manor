@@ -23,7 +23,7 @@ import { parseBrowserBounds } from './browserValues'
 import type { LiveTab } from './browserTabBudget'
 
 /**
- * A runaway guard, not a working limit: a page or agent opening popups in a loop
+ * A runaway guard, not a working limit: a page or bot opening popups in a loop
  * stops here. Only a capped number of tabs keep a live renderer (`browserTabBudget`),
  * so a long strip costs little. Nobody should meet it by working.
  */
@@ -137,7 +137,7 @@ export class BrowserHost {
 
   /**
    * A page's popup opens behind the active tab, so a site can never move what is being
-   * looked at. Nothing tells a click by the user apart from a script or an agent's
+   * looked at. Nothing tells a click by the user apart from a script or a bot's
    * synthetic click, so there is no foreground exception. The strip marks it new.
    */
   async openInBackground(url: string): Promise<void> {
@@ -227,7 +227,7 @@ export class BrowserHost {
     tab.fillPassword(loginId)
   }
 
-  /** An agent's fill request reads the active tab, and names it so the fill can insist on it. */
+  /** A bot's fill request reads the active tab, and names it so the fill can insist on it. */
   async findSavedLogin(username?: string): Promise<BrowserLoginLookup> {
     const tab = this.active()
     if (tab === undefined) throw new Error('This chat has no browser tab to fill.')
@@ -322,7 +322,7 @@ export class BrowserHost {
     this.onChanged()
   }
 
-  /** Every agent action runs against the active tab, opening one if there is none. */
+  /** Every bot action runs against the active tab, opening one if there is none. */
   private async requireActive(): Promise<BrowserTab> {
     if (this.tabs.length === 0) await this.newTab()
     const tab = this.active()
@@ -339,13 +339,13 @@ export class BrowserHost {
     return result
   }
 
-  async endAgentUse(): Promise<void> {
+  async endBotUse(): Promise<void> {
     await this.interruptInput()
   }
 
   /** Stops input in flight on every tab; the tabs stay held for whoever else is working. */
   async interruptInput(): Promise<void> {
-    await Promise.all(this.tabs.map((tab) => tab.endAgentUse()))
+    await Promise.all(this.tabs.map((tab) => tab.endBotUse()))
   }
 
   async snapshot(): Promise<BrowserSnapshot> {

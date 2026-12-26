@@ -10,7 +10,7 @@
  * The check is conservative: it reads only the last sentence for an announcement, and
  * anything in the reply that hands the turn to the user (a question, a choice, an
  * approval, a later moment) makes it stand as a real ending. A miss costs the user
- * one "continue"; a false hit makes an agent act unasked.
+ * one "continue"; a false hit makes a bot act unasked.
  */
 
 /** What the continuation is told. Never stored; the visible line is `stallNudgeLine`. */
@@ -37,7 +37,7 @@ const HANDS_OVER = new RegExp([
   String.raw`in the background`, String.raw`op de achtergrond`,
 ].join('|'), 'iu')
 
-/** Verbs after the promise that say the agent stops rather than acts. */
+/** Verbs after the promise that say the bot stops rather than acts. */
 const STANDS_STILL = String.raw`(?:stop|leave|wait|pause|hold|keep|stay|park|stoppen|laten|wachten|pauzeren)`
 
 const IMMEDIATE = /\b(?:now|next|first|right away|immediately|straight away|nu|meteen|direct|eerst|even|gelijk|dan)\b/

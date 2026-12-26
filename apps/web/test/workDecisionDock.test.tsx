@@ -8,17 +8,17 @@ import type { WorkHandoffRow } from '../src/state'
 
 const ready: WorkHandoffRow = {
   kind: 'work_handoff', key: 'work:h1', handoffId: 'h1', projectId: 'p1', workChatId: 'w1', title: 'Session panel',
-  projectName: 'Manor', projectIcon: 'home', projectColor: '#388B83', leadAgentId: 'wren', leadAgentName: 'Wren',
-  supportingAgentIds: [], supportingAgentNames: [], status: 'Working', session: 'ready', result: null, acceptedAt: 1,
+  projectName: 'Manor', projectIcon: 'home', projectColor: '#388B83', leadBotId: 'wren', leadBotName: 'Wren',
+  supportingBotIds: [], supportingBotNames: [], status: 'Working', session: 'ready', result: null, acceptedAt: 1,
   report: {
-    handoffId: 'h1', workChatId: 'w1', version: 4, result: 'Done.', leadAgentName: 'Wren', files: 12, reviewer: 'Argus',
+    handoffId: 'h1', workChatId: 'w1', version: 4, result: 'Done.', leadBotName: 'Wren', files: 12, reviewer: 'Argus',
     operation: 'commit', worktree: false, decision: 'open', evidence: [],
   },
 }
 const actions = { requestEvents: { subscribe: () => () => undefined }, connected: true, accept: () => true, revise: () => true, retry: () => true, askCheckout: () => undefined }
 const footerRef = { current: null }
 const dock = (excluded: number | undefined) => renderToStaticMarkup(
-  <WorkDecisionDock rows={[ready]} inView={new Set()} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+  <WorkDecisionDock rows={[ready]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
     resultActions={actions} readiness={{ excluded: () => excluded, ask: () => undefined, updatedAt: () => 1 }} footerRef={footerRef} onReveal={() => undefined} />,
 )
 
@@ -40,7 +40,7 @@ describe('the bar in a Session', () => {
   const report = { ...ready, session: 'ready' as const, report: { ...ready.report!, files: 0, reviewer: undefined, operation: 'none' as const } }
   it('uses the card’s labels: Follow up and Close for a report, never a pointer to the project thread', () => {
     const markup = renderToStaticMarkup(
-      <WorkDecisionDock direct rows={[report]} inView={new Set()} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+      <WorkDecisionDock direct rows={[report]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
         resultActions={actions} footerRef={footerRef} onReveal={() => undefined} />)
     // One result and nothing to open first: a plain row, no pill.
     expect(markup).toContain('>Ready</span>')
@@ -52,7 +52,7 @@ describe('the bar in a Session', () => {
   })
   it('drops a result whose Session works again', () => {
     const markup = renderToStaticMarkup(
-      <WorkDecisionDock rows={[{ ...report, session: 'working' }]} inView={new Set()} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+      <WorkDecisionDock rows={[{ ...report, session: 'working' }]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
         resultActions={actions} footerRef={footerRef} onReveal={() => undefined} />)
     expect(markup).toBe('')
   })
@@ -65,7 +65,7 @@ describe('a follow-up for a running Session', () => {
       session: 'proposed', acceptedAt: null, report: undefined, followUp: { sessionChatId: 'w1', title: 'Export button', sent: false },
     }
     const markup = renderToStaticMarkup(
-      <WorkDecisionDock rows={[followUp]} inView={new Set()} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+      <WorkDecisionDock rows={[followUp]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
         resultActions={actions} footerRef={footerRef} onReveal={() => undefined} />)
     expect(markup).toContain('aria-label="Follow-up"')
     expect(markup).toContain('>to “Export button”</span>')
@@ -93,7 +93,7 @@ describe('the pill', () => {
     unmount = () => root.unmount()
     const onReveal = vi.fn()
     const show = (rows: WorkHandoffRow[], inView: string[] = []) => act(async () => root.render(
-      <WorkDecisionDock rows={rows} inView={new Set(inView)} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+      <WorkDecisionDock rows={rows} inView={new Set(inView)} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
         resultActions={actions} footerRef={{ current: footer }} onReveal={onReveal} />))
     const pill = () => footer.querySelector<HTMLButtonElement>('[aria-expanded]')!
     const expanded = () => pill().getAttribute('aria-expanded')

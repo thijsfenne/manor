@@ -22,7 +22,7 @@ import { noPagePasswords, type PagePasswords } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import type { DmTabMemory, DmTabSnapshot } from './dmTabMemory'
 import {
-  BROWSER_AGENT_STOPPED_MESSAGE,
+  BROWSER_BOT_STOPPED_MESSAGE,
   BROWSER_HUMAN_INTERRUPTED_MESSAGE,
   BROWSER_TAB_CHANGED_MESSAGE,
   BrowserActionTimeoutError,
@@ -36,7 +36,7 @@ import { pickDiscard, readMemoryPressure, type LiveTab, type MemoryPressure } fr
  * the Browser surface: at most `liveTabCap` background tabs keep a renderer, and the
  * least recently seen one over that drops its page, keeping its place in the strip. Under
  * critical memory pressure one more goes per sweep. A settled Session is the exception:
- * its browser closes `settledMs` after it leaves the screen once no agent is using it,
+ * its browser closes `settledMs` after it leaves the screen once no bot is using it,
  * and its strip comes back on the next open.
  */
 export interface BrowserLifecycle {
@@ -115,7 +115,7 @@ function warnOnFailure(message: string, write: () => void): void {
 /**
  * One lazy set of live tabs per chat over one persistent browser profile. Exactly
  * one chat is on screen at a time, and which one that is belongs to the panel alone:
- * an agent acting in a chat the user is not looking at runs against its parked tabs and
+ * a bot acting in a chat the user is not looking at runs against its parked tabs and
  * never pulls its page in front of the one they are reading.
  *
  * Every chat remembers its tab URLs and active tab across idle teardown and app
@@ -142,10 +142,10 @@ export class BrowserManager {
   private resolveIdle: () => void = () => {}
   private clearLock = Promise.resolve()
   private clearWaiters = 0
-  /** Serialises agent actions and page popups within one chat. */
+  /** Serialises bot actions and page popups within one chat. */
   private readonly actionTails = new Map<string, Promise<void>>()
-  /** Chats whose browser an agent is using this turn; no budget or clock takes their tabs. */
-  private readonly agentUse = new Set<string>()
+  /** Chats whose browser a bot is using this turn; no budget or clock takes their tabs. */
+  private readonly botUse = new Set<string>()
   /** Settled and archived Sessions, as the renderer last named them. Only their browsers close on a clock. */
   private settled = new Set<string>()
   private readonly lifecycle: BrowserLifecycle
@@ -256,9 +256,9 @@ export class BrowserManager {
     }
   }
 
-  /** An agent's turn reaches for this chat's browser; nothing takes its tabs until it ends. */
-  beginAgentUse(chatId: string): void {
-    this.agentUse.add(chatId)
+  /** A bot's turn reaches for this chat's browser; nothing takes its tabs until it ends. */
+  beginBotUse(chatId: string): void {
+    this.botUse.add(chatId)
     const entry = this.sessions.get(chatId)
     if (entry !== undefined) this.touch(chatId, entry)
   }
@@ -267,7 +267,7 @@ export class BrowserManager {
    * One turn stopped while another still holds these tabs. The broker runs one action
    * per session at a time, so the action in flight is the stopped turn's own.
    */
-  async interruptAgentInput(chatId: string): Promise<void> {
+  async interruptBotInput(chatId: string): Promise<void> {
     const entry = this.sessions.get(chatId)
     if (entry === undefined) return
     entry.inputGeneration += 1
@@ -275,29 +275,29 @@ export class BrowserManager {
   }
 
   /** Cleanup never opens a host and never queues behind the input it must interrupt. */
-  async endAgentUse(chatId: string): Promise<void> {
+  async endBotUse(chatId: string): Promise<void> {
     const preview = this.previewIntent?.chatId === chatId ? this.previewIntent : null
-    this.agentUse.delete(chatId)
+    this.botUse.delete(chatId)
     const entry = this.sessions.get(chatId)
     if (entry !== undefined) {
       entry.inputGeneration += 1
       this.touch(chatId, entry)
-      await entry.host.endAgentUse()
+      await entry.host.endBotUse()
     }
     // A chat whose panel is shut keeps its parked tabs, so the turn's
-    // Show still reveals the page the agent left rather than a reload of its address.
+    // Show still reveals the page the bot left rather than a reload of its address.
     if (preview !== null && !preview.manual) await this.stopPreview(preview.subscriptionId)
     // Its tabs count against the cap again.
     this.queueBudget()
   }
 
-  async startPreview(chatId: string, subscriptionId: string, mode: 'agent' | 'manual' = 'agent'): Promise<void> {
+  async startPreview(chatId: string, subscriptionId: string, mode: 'bot' | 'manual' = 'bot'): Promise<void> {
     if (this.previewIntent?.subscriptionId === subscriptionId && this.previewIntent.chatId === chatId) return
     const previous = this.previewIntent
     const intent = { chatId, subscriptionId, ...(mode === 'manual' ? { manual: true as const } : {}) }
     this.previewIntent = intent
     if (previous !== null) this.onPreview({ ...previous, status: 'stopped' })
-    // The first agent tool may not have created its tab yet. publish() attaches it.
+    // The first bot tool may not have created its tab yet. publish() attaches it.
     await this.syncPreview()
   }
 
@@ -349,7 +349,7 @@ export class BrowserManager {
     return work
   }
 
-  /** What a page shows an agent passes through `redact`, so a page echoing a filled password cannot hand it on. */
+  /** What a page shows a bot passes through `redact`, so a page echoing a filled password cannot hand it on. */
   async snapshot(chatId: string): Promise<BrowserSnapshot> {
     return this.act(chatId, async (host) => this.passwords.redact(await host.snapshot()))
   }
@@ -382,7 +382,7 @@ export class BrowserManager {
     return this.act(chatId, async (host) => this.passwords.redact(await host.screenshot()))
   }
 
-  /** User-owned selection. No agent lock and no action timeout while they point. */
+  /** User-owned selection. No bot lock and no action timeout while they point. */
   async selectPageContext(chatId: string): Promise<PageContextAttachment | null> {
     return this.withHost(async () => {
       if (this.visibleId !== chatId) throw new Error('Open this chat browser before selecting page context.')
@@ -402,7 +402,7 @@ export class BrowserManager {
     })
   }
 
-  /** A user may open a blank tab; an agent supplies its destination in the same action. */
+  /** A user may open a blank tab; a bot supplies its destination in the same action. */
   async newTab(chatId: string, url?: string): Promise<BrowserSessionState> {
     if (url !== undefined) {
       return this.act(chatId, async (host) => {
@@ -422,7 +422,7 @@ export class BrowserManager {
     return this.changeTabs(chatId, (host) => host.reopenClosedTab())
   }
 
-  /** A user's change to a chat's strip, outside the agent queue, answered with the strip it left. */
+  /** A user's change to a chat's strip, outside the bot queue, answered with the strip it left. */
   private changeTabs(chatId: string, change: (host: BrowserHost) => Promise<void>): Promise<BrowserSessionState> {
     return this.withHost(async () => {
       const host = (await this.get(chatId)).host
@@ -439,12 +439,12 @@ export class BrowserManager {
     return this.withHost(async () => { (await this.get(chatId)).host.stopFind() })
   }
 
-  /** The user picked a saved login in the chrome; agents reach only `fillSavedLogin`, through their card. */
+  /** The user picked a saved login in the chrome; bots reach only `fillSavedLogin`, through their card. */
   async fillPassword(chatId: string, loginId: string): Promise<void> {
     return this.withHost(async () => { (await this.get(chatId)).host.fillPassword(loginId) })
   }
 
-  /** An agent's fill request: the lookup before the user's card, the fill after their click on it. */
+  /** A bot's fill request: the lookup before the user's card, the fill after their click on it. */
   async findSavedLogin(chatId: string, username?: string): Promise<BrowserLoginLookup> {
     return this.act(chatId, (host) => host.findSavedLogin(username))
   }
@@ -662,12 +662,12 @@ export class BrowserManager {
         const getting = this.get(chatId)
         const generation = this.sessions.get(chatId)?.inputGeneration
         const entry = await getting
-        if (entry.inputGeneration !== generation) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
+        if (entry.inputGeneration !== generation) throw new Error(BROWSER_BOT_STOPPED_MESSAGE)
         if (expired || this.sessions.get(chatId) !== entry) throw new BrowserActionTimeoutError()
         if (runId !== undefined) continueRun(entry, runId)
         // Restoration and selection cleanup share the action's deadline.
         await entry.host.cancelPageContextSelection()
-        if (entry.inputGeneration !== generation) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
+        if (entry.inputGeneration !== generation) throw new Error(BROWSER_BOT_STOPPED_MESSAGE)
         if (expired || this.sessions.get(chatId) !== entry) throw new BrowserActionTimeoutError()
         const result = await action(entry.host)
         // A run that began without a tab pins the one its first step opened.
@@ -780,7 +780,7 @@ export class BrowserManager {
 
   /** Whatever a running turn holds, and the active page of a chat on screen, on its way there or previewed. */
   private keepsTab(chatId: string, tabId: string): boolean {
-    if (this.agentUse.has(chatId)) return true
+    if (this.botUse.has(chatId)) return true
     const shown = this.visibleId === chatId || this.visibleIntent?.chatId === chatId || this.previewIntent?.chatId === chatId
     return shown && this.sessions.get(chatId)?.host.activeTabId() === tabId
   }
@@ -804,7 +804,7 @@ export class BrowserManager {
   private touch(chatId: string, entry: SessionEntry): void {
     entry.touchedAt = Date.now()
     clearTimeout(entry.timer)
-    if (!this.settled.has(chatId) || this.agentUse.has(chatId)) return
+    if (!this.settled.has(chatId) || this.botUse.has(chatId)) return
     const delay = this.lifecycle.settledMs
     entry.timer = setTimeout(() => {
       const current = this.sessions.get(chatId)
@@ -892,7 +892,7 @@ export class BrowserManager {
   private async sleep(chatId: string, expected: SessionEntry): Promise<void> {
     await this.withHost(async () => {
       const entry = this.sessions.get(chatId)
-      if (entry !== expected || !this.settled.has(chatId) || this.agentUse.has(chatId) || this.inUse(chatId, entry)) return
+      if (entry !== expected || !this.settled.has(chatId) || this.botUse.has(chatId) || this.inUse(chatId, entry)) return
       await this.closeSession(chatId, false)
     })
   }

@@ -7,7 +7,7 @@ import {
 } from '../src/interactionCapability.js'
 import { rekeyAcross } from '../src/capabilityRekey.js'
 
-const context = { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1' }
 
 describe('UserInputCapabilities', () => {
   it('stays usable until its turn closes', () => {
@@ -57,7 +57,7 @@ describe('UserInputCapabilities', () => {
     const relayContext = {
       ...context,
       canApprove: false,
-      relay: { originChatId: 'dm_1', originTurnId: 'root_1', depth: 1, parentAgentId: 'marlow' },
+      relay: { originChatId: 'dm_1', originTurnId: 'root_1', depth: 1, parentBotId: 'marlow' },
     }
     const token = capabilities.issue(relayContext, 'relay-token')
 

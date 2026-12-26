@@ -24,11 +24,11 @@ describe('the built-in Manor interaction MCP attachment', () => {
 
     expect(attachment.server.tools).toEqual(['ask_user', 'prepare_outbound_draft'])
     expect(attachment.server.description).not.toContain('consult')
-    expect(attachment.server.description).not.toContain('message_agent')
+    expect(attachment.server.description).not.toContain('message_bot')
     expect(attachment.server.args).toEqual([
       '--broker-url', 'http://127.0.0.1:8787/internal/user-input',
       '--draft-url', 'http://127.0.0.1:8787/internal/outbound-draft',
-      '--relay-url', 'http://127.0.0.1:8787/internal/agent-relay',
+      '--relay-url', 'http://127.0.0.1:8787/internal/bot-relay',
       '--subagent-url', 'http://127.0.0.1:8787/internal/subagent',
       '--deliver-url', 'http://127.0.0.1:8787/internal/deliver-file',
       '--goal-url', 'http://127.0.0.1:8787/internal/goal-claims',
@@ -80,19 +80,19 @@ describe('the built-in Manor interaction MCP attachment', () => {
     })
   })
 
-  it('enables agent messaging only when the turn explicitly grants it', () => {
+  it('enables bot messaging only when the turn explicitly grants it', () => {
     const attachment = interactionMcpAttachment(
       'http://127.0.0.1:8787/internal/user-input',
       'relay-capability',
       { allowAsk: false, allowDraft: false, allowRelay: true },
     )
 
-    expect(attachment.server.tools).toEqual(['message_agent'])
-    expect(attachment.server.description).toBe('Consult an allowed agent in this workspace with message_agent.')
+    expect(attachment.server.tools).toEqual(['message_bot'])
+    expect(attachment.server.description).toBe('Consult an allowed bot in this workspace with message_bot.')
     expect(attachment.disabledTools).toEqual([])
     expect(attachment.server.args.slice(-4)).toEqual([
       '--relay-mode', 'async',
-      '--tool', 'message_agent',
+      '--tool', 'message_bot',
     ])
   })
 
@@ -255,7 +255,7 @@ describe('the built-in Manor interaction MCP attachment', () => {
     }
   })
 
-  it('dispatches concurrent agent messages before either broker response completes', async () => {
+  it('dispatches concurrent bot messages before either broker response completes', async () => {
     const received: string[] = []
     let noteBothReceived: (() => void) | undefined
     let releaseResponses: (() => void) | undefined
@@ -288,8 +288,8 @@ describe('the built-in Manor interaction MCP attachment', () => {
     const send = connect(attachment)
 
     try {
-      const first = send({ id: 2, method: 'tools/call', params: { name: 'message_agent', arguments: { to: 'Sage', text: 'First' } } })
-      const second = send({ id: 3, method: 'tools/call', params: { name: 'message_agent', arguments: { to: 'Smith', text: 'Second' } } })
+      const first = send({ id: 2, method: 'tools/call', params: { name: 'message_bot', arguments: { to: 'Sage', text: 'First' } } })
+      const second = send({ id: 3, method: 'tools/call', params: { name: 'message_bot', arguments: { to: 'Smith', text: 'Second' } } })
 
       await Promise.race([
         bothReceived,

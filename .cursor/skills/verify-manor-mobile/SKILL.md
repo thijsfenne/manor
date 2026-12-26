@@ -20,14 +20,14 @@ Finish the code first: typecheck and tests before the Simulator, then one round 
 C=.cursor/skills/verify-manor-mobile/control-manor-mobile.mjs
 node $C launch      # in the background; ready when it exits 0 with "ok": true
 node $C run <<'EOF'
-- tapOn: "Agents"
+- tapOn: "Bots"
 - tapOn: "Marlow, Chief of staff.*"
 - takeScreenshot: .cursor/skills/verify-manor-mobile/evidence/direct-chats/marlow
 EOF
 node $C cleanup     # always, right after the last screenshot
 ```
 
-- **`launch`** needs no setup. It waits its turn for the one phone Simulator, installs what is missing, boots `Manor Verify`, and returns once the Agents tab is on screen. Start it as a background command and wait for that one job; with other chats queueing it can take long. Run no drive command before it is ready, and do other work meanwhile.
+- **`launch`** needs no setup. It waits its turn for the one phone Simulator, installs what is missing, boots `Manor Verify`, and returns once the Bots tab is on screen. Start it as a background command and wait for that one job; with other chats queueing it can take long. Run no drive command before it is ready, and do other work meanwhile.
 - **`refresh`** after an edit to app code. It bundles the new JavaScript and restarts the app on the booted Simulator. `home` only restarts the app, on the old code. Do not `cleanup` and `launch` between edits.
 - **`cleanup`** frees the Simulator for the next chat. Evidence stays.
 - **Exit 3 from a drive command** means another run has the screen, after more than 5 idle minutes here. Run `launch` again. **Exit 3 from `launch`** means the queue is stuck or another chat's run holds this checkout: report the work without screenshots, say so, and do not ask the user what to do.
@@ -54,7 +54,7 @@ One-step commands: `tap --name <label>`, `long-press --name <label>`, `fill --na
 
 - A screen prints one line per element: `"label" text="…" [selected] [x1,y1][x2,y2]`, in points. Take labels from there, not from memory. A `.`, `(`, `?` or `+` in a label must be escaped or matched with `.*`.
 - App labels are English, the seeded chats are Dutch. `reference/fixture.md` lists every room and what reacts to a send; `grep` it for the room you need.
-- Tab bar labels double as menu rows. Tap a tab by point: Agents `18%,94%`, Sessions `39%,94%`, Knowledge `61%,94%`, Search `82%,94%`.
+- Tab bar labels double as menu rows. Tap a tab by point: Bots `18%,94%`, Sessions `39%,94%`, Knowledge `61%,94%`, Search `82%,94%`.
 - Never start `maestro` or `simctl` taps yourself. The run keeps one Maestro alive, and a second one takes its driver away.
 
 ## Evidence

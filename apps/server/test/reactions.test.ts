@@ -10,7 +10,7 @@ const SETTLE_MS = 30
 
 /** A DM with Sage whose turns the test plays by hand: each started turn hands back its queue. */
 async function dmHarness() {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const sent: ServerMessage[] = []
   const turns: { input: TurnInput; queue: AsyncQueue<RuntimeEvent> }[] = []
   const driver: Driver = {
@@ -21,7 +21,7 @@ async function dmHarness() {
     },
   }
   const orchestrator = new Orchestrator({
-    agents: () => roster,
+    bots: () => roster,
     store,
     mcpServers: () => [],
     skills: () => [],
@@ -46,7 +46,7 @@ async function dmHarness() {
     finish(at, reply)
     await running
   }
-  const lastReply = async () => (await events()).filter((event) => event.type === 'agent_message').at(-1)!
+  const lastReply = async () => (await events()).filter((event) => event.type === 'bot_message').at(-1)!
   const runningTurn = () => {
     const state = sent.filter((message) => message.type === 'turn_state' && message.chatId === dm.id).at(-1)
     return state?.type === 'turn_state' && state.state === 'running' ? state.turnId : undefined
@@ -59,7 +59,7 @@ const userMessages = (events: readonly ThreadEvent[]) => events.filter((event) =
 const turnResults = (events: readonly ThreadEvent[]) => events.filter((event) => event.type === 'turn_result')
 
 describe('emoji reactions in a DM', () => {
-  it("stores the user's reaction on an agent message, replaces it, and removes it", async () => {
+  it("stores the user's reaction on a bot message, replaces it, and removes it", async () => {
     const h = await dmHarness()
     await h.exchange('Hello', 'Hi there.')
     const reply = await h.lastReply()
@@ -161,8 +161,8 @@ describe('emoji reactions in a DM', () => {
     const running = h.orchestrator.submitUserMessage(h.dm.id, 'Draft the mail')
     await until(() => h.turns.length === 1, 'the turn to start')
     h.turns[0]!.queue.push({ type: 'message', messageId: 'progress', text: 'Shall I keep it short?' })
-    await until(() => h.sent.some((message) => message.type === 'event' && message.event.type === 'agent_message'), 'the progress message')
-    const progress = (await h.events()).find((event) => event.type === 'agent_message')!
+    await until(() => h.sent.some((message) => message.type === 'event' && message.event.type === 'bot_message'), 'the progress message')
+    const progress = (await h.events()).find((event) => event.type === 'bot_message')!
 
     await h.orchestrator.reactions.setUserReaction(h.dm.id, progress.id, '👍')
     // Without native steering the running answer restarts with the reaction in its input.
@@ -217,24 +217,24 @@ describe('emoji reactions in a DM', () => {
     expect(h.sent.filter((message) => message.type === 'turn_state' && message.chatId === h.dm.id).at(-1)).toMatchObject({ notice: 'silent' })
   })
 
-  it("lets the agent react to the turn's own message, replace it, and nothing else", async () => {
+  it("lets the bot react to the turn's own message, replace it, and nothing else", async () => {
     const h = await dmHarness()
     const running = h.orchestrator.submitUserMessage(h.dm.id, 'I got the job!')
     await until(() => h.turns.length === 1, 'the turn to start')
     await until(() => h.runningTurn() !== undefined, 'the running state')
-    const context = { chatId: h.dm.id, agentId: 'sage', turnId: h.runningTurn()! }
+    const context = { chatId: h.dm.id, botId: 'sage', turnId: h.runningTurn()! }
 
-    await h.orchestrator.recordAgentReaction(context, '👍')
-    await h.orchestrator.recordAgentReaction(context, '🎉')
-    await expect(h.orchestrator.recordAgentReaction(context, 'hooray')).rejects.toBeInstanceOf(ReactionRefusal)
-    await expect(h.orchestrator.recordAgentReaction({ ...context, turnId: 'other' }, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
+    await h.orchestrator.recordBotReaction(context, '👍')
+    await h.orchestrator.recordBotReaction(context, '🎉')
+    await expect(h.orchestrator.recordBotReaction(context, 'hooray')).rejects.toBeInstanceOf(ReactionRefusal)
+    await expect(h.orchestrator.recordBotReaction({ ...context, turnId: 'other' }, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
     const other = await h.store.createChat({ kind: 'group', memberIds: ['sage', 'marlow'] })
-    await expect(h.orchestrator.recordAgentReaction({ ...context, chatId: other.id }, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
+    await expect(h.orchestrator.recordBotReaction({ ...context, chatId: other.id }, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
     h.finish(0, 'Congratulations, well earned.')
     await running
-    await expect(h.orchestrator.recordAgentReaction(context, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
+    await expect(h.orchestrator.recordBotReaction(context, '👍')).rejects.toBeInstanceOf(ReactionRefusal)
 
-    expect(userMessages(await h.events())[0]).toMatchObject({ reaction: { emoji: '🎉', agentId: 'sage' } })
+    expect(userMessages(await h.events())[0]).toMatchObject({ reaction: { emoji: '🎉', botId: 'sage' } })
     expect(await h.lastReply()).toMatchObject({ text: 'Congratulations, well earned.' })
     await settle()
     expect(h.turns).toHaveLength(1)
@@ -247,7 +247,7 @@ describe('emoji reactions in a DM', () => {
     const turnId = h.runningTurn()!
     const queue = h.turns[0]!.queue
     queue.push({ type: 'tool_use', toolCallId: 'react-1', tool: 'mcp__manor__react', detail: '❤️' })
-    await h.orchestrator.recordAgentReaction({ chatId: h.dm.id, agentId: 'sage', turnId }, '❤️')
+    await h.orchestrator.recordBotReaction({ chatId: h.dm.id, botId: 'sage', turnId }, '❤️')
     queue.push({ type: 'tool_result', toolCallId: 'react-1', outcome: 'success' })
     queue.push({ type: 'result', text: '', sessionId: 'session-1' })
     queue.close()
@@ -255,8 +255,8 @@ describe('emoji reactions in a DM', () => {
 
     const events = await h.events()
     expect(h.turns).toHaveLength(1)
-    expect(events.some((event) => event.type === 'agent_message' || event.type === 'system_note')).toBe(false)
-    expect(userMessages(events)[0]).toMatchObject({ reaction: { emoji: '❤️', agentId: 'sage' } })
+    expect(events.some((event) => event.type === 'bot_message' || event.type === 'system_note')).toBe(false)
+    expect(userMessages(events)[0]).toMatchObject({ reaction: { emoji: '❤️', botId: 'sage' } })
     expect(turnResults(events)[0]).toMatchObject({ quiet: true })
   })
 
@@ -280,8 +280,8 @@ describe('emoji reactions in a DM', () => {
     const running = h.orchestrator.submitUserMessage(h.dm.id, 'Draft the mail')
     await until(() => h.turns.length === 1, 'the turn to start')
     h.turns[0]!.queue.push({ type: 'message', messageId: 'progress', text: 'Shall I keep it short?' })
-    await until(() => h.sent.some((message) => message.type === 'event' && message.event.type === 'agent_message'), 'the progress message')
-    const progress = (await h.events()).find((event) => event.type === 'agent_message')!
+    await until(() => h.sent.some((message) => message.type === 'event' && message.event.type === 'bot_message'), 'the progress message')
+    const progress = (await h.events()).find((event) => event.type === 'bot_message')!
     const reactions = h.orchestrator.reactions
     const stands = reactions.stands.bind(reactions)
     // The user takes the reaction back and gives it again while the notice waits.
@@ -352,7 +352,7 @@ describe('emoji reactions in a DM', () => {
     queue.push({ type: 'tool_use', toolCallId: 'bash-1', tool: 'Bash', detail: 'pnpm build' })
     queue.push({ type: 'tool_result', toolCallId: 'bash-1', outcome: 'success' })
     queue.push({ type: 'tool_use', toolCallId: 'react-1', tool: 'mcp__manor__react', detail: '👍' })
-    await h.orchestrator.recordAgentReaction({ chatId: h.dm.id, agentId: 'sage', turnId }, '👍')
+    await h.orchestrator.recordBotReaction({ chatId: h.dm.id, botId: 'sage', turnId }, '👍')
     queue.push({ type: 'tool_result', toolCallId: 'react-1', outcome: 'success' })
     queue.push({ type: 'result', text: '', sessionId: 'session-1' })
     queue.close()
@@ -373,7 +373,7 @@ describe('emoji reactions in a DM', () => {
     await until(() => h.turns.length === 2, 'the reaction turn to start')
     await until(() => h.runningTurn() !== undefined, 'the running state')
 
-    await expect(h.orchestrator.recordAgentReaction({ chatId: h.dm.id, agentId: 'sage', turnId: h.runningTurn()! }, '👍'))
+    await expect(h.orchestrator.recordBotReaction({ chatId: h.dm.id, botId: 'sage', turnId: h.runningTurn()! }, '👍'))
       .rejects.toThrow(/no message of the user's/)
     h.finish(1, 'Booked.')
     await until(() => h.runningTurn() === undefined, 'the turn to end')

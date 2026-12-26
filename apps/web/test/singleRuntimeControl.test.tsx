@@ -1,4 +1,4 @@
-import { setAntigravityModels, type AgentConfig, type ChatOverride } from '@manor/contracts'
+import { setAntigravityModels, type BotConfig, type ChatOverride } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -22,9 +22,9 @@ vi.mock('../src/components/ui/Popover', () => ({
 }))
 vi.mock('../src/components/ui/useDismiss', () => ({ useDismiss: () => {} }))
 
-const agent = (over: Partial<AgentConfig>): AgentConfig => ({
-  id: 'agent',
-  name: 'Agent',
+const bot = (over: Partial<BotConfig>): BotConfig => ({
+  id: 'bot',
+  name: 'Bot',
   color: '#8b5cf6',
   character: '',
   driver: 'claude',
@@ -42,8 +42,8 @@ const agent = (over: Partial<AgentConfig>): AgentConfig => ({
 describe('the single session runtime control', () => {
   it('starts from the chief of staff when that provider supports bare sessions', () => {
     expect(defaultSingleRuntime([
-      agent({ id: 'first', driver: 'claude', model: 'claude-sonnet-5' }),
-      agent({ id: 'cos', isCos: true, driver: 'grok', model: 'grok-4.6', effort: 'xhigh' }),
+      bot({ id: 'first', driver: 'claude', model: 'claude-sonnet-5' }),
+      bot({ id: 'cos', isCos: true, driver: 'grok', model: 'grok-4.6', effort: 'xhigh' }),
     ])).toEqual({ driver: 'grok', model: 'grok-4.6', effort: 'xhigh' })
   })
 
@@ -62,7 +62,7 @@ describe('the single session runtime control', () => {
     act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '5' } }))
     expect(changed).toHaveBeenLastCalledWith({ ...astra, effort: 'persistent', auto: false })
     act(() => tree.unmount())
-    act(() => { tree = create(<RuntimeSections agent={agent(astra)} override={{}} onChange={() => {}} />) })
+    act(() => { tree = create(<RuntimeSections bot={bot(astra)} override={{}} onChange={() => {}} />) })
     expect(tree.root.findByType(SteppedSlider).props.options.at(-1)).toEqual({ value: 'max', label: 'Max' })
     act(() => tree.unmount())
   })
@@ -98,7 +98,7 @@ describe('the single session runtime control', () => {
     expect(html).toContain('>Multiple<')
     expect(html).toContain('>Single<')
     expect(html).not.toContain('>The house<')
-    expect(html).not.toContain('>Single agent<')
+    expect(html).not.toContain('>Single bot<')
   })
 
   it('collapses the Single picker with the card-resize transition', () => {
@@ -305,7 +305,7 @@ describe('the single session runtime control', () => {
       kind: 'turn',
       key: 'turn',
       turnId: 'turn',
-      agentId: '__single__',
+      botId: '__single__',
       asks: [],
       drafts: [],
       activities: [],
@@ -316,7 +316,7 @@ describe('the single session runtime control', () => {
       completed: true,
     }]
     const html = renderToStaticMarkup(
-      <Transcript rows={rows} agents={[]} skills={[]} hasSnapshot showSpeakers={false} />,
+      <Transcript rows={rows} bots={[]} skills={[]} hasSnapshot showSpeakers={false} />,
     )
 
     expect(html).toContain('The answer')

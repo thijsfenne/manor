@@ -60,7 +60,7 @@ export const ConnectComposioAppMessageSchema = z.object({
   requestId: z.string().min(1).max(120).optional(),
 })
 
-/** Removes the app's accounts under that alias for every agent; null removes its unaliased ones. */
+/** Removes the app's accounts under that alias for every bot; null removes its unaliased ones. */
 export const DisconnectComposioAppMessageSchema = z.object({
   type: z.literal('disconnect_composio_app'),
   toolkit,

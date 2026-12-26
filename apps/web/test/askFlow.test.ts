@@ -20,7 +20,7 @@ import {
 
 /**
  * The walk through an ask card, without a card. Every rule that decides what the
- * agent ends up reading lives here: what a step is holding, when it may be left,
+ * bot ends up reading lives here: what a step is holding, when it may be left,
  * and what goes out when the user answers two of three questions and closes the rest.
  */
 
@@ -160,7 +160,7 @@ describe('a question that takes more than one', () => {
   /**
    * The row is ticked and the line is empty. It cannot go out as an empty string,
    * which the contract refuses, and it cannot quietly go missing either: a row you
-   * can see ticked has to be a row the agent reads. So the step holds until there
+   * can see ticked has to be a row the bot reads. So the step holds until there
    * are words in it or the row is unticked, even with another option beside it.
    */
   it('holds the step while a ticked free line is still empty', () => {

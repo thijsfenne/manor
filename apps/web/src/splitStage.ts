@@ -4,7 +4,7 @@ import { sidebarViewForChat, type SidebarView } from './useSidebar'
 /**
  * Two conversations side by side. Focus is which pane is live; each pane owns a rail.
  * `view` is the sidebar list the split was made in, and the only one it shows under:
- * two sessions stay in Sessions, two DMs stay in Agents (decided 2026-10-11). A project
+ * two sessions stay in Sessions, two DMs stay in Bots (decided 2026-10-11). A project
  * room is the one other pair: its thread on the left and a session it started on the
  * right, see `roomSplit`.
  */
@@ -88,7 +88,7 @@ export function splitSideOf(split: SplitStage, chatId: string): 'left' | 'right'
 
 /**
  * The side a New session or dropped DM draft holds, after the draft or the split
- * changed. A DM draft keeps its pane while the Agents split it was dropped into exists
+ * changed. A DM draft keeps its pane while the Bots split it was dropped into exists
  * under this list, however narrow the window gets, so its first send can take that pane.
  * A project draft falls into the pane it was parked in when Sessions was left on it,
  * else into the focused pane of a Sessions split. `split` is never a project room:
@@ -268,7 +268,7 @@ export function openOnRight(
 
 /**
  * A draft dropped beside the stage opens in the right pane: New session beside a
- * session, or a DM for an agent nobody has written to yet beside a DM. A split already
+ * session, or a DM for a bot nobody has written to yet beside a DM. A split already
  * up keeps its panes, an empty right one included; otherwise the open chat goes left,
  * and with no chat on stage there is nothing to split.
  */
@@ -300,7 +300,7 @@ export function focusSplitPane(split: SplitStage, side: 'left' | 'right'): Split
 /**
  * Opening a chat from the sidebar, search or switcher while two free panes are up.
  * A chat already on stage is focused. A chat of the split's lane replaces the
- * focused pane: a session in a Sessions split, a DM in an Agents split. A chat from
+ * focused pane: a session in a Sessions split, a DM in a Bots split. A chat from
  * the other list takes the whole stage and leaves the split parked for the next
  * visit to its list. Anything else from the split's own list (a group, a project
  * thread or a session of a room) would show under it, so that one drops the split.

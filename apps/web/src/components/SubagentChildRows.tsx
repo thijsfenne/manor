@@ -40,7 +40,7 @@ const STATE_WORD: Record<SubagentState, string> = {
   cancelled: 'Cancelled',
 }
 
-/** What one child runs on, the way its row, its bar and the Agents list all say it. */
+/** What one child runs on, the way its row, its bar and the Bots list all say it. */
 export const subagentRuntimeLine = (child: Pick<SubagentSummary, 'driver' | 'model' | 'effort'>): string =>
   `${modelLabel(child.driver, child.model)}, ${EFFORTS.find((option) => option.value === child.effort)?.label ?? child.effort}`
 
@@ -54,7 +54,7 @@ export const providerName = (driver: SubagentSummary['driver']): string =>
  * The children one sidebar row has working, hanging from a branching line under
  * it, however many there are. One line each: provider mark and title, which shimmers while
  * it runs; model and effort live on the turn's card and in its view. A child leaves
- * once it and its own children are finished; the parent's Agents list keeps the full
+ * once it and its own children are finished; the parent's Bots list keeps the full
  * record. A child's own children branch from that child, one step further in. A click
  * opens the parent with that child's conversation on the stage.
  *

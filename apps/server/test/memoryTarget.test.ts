@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  agentNotesPath,
+  botNotesPath,
   memoryDirPinned,
   memoryTargetNotice,
   resolveMemoryTarget,
@@ -47,11 +47,11 @@ describe('resolveMemoryTarget', () => {
     expect(memoryTargetNotice(resolveMemoryTarget({}, home))).toContain('/Users/someone/.manor/memory/memory/daily')
   })
 
-  it('resolves standing notes next to the daily log, and nowhere without a folder or an agent', () => {
-    expect(agentNotesPath(resolveMemoryTarget({}, home), 'sage')).toBe(
+  it('resolves standing notes next to the daily log, and nowhere without a folder or a bot', () => {
+    expect(botNotesPath(resolveMemoryTarget({}, home), 'sage')).toBe(
       '/Users/someone/.manor/memory/memory/agents/sage.md',
     )
-    expect(agentNotesPath(undefined, 'sage')).toBeUndefined()
-    expect(agentNotesPath(resolveMemoryTarget({}, home), '')).toBeUndefined()
+    expect(botNotesPath(undefined, 'sage')).toBeUndefined()
+    expect(botNotesPath(resolveMemoryTarget({}, home), '')).toBeUndefined()
   })
 })

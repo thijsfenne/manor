@@ -1,5 +1,5 @@
 import {
-  type AgentConfig,
+  type BotConfig,
   type CatchUpSummary,
   type Chat,
   type Project,
@@ -21,12 +21,12 @@ import {
   renderCatchUpEvents,
 } from './composer.js'
 import { materialisedImageStem } from './scratch.js'
-import type { AgentSession, ChatSummary, Store } from './store.js'
+import type { BotSession, ChatSummary, Store } from './store.js'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { retainedEvidence } from './retainedEvidence.js'
 import { ridesAlong } from './projectThreads.js'
-import { withRelayExchanges } from './agentRelay.js'
+import { withRelayExchanges } from './botRelay.js'
 
 /** Everything appended strictly after `afterId`; the whole list if the cursor is unknown. */
 const eventsAfter = (events: readonly ThreadEvent[], afterId: string): ThreadEvent[] => {
@@ -55,18 +55,18 @@ const tieredCatchUp = (
  * with another provider ran in another session; an unstamped one predates the stamp
  * (when the pair held one session, the one still stored) or ran on no provider.
  */
-const seenOn = (event: ThreadEvent, driver: AgentConfig['driver']): boolean =>
+const seenOn = (event: ThreadEvent, driver: BotConfig['driver']): boolean =>
   event.type !== 'turn_result' || event.driver === undefined || event.driver === driver
 
 /** The last conversational turn this persona completed on this provider. */
 const lastTurnResultId = (
   events: readonly ThreadEvent[],
-  agentId: string,
-  driver: AgentConfig['driver'],
+  botId: string,
+  driver: BotConfig['driver'],
 ): string | undefined => {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
-    if (event?.type === 'turn_result' && event.agentId === agentId && event.routineOutcome === undefined &&
+    if (event?.type === 'turn_result' && event.botId === botId && event.routineOutcome === undefined &&
       seenOn(event, driver)) return event.id
   }
   return undefined
@@ -80,16 +80,16 @@ const lastTurnResultId = (
  * own throwaway session, so it is not a turn this session saw; skipping it is what
  * brings the routine's prompt and result into the next conversational catch-up.
  */
-const lastAgentCursorId = (
+const lastBotCursorId = (
   events: readonly ThreadEvent[],
-  agentId: string,
-  driver: AgentConfig['driver'],
+  botId: string,
+  driver: BotConfig['driver'],
 ): string | undefined => {
-  const result = lastTurnResultId(events, agentId, driver)
+  const result = lastTurnResultId(events, botId, driver)
   if (result !== undefined) return result
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
-    if (event?.type === 'agent_message' && event.agentId === agentId && event.messageId === undefined) {
+    if (event?.type === 'bot_message' && event.botId === botId && event.messageId === undefined) {
       return event.id
     }
   }
@@ -112,7 +112,7 @@ const relaysDuringTurn = (
     const event = events[index]
     if (event === undefined || (event.type === 'user_message' && event.steersTurnId === undefined &&
       (event.dispatchState === undefined || event.dispatchState === 'completed'))) return { missed, foundStart: true }
-    if (event.type === 'agent_relay') missed.unshift(event)
+    if (event.type === 'bot_relay') missed.unshift(event)
   }
   return { missed, foundStart: false }
 }
@@ -173,8 +173,8 @@ export interface PreparedTurnContext {
 
 /** What the ceiling check needs to know about the persona whose session it judges. */
 export interface SessionOwner {
-  agentId: string
-  driver: AgentConfig['driver']
+  botId: string
+  driver: BotConfig['driver']
   /** The model this chat runs the persona on; undefined falls back to the driver's default window. */
   model: string | undefined
 }
@@ -189,16 +189,16 @@ export interface TurnContext {
   sessionIsOverCeiling: (
     chatId: string,
     room: Chat | undefined,
-    session: AgentSession,
+    session: BotSession,
     owner: SessionOwner,
     liveCompact: boolean,
   ) => Promise<boolean>
   /** Canonical transcript, side-chat context and visible images for one provider attempt. */
   prepareAttempt: (input: {
     chatId: string
-    agentId: string
+    botId: string
     /** The provider the attempt runs on; a resumed session catches up from its own last turn. */
-    driver: AgentConfig['driver']
+    driver: BotConfig['driver']
     sessionId: string | undefined
     room: Chat | undefined
     cwd: string
@@ -224,7 +224,7 @@ export const wantsLiveCompact = (
 
 export function createTurnContext(options: {
   store: Store
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
 }): TurnContext {
   /**
    * Count only canon added after this provider session was seeded. A legacy row has
@@ -234,7 +234,7 @@ export function createTurnContext(options: {
   const sessionIsOverCeiling = async (
     chatId: string,
     room: Chat | undefined,
-    session: AgentSession,
+    session: BotSession,
     owner: SessionOwner,
     liveCompact: boolean,
   ): Promise<boolean> => {
@@ -251,13 +251,13 @@ export function createTurnContext(options: {
       loadTail(chatId, session.seededThroughEventId),
       parentId === null ? Promise.resolve<readonly ThreadEvent[]>([]) : loadTail(parentId, session.parentSeededThroughEventId),
     ])
-    const roster = options.agents()
+    const roster = options.bots()
     // The session's own report of how full it is, read off the last turn it finished.
     // Only turns after the seed on its own provider belong to this session; an older
     // result describes the session that was rolled away, and another provider's
     // describes another session. Drivers that report nothing fall through to canon.
     const reported = heldEvents
-      .filter((event) => event.type === 'turn_result' && event.agentId === owner.agentId && seenOn(event, owner.driver))
+      .filter((event) => event.type === 'turn_result' && event.botId === owner.botId && seenOn(event, owner.driver))
       .at(-1)
     if (reported?.type === 'turn_result' && reported.contextTokens !== undefined) {
       const window = reported.contextWindow !== undefined && reported.contextWindow > 0
@@ -296,7 +296,7 @@ export function createTurnContext(options: {
         return {
           block: composeSideContext({
             events: contextEvents(delta),
-            agents: options.agents(),
+            bots: options.bots(),
             title: parent?.title ?? '',
             isFull: false,
           }),
@@ -318,7 +318,7 @@ export function createTurnContext(options: {
       block: composeSideContext({
         events: context.events,
         ...(context.summary === undefined ? {} : { summary: context.summary }),
-        agents: options.agents(),
+        bots: options.bots(),
         title: parent?.title ?? '',
         isFull: full,
       }),
@@ -334,8 +334,8 @@ export function createTurnContext(options: {
    */
   const newestWindow = async (
     chatId: string,
-    agentId: string,
-    driver: AgentConfig['driver'],
+    botId: string,
+    driver: BotConfig['driver'],
     fresh: boolean,
     overridden: boolean,
     reviewHop: boolean,
@@ -350,7 +350,7 @@ export function createTurnContext(options: {
     if (overridden) return newest.events
     // A legacy message is a cursor only when no turn result exists anywhere, which a
     // window cannot tell.
-    const cursor = lastTurnResultId(events, agentId, driver)
+    const cursor = lastTurnResultId(events, botId, driver)
     if (cursor === undefined || !relaysDuringTurn(events, cursor).foundStart) return undefined
     if (!reviewHop && await options.store.hasStartedUserBefore(chatId, oldest.id)) return undefined
     return newest.events
@@ -358,8 +358,8 @@ export function createTurnContext(options: {
 
   const catchUpFor = async (
     chatId: string,
-    agentId: string,
-    driver: AgentConfig['driver'],
+    botId: string,
+    driver: BotConfig['driver'],
     sessionId: string | undefined,
     override?: ThreadEvent[],
     reviewHop = false,
@@ -370,7 +370,7 @@ export function createTurnContext(options: {
     const fresh = !overridden && sessionId === undefined
     let window: readonly ThreadEvent[] | undefined
     for (const limit of fresh ? FRESH_TAIL_WINDOWS : RESUMED_TAIL_WINDOWS) {
-      window ??= await newestWindow(chatId, agentId, driver, fresh, overridden, reviewHop, limit)
+      window ??= await newestWindow(chatId, botId, driver, fresh, overridden, reviewHop, limit)
     }
     const [loaded, summary] = await Promise.all([
       window ?? options.store.loadEvents(chatId),
@@ -379,7 +379,7 @@ export function createTurnContext(options: {
     const events = withoutPending(contextEvents(loaded))
     const { browserTargetMessageId, computerTargeted } = scanExplicitTargets(events, allowComputerTarget)
     if (override !== undefined) return { browserTargetMessageId, computerTargeted, catchUp: override, isFullCatchUp: false }
-    const cursor = sessionId === undefined ? undefined : lastAgentCursorId(events, agentId, driver)
+    const cursor = sessionId === undefined ? undefined : lastBotCursorId(events, botId, driver)
     if (cursor === undefined && routineOnly) {
       let fire = events.length - 1
       for (; fire >= 0; fire -= 1) {
@@ -393,7 +393,7 @@ export function createTurnContext(options: {
       return {
         browserTargetMessageId,
         computerTargeted,
-        catchUp: await withRelayExchanges(chatId, tiered.events, options.store, options.agents()),
+        catchUp: await withRelayExchanges(chatId, tiered.events, options.store, options.bots()),
         ...(tiered.summary === undefined ? {} : { catchUpSummary: tiered.summary }),
         isFullCatchUp: true,
       }
@@ -403,20 +403,20 @@ export function createTurnContext(options: {
     // Bring its original row into this attempt without copying it in the transcript.
     const waiting = events.filter((event) => !reviewHop && event.type === 'user_message' && event.dispatchState === 'started' &&
       !tail.some((row) => row.id === event.id))
-    const catchUp = await withRelayExchanges(chatId, [...relaysDuringTurn(events, cursor).missed, ...waiting, ...tail], options.store, options.agents())
+    const catchUp = await withRelayExchanges(chatId, [...relaysDuringTurn(events, cursor).missed, ...waiting, ...tail], options.store, options.bots())
     return { browserTargetMessageId, computerTargeted, catchUp, isFullCatchUp: false }
   }
 
   return {
     sessionIsOverCeiling,
     async prepareAttempt(input) {
-      const catchUpContext = await catchUpFor(input.chatId, input.agentId, input.driver, input.sessionId, input.catchUpOverride, input.reviewHop, input.allowComputerTarget, input.routineOnly)
+      const catchUpContext = await catchUpFor(input.chatId, input.botId, input.driver, input.sessionId, input.catchUpOverride, input.reviewHop, input.allowComputerTarget, input.routineOnly)
       // Tool names in a side chat quote the parent conversation, never request host capabilities.
       if (input.room?.kind === 'side') {
         catchUpContext.browserTargetMessageId = undefined
         catchUpContext.computerTargeted = false
       }
-      const { from } = catchUpCut({ events: catchUpContext.catchUp, agents: options.agents() })
+      const { from } = catchUpCut({ events: catchUpContext.catchUp, bots: options.bots() })
       const imagePaths = input.room?.kind === 'side'
         ? []
         : await materialiseImages(input.cwd, catchUpContext.catchUp.slice(from))
@@ -430,7 +430,7 @@ export async function materialiseImages(cwd: string, events: readonly ThreadEven
   const dir = path.join(cwd, 'attachments')
   const results: string[] = []
   for (const event of events) {
-    if (event.type !== 'user_message' && event.type !== 'agent_message') continue
+    if (event.type !== 'user_message' && event.type !== 'bot_message') continue
     for (const [index, image] of (event.images ?? []).entries()) {
       // Raster only. SVG attachments render in the transcript but provider CLIs reject them.
       const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(image.dataUrl ?? '')

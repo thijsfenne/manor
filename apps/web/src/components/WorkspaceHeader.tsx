@@ -13,7 +13,8 @@ import {
 } from '@hugeicons/core-free-icons'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { AgentConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project } from '@manor/contracts'
+import { connectionLabel } from '@manor/client-runtime/connection'
 import type { ConnectionStatus } from '../useWorkspace'
 import { isHomeRoom } from '../state'
 import { ProjectMark } from './ProjectMark'
@@ -29,9 +30,9 @@ import { useTopBarSlot } from './TopBar'
 interface WorkspaceHeaderProps {
   title: string
   /** A DM's fixed recipient, rendered as identity rather than as a plain chat title. */
-  persona?: AgentConfig
-  /** The two speakers of a standing view-only agent channel. */
-  pairPersonas?: readonly AgentConfig[]
+  persona?: BotConfig
+  /** The two speakers of a standing view-only bot channel. */
+  pairPersonas?: readonly BotConfig[]
   project?: Project
   /**
    * A project's curated thread (2026-10-10): the room's own icon and name are the
@@ -46,7 +47,7 @@ interface WorkspaceHeaderProps {
   /** A feature-owned control on the far edge of the header. */
   trailing?: ReactNode
   /**
-   * The desktop top bar only: a one-agent DM's model control, just before the trailing
+   * The desktop top bar only: a one-bot DM's model control, just before the trailing
    * icons. It gives way first in a narrow pane, so name, role and icons keep their room.
    */
   runtime?: ReactNode
@@ -210,7 +211,7 @@ function PaneHeader(props: WorkspaceHeaderProps) {
 
       {status === 'live' ? null : (
         <span className={`flex-none text-meta font-medium text-dim ${status === 'connecting' ? 'late-note' : ''}`}>
-          {status === 'connecting' ? 'Connecting…' : 'Offline'}
+          {connectionLabel(status)}
         </span>
       )}
     </header>
@@ -297,8 +298,8 @@ function Crumb({
             // pointer-events-auto for the same reason the project chip has it: the
             // overlay header swallows clicks otherwise.
             className="pointer-events-auto -mx-1.5 flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left [font:inherit] hover:bg-surface-2"
-            title={`Agent settings for ${persona.name}`}
-            aria-label={`Agent settings for ${persona.name}`}
+            title={`Bot settings for ${persona.name}`}
+            aria-label={`Bot settings for ${persona.name}`}
             onClick={onEditPersona}
           >
             <Avatar name={persona.name} color={persona.color} src={persona.avatar} shape={persona.avatarShape} tone={persona.avatarTone} finish={persona.avatarFinish} size={face} />
@@ -399,7 +400,7 @@ function Crumb({
  * nor runs under the panel doors. A percentage cap would not do here, because the label
  * sizes to its own content.
  */
-function PersonaLabel({ persona, tone }: { persona: AgentConfig; tone: string }) {
+function PersonaLabel({ persona, tone }: { persona: BotConfig; tone: string }) {
   return (
     <span className="grid min-w-0 max-w-full auto-cols-[minmax(0,max-content)] grid-flow-col items-center gap-1.5 leading-none">
       <span className={`min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] ${tone}`}>{persona.name}</span>

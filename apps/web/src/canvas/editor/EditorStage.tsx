@@ -935,7 +935,7 @@ export function EditorStage(props: EditorStageProps) {
       tabIndex={-1}
     >
       <div className="absolute top-0 left-0 origin-top-left" style={{ transform }}>
-        {/* The agent's colours stay as drawn; the hairline keeps a frame the colour of the stage visible. */}
+        {/* The bot's colours stay as drawn; the hairline keeps a frame the colour of the stage visible. */}
         {others.map((frame) => (
           // Frames keep the app's canvas under them, so a canvas colour never shows through a frame without a fill.
           <div key={frame.id} data-editor-frame={frame.id} className="absolute bg-stage ring-1 ring-line" style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}>

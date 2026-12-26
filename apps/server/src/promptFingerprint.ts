@@ -4,7 +4,7 @@ import { claudeBuiltInTools } from './drivers/claudeDriver.js'
 
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 16)
 
-type OfferedInput = Pick<TurnInput, 'agent' | 'repoPaths' | 'imagePaths' | 'mcpServers'>
+type OfferedInput = Pick<TurnInput, 'bot' | 'repoPaths' | 'imagePaths' | 'mcpServers'>
 
 /** The tool configuration in offer order, each entry labelled for `prefixChanges`. */
 function toolEntries(input: OfferedInput): { label: string; value: unknown }[] {
@@ -59,7 +59,7 @@ export function offeredPrefix(input: OfferedInput): { fingerprint: Omit<PromptFi
     for (let n = 2; parts.has(unique); n += 1) unique = `${label} #${n}`
     parts.set(unique, digest(value))
   }
-  for (const [index, section] of input.agent.character.split(/\n\n(?=\[Manor\])/).entries()) {
+  for (const [index, section] of input.bot.character.split(/\n\n(?=\[Manor\])/).entries()) {
     const heading = /^\[Manor\] ([^\n]*)/.exec(section)?.[1]
     const name = heading === undefined ? (index === 0 ? 'persona' : 'section') : heading.split(/[,.:]/)[0]!.trim().slice(0, 60)
     add(`system:${name}`, section)
@@ -67,11 +67,11 @@ export function offeredPrefix(input: OfferedInput): { fingerprint: Omit<PromptFi
   for (const entry of tools) add(entry.label, JSON.stringify(entry.value))
   return {
     fingerprint: {
-      system: digest(input.agent.character),
+      system: digest(input.bot.character),
       tools: digest(JSON.stringify(tools.map((entry) => entry.value))),
-      ...(input.agent.model === undefined ? {} : { model: input.agent.model }),
+      ...(input.bot.model === undefined ? {} : { model: input.bot.model }),
     },
-    parts: { model: input.agent.model, parts },
+    parts: { model: input.bot.model, parts },
   }
 }
 

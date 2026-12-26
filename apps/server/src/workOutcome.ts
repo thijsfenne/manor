@@ -1,12 +1,12 @@
-import type { AgentConfig, Driver, ThreadEvent } from '@manor/contracts'
-import { INFRASTRUCTURE_COLOR } from './agents.js'
+import type { BotConfig, Driver, ThreadEvent } from '@manor/contracts'
+import { INFRASTRUCTURE_COLOR } from './bots.js'
 
 /** Haiku 5.5 first, pinned by id: faster than Luna on this short job (measured 2026-10-14), and an alias or unknown name falls back silently to the CLI default. */
 export const WORK_OUTCOME_MODEL = 'claude-haiku-5-5'
 export const WORK_OUTCOME_FALLBACK_MODEL = 'gpt-6-luna'
 export const WORK_OUTCOME_LIMIT = 600
 
-const outcomeAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig => ({
+const outcomeBot = (runtime: BotConfig['driver'], model: string): BotConfig => ({
   id: 'manor-work-outcome',
   name: 'Session outcome writer',
   color: INFRASTRUCTURE_COLOR,
@@ -34,7 +34,7 @@ export interface WorkOutcomeInput { chatId: string; title: string; context: stri
 export type GenerateWorkOutcome = (input: WorkOutcomeInput) => Promise<string | undefined>
 
 export function createWorkOutcomeGenerator(options: {
-  attempts: Iterable<{ driver: Driver; runtime: AgentConfig['driver']; model: string }>
+  attempts: Iterable<{ driver: Driver; runtime: BotConfig['driver']; model: string }>
   ensureScratchDir: (threadId: string) => Promise<string>
   onError?: (error: unknown, model: string) => void
 }): GenerateWorkOutcome {
@@ -47,7 +47,7 @@ export function createWorkOutcomeGenerator(options: {
           text: `Session title: ${input.title}\n\n[Shared summary and recent transcript]\n${input.context}`,
         }
         const handle = attempt.driver.startTurn({
-          agent: outcomeAgent(attempt.runtime, attempt.model),
+          bot: outcomeBot(attempt.runtime, attempt.model),
           threadId: `work_outcome_${input.chatId}`,
           cwd,
           repoPaths: [],

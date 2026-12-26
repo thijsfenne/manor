@@ -27,7 +27,7 @@ export interface Palette {
       at or just below `surface`, so the stage's own hover fills still read on it. */
   tray: string
   composer: string
-  /** The agent's reply bubble on the stage; keeps about Manor's lightness step below `surface`. */
+  /** The bot's reply bubble on the stage; keeps about Manor's lightness step below `surface`. */
   bubble: string
   userBubble: string
   line: string

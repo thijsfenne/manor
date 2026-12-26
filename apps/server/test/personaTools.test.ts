@@ -1,4 +1,4 @@
-import { PERSONA_TOOLS, type AgentConfig, type DriverName, type TurnInput } from '@manor/contracts'
+import { PERSONA_TOOLS, type BotConfig, type DriverName, type TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexTurnRequest } from '../src/drivers/codexDriver.js'
@@ -7,39 +7,39 @@ import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { childTools } from '../src/subagents.js'
 
 /**
- * Tool groups are gone (agent setup 3/4): every persona holds every built-in tool,
+ * Tool groups are gone (bot setup 3/4): every persona holds every built-in tool,
  * whatever list it was saved with, and each driver turns that into its own full grant.
  */
 
 /** A persona saved under tool groups with a narrow list. */
-const narrowed = (driver: DriverName): AgentConfig => ({
+const narrowed = (driver: DriverName): BotConfig => ({
   id: `narrow-${driver}`, name: `Narrow ${driver}`, color: '#8B7EC8', character: 'You help.',
   driver, effort: 'high', allowedTools: ['Read', 'WebSearch'], mcpServers: [], memoryScope: false,
   role: '', description: '', isCos: false,
 })
 
 /** The persona as every driver receives it: read back through the store. */
-async function asStored(driver: DriverName): Promise<AgentConfig> {
-  const store = await createMemoryStore({ agents: [narrowed(driver)] })
-  const agent = (await store.loadRoster())[0]
-  if (agent === undefined) throw new Error('the store should hold the persona')
-  return agent
+async function asStored(driver: DriverName): Promise<BotConfig> {
+  const store = await createMemoryStore({ bots: [narrowed(driver)] })
+  const bot = (await store.loadRoster())[0]
+  if (bot === undefined) throw new Error('the store should hold the persona')
+  return bot
 }
 
-const turn = (agent: AgentConfig): TurnInput => ({
-  agent, threadId: 'main', cwd: '/scratch', repoPaths: [], isFullCatchUp: true,
-  catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'Hello.', mentions: [agent.id] }],
+const turn = (bot: BotConfig): TurnInput => ({
+  bot, threadId: 'main', cwd: '/scratch', repoPaths: [], isFullCatchUp: true,
+  catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'Hello.', mentions: [bot.id] }],
 })
 
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1]
 
 describe('every persona holds every built-in tool', () => {
   it('reads a stale narrow list back as the whole set, and saves the whole set', async () => {
-    const store = await createMemoryStore({ agents: [narrowed('claude')] })
+    const store = await createMemoryStore({ bots: [narrowed('claude')] })
     expect((await store.loadRoster())[0]?.allowedTools).toEqual(PERSONA_TOOLS)
 
     const { id: _id, allowedTools: _tools, ...draft } = narrowed('claude')
-    const saved = await store.saveAgent({ ...draft, name: 'Fresh' })
+    const saved = await store.saveBot({ ...draft, name: 'Fresh' })
     expect(saved.allowedTools).toEqual(PERSONA_TOOLS)
   })
 

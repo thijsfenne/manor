@@ -24,7 +24,7 @@ describe('quiet re-settle', () => {
   // A follow-up turn that ended, with no text of its own: its result row is what counts.
   const answer = async (h: Awaited<ReturnType<typeof harness>>, chatId: string) => {
     later()
-    await h.store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: 'follow_up' })
+    await h.store.appendEvent(chatId, { type: 'turn_result', botId: 'sage', turnId: 'follow_up' })
   }
 
   it('stamps a settled Session again once its follow-up turn ends quietly, the way Settle does, without an outcome turn', async () => {
@@ -46,7 +46,7 @@ describe('quiet re-settle', () => {
   it('stamps it again when the user stops the follow-up turn', async () => {
     const { h, workChatId } = await reopened()
     later()
-    await h.store.appendEvent(workChatId, { type: 'system_note', kind: 'aborted', text: 'Sage\'s turn was stopped.', agentId: 'sage', turnId: 'follow_up' })
+    await h.store.appendEvent(workChatId, { type: 'system_note', kind: 'aborted', text: 'Sage\'s turn was stopped.', botId: 'sage', turnId: 'follow_up' })
 
     expect(await h.module.resettleWhenQuiet(workChatId)).toBe(true)
   })

@@ -15,7 +15,7 @@ interface FixtureMessage {
   seen: boolean
   /** False for the account's own sent replies, which live outside the Inbox. */
   inbox: boolean
-  /** The plain version, which is all an agent reads. */
+  /** The plain version, which is all a bot reads. */
   text: string
   /** The sender's own HTML part, for the client's mail view. */
   html?: string

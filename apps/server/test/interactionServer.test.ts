@@ -76,11 +76,11 @@ describe('time limits on Manor routes', () => {
       return timeout(30)
     })
     try {
-      const tools = interactionMcpServer([...argv, '--tool', 'deliver_file', '--tool', 'message_agent'])
+      const tools = interactionMcpServer([...argv, '--tool', 'deliver_file', '--tool', 'message_bot'])
       await expect(tools.callTool('deliver_file', { path: '/tmp/report.md' }, 'capability')).rejects.toThrow(/timeout/i)
       expect(limits).toEqual([90_000])
 
-      const waiting = tools.callTool('message_agent', { to: 'wren', text: 'hello' }, 'capability')
+      const waiting = tools.callTool('message_bot', { to: 'wren', text: 'hello' }, 'capability')
       await vi.waitFor(() => expect(held).toHaveLength(2))
       await new Promise((resolve) => setTimeout(resolve, 60))
       held[1]!.writeHead(200, { 'content-type': 'application/json' })
@@ -95,7 +95,7 @@ describe('time limits on Manor routes', () => {
 })
 
 describe('goal_reached and set_session_status limits', () => {
-  // Agents miss a character limit by a little, and each miss cost a refused report.
+  // Bots miss a character limit by a little, and each miss cost a refused report.
   it('asks for less than Manor accepts', () => {
     const url = 'http://127.0.0.1:1'
     const urls = ['--broker-url', '--draft-url', '--relay-url', '--subagent-url', '--deliver-url', '--goal-url', '--secret-url', '--project-url'].flatMap((name) => [name, url])

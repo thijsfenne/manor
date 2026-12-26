@@ -36,7 +36,7 @@ export const appLabel = (app: string): string => {
 }
 
 /**
- * Accounts an agent needed connected, under the answer of the turn that asked. Nothing
+ * Accounts a bot needed connected, under the answer of the turn that asked. Nothing
  * opens until the user clicks; the server opens the sign-in on the Mac and the card follows it.
  */
 export function ConnectCards({ cards, bubble = false }: { cards: readonly ConnectRecord[]; bubble?: boolean }) {

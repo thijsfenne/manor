@@ -1,9 +1,9 @@
-import { mailContextText, type AgentConfig, type Chat, type MailThread, type PageContextAttachment } from '@manor/contracts'
+import { mailContextText, type BotConfig, type Chat, type MailThread, type PageContextAttachment } from '@manor/contracts'
 import { SourceAddToChatDialog, type ChatDoor } from '../SourceAddToChatDialog'
 
 export interface MailAddToChatDialogProps {
   thread: MailThread
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   chats: readonly Chat[]
   door: ChatDoor
   onClose: () => void

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  BROWSER_AGENT_STOPPED_MESSAGE,
+  BROWSER_BOT_STOPPED_MESSAGE,
   BROWSER_HUMAN_INTERRUPTED_MESSAGE,
   BROWSER_TAB_CHANGED_MESSAGE,
   BROWSER_WAIT_DEFAULT_MS,
@@ -268,7 +268,7 @@ function compactStepResult(step: BrowserRunStep, raw: unknown): Record<string, u
 
 const PAGE_TAKEN_MESSAGES: readonly string[] = [
   BROWSER_HUMAN_INTERRUPTED_MESSAGE,
-  BROWSER_AGENT_STOPPED_MESSAGE,
+  BROWSER_BOT_STOPPED_MESSAGE,
   BROWSER_TAB_CHANGED_MESSAGE,
 ]
 const HOST_GONE_FRAGMENTS = ['desktop app closed', 'host is connected', 'host was replaced', 'browser session were closed']
@@ -295,7 +295,7 @@ function effectRequest(
 ): EffectRequest {
   return {
     chatId: context.chatId,
-    agentId: context.actor.id,
+    botId: context.actor.id,
     turnId: context.turnId,
     canApprove: context.canApprove,
     connector: { id: 'builtin_browser', name: BUILT_IN_BROWSER_MCP_NAME },
@@ -307,7 +307,7 @@ function effectRequest(
 
 /**
  * Runs one standalone browser tool through the broker and effect policy, attaching a
- * bounded change report to action tools so the agent often needs no extra snapshot.
+ * bounded change report to action tools so the bot often needs no extra snapshot.
  */
 export async function executeBrowserAction(
   { broker, effects }: BrowserExecutionPorts,

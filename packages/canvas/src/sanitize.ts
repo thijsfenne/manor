@@ -1,7 +1,7 @@
 import { CANVAS_LIMITS } from './model'
 
 /**
- * What a frame may hold. Design content is written by an agent and drawn inside the app's
+ * What a frame may hold. Design content is written by a bot and drawn inside the app's
  * own page, so nothing here may run, load from the network, take the pointer or read the
  * app's theme. The importer applies these rules when HTML comes in and the renderer applies
  * them again on every write, so a stored frame is never trusted on its own. Both passes

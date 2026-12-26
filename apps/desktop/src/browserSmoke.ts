@@ -18,7 +18,7 @@ app.whenReady().then(async () => {
       title: snapshot.title,
       visibleText: snapshot.visibleText,
       interactiveElements: snapshot.interactiveElements.length,
-      // The point of the split: what an agent pays to read a page against what it
+      // The point of the split: what a bot pays to read a page against what it
       // pays to look at one.
       snapshotCharacters: JSON.stringify(snapshot).length,
       screenshotCharacters: screenshot.screenshot.length,

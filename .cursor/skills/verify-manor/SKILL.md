@@ -38,9 +38,9 @@ A locator is `--role <role> --name <name>`, plus `--exact` for a whole-name matc
 
 Stable handles:
 
-- Rail landmark `navigation "Destinations"` with doors `Agents`, `Sessions`, `Mail`, `Knowledge`, `Design`, `Scheduled tasks`, `Plugins`, `Usage` (`Artifacts` only with its stub). A fresh browser lands on Agents.
+- Rail landmark `navigation "Destinations"` with doors `Bots`, `Sessions`, `Mail`, `Knowledge`, `Design`, `Scheduled tasks`, `Plugins`, `Usage` (`Artifacts` only with its stub). A fresh browser lands on Bots.
 - The window's top bar is `banner "Top bar"`: `Hide sidebar` / `Show sidebar`, `Back`, `Forward`, `Search`, then each pane's breadcrumb, its `navigation "Panels"` doors and, in a split, `Close pane`. The rail stays the first navigation landmark in the page, so `--within navigation` still hits it.
-- Sidebars are `navigation "<Title> navigation"` (Agents, Sessions, Reminders, Knowledge), with the destination's creation buttons in their title row. Search sits in the top bar: `click --role button --name Search --exact --within banner`.
+- Sidebars are `navigation "<Title> navigation"` (Bots, Sessions, Reminders, Knowledge), with the destination's creation buttons in their title row. Search sits in the top bar: `click --role button --name Search --exact --within banner`.
 - Headless Chromium has no desktop bridge, so it shows the full-screen arrangement (lead controls over the rail, no traffic-light corner). Real lights only come from the Electron shell.
 - `New session` in the Sessions sidebar needs `--exact`, because a new Session's own row is called `Open New Session` (seeded project `Manor`). New Sessions open as Single. The spike has no classifier key, so no Auto switch or label shows anywhere; Auto's own UI cannot be proven here.
 - In a split both panes carry a `navigation "Panels"` with same-named doors; `--nth 1` after `--role button --name Session --exact` takes the right pane's.

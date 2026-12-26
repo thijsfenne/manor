@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type Routine } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat, type Project, type Routine } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +19,7 @@ const render = (
     <Sidebar
       chats={chatList(emptyWorkspace)}
       inbox={inbox(emptyWorkspace)}
-      agents={[]}
+      bots={[]}
       panel={panel}
       projectThreads={[]}
       threadlessProjects={[]}
@@ -37,12 +37,12 @@ const render = (
       resizeProps={{}}
       activeView="chat"
       canStartChat
-      draftAgentId={null}
+      draftBotId={null}
       notice={null}
-      onEditAgent={() => {}}
-      onSetAgentPins={() => {}}
-      onNewAgent={() => {}}
-      onManageAgents={() => {}}
+      onEditBot={() => {}}
+      onSetBotPins={() => {}}
+      onNewBot={() => {}}
+      onManageBots={() => {}}
       onStartChat={() => {}}
       onOpenSearch={() => {}}
       onOpenChat={() => {}}
@@ -67,11 +67,11 @@ const renderRail = (extra: Partial<ComponentProps<typeof NavRail>> = {}) =>
       hasReminders
       hasArtifacts
       hasBrowser
-      agentsAttention={null}
+      botsAttention={null}
       routineAttention={false}
       sessionsAttention={null}
       pins={[]}
-      stageAgentId={null}
+      stageBotId={null}
       providerUsage={[]}
       providerConnections={[]}
       usageActive={false}
@@ -87,17 +87,17 @@ const renderRail = (extra: Partial<ComponentProps<typeof NavRail>> = {}) =>
   )
 
 describe('subagent rows', () => {
-  const agent = { id: 'sage', name: 'Sage', color: '#888888', allowedTools: [] } as unknown as AgentConfig
+  const bot = { id: 'sage', name: 'Sage', color: '#888888', allowedTools: [] } as unknown as BotConfig
   const chat = (kind: 'dm' | 'project'): Chat => ({
     id: 'parent', projectId: null, kind, routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-    memberIds: ['sage'], agentIds: ['sage'], lastMessagePreview: 'Looking it up', title: 'Parent row',
+    memberIds: ['sage'], botIds: ['sage'], lastMessagePreview: 'Looking it up', title: 'Parent row',
     createdAt: 1, lastMessageAt: 1, settledAt: null, archivedAt: null, checkout: CURRENT_CHECKOUT,
   })
   const renderWithHelpers = (panel: 'chats' | 'work', { pinned = false, viewing = false } = {}) => {
-    const agents = [{ ...agent, pinned }]
+    const bots = [{ ...bot, pinned }]
     const workspace = {
       ...emptyWorkspace,
-      agents,
+      bots,
       hasRoster: true,
       hasDirectory: true,
       openChatId: 'parent',
@@ -109,7 +109,7 @@ describe('subagent rows', () => {
       }],
     } as unknown as WorkspaceState
     return render(panel, {
-      agents,
+      bots,
       chats: chatList(workspace),
       inbox: inbox(workspace),
       subagentGroups: subagentGroups(workspace),
@@ -136,13 +136,13 @@ describe('subagent rows', () => {
 })
 
 describe('navigation rail', () => {
-  it('lists the nine destinations in order, Agents first and Sessions apart', () => {
+  it('lists the nine destinations in order, Bots first and Sessions apart', () => {
     const html = renderRail()
-    const order = ['Agents', 'Sessions', 'Browser', 'Knowledge', 'Reminders', 'Artifacts', 'Design', 'Scheduled tasks', 'Plugins']
+    const order = ['Bots', 'Sessions', 'Browser', 'Knowledge', 'Reminders', 'Artifacts', 'Design', 'Scheduled tasks', 'Plugins']
       .map((label) => html.indexOf(`aria-label="${label}"`))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
-    expect(html.split('aria-label="Agents"').length - 1).toBe(1)
+    expect(html.split('aria-label="Bots"').length - 1).toBe(1)
   })
 
   it('leaves Design off the phone', () => {
@@ -156,18 +156,18 @@ describe('navigation rail', () => {
     expect(renderRail({ destination: null })).not.toContain('aria-current="page"')
   })
 
-  it('puts pinned faces under Plugins, and a pinned DM on stage leaves the fill on Agents', () => {
-    const jeeves = { id: 'jeeves', name: 'Jeeves', color: '#888888' } as AgentConfig
-    const pins = [{ agent: jeeves, unread: true, running: false, waiting: false, preview: '', fromUser: undefined, lastMessageAt: null }]
+  it('puts pinned faces under Plugins, and a pinned DM on stage leaves the fill on Bots', () => {
+    const jeeves = { id: 'jeeves', name: 'Jeeves', color: '#888888' } as BotConfig
+    const pins = [{ bot: jeeves, unread: true, running: false, waiting: false, preview: '', fromUser: undefined, lastMessageAt: null }]
     expect(renderRail().indexOf('aria-label="Jeeves')).toBe(-1)
-    const html = renderRail({ pins, stageAgentId: 'jeeves' })
+    const html = renderRail({ pins, stageBotId: 'jeeves' })
     expect(html.indexOf('aria-label="Jeeves, unread messages"')).toBeGreaterThan(html.indexOf('aria-label="Plugins"'))
     expect(html.match(/aria-current="page"/g)?.length).toBe(1)
-    expect(html).toMatch(/aria-label="Agents" aria-current="page"/)
+    expect(html).toMatch(/aria-label="Bots" aria-current="page"/)
     // Her face wears the edge pill instead, and only while her DM is the one open.
     expect(html).toMatch(/aria-label="Jeeves, unread messages" aria-current="true"/)
     expect(html).toContain('rounded-r-full')
-    expect(renderRail({ pins, stageAgentId: 'nova' })).not.toContain('rounded-r-full')
+    expect(renderRail({ pins, stageBotId: 'nova' })).not.toContain('rounded-r-full')
   })
 
   it('drops the doors whose host is missing', () => {
@@ -192,17 +192,17 @@ describe('navigation rail', () => {
     expect(sidebarPanelOf('mail')).toBe('mail')
   })
 
-  it('carries unread chats on the Agents door only while another place is open', () => {
-    expect(renderRail({ destination: 'work', agentsAttention: 'unread' })).toContain('aria-label="Agents, unread messages"')
-    expect(renderRail({ destination: 'chats', agentsAttention: 'unread' })).not.toContain('unread messages')
+  it('carries unread chats on the Bots door only while another place is open', () => {
+    expect(renderRail({ destination: 'work', botsAttention: 'unread' })).toContain('aria-label="Bots, unread messages"')
+    expect(renderRail({ destination: 'chats', botsAttention: 'unread' })).not.toContain('unread messages')
     expect(renderRail({ routineAttention: true })).toContain('aria-label="Scheduled tasks, a run is done"')
     expect(renderRail({ pluginsAttention: true })).toContain('aria-label="Plugins, Composio needs a key"')
     expect(renderRail({ destination: 'plugins', pluginsAttention: true })).not.toContain('Composio needs a key')
     expect(renderRail({ destination: 'chats', sessionsAttention: 'done' })).toContain('aria-label="Sessions, a session is done"')
     expect(renderRail({ destination: 'work', sessionsAttention: 'done' })).not.toContain('a session is done')
     expect(renderRail({ destination: 'chats', sessionsAttention: 'waiting' })).toContain('aria-label="Sessions, waiting for you"')
-    expect(renderRail({ destination: 'work', agentsAttention: 'waiting' })).toContain('aria-label="Agents, waiting for you"')
-    expect(renderRail({ destination: 'work', agentsAttention: 'waiting' })).toContain('bg-warn-fill')
+    expect(renderRail({ destination: 'work', botsAttention: 'waiting' })).toContain('aria-label="Bots, waiting for you"')
+    expect(renderRail({ destination: 'work', botsAttention: 'waiting' })).toContain('bg-warn-fill')
   })
 
   it('keeps usage and the account face at the foot, with Settings and the theme behind the face', () => {
@@ -260,16 +260,16 @@ describe('sidebar navigation', () => {
     expect(html).not.toContain('-translate-x-full')
   })
 
-  it('shows only the Agents list and its creation acts under Agents', () => {
+  it('shows only the Bots list and its creation acts under Bots', () => {
     const html = render('chats')
 
-    expect(html).toContain('>Agents</h2>')
+    expect(html).toContain('>Bots</h2>')
     // The window's controls (fold, back, forward, search) live in the top bar, not in the list.
     expect(html).not.toContain('aria-label="Search"')
     expect(html).not.toContain('aria-label="Back"')
     expect(html).not.toContain('aria-label="Hide sidebar"')
     expect(html).toContain('aria-label="New group"')
-    expect(html).toContain('aria-label="New agent"')
+    expect(html).toContain('aria-label="New bot"')
     expect(html).not.toContain('aria-label="New session"')
     for (const gone of ['Plugins', 'Knowledge', 'Artifacts', 'Browser', 'Usage']) {
       expect(html).not.toContain(`>${gone}<`)
@@ -282,7 +282,7 @@ describe('sidebar navigation', () => {
     expect(html).toContain('>Sessions</h2>')
     expect(html).toContain('aria-label="New session"')
     expect(html).not.toContain('aria-label="New group"')
-    expect(html).not.toContain('aria-label="New agent"')
+    expect(html).not.toContain('aria-label="New bot"')
   })
 
   it('holds no list at all for a destination without one', () => {
@@ -311,11 +311,11 @@ function renderRailNode() {
       hasReminders={false}
       hasArtifacts
       hasBrowser={false}
-      agentsAttention={null}
+      botsAttention={null}
       routineAttention={false}
       sessionsAttention={null}
       pins={[]}
-      stageAgentId={null}
+      stageBotId={null}
       providerUsage={[]}
       providerConnections={[]}
       usageActive={false}
@@ -398,7 +398,7 @@ describe('workspace startup navigation', () => {
         { id: 'project-a', kind: 'project' },
         { id: 'dm-a', kind: 'dm', memberIds: ['iris'] },
       ] as Chat[],
-      agents: [{ id: 'iris' }] as AgentConfig[], routines: [],
+      bots: [{ id: 'iris' }] as BotConfig[], routines: [],
       hasDirectory: false, hasRoster: false, hasVault: true, hasVaultStatus: true,
       hasArtifacts: true, hasArtifactsStatus: true, hasReminders: true, hasMail: true, hasMailStatus: true, hasBrowser: true,
       hasRoutines: true, canStartChat: true, sidebarView: 'chats',
@@ -503,7 +503,7 @@ describe('workspace startup navigation', () => {
   })
 
   it('does not replace a draft opened before the directory arrives', () => {
-    input = { ...input, draftTarget: { kind: 'dm', agentId: 'iris' } }
+    input = { ...input, draftTarget: { kind: 'dm', botId: 'iris' } }
     renderInput()
     input = { ...input, hasDirectory: true, hasRoster: true }
     renderInput()
@@ -522,7 +522,7 @@ describe('workspace startup navigation', () => {
     renderInput()
     expect(input.openChatOnServer).not.toHaveBeenCalled()
     expect(input.beginDraft).toHaveBeenCalledTimes(1)
-    expect(input.beginDraft).toHaveBeenCalledWith({ kind: 'dm', agentId: 'iris' })
+    expect(input.beginDraft).toHaveBeenCalledWith({ kind: 'dm', botId: 'iris' })
   })
 
   it('restores the exact chat after unmounting, even when another chat is first', () => {
@@ -689,7 +689,7 @@ describe('workspace startup navigation', () => {
   it('honors an explicit list switch while the directory is still empty', () => {
     writeReloadLocation({ location: { kind: 'connectors' }, sidebarView: 'chats' })
     const chats = input.chats
-    input = { ...input, chats: [], agents: [] }
+    input = { ...input, chats: [], bots: [] }
     renderInput()
     act(() => nav.switchSidebarView())
     expect(input.showSidebarView).toHaveBeenCalledWith('inbox')

@@ -12,9 +12,9 @@ const sol: TurnRuntime = { driver: 'codex', model: 'gpt-6.2-sol' }
 let clock = 0
 const said = (text: string): ThreadEvent => ({ id: `u${++clock}`, ts: clock, type: 'user_message', text, mentions: [] })
 const answered = (turnId: string, runtime?: TurnRuntime): ThreadEvent[] => [
-  { id: `m${++clock}`, ts: clock, type: 'agent_message', agentId: 'single', turnId, messageId: 'm', text: 'Done.' },
+  { id: `m${++clock}`, ts: clock, type: 'bot_message', botId: 'single', turnId, messageId: 'm', text: 'Done.' },
   {
-    id: `r${++clock}`, ts: clock, type: 'turn_result', agentId: 'single', turnId,
+    id: `r${++clock}`, ts: clock, type: 'turn_result', botId: 'single', turnId,
     ...(runtime === undefined ? {} : { driver: runtime.driver, ...(runtime.model === undefined ? {} : { promptFingerprint: { system: 's', tools: 't', model: runtime.model } }) }),
   },
 ]
@@ -23,9 +23,9 @@ const thread = (...events: (ThreadEvent | ThreadEvent[])[]): ThreadState => ({ .
 const lines = (state: ThreadState, kind: ChatKind = 'project') =>
   [...providerSwitches(rowsOf(state, kind), kind)].map(([key, { from, to }]) => `${key}: ${from.label} → ${to.label}`)
 const running = (state: ThreadState, turnId: string) =>
-  reduceThread(state, { type: 'turn_state', chatId: 'c', turnId, agentId: 'single', state: 'running', startedAt: ++clock }, clock)
+  reduceThread(state, { type: 'turn_state', chatId: 'c', turnId, botId: 'single', state: 'running', startedAt: ++clock }, clock)
 const started = (state: ThreadState, turnId: string, runtime: TurnRuntime) =>
-  reduceThread(state, { type: 'turn_runtime', chatId: 'c', turnId, agentId: 'single', runtime }, ++clock)
+  reduceThread(state, { type: 'turn_runtime', chatId: 'c', turnId, botId: 'single', runtime }, ++clock)
 
 describe('providerSwitches', () => {
   it('draws a line above the turn after a switch, and another on the switch back', () => {
@@ -68,14 +68,14 @@ describe('providerSwitches', () => {
 
   it('ignores what the picker says until a turn runs on it', () => {
     let state = thread(answered('t1', opus))
-    for (const driver of ['codex', 'claude'] as const) state = reduceThread(state, { type: 'chat_overrides', chatId: 'c', perAgent: { single: { driver } } }, ++clock)
+    for (const driver of ['codex', 'claude'] as const) state = reduceThread(state, { type: 'chat_overrides', chatId: 'c', perBot: { single: { driver } } }, ++clock)
     state = started(running(state, 't2'), 't2', opus)
     expect(lines(state)).toEqual([])
   })
 
   it('counts a stopped or failed turn that had started, and passes over one that ran on nothing known', () => {
     const stopped = (runtime?: TurnRuntime): ThreadEvent =>
-      ({ id: `n${++clock}`, ts: clock, type: 'system_note', kind: 'aborted', text: 'Stopped.', agentId: 'single', turnId: 't2', ...(runtime === undefined ? {} : { runtime }) })
+      ({ id: `n${++clock}`, ts: clock, type: 'system_note', kind: 'aborted', text: 'Stopped.', botId: 'single', turnId: 't2', ...(runtime === undefined ? {} : { runtime }) })
     expect(lines(thread(answered('t1', opus), stopped(sol), answered('t3', opus)))).toEqual([
       'turn:t2:single: Opus 5.5 → GPT-6.2 Sol',
       'turn:t3:single: GPT-6.2 Sol → Opus 5.5',
@@ -91,7 +91,7 @@ describe('providerSwitches', () => {
   it('keeps a running turn’s line through a reload', () => {
     const events = [said('a'), ...answered('t1', opus), said('b')]
     const snapshot: ServerMessage = {
-      type: 'snapshot', chatId: 'c', events, usage: {}, activeTurn: { turnId: 't2', agentId: 'single', startedAt: ++clock, runtime: sol },
+      type: 'snapshot', chatId: 'c', events, usage: {}, activeTurn: { turnId: 't2', botId: 'single', startedAt: ++clock, runtime: sol },
     }
     const state = reduce(emptyWorkspace, snapshot)
     expect(lines(state.threads['c']!)).toEqual(['turn:t2:single: Opus 5.5 → GPT-6.2 Sol'])

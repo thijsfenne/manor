@@ -68,7 +68,7 @@ describe('announcesNextStep', () => {
 
 /** A DM with Smith whose driver plays one reply per attempt, in order. */
 async function dmWith(replies: readonly string[], interviewKickoff?: () => boolean) {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const seen: TurnInput[] = []
   const driver = scripted((input, attempt): RuntimeEvent[] => {
     const text = replies[attempt - 1] ?? 'Done.'
@@ -78,7 +78,7 @@ async function dmWith(replies: readonly string[], interviewKickoff?: () => boole
     ]
   }, seen)
   const orchestrator = new Orchestrator({
-    agents: () => roster, store, resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
+    bots: () => roster, store, resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
     ...(interviewKickoff === undefined ? {} : { interviewKickoff }),
   })
   const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
@@ -98,10 +98,10 @@ describe('stall continuation', () => {
     expect(nudged(seen[1])).toBe(true)
     expect(seen[1]?.sessionId).toBe('session-1')
     const events = await store.loadEvents(chatId)
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => 'text' in event && event.text))
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => 'text' in event && event.text))
       .toEqual(['Ik ga nu de tests draaien.', 'De tests zijn groen.'])
     expect(events.filter((event) => event.type === 'system_note')).toEqual([
-      expect.objectContaining({ kind: 'info', agentId: 'smith', text: stallNudgeLine('Smith') }),
+      expect.objectContaining({ kind: 'info', botId: 'smith', text: stallNudgeLine('Smith') }),
     ])
   })
 
@@ -145,7 +145,7 @@ describe('stall continuation', () => {
   })
 
   it('leaves a turn alone whose tool call came after the announcement', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const seen: TurnInput[] = []
     const text = 'Now I\'ll run the tests.'
     const driver = scripted((input, attempt): RuntimeEvent[] => attempt === 1
@@ -157,7 +157,7 @@ describe('stall continuation', () => {
       ]
       : [{ type: 'message', messageId: 'm2', text: 'The tests pass.' }, { type: 'result', text: 'The tests pass.', sessionId: input.sessionId ?? 'session-1' }], seen)
     const orchestrator = new Orchestrator({
-      agents: () => roster, store, resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
+      bots: () => roster, store, resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined, mcpServers: () => [],
     })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
     await orchestrator.submitUserMessage(dm.id, 'Fix the guard.')

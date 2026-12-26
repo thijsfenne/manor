@@ -3,13 +3,13 @@ import { motion, useReducedMotion } from 'motion/react'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock, workProposalStart } from '@manor/client-runtime/work-proposals'
-import { SingleRuntimeSchema, workReopenedLine, workUnpublishedLine, type AgentConfig } from '@manor/contracts'
+import { SingleRuntimeSchema, workReopenedLine, workUnpublishedLine, type BotConfig } from '@manor/contracts'
 import { closedWorkHandoff, followUpLine, forwardedLine, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type WorkHandoffRow, type WorkStatus } from '../state'
 import { modelLabel } from '../runtimes'
 import { CARD_RESHAPE, DISCLOSURE } from '../motion'
 import { ProjectMark } from './ProjectMark'
 import { useWorkProposal } from '../useWorkProposal'
-import { AgentStack } from './inbox/AgentStack'
+import { BotStack } from './inbox/BotStack'
 import { Icon } from './Icon'
 import { NewChatModeControl } from './NewChatModeControl'
 import { ProjectBadge } from './ProjectBadge'
@@ -31,8 +31,8 @@ const CONTROLS = 'button, a, input, textarea, select, label, [role="menu"], [rol
  */
 export function WorkHandoffCard({
   row,
-  agents,
-  identityAgents = agents,
+  bots,
+  identityBots = bots,
   onReveal,
   onAccept,
   onReject,
@@ -43,13 +43,13 @@ export function WorkHandoffCard({
   inThread = false,
 }: {
   row: WorkHandoffRow
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /**
    * The whole household, for the team's faces. A Single chat or project thread hands
-   * `agents` in empty, which keeps its proposal defaults off any persona's runtime, but
+   * `bots` in empty, which keeps its proposal defaults off any persona's runtime, but
    * the lead and team it names are still real personas with their own faces.
    */
-  identityAgents?: AgentConfig[]
+  identityBots?: BotConfig[]
   /** Scrolls another card into view by row key; a replaced proposal points at its newest version. */
   onReveal: (rowKey: string) => void
   onAccept?: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
@@ -66,9 +66,9 @@ export function WorkHandoffCard({
    */
   inThread?: boolean
 }) {
-  const proposal = useWorkProposal(row, agents, identityAgents)
+  const proposal = useWorkProposal(row, bots, identityBots)
   const { mode, runtime, isolate, accepting, error } = proposal
-  const start = workProposalStart(row, agents)
+  const start = workProposalStart(row, bots)
   const editedTask = proposal.task
   const [promptOpen, setPromptOpen] = useState(false)
   // A card that turns up while the thread is open fades in where it lands. One that was
@@ -171,10 +171,10 @@ export function WorkHandoffCard({
     const blocked = workCardStatus(row)?.tone === 'warn'
     const byline = workByline(singleMode
       ? { single: true, model: modelLabel(singleDriver, pending ? runtime.model : row.singleModel) }
-      : { single: false, lead: row.leadAgentName, starter: row.firstExecutorName })
+      : { single: false, lead: row.leadBotName, starter: row.firstExecutorName })
     // Only a proposal whose session does not exist yet can still take an edit.
     const proposedTask = canAccept && sessionId === null ? row.task : undefined
-    const multipleBlock = canAccept ? workProposalMultipleBlock(row, identityAgents) : undefined
+    const multipleBlock = canAccept ? workProposalMultipleBlock(row, identityBots) : undefined
     // A card that starts in a project thread is always Single (2026-11-17), so only a brief
     // that starts its own Session offers the mode.
     // A follow-up runs in its Session, on that Session's runtime and checkout.
@@ -185,7 +185,7 @@ export function WorkHandoffCard({
     const metaByline = (canAccept && (singleMode || followUp !== undefined)) || report !== undefined ? undefined : byline
     const attachmentLine = canAccept ? workProposalAttachmentLine(row) : undefined
     const accept = () => {
-      if (onAccept !== undefined) void acceptWorkProposal(row, agents, onAccept, identityAgents)
+      if (onAccept !== undefined) void acceptWorkProposal(row, bots, onAccept, identityBots)
     }
     const revision = row.revision === undefined ? null : <span className="shrink-0 text-[12px] font-normal text-dim">v{row.revision}</span>
     // A DM card wraps its title instead of truncating it and names the project after the last word, kept on
@@ -266,7 +266,7 @@ export function WorkHandoffCard({
             )}
             {row.unpublished !== undefined || row.changedAfterReady === true ? (
               <span className={`mt-1.5 block text-[12.5px] leading-[1.45] ${row.unpublished === undefined ? 'text-dim' : 'text-muted'}`}>
-                {row.unpublished !== undefined ? workUnpublishedLine(row.unpublished) : workReopenedLine(singleMode ? undefined : row.leadAgentName)}
+                {row.unpublished !== undefined ? workUnpublishedLine(row.unpublished) : workReopenedLine(singleMode ? undefined : row.leadBotName)}
               </span>
             ) : null}
             {report === undefined ? null : (
@@ -315,7 +315,7 @@ export function WorkHandoffCard({
                 }}
               />
             ) : canAccept ? (
-              <AgentStack agentIds={[row.leadAgentId, ...row.supportingAgentIds]} agents={identityAgents} footprint={18} size={14} />
+              <BotStack botIds={[row.leadBotId, ...row.supportingBotIds]} bots={identityBots} footprint={18} size={14} />
             ) : null}
             {proposedTask === undefined ? null : (
               <Button size="compact" variant="ghost" disabled={accepting} onClick={() => setPromptOpen(true)} className="text-muted">

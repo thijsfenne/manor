@@ -3,7 +3,7 @@ import { withOverride } from './runtimeChoices'
 
 export interface OptimisticChatOverride {
   requestId: string
-  agentId: string
+  botId: string
   override: ChatOverride
 }
 
@@ -13,6 +13,6 @@ export function withOptimisticOverrides(
   pending: readonly OptimisticChatOverride[],
 ): Record<string, ChatOverride> {
   let current = base
-  for (const change of pending) current = withOverride(current, change.agentId, change.override)
+  for (const change of pending) current = withOverride(current, change.botId, change.override)
   return current
 }

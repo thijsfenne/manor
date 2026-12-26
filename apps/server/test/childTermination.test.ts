@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, RuntimeEvent } from '@manor/contracts'
+import type { BotConfig, RuntimeEvent } from '@manor/contracts'
 import { createClaudeDriver } from '../src/drivers/claudeDriver.js'
 import { createCodexDriver } from '../src/drivers/codexDriver.js'
 import { createGrokDriver } from '../src/drivers/grokDriver.js'
@@ -120,7 +120,7 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
   const alive = (pid: number) => {
     try { process.kill(pid, 0); return true } catch { return false }
   }
-  const sage = (driver: AgentConfig['driver']): AgentConfig => ({
+  const sage = (driver: BotConfig['driver']): BotConfig => ({
     id: 'sage', name: 'Sage', color: '#6FA8A0', character: 'You are Sage.', driver, effort: 'low',
     allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '', isCos: false,
   })
@@ -142,12 +142,12 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
         cliPid = child.pid!
         return child
       }
-      const agents = () => [sage(name)]
-      const driver = name === 'claude' ? createClaudeDriver({ agents, command: 'fake', spawnFn })
-        : name === 'codex' ? createCodexDriver({ agents, command: 'fake', personalSkillManifests: async () => [], spawnFn })
-          : createGrokDriver({ agents, command: 'fake', spawnFn })
+      const bots = () => [sage(name)]
+      const driver = name === 'claude' ? createClaudeDriver({ bots, command: 'fake', spawnFn })
+        : name === 'codex' ? createCodexDriver({ bots, command: 'fake', personalSkillManifests: async () => [], spawnFn })
+          : createGrokDriver({ bots, command: 'fake', spawnFn })
       const handle = driver.startTurn({
-        agent: sage(name), threadId: 'main', cwd: scratch, repoPaths: [], isFullCatchUp: true,
+        bot: sage(name), threadId: 'main', cwd: scratch, repoPaths: [], isFullCatchUp: true,
         catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'Hi', mentions: ['sage'] }],
       })
       const drained = (async () => { for await (const _ of handle.events) { /* drain */ } })()
@@ -193,19 +193,19 @@ describe('CLI shutdown', () => {
     active.emit('close', 0)
     late.emit('close', 0)
 
-    const agent: AgentConfig = {
+    const bot: BotConfig = {
       id: 'sage', name: 'Sage', color: '#6FA8A0', character: 'You are Sage.',
       driver: 'claude', effort: 'low', allowedTools: [], mcpServers: [],
       memoryScope: false, role: '', description: '', isCos: false,
     }
     let spawns = 0
-    const driver = createClaudeDriver({ agents: () => [agent], spawnFn: () => {
+    const driver = createClaudeDriver({ bots: () => [bot], spawnFn: () => {
       spawns += 1
       throw new Error('spawned after shutdown')
     } })
     const events: RuntimeEvent[] = []
     for await (const event of driver.startTurn({
-      agent, threadId: 'background', cwd: '/tmp', repoPaths: [],
+      bot, threadId: 'background', cwd: '/tmp', repoPaths: [],
       catchUp: [], isFullCatchUp: true, infrastructure: true,
     }).events) events.push(event)
     expect(spawns).toBe(0)
@@ -218,7 +218,7 @@ describe('CLI shutdown', () => {
     const probeStatuses = await Promise.all([
       readClaudeProviderUsage({ command: 'claude', cwd: '/tmp', spawnFn: noProbeSpawn }),
       readCodexProviderUsage({ command: 'codex', cwd: '/tmp', codexHome: async () => '/tmp', spawnFn: noProbeSpawn }),
-      readGrokProviderUsage({ command: 'agent', cwd: '/tmp', usageHome: '/tmp', grokHome: '/tmp', spawnFn: noProbeSpawn }),
+      readGrokProviderUsage({ command: 'bot', cwd: '/tmp', usageHome: '/tmp', grokHome: '/tmp', spawnFn: noProbeSpawn }),
     ])
     expect(probeStatuses.map((usage) => usage.status)).toEqual(['unavailable', 'unavailable', 'unavailable'])
     expect(spawns).toBe(0)

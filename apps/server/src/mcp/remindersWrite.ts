@@ -81,7 +81,7 @@ export function wallDue(due: ReminderDue): { day: string; time?: string } {
 }
 
 /**
- * Completing and deleting name the reminder by id plus the title and list the agent
+ * Completing and deleting name the reminder by id plus the title and list the bot
  * read. The card shows the title and list; the connector refuses unless the id still
  * carries exactly that title and list, so the user never approves one reminder and loses
  * another.

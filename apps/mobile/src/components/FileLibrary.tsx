@@ -3,7 +3,7 @@ import FolderLibraryIcon from '@hugeicons/core-free-icons/FolderLibraryIcon'
 import Message01Icon from '@hugeicons/core-free-icons/Message01Icon'
 import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRightIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig, DmFile } from '@manor/contracts'
+import type { BotConfig, DmFile } from '@manor/contracts'
 import { DM_FILE_FILTERS, DM_FILES_EMPTY_TITLE, DM_FILES_MORE, DM_FILES_SHOWN, DM_FILTER_EMPTY, dmFilesEmptyLine, filterDmFiles, groupDmFiles, type DmFileFilter } from '@manor/client-runtime/dm-files'
 import { Image } from 'expo-image'
 import { useRef, useState } from 'react'
@@ -28,11 +28,11 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
  * Open, Download and, when the file's message is known, Show in chat. `files` is
  * undefined until the server has answered.
  */
-export function FileLibrary({ name, files, agents, onShowInChat }: {
-  /** The DM's agent, as the empty library names it. */
+export function FileLibrary({ name, files, bots, onShowInChat }: {
+  /** The DM's bot, as the empty library names it. */
   name: string
   files: readonly DmFile[] | undefined
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   /** Leaves the library for the message the file came with. */
   onShowInChat: (messageId: string) => void
 }) {
@@ -125,7 +125,7 @@ export function FileLibrary({ name, files, agents, onShowInChat }: {
         onShowInChat={(messageId) => closeMenu(() => onShowInChat(messageId))}
       />
       {viewing === null ? null : (
-        <FileViewer agents={agents} files={shown} initialId={viewing} onClose={() => setViewingId(null)} />
+        <FileViewer bots={bots} files={shown} initialId={viewing} onClose={() => setViewingId(null)} />
       )}
     </>
   )

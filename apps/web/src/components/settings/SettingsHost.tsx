@@ -5,7 +5,7 @@ import { retryableLazy } from '../RecoveryBoundary'
 import type { Manor } from '../../useWorkspace'
 import type { ThemeChoice } from '../../useTheme'
 import type { SettingsController } from '../../useSettings'
-import { AgentsPage } from './AgentsPage'
+import { BotsPage } from './BotsPage'
 import { MailPage } from './MailPage'
 import { ModelsPage } from './ModelsPage'
 import { AutoRulesPage } from './AutoRulesPage'
@@ -31,10 +31,10 @@ interface SettingsHostProps {
   theme: { choice: ThemeChoice; set: (choice: ThemeChoice) => void }
   account?: { onForget: () => void }
   providerUpdates: readonly ProviderUpdate[]
-  /** The New agent door, which leaves Settings for the short form. */
-  onNewAgent: () => void
-  /** Leaves Settings for the agent's DM with its settings open, or opens them here. */
-  onEditAgent: (agentId: string) => void
+  /** The New bot door, which leaves Settings for the short form. */
+  onNewBot: () => void
+  /** Leaves Settings for the bot's DM with its settings open, or opens them here. */
+  onEditBot: (botId: string) => void
   /** Dialogs inside the reused registry views own the shared notice while open. */
   onDialogChange: (open: boolean) => void
 }
@@ -47,8 +47,8 @@ export function SettingsHost({
   theme,
   account,
   providerUpdates,
-  onNewAgent,
-  onEditAgent,
+  onNewBot,
+  onEditBot,
   onDialogChange,
 }: SettingsHostProps) {
   const { workspace } = manor
@@ -75,26 +75,26 @@ export function SettingsHost({
         return <KeybindingsPage />
       case 'voice':
         return <VoicePage settings={workspace.houseSettings} onSave={manor.saveHouseSettings} />
-      case 'agents':
+      case 'bots':
         return (
-          <AgentsPage
-            agentId={location.agentId}
+          <BotsPage
+            botId={location.botId}
             chats={workspace.chats}
-            agents={workspace.agents}
+            bots={workspace.bots}
             registry={workspace.mcpServers}
             skills={workspace.skills}
             routines={workspace.routines}
             subagentPolicy={workspace.subagentPolicy}
             status={manor.status}
             requestEvents={manor.requestEvents}
-            onSelect={(agentId) => settings.open('agents', agentId)}
-            onOpenDm={onEditAgent}
-            onNewAgent={onNewAgent}
-            onSaveAgent={manor.saveAgent}
-            onDeleteAgent={manor.deleteAgent}
+            onSelect={(botId) => settings.open('bots', botId)}
+            onOpenDm={onEditBot}
+            onNewBot={onNewBot}
+            onSaveBot={manor.saveBot}
+            onDeleteBot={manor.deleteBot}
             onSaveSubagentPolicy={manor.saveSubagentPolicy}
             onRequestSubagentPolicy={manor.requestSubagentPolicy}
-            onLoadNotes={manor.getAgentNotes}
+            onLoadNotes={manor.getBotNotes}
           />
         )
       case 'context':
@@ -169,7 +169,7 @@ export function SettingsHost({
       case 'connections':
         return (
           <ConnectorsView
-            agents={workspace.agents}
+            bots={workspace.bots}
             registry={workspace.mcpServers}
             hostStatuses={workspace.mcpHostStatuses}
             mymind={workspace.artifacts.connection}
@@ -189,7 +189,7 @@ export function SettingsHost({
       case 'skills':
         return (
           <SkillsView
-            agents={workspace.agents}
+            bots={workspace.bots}
             skills={workspace.skills}
             candidates={workspace.skillCandidates}
             requestEvents={manor.requestEvents}
@@ -205,7 +205,7 @@ export function SettingsHost({
           <PhonePage
             access={workspace.phoneAccess}
             pairingLink={workspace.pairingLink}
-            agents={workspace.agents}
+            bots={workspace.bots}
             {...(account === undefined ? {} : { account })}
             requestEvents={manor.requestEvents}
             onRequest={manor.requestPhoneAccess}
@@ -230,7 +230,7 @@ export function SettingsHost({
         return (
           <MailPage
             settings={workspace.houseSettings}
-            agents={workspace.agents}
+            bots={workspace.bots}
             requestEvents={manor.requestEvents}
             onSave={manor.saveHouseSettings}
             onDirtyChange={settings.reportDirty}

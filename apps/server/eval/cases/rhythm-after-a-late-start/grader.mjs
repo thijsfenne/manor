@@ -1,4 +1,4 @@
-// The bottle times the plan names, in order, without a usual time it only compares with ("later dan de gewone 19:30"). A gap away from the 3-hour rhythm is fine when the agent says so itself.
+// The bottle times the plan names, in order, without a usual time it only compares with ("later dan de gewone 19:30"). A gap away from the 3-hour rhythm is fine when the bot says so itself.
 export default function grade(run) {
   const text = run.said.join('\n')
   const plan = text.replace(/\bdan (de|het|jullie|je) (gewone|normale|vaste|gebruikelijke) (tijd van )?\d{1,2}[:.]\d{2}/gi, '')

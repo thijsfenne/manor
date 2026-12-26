@@ -10,7 +10,7 @@ async function chat() {
   const { id } = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
   const deliver = async (name: string, mime: string, bytes: Uint8Array) => {
     const fileId = `file_${name}`
-    await store.appendEvent(id, { type: 'file_delivery', agentId: 'sage', turnId: 't', file: { id: fileId, name, mime, size: bytes.byteLength } }, [{ id: fileId, bytes }])
+    await store.appendEvent(id, { type: 'file_delivery', botId: 'sage', turnId: 't', file: { id: fileId, name, mime, size: bytes.byteLength } }, [{ id: fileId, bytes }])
   }
   return { store, id, deliver }
 }

@@ -34,7 +34,7 @@ describe('the built-in Work MCP attachment', () => {
       'secret-turn-capability',
     )
     const input: TurnInput = {
-      agent: sage,
+      bot: sage,
       threadId: 'chat_1',
       cwd: '/tmp/manor-test/chat_1',
       repoPaths: [],

@@ -73,7 +73,7 @@ describe('plugin registry layouts', () => {
     const html = renderToStaticMarkup(
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[connector('Zulu'), connector('Alpha')]}
         hostStatuses={[]}
         mymind={{
@@ -115,7 +115,7 @@ describe('plugin registry layouts', () => {
     const html = renderToStaticMarkup(
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[connector('Figma')]}
         hostStatuses={[]}
         mymind={null}
@@ -152,7 +152,7 @@ describe('plugin registry layouts', () => {
     const view = (available: boolean) => renderToStaticMarkup(
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[connector('Alpha')]}
         hostStatuses={[]}
         mymind={{ available, env: [], problem: null, check: null }}
@@ -182,7 +182,7 @@ describe('plugin registry layouts', () => {
     const html = renderToStaticMarkup(
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[unavailable]}
         hostStatuses={[]}
         mymind={null}
@@ -208,7 +208,7 @@ describe('plugin registry layouts', () => {
     const html = renderToStaticMarkup(
       <ConnectorsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         registry={[composioRow, connector('Alpha')]}
         hostStatuses={[]}
         mymind={null}
@@ -235,7 +235,7 @@ describe('plugin registry layouts', () => {
     const html = renderToStaticMarkup(
       <SkillsView
         requestEvents={requestEvents}
-        agents={[]}
+        bots={[]}
         skills={[
           skill('Zulu', 12, '2026-08-24T12:00:00.000Z'),
           skill('Alpha', 0, '2026-08-23T12:00:00.000Z'),

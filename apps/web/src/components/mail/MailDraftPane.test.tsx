@@ -1,7 +1,7 @@
 import { createElement, forwardRef, type ReactNode } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, MailThread } from '@manor/contracts'
+import type { BotConfig, MailThread } from '@manor/contracts'
 import type { MailDraft } from '@manor/client-runtime/mail'
 import { MailDraftPane, type MailDraftsState } from './MailDraftPane'
 import type { MailReply } from './mailViewStore'
@@ -38,7 +38,7 @@ const thread: MailThread = {
   }],
   reply: { to: 'robin@example.com', cc: 'team@example.com', subject: 'Re: Second round interview' },
 }
-const agent = { id: 'chief', name: 'Avery', color: 'teal', isCos: true } as unknown as AgentConfig
+const bot = { id: 'chief', name: 'Avery', color: 'teal', isCos: true } as unknown as BotConfig
 
 let view: ReactTestRenderer
 let calls: { start: [string | undefined, string | undefined][]; stop: number; send: [string, string, string][]; close: number }
@@ -49,7 +49,7 @@ const draft = (status: MailDraft['status'], text: string, draftId = 'd1', messag
   ({ draftId, threadId: 't1', status, text, ...(message === undefined ? {} : { message }) })
 
 const pane = () => (
-  <MailDraftPane thread={thread} agent={agent} reply={reply} drafts={state}
+  <MailDraftPane thread={thread} bot={bot} reply={reply} drafts={state}
     onChange={(change) => {
       reply = { ...reply, ...change }
       view.update(pane())
@@ -178,7 +178,7 @@ describe('MailDraftPane', () => {
     expect(calls.close).toBe(2)
   })
 
-  it('heads the pane Reply without the agent, and asks the agent by name in the composer', () => {
+  it('heads the pane Reply without the bot, and asks the bot by name in the composer', () => {
     const header = host((node) => node.type === 'h2').map(textOf)
     expect(header).toEqual(['Reply'])
     expect(JSON.stringify(view.toJSON())).not.toContain('Avery')
@@ -200,7 +200,7 @@ describe('MailDraftPane', () => {
     expect(text()).toBe('Thanks.')
   })
 
-  it('opens a forward without the agent: empty recipients, the Fwd subject, the quote, and Send as a forward', () => {
+  it('opens a forward without the bot: empty recipients, the Fwd subject, the quote, and Send as a forward', () => {
     act(() => view.unmount())
     calls.start = []
     composer.props = null

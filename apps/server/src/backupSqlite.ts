@@ -199,6 +199,21 @@ const PRE_MIGRATION_KEEP = 2
 export interface SnapshotOptions {
   /** Replaces the file clone, so a test can make it fail. */
   cloneFile?: (source: string, dest: string) => void
+  /** Free bytes on the database's volume, for a test. */
+  freeBytes?: (dir: string) => number
+}
+
+/**
+ * Refuses an upgrade the disk has no room for. The copy and the WAL together can take one
+ * and a half times the database: a file clone starts free, but every page the upgrade
+ * rewrites then exists twice.
+ */
+function assertRoom(filename: string, dir: string, freeBytes: (dir: string) => number): void {
+  const needed = Math.ceil(statSync(filename).size * 1.5) + 100 * 1024 ** 2
+  const free = freeBytes(dir)
+  if (free >= needed) return
+  const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
+  throw new Error(`the update needs ${gb(needed)} GB of free disk space and ${gb(free)} GB is free. Free up space and start Manor again.`)
 }
 
 /**
@@ -237,7 +252,8 @@ function cloneDatabase(
  *
  * On macOS the copy is a file clone of the fully checkpointed database, which takes
  * milliseconds whatever its size. `VACUUM INTO` writes it instead on another platform,
- * while a reader holds the WAL open, or when the clone fails.
+ * while a reader holds the WAL open, or when the clone fails. Either way the copy passes
+ * SQLite's own check before it gets its name, so the way back is known to work.
  */
 export function snapshotBeforeMigration(
   db: InstanceType<typeof DatabaseSync>,
@@ -248,11 +264,22 @@ export function snapshotBeforeMigration(
 ): string {
   const dir = path.join(path.dirname(filename), 'pre-migration')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
+  // A start that was cut off leaves its half copy under this name, and that space counts again below.
+  for (const name of readdirSync(dir)) if (name.includes('.db.partial')) rmSync(path.join(dir, name), { force: true })
+  assertRoom(filename, dir, options.freeBytes ?? freeOnVolume)
   const dest = path.join(dir, `manor-v${fromVersion}-${stamp(now)}.db`)
+  const partial = `${dest}.partial`
   const cloneFile = options.cloneFile ?? (process.platform === 'darwin' ? cloneFileSync : undefined)
-  const cloned = cloneFile !== undefined && cloneDatabase(db, filename, dest, cloneFile)
-  if (!cloned) db.exec(`VACUUM INTO ${sqlString(dest)}`)
-  chmodSync(dest, 0o600)
+  try {
+    const cloned = cloneFile !== undefined && cloneDatabase(db, filename, partial, cloneFile)
+    if (!cloned) db.exec(`VACUUM INTO ${sqlString(partial)}`)
+    chmodSync(partial, 0o600)
+    assertSound(partial)
+    renameSync(partial, dest)
+  } finally {
+    // The check leaves an empty WAL beside a copy that is in WAL mode.
+    dropPartial(partial)
+  }
   const copies = readdirSync(dir)
     .filter((name) => name.startsWith('manor-v') && name.endsWith('.db'))
     .map((name) => path.join(dir, name))

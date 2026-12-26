@@ -23,13 +23,13 @@ import { useDesignBodies } from './frameBodies'
 /** Which list the page shows: every design, newest first, or one folder's. */
 type View = 'recent' | { folderId: string }
 
-/** What a card says a design was made in: a DM by its agent, a project thread by its project, anything else by its title. */
-function chatNames({ chats, agents, projects }: Pick<Manor['workspace'], 'chats' | 'agents' | 'projects'>) {
+/** What a card says a design was made in: a DM by its bot, a project thread by its project, anything else by its title. */
+function chatNames({ chats, bots, projects }: Pick<Manor['workspace'], 'chats' | 'bots' | 'projects'>) {
   const names = new Map<string, string>()
   for (const chat of chats) {
-    const agent = chat.kind === 'dm' ? agents.find((entry) => entry.id === chat.memberIds[0]) : undefined
+    const bot = chat.kind === 'dm' ? bots.find((entry) => entry.id === chat.memberIds[0]) : undefined
     const project = projects.find((entry) => entry.threadChatId === chat.id)
-    names.set(chat.id, agent?.name ?? project?.name ?? withSessionTitle(chat).title)
+    names.set(chat.id, bot?.name ?? project?.name ?? withSessionTitle(chat).title)
   }
   return names
 }
@@ -132,8 +132,8 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
     if (connected) canvas.getOverview()
   }, [connected, canvas])
 
-  const { chats, agents, projects } = workspace
-  const names = useMemo(() => chatNames({ chats, agents, projects }), [chats, agents, projects])
+  const { chats, bots, projects } = workspace
+  const names = useMemo(() => chatNames({ chats, bots, projects }), [chats, bots, projects])
   // A project's folder shows the project's name as this client knows it, so a rename shows at once.
   const folders = useMemo(() => (overview?.folders ?? []).map((folder) => {
     const project = folder.projectId === null ? undefined : projects.find((entry) => entry.id === folder.projectId)
@@ -275,7 +275,7 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
               icon={PaintBoardIcon}
               title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
               description={openFolder === undefined
-                ? 'Design with your agents beside a chat. Ask one for a layout, or start one yourself.'
+                ? 'Design with your bots beside a chat. Ask one for a layout, or start one yourself.'
                 : 'Move a design here with a right click on it, or start a new one in this folder.'}
               action={{ label: 'Create design', onClick: create, disabled: !connected || creating }}
             />

@@ -14,7 +14,7 @@ export const LIVE_COMPACT_STOPPED = 'Stopped compacting the live session.'
 /** Resume input for a compact hook: same session, no Manor catch-up text. */
 export function compactTurnInput(input: CompactSessionInput): TurnInput {
   return {
-    agent: input.agent,
+    bot: input.bot,
     threadId: input.threadId,
     cwd: input.cwd,
     repoPaths: input.repoPaths,

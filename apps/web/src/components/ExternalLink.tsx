@@ -16,7 +16,7 @@ import { ContextMenu } from './ui/ContextMenu'
 
 export type OpenWebsiteUrl = (url: string, chatId?: string) => boolean
 
-export type ShowAgentBrowser = (chatId: string, site: string) => void
+export type ShowBotBrowser = (chatId: string, site: string) => void
 
 /** The right click's choices for a website link, given once at the app's root and inherited by every chat scope below it. */
 export interface LinkMenuRoute {
@@ -44,8 +44,8 @@ export function ExternalLinkProvider({
   chatId?: string
   /** Whether a page `open` sends lands in this chat's own Browser, which hands picked context to its composer. */
   picksPageContext?: boolean
-  /** Opens this chat's Browser panel on a site its agent browsed. Absent where the chat has no Browser panel. */
-  showBrowser?: ShowAgentBrowser
+  /** Opens this chat's Browser panel on a site its bot browsed. Absent where the chat has no Browser panel. */
+  showBrowser?: ShowBotBrowser
   /** The right click's choices; absent, the enclosing provider's are kept. */
   route?: LinkMenuRoute
   children: ReactNode
@@ -96,7 +96,7 @@ export function useLinkMenu(): { show: (url: string, x: number, y: number) => bo
 }
 
 /** The Browsing line's Show for this chat, or null where nothing on screen can show its browser. */
-export function useShowAgentBrowser(): ((site: string) => void) | null {
+export function useShowBotBrowser(): ((site: string) => void) | null {
   return useContext(ExternalLinkContext)?.showBrowser ?? null
 }
 

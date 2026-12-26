@@ -13,7 +13,7 @@ const SRC = path.resolve(import.meta.dirname, '../src')
  */
 const ALLOWED: Record<string, number> = {
   'mcp/httpConnector.ts': 1, // authorize: the user's approval card
-  'mcp/interactionServer.ts': 2, // message_agent: an approval, then the other agent's reply; subagents: the server answers at 240 s itself
+  'mcp/interactionServer.ts': 2, // message_bot: an approval, then the other bot's reply; subagents: the server answers at 240 s itself
 }
 
 /** Each bare `fetch(...)` call with its arguments; a method such as `client.fetch(` is not one. */

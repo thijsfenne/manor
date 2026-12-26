@@ -11,7 +11,7 @@ const LAST_TS = 3_000
 
 const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: LAST_TS, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: LAST_TS, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
   ...extra,
 })
@@ -147,7 +147,7 @@ describe('opening a chat', () => {
     expect(archived.store.get().threads.a).toBeUndefined()
 
     const scoped = await workspace([chat('a'), chat('b')], { onDisk: ['a'] })
-    scoped.store.update((state) => reduce(state, { type: 'device_scope', agentId: 'smith', chatId: 'b' }))
+    scoped.store.update((state) => reduce(state, { type: 'device_scope', botId: 'smith', chatId: 'b' }))
     scoped.open('a')
     await settled()
     expect(scoped.store.get().threads.a).toBeUndefined()
@@ -192,7 +192,7 @@ describe('keeping the disk copies', () => {
     store.update((state) => reduce(selectChat(state, 'a'), snapshot('a')))
 
     opener.heard(snapshot('a'))
-    opener.heard({ type: 'event', chatId: 'a', event: { id: 'r1', ts: LAST_TS, type: 'turn_result', agentId: 'smith', turnId: 't1' } })
+    opener.heard({ type: 'event', chatId: 'a', event: { id: 'r1', ts: LAST_TS, type: 'turn_result', botId: 'smith', turnId: 't1' } })
     expect(stored.has('a')).toBe(false)
     await vi.advanceTimersByTimeAsync(250)
     expect(stored.has('a')).toBe(true)

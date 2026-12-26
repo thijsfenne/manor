@@ -243,7 +243,7 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
       key={entry.key}
       row={{ ...entry, chat: entry.chat }}
       group={group}
-      agents={props.agents}
+      bots={props.bots}
       now={now}
       project={props.project}
       onOpen={props.onOpen}

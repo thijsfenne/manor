@@ -189,7 +189,7 @@
       if (tab && login) tab.title = `Filled ${login.username}`
       publish(state)
     },
-    // An agent's fill request: the lookup names the active tab's exact origin, and the
+    // A bot's fill request: the lookup names the active tab's exact origin, and the
     // fill insists on that tab and origin, as the desktop host does.
     findSavedLogin: async (chatId, username) => {
       const state = session(chatId)
@@ -231,7 +231,7 @@
         throw new Error(`The page moved from ${new URL(target.origin).host} to ${new URL(current).host} before Fill was clicked, so nothing was filled.`)
       }
       const login = vault.find((entry) => entry.id === target.loginId)
-      window.__manorPasswordFills.push({ chatId, loginId: target.loginId, agent: true })
+      window.__manorPasswordFills.push({ chatId, loginId: target.loginId, bot: true })
       tab.title = `Filled ${login.username}`
       publish(state)
       return { username: login.username }

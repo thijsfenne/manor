@@ -4,7 +4,7 @@ import {
   Clock01Icon,
   Delete02Icon,
 } from '@hugeicons/core-free-icons'
-import type { AgentConfig, ChatOverride, ProjectIcon as ProjectIconId } from '@manor/contracts'
+import type { BotConfig, ChatOverride, ProjectIcon as ProjectIconId } from '@manor/contracts'
 import { relativeTime } from '../../relativeTime'
 import {
   defaultSingleRuntime,
@@ -50,8 +50,8 @@ interface InboxCardProps {
   projectLetters?: string | undefined
   projectColor: string
   noProject?: boolean | undefined
-  agentIds: string[]
-  agents: AgentConfig[]
+  botIds: string[]
+  bots: BotConfig[]
   lastMessageAt: number
   /** A single session's runtime pin; set, the card names its model instead of a household. */
   single?: ChatOverride
@@ -84,8 +84,8 @@ export function InboxCard({
   projectLetters,
   projectColor,
   noProject,
-  agentIds,
-  agents,
+  botIds,
+  bots,
   lastMessageAt,
   single,
   actions,
@@ -117,23 +117,23 @@ export function InboxCard({
           <ProjectBadge name={projectName} icon={icon} iconSrc={projectIconSrc} letters={projectLetters} color={projectColor} noProject={noProject} />
         </span>
 
-        {single === undefined ? null : <SingleRuntimeRow override={single} agents={agents} />}
+        {single === undefined ? null : <SingleRuntimeRow override={single} bots={bots} />}
 
-        {single !== undefined || agentIds.length === 0 ? null : (
+        {single !== undefined || botIds.length === 0 ? null : (
           // One row for the household in this thread rather than one row each: the
           // question the card answers is who was in it, and three names on three
           // lines pushes the time out of sight for a thread with a crowd in it.
           <span className="flex items-start gap-2 text-[13px] text-muted">
             <span className="flex flex-none flex-col gap-1.5 pt-px">
-              {agentIds.map((agentId) => {
-                const persona = personaOf(agents, agentId)
-                return <Avatar key={agentId} name={persona.name} color={persona.color} src={persona.avatar} shape={persona.avatarShape} tone={persona.avatarTone} finish={persona.avatarFinish} size={15} />
+              {botIds.map((botId) => {
+                const persona = personaOf(bots, botId)
+                return <Avatar key={botId} name={persona.name} color={persona.color} src={persona.avatar} shape={persona.avatarShape} tone={persona.avatarTone} finish={persona.avatarFinish} size={15} />
               })}
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-              {agentIds.map((agentId) => (
-                <span key={agentId} className="truncate leading-[15px]">
-                  {personaOf(agents, agentId).name}
+              {botIds.map((botId) => (
+                <span key={botId} className="truncate leading-[15px]">
+                  {personaOf(bots, botId).name}
                 </span>
               ))}
             </span>
@@ -174,9 +174,9 @@ export function InboxCard({
  * What a single session runs on, read the way its composer's model button reads it:
  * the pin over the house default, provider mark, model, effort and the Fast glyph.
  */
-function SingleRuntimeRow({ override, agents }: { override: ChatOverride; agents: AgentConfig[] }) {
+function SingleRuntimeRow({ override, bots }: { override: ChatOverride; bots: BotConfig[] }) {
   const hostAuto = useHostAuto()
-  const voice = singleRuntimeVoice(readSingleRuntime(override, defaultSingleRuntime(agents)))
+  const voice = singleRuntimeVoice(readSingleRuntime(override, defaultSingleRuntime(bots)))
   return (
     <span className="flex items-center gap-2.5 text-[13px] text-muted">
       <span className="grid w-[15px] flex-none place-items-center">

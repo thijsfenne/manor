@@ -265,7 +265,7 @@ describe('New session dropped beside the stage', () => {
 })
 
 describe('a DM in split view', () => {
-  it('opens beside another DM and stays in Agents', () => {
+  it('opens beside another DM and stays in Bots', () => {
     expect(openOnRight(null, 'dm-a', 'dm-b', 'dm', 'dm', 'chats').split)
       .toEqual({ leftChatId: 'dm-a', rightChatId: 'dm-b', focus: 'left', view: 'chats' })
     // A group on stage is not split; the dragged DM simply opens.
@@ -277,14 +277,14 @@ describe('a DM in split view', () => {
     expect(navigateSplit(dms, 'dm-c', 'dm', 'dm').split).toEqual({ ...dms, leftChatId: 'dm-c' })
     expect(navigateSplit(dms, 'dm-b', 'dm', 'dm').split).toEqual({ ...dms, focus: 'right' })
     expect(navigateSplit(dms, 'group', null, 'group')).toEqual({ split: null, focusId: 'group', loadId: null })
-    // A session opens in Sessions and leaves the DM split parked for Agents.
+    // A session opens in Sessions and leaves the DM split parked for Bots.
     expect(navigateSplit(dms, 'session', 'work', 'project').split).toBe(dms)
     expect(splitSideOf(dms, 'dm-b')).toBe('right')
     expect(splitSideOf(dms, 'other')).toBeNull()
   })
 })
 
-describe('an agent without a DM, and a narrow window', () => {
+describe('a bot without a DM, and a narrow window', () => {
   it('drops a DM draft into the right pane and keeps the left one', () => {
     expect(newSessionOnRight(null, 'session', 'inbox')).toEqual({ leftChatId: 'session', rightChatId: null, focus: 'right', view: 'inbox' })
     expect(newSessionOnRight(null, 'dm-a', 'chats')).toEqual({ leftChatId: 'dm-a', rightChatId: null, focus: 'right', view: 'chats' })
@@ -332,7 +332,7 @@ describe('a DM draft dropped into a pane', () => {
     const focusedLeft = split({ focus: 'left' })
     const parked = parkDraftSide(null, focusedLeft, 'project', 'right', false)
     expect(parked).toBe('right')
-    // Left for Plugins or Agents: kept for the way back.
+    // Left for Plugins or Bots: kept for the way back.
     expect(parkDraftSide(parked, focusedLeft, null, null, false)).toBe('right')
     // Back on the stage, before the side is written again.
     expect(parkDraftSide(parked, focusedLeft, 'project', null, false)).toBe('right')

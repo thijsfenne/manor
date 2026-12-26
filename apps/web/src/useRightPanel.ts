@@ -6,7 +6,7 @@ export const DOCK_PANEL_GAP = 8
 const KEY = 'manor:right-panel-by-chat'
 
 /** The panels the rail can put in the region beside the chat. */
-export type RightPanelId = 'agent' | 'memory' | 'agents' | 'files' | 'browser' | 'runs' | 'side' | 'knowledge' | 'diff' | 'simulator' | 'canvas'
+export type RightPanelId = 'bot' | 'memory' | 'bots' | 'files' | 'browser' | 'runs' | 'side' | 'knowledge' | 'diff' | 'simulator' | 'canvas'
 
 /** The rail shortcuts, kept pure so a key cannot quietly steal a native command. */
 export function rightPanelShortcut(
@@ -25,8 +25,8 @@ export function rightPanelShortcut(
  */
 export const RIGHT_PANEL_MOTION_MS = 200
 
-/** The agents card and the padding around it. 372 so the card itself lands on 364. */
-export const AGENTS_PANEL_WIDTH = 372
+/** The bots card and the padding around it. 372 so the card itself lands on 364. */
+export const BOTS_PANEL_WIDTH = 372
 /**
  * Alone, the runs list keeps a fixed width of its own and stays out of the shared
  * one: a run is one row of text, and dragging it wider only adds air. A little wider
@@ -34,8 +34,8 @@ export const AGENTS_PANEL_WIDTH = 372
  * Beside other panels it is only where their column starts.
  */
 export const LIST_PANEL_WIDTH = 412
-/** Agent settings: a column of rows and short fields. 428 so the card itself lands on 420. */
-export const AGENT_SETTINGS_WIDTH = 428
+/** Bot settings: a column of rows and short fields. 428 so the card itself lands on 420. */
+export const BOT_SETTINGS_WIDTH = 428
 /** The transcript floor that decides when a dock becomes an overlay. */
 export const CHAT_STAGE_MIN_WIDTH = 375
 
@@ -90,7 +90,7 @@ const isList = (id: RightPanelId) => id === 'runs'
  * several panels share the region every column is the user's to resize.
  */
 export function columnSizingPanel(column: readonly RightPanelId[]) {
-  return column.find((id) => id !== 'agents' && !isList(id)) ?? column[0]!
+  return column.find((id) => id !== 'bots' && !isList(id)) ?? column[0]!
 }
 
 /**
@@ -144,7 +144,7 @@ export interface ExpandedPanels {
  */
 export function rightRegionWidth(panel: RightPanelId | null, sharedWidth: number, expanded: ExpandedPanels) {
   if (panel === null) return 0
-  if (panel === 'agents') return AGENTS_PANEL_WIDTH
+  if (panel === 'bots') return BOTS_PANEL_WIDTH
   if (panel === 'runs') return LIST_PANEL_WIDTH
   if ((panel === 'files' || panel === 'knowledge' || panel === 'browser') && expanded[panel]) return 0
   return sharedWidth
@@ -211,7 +211,7 @@ export function useRegionSettling(panel: string | null, ms = RIGHT_PANEL_MOTION_
  * that stay keep their place instead of the arrangement being worked out again from a
  * count.
  *
- * Agents follows the same order. Alone it is the compact roster card; beside anything
+ * Bots follows the same order. Alone it is the compact roster card; beside anything
  * else it fills its slot like any panel, and a panel can stack under it.
  */
 export type PanelLayout = RightPanelId[][]
@@ -221,7 +221,7 @@ export const MAX_RIGHT_PANELS = 4
 
 export const NO_PANELS: PanelLayout = []
 
-const PANEL_IDS: readonly RightPanelId[] = ['agent', 'memory', 'agents', 'files', 'browser', 'runs', 'side', 'knowledge', 'diff', 'simulator', 'canvas']
+const PANEL_IDS: readonly RightPanelId[] = ['bot', 'memory', 'bots', 'files', 'browser', 'runs', 'side', 'knowledge', 'diff', 'simulator', 'canvas']
 const isPanelId = (value: string): value is RightPanelId => (PANEL_IDS as readonly string[]).includes(value)
 
 export const layoutHas = (layout: PanelLayout, id: RightPanelId) => layout.some((column) => column.includes(id))
@@ -241,7 +241,7 @@ export function withPanel(layout: PanelLayout, id: RightPanelId): PanelLayout {
   if (id === 'diff') {
     const others = layout.flat()
     if (others.length <= 2) return [['diff'], ...(others.length > 0 ? [others] : [])]
-    const session = layout.findIndex((column) => column.includes('agents'))
+    const session = layout.findIndex((column) => column.includes('bots'))
     const [kept, moved] = layout[1 - session] ?? []
     if (session !== -1 && kept !== undefined && moved !== undefined) {
       return layout.map((column, index) => (index === session ? [...column, moved] : [kept, 'diff']))
@@ -371,7 +371,7 @@ export const offeredPanels = (doors: readonly { id: RightPanelId }[], phone: boo
 export function offeredLayout(layout: PanelLayout, offered: readonly RightPanelId[]): PanelLayout {
   const kept = keepPanels(layout, (id) => offered.includes(id))
   if (kept.length > 0 || layout.length === 0) return kept
-  return offered.includes('agents') ? [['agents']] : NO_PANELS
+  return offered.includes('bots') ? [['bots']] : NO_PANELS
 }
 
 /** One string per layout, for storage and for telling two layouts apart in a render. */
@@ -399,14 +399,14 @@ export function layoutFromKey(key: string): PanelLayout {
   return columns.flat().reduce<PanelLayout>((layout, id) => withPanel(layout, id), [])
 }
 
-const DEFAULT_LAYOUT: PanelLayout = [['agents']]
+const DEFAULT_LAYOUT: PanelLayout = [['bots']]
 
 /**
  * What a stored value means. Anything unrecognised, including a first visit, opens
  * on the roster: the panel is the only place a chat's pins can be seen, so the
  * default is showing them rather than hiding them behind a click nobody knows about.
  * A value written by an older version may still carry the removed Subagents panel and
- * a `~subagents>agents` stand-in suffix: the panel is dropped like any unknown id and
+ * a `~subagents>bots` stand-in suffix: the panel is dropped like any unknown id and
  * the suffix ignored, the rest of the layout kept.
  *
  * A hidden region is stored rather than removed (`none:files+browser`), so a

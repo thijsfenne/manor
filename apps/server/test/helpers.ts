@@ -1,8 +1,8 @@
-import type { AgentConfig, Driver, RuntimeEvent, TurnInput } from '@manor/contracts'
+import type { BotConfig, Driver, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { AsyncQueue } from '../src/asyncQueue.js'
 import type { DraftEvent, Store } from '../src/store.js'
 
-export const sage: AgentConfig = {
+export const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -17,7 +17,7 @@ export const sage: AgentConfig = {
   character: 'You are Sage.',
 }
 
-export const smith: AgentConfig = {
+export const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -32,7 +32,7 @@ export const smith: AgentConfig = {
   character: 'You are Smith.',
 }
 
-export const marlow: AgentConfig = {
+export const marlow: BotConfig = {
   id: 'marlow',
   name: 'Marlow',
   color: '#8B7EC8',
@@ -65,16 +65,16 @@ export const scratchFor = (chatId: string): Promise<string> => Promise.resolve(`
 export const sessionIdIn = async (
   store: Store,
   chatId: string,
-  agentId: string,
-  driver?: AgentConfig['driver'],
+  botId: string,
+  driver?: BotConfig['driver'],
 ): Promise<string | undefined> => {
-  const held = await store.getSessions(chatId, agentId)
+  const held = await store.getSessions(chatId, botId)
   return (driver === undefined ? held[0] : held.find((session) => session.driver === driver))?.sessionId
 }
 
 /** Everything Manor handed a turn as context: the persona, then its changing blocks. */
 export const handed = (input: TurnInput | undefined): string =>
-  input === undefined ? '' : [input.agent.character, ...(input.volatileBlocks ?? []).map((block) => block.text)].join('\n\n')
+  input === undefined ? '' : [input.bot.character, ...(input.volatileBlocks ?? []).map((block) => block.text)].join('\n\n')
 
 /** Wraps a driver so a test can assert on exactly what each turn was handed. */
 export function recording(inner: Driver, seen: TurnInput[]): Driver {
@@ -179,7 +179,7 @@ export function endless(stops: string[]): { driver: Driver; started: TurnInput[]
       return {
         events: queue,
         stop() {
-          stops.push(input.agent.id)
+          stops.push(input.bot.id)
           queue.close()
         },
       }
@@ -199,7 +199,7 @@ export function partialEndless(stops: string[]): { driver: Driver; started: Turn
       return {
         events: queue,
         stop() {
-          stops.push(input.agent.id)
+          stops.push(input.bot.id)
           queue.close()
         },
       }
@@ -220,7 +220,7 @@ export interface Gate {
  * Driver whose turns only end when the test says so. That is what makes turn
  * ordering observable: a chat with a gate still open is provably mid-turn.
  */
-export function gated(replyText: (input: TurnInput) => string = (input) => `${input.agent.name} answered`) {
+export function gated(replyText: (input: TurnInput) => string = (input) => `${input.bot.name} answered`) {
   const gates: Gate[] = []
   const driver: Driver = {
     startTurn(input) {
@@ -232,7 +232,7 @@ export function gated(replyText: (input: TurnInput) => string = (input) => `${in
             type: 'result',
             text: replyText(input),
             usage: { inputTokens: 10, outputTokens: 4 },
-            sessionId: `session-${input.threadId}-${input.agent.id}`,
+            sessionId: `session-${input.threadId}-${input.bot.id}`,
           })
           queue.close()
         },

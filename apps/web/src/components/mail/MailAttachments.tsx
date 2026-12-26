@@ -9,7 +9,7 @@ import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
 
 // The viewer brings the PDF reader with it, which a mail that is only read must not pay for.
-const FileViewer = lazy(() => import('../agents/FileViewer').then((module) => ({ default: module.FileViewer })))
+const FileViewer = lazy(() => import('../bots/FileViewer').then((module) => ({ default: module.FileViewer })))
 
 /**
  * A message's attachments as cards under it. A card opens its file in the DM Files viewer,

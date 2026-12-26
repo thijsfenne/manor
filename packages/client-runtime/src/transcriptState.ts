@@ -4,7 +4,7 @@ import type {
   ConnectCardKind,
   DeliveredFile,
   SlackRichText,
-  AgentConfig,
+  BotConfig,
   AvatarFinish,
   Chat,
   ChatMode,
@@ -53,10 +53,10 @@ export type { PlanStanding, TaskLine } from './confirmTasks'
 export { foldsWhenDone, planRowKeys, planStanding, planTitle } from './confirmTasks'
 
 type UserEvent = Extract<ThreadEvent, { type: 'user_message' }>
-type AgentEvent = Extract<ThreadEvent, { type: 'agent_message' }>
+type BotEvent = Extract<ThreadEvent, { type: 'bot_message' }>
 type SystemEvent = Extract<ThreadEvent, { type: 'system_note' }>
-type RelayEvent = Extract<ThreadEvent, { type: 'agent_relay' }>
-type StepEvent = Extract<ThreadEvent, { type: 'agent_message' | 'reasoning' | 'tool_use' | 'tool_result' | 'todo_update' }>
+type RelayEvent = Extract<ThreadEvent, { type: 'bot_relay' }>
+type StepEvent = Extract<ThreadEvent, { type: 'bot_message' | 'reasoning' | 'tool_use' | 'tool_result' | 'todo_update' }>
 
 export interface ToolStep {
   kind: 'tool'
@@ -130,7 +130,7 @@ export interface ReasoningStep {
 }
 
 /**
- * Assistant text the agent wrote while still working: the "let me check X" before a
+ * Assistant text the bot wrote while still working: the "let me check X" before a
  * tool call. It belongs in the trace at the position it was written, not under the
  * answer, because it is narration of the work rather than the result of it.
  */
@@ -208,7 +208,7 @@ export interface MessageQuoteSource {
 }
 
 /**
- * A run of file changes with nothing the agent said in between. Grouped because a
+ * A run of file changes with nothing the bot said in between. Grouped because a
  * burst of edits is one act — "I rewrote the composer" — and listing each file as
  * its own paragraph-level row buries the sentences around it.
  */
@@ -219,8 +219,8 @@ export interface TurnEdits {
 }
 
 /**
- * One uninterrupted run of work: the steps and thoughts between two things the agent
- * said. A run rather than a flat list, because what the agent said next explains the
+ * One uninterrupted run of work: the steps and thoughts between two things the bot
+ * said. A run rather than a flat list, because what the bot said next explains the
  * steps immediately before it, and nothing else.
  */
 export interface TurnWork {
@@ -309,7 +309,7 @@ export interface ConnectRecord {
   alias?: string
   status: 'ready' | 'waiting' | 'connected' | 'failed'
   reason?: string
-  /** Connected after the agent stopped waiting, so its tools arrive on the next message. */
+  /** Connected after the bot stopped waiting, so its tools arrive on the next message. */
   nextMessage?: true
   /** Failed for good: Retry would only fail again. */
   final?: true
@@ -432,7 +432,7 @@ export interface TurnRow {
   kind: 'turn'
   key: string
   turnId: string
-  agentId: string
+  botId: string
   /** Latest plan snapshot. Later todo_update events replace it, they do not stack. */
   todos?: TaskLine[]
   /** Questions this turn asked, in order, with answers once they land. */
@@ -458,7 +458,7 @@ export interface TurnRow {
   /** Everything the turn did before its answer, in order, behind one "Worked" header. */
   segments: TurnSegment[]
   /**
-   * The last thing the agent said, and all that is left standing once the turn is
+   * The last thing the bot said, and all that is left standing once the turn is
    * done. Everything written before it narrated work that is now over, and folds
    * away with that work.
    */
@@ -495,7 +495,7 @@ export interface TurnRow {
   /** A memory-off persona's lasting rule, offered as a line for its instructions. */
   instructionsOffer?: string
   /**
-   * The lines this turn wrote to memory, in order: thread files and cards, an agent's
+   * The lines this turn wrote to memory, in order: thread files and cards, a bot's
    * notes or the mail filter. Clients show them as footnotes, not as rows of their own.
    */
   fileWrites?: ProjectFileWrite[]
@@ -570,7 +570,7 @@ export const endedQuietly = (turn: TurnRow): boolean =>
   (turn.connects ?? []).length === 0 &&
   (turn.designs ?? []).length === 0
 
-/** The agent's `react` call: its badge on the user's message is the whole trace it leaves. */
+/** The bot's `react` call: its badge on the user's message is the whole trace it leaves. */
 export const isReactTool = (tool: string): boolean => /^(?:mcp__manor__|manor\.)react$/i.test(tool)
 
 /** A card a running DM turn shows before its reply is whole: a draft, a todo list, or a question already answered. */
@@ -614,7 +614,7 @@ export function dmMemoryMarks(rows: readonly Row[]): ReadonlyMap<string, MemoryC
   turns.forEach((turn, index) => {
     const changes = turn.memoryChanges
     if (changes === undefined || changes.length === 0 || replies(turn)) return
-    const same = (other: TurnRow) => other.agentId === turn.agentId && replies(other)
+    const same = (other: TurnRow) => other.botId === turn.botId && replies(other)
     const host = turns.slice(index + 1).find(same) ?? turns.slice(0, index).reverse().find(same)
     if (host !== undefined) carried.set(host.key, [...carried.get(host.key) ?? [], ...changes])
   })
@@ -747,7 +747,7 @@ export function goalReportEventId(rows: readonly Row[]): string | undefined {
 
 /** One durable outgoing consultation, and the standing pair that contains it. */
 export interface TurnConsultation {
-  agentId: string
+  botId: string
   pairChatId: string
 }
 
@@ -759,17 +759,17 @@ export interface TurnConsultation {
 export function consultationsByTurn(rows: readonly Row[]): ReadonlyMap<string, readonly TurnConsultation[]> {
   const byTurn = new Map<string, TurnConsultation[]>()
   for (const row of rows) {
-    if (row.kind !== 'event' || row.event.type !== 'agent_relay' || row.event.phase !== 'sent') continue
+    if (row.kind !== 'event' || row.event.type !== 'bot_relay' || row.event.phase !== 'sent') continue
     const event = row.event
     const consultations = byTurn.get(event.turnId) ?? []
-    if (consultations.some((consultation) => consultation.agentId === event.peerAgentId)) continue
-    consultations.push({ agentId: event.peerAgentId, pairChatId: event.pairChatId })
+    if (consultations.some((consultation) => consultation.botId === event.peerBotId)) continue
+    consultations.push({ botId: event.peerBotId, pairChatId: event.pairChatId })
     byTurn.set(event.turnId, consultations)
   }
   return byTurn
 }
 
-/** One agent's messages both ways within one exchange, drawn as a single "N messages with" line. */
+/** One bot's messages both ways within one exchange, drawn as a single "N messages with" line. */
 export interface RelayExchange extends TurnConsultation {
   /** Distinct messages: each sent and each received relay counts once. */
   count: number
@@ -784,11 +784,11 @@ export function relayMarkerAction(phase: RelayEvent['phase'], exchange?: Pick<Re
 const relayExchangesCache = new WeakMap<readonly Row[], ReadonlyMap<string, RelayExchange | null>>()
 
 /**
- * Merges each agent's sent and received markers within one exchange into one line. An
+ * Merges each bot's sent and received markers within one exchange into one line. An
  * exchange is a run of relay markers with nothing visible between them; a silent
- * asking turn draws nothing in a DM, so it does not break the run. An agent with only
+ * asking turn draws nothing in a DM, so it does not break the run. A bot with only
  * sends, only replies or a failure in the run keeps its own markers. The line sits on
- * the agent's first marker, keyed by event id; its other markers map to null.
+ * the bot's first marker, keyed by event id; its other markers map to null.
  */
 export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayExchange | null> {
   const cached = relayExchangesCache.get(rows)
@@ -800,7 +800,7 @@ export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayE
     const byPeer = new Map<string, RelayEvent[]>()
     for (const event of run) {
       if (event.phase === 'failed') continue
-      const key = `${event.agentId}\0${event.peerAgentId}`
+      const key = `${event.botId}\0${event.peerBotId}`
       byPeer.set(key, [...(byPeer.get(key) ?? []), event])
     }
     for (const events of byPeer.values()) {
@@ -808,7 +808,7 @@ export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayE
       if (first === undefined || !events.some((event) => event.phase === 'sent') || !events.some((event) => event.phase === 'received')) continue
       const messages = new Set(events.map((event) => `${event.relayId}\0${event.phase}`))
       exchanges.set(first.id, {
-        agentId: first.peerAgentId,
+        botId: first.peerBotId,
         pairChatId: first.pairChatId,
         count: messages.size,
       })
@@ -817,7 +817,7 @@ export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayE
     run = []
   }
   for (const row of rows) {
-    if (row.kind === 'event' && row.event.type === 'agent_relay') run.push(row.event)
+    if (row.kind === 'event' && row.event.type === 'bot_relay') run.push(row.event)
     else if (!(row.kind === 'turn' && onlyConsulted(row))) flush()
   }
   flush()
@@ -851,7 +851,7 @@ export function stackedConsultationMarkers(
   const seen = new Set<string>()
   const markers = new Map<string, readonly TurnConsultation[]>()
   for (const row of rows) {
-    if (row.kind !== 'event' || row.event.type !== 'agent_relay' || row.event.phase !== 'sent' || merged(row.event)) continue
+    if (row.kind !== 'event' || row.event.type !== 'bot_relay' || row.event.phase !== 'sent' || merged(row.event)) continue
     const event = row.event
     const consultations = byTurn.get(event.turnId)
     if (consultations === undefined || consultations.length < 2) continue
@@ -871,11 +871,11 @@ export function stackedConsultationMarkers(
     received = []
   }
   for (const row of rows) {
-    if (row.kind === 'event' && row.event.type === 'agent_relay' && row.event.phase === 'received' && !merged(row.event)) {
+    if (row.kind === 'event' && row.event.type === 'bot_relay' && row.event.phase === 'received' && !merged(row.event)) {
       const event = row.event
       receivedIds.push(event.id)
-      if (!received.some((consultation) => consultation.agentId === event.peerAgentId)) {
-        received.push({ agentId: event.peerAgentId, pairChatId: event.pairChatId })
+      if (!received.some((consultation) => consultation.botId === event.peerBotId)) {
+        received.push({ botId: event.peerBotId, pairChatId: event.pairChatId })
       }
       continue
     }
@@ -896,7 +896,7 @@ export interface WorkResult {
   limitations?: string
   /** The card's result lines as the lead wrote them; older reports have none. */
   points?: readonly string[]
-  leadAgentName: string
+  leadBotName: string
   /** How many files Confirm commits, the "12 files" that opens the diff. */
   files: number
   /** Who passed the diff, when the result changed code and so had to be reviewed. */
@@ -940,11 +940,11 @@ export interface WorkHandoffRow {
   projectIconSrc?: string
   projectLetters?: string
   projectColor: string
-  leadAgentId: string
-  leadAgentName: string
+  leadBotId: string
+  leadBotName: string
   firstExecutorName?: string
-  supportingAgentIds: string[]
-  supportingAgentNames: string[]
+  supportingBotIds: string[]
+  supportingBotNames: string[]
   /** A project thread wrote this card, so it opens in Single (2026-10-11). */
   threadAuthored?: true
   /**
@@ -1146,7 +1146,7 @@ const PLAIN_THREAD_UPDATE = /^The previous \d+ questions from “|'s follow-up �
 
 /** A note that only keeps the user posted. One Manor wrote about the user's own act, or about a failure, is not. */
 const threadUpdateNote = (event: ThreadEvent): event is Extract<ThreadEvent, { type: 'system_note' }> =>
-  event.type === 'system_note' && event.kind === 'info' && event.agentId === undefined && (
+  event.type === 'system_note' && event.kind === 'info' && event.botId === undefined && (
     event.projectFileWrite !== undefined || event.sessionAnswer !== undefined || event.sessionQuestion !== undefined ||
     event.projectReport !== undefined || event.threadPending !== undefined || PLAIN_THREAD_UPDATE.test(event.text))
 
@@ -1517,7 +1517,7 @@ export function projectWorkHandoffs(
   handoffs: readonly WorkHandoff[],
   chats: readonly Chat[],
   projects: readonly Project[],
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>> = {},
   live: (chatId: string) => SessionLive = () => QUIET_SESSION,
   /** The chat these rows belong to; without it Confirm's request keeps its text. */
@@ -1546,7 +1546,7 @@ export function projectWorkHandoffs(
       continue
     }
     if (anchor.get(handoff.id) !== row.event) continue
-    projected.push(cachedWorkHandoffRow(handoff, row.event, chats, projects, agents, handoffs, checkoutStatus, live))
+    projected.push(cachedWorkHandoffRow(handoff, row.event, chats, projects, bots, handoffs, checkoutStatus, live))
   }
   const shown = changed ? projected : rows as Row[]
   return chatId === undefined ? shown : withConfirmCards(shown, handoffs.filter((handoff) => handoff.workChatId === chatId))
@@ -1571,7 +1571,7 @@ const cardRows = new WeakMap<WorkHandoff, {
   note: SystemEvent
   chats: readonly Chat[]
   projects: readonly Project[]
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   handoffs: readonly WorkHandoff[]
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>
   live: SessionLive
@@ -1583,7 +1583,7 @@ function cachedWorkHandoffRow(
   note: SystemEvent,
   chats: readonly Chat[],
   projects: readonly Project[],
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   handoffs: readonly WorkHandoff[],
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>,
   live: (chatId: string) => SessionLive,
@@ -1595,11 +1595,11 @@ function cachedWorkHandoffRow(
     : byId.get(handoff.threadHandoffId)?.workChatId ?? null
   const now = sessionChatId === null ? QUIET_SESSION : live(sessionChatId)
   const held = cardRows.get(handoff)
-  if (held !== undefined && held.note === note && held.chats === chats && held.projects === projects && held.agents === agents &&
+  if (held !== undefined && held.note === note && held.chats === chats && held.projects === projects && held.bots === bots &&
     held.handoffs === handoffs && held.checkoutStatus === checkoutStatus &&
     held.live.running === now.running && held.live.background === now.background && held.live.asking === now.asking) return held.row
-  const row = workHandoffRow(handoff, note, chats, projects, agents, byId, checkoutStatus, live)
-  cardRows.set(handoff, { note, chats, projects, agents, handoffs, checkoutStatus, live: { ...now }, row })
+  const row = workHandoffRow(handoff, note, chats, projects, bots, byId, checkoutStatus, live)
+  cardRows.set(handoff, { note, chats, projects, bots, handoffs, checkoutStatus, live: { ...now }, row })
   return row
 }
 
@@ -1656,13 +1656,13 @@ export function sessionReadyRow(
   handoffs: readonly WorkHandoff[],
   chats: readonly Chat[],
   projects: readonly Project[],
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>> = {},
   live: (chatId: string) => SessionLive = () => QUIET_SESSION,
 ): WorkHandoffRow | undefined {
   const handoff = handoffs.find((candidate) => candidate.workChatId === chat.id)
   if (handoff?.goalReport === undefined) return undefined
-  const row = workHandoffRow(handoff, undefined, chats, projects, agents, byIdOf(handoffs), checkoutStatus, live)
+  const row = workHandoffRow(handoff, undefined, chats, projects, bots, byIdOf(handoffs), checkoutStatus, live)
   return workResultWaits(row) ? row : undefined
 }
 
@@ -1671,7 +1671,7 @@ function workHandoffRow(
   note: SystemEvent | undefined,
   chats: readonly Chat[],
   projects: readonly Project[],
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   byId: ReadonlyMap<string, WorkHandoff>,
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>,
   live: (chatId: string) => SessionLive,
@@ -1686,7 +1686,7 @@ function workHandoffRow(
   if (handoff.forwardedAt !== undefined) {
     const own = workHandoffRow(
       { ...handoff, forwardedAt: undefined, workChatId: linked?.workChatId ?? null, acceptedAt: linked?.acceptedAt ?? null, ...(linked?.state === undefined ? {} : { state: linked.state }) },
-      note, chats, projects, agents, byId, checkoutStatus, live,
+      note, chats, projects, bots, byId, checkoutStatus, live,
     )
     const { report: _report, ...rest } = own
     return {
@@ -1704,10 +1704,10 @@ function workHandoffRow(
     }
   }
   const target = handoff.workChatId === null ? undefined : chatById.get(handoff.workChatId)
-  const lead = agents.find((agent) => agent.id === handoff.leadAgentId)
-  const supporting = handoff.supportingAgentIds.map((agentId, index) => {
-    const agent = agents.find((candidate) => candidate.id === agentId)
-    return { id: agentId, name: agent?.name ?? handoff.supportingAgentNames[index] ?? agentId }
+  const lead = bots.find((bot) => bot.id === handoff.leadBotId)
+  const supporting = handoff.supportingBotIds.map((botId, index) => {
+    const bot = bots.find((candidate) => candidate.id === botId)
+    return { id: botId, name: bot?.name ?? handoff.supportingBotNames[index] ?? botId }
   })
   const status =
     // A sent follow-up was accepted into another Session and has no target of its own.
@@ -1718,7 +1718,7 @@ function workHandoffRow(
         : handoff.state === 'settled' || (target !== undefined && target.settledAt !== null)
           ? 'Settled'
           : 'Working'
-  const report = workReport(handoff, target, checkoutStatus, lead?.name ?? handoff.leadAgentName, agents)
+  const report = workReport(handoff, target, checkoutStatus, lead?.name ?? handoff.leadBotName, bots)
   const replacement = status === 'Deleted' ? undefined : currentRevision(handoff, byId)
   const changedAfterReady = note?.workHandoffPhase === 'reopened' && note.workChangedAfterReady === true &&
     status === 'Working' && report === undefined
@@ -1739,14 +1739,14 @@ function workHandoffRow(
     ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }),
     ...projectLettersField(project),
     projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
-    leadAgentId: handoff.leadAgentId,
-    leadAgentName: lead?.name ?? handoff.leadAgentName,
+    leadBotId: handoff.leadBotId,
+    leadBotName: lead?.name ?? handoff.leadBotName,
     firstExecutorName: handoff.firstExecutor === undefined
-      ? lead?.name ?? handoff.leadAgentName
-      : agents.find((agent) => agent.id === handoff.firstExecutor?.agentId)?.name ?? handoff.firstExecutor.agentName,
-    supportingAgentIds: supporting.map((agent) => agent.id),
-    supportingAgentNames: supporting.map((agent) => agent.name),
-    ...(handoff.authorAgentId === SINGLE_CHAT_VOICE.id ? { threadAuthored: true as const }
+      ? lead?.name ?? handoff.leadBotName
+      : bots.find((bot) => bot.id === handoff.firstExecutor?.botId)?.name ?? handoff.firstExecutor.botName,
+    supportingBotIds: supporting.map((bot) => bot.id),
+    supportingBotNames: supporting.map((bot) => bot.name),
+    ...(handoff.authorBotId === SINGLE_CHAT_VOICE.id ? { threadAuthored: true as const }
       : liveThreadId !== undefined ? { threadBound: true as const } : {}),
     ...(handoff.proposedRuntime === undefined ? {} : { proposedRuntime: handoff.proposedRuntime }),
     ...(handoff.attachments === undefined || handoff.attachments.length === 0 ? {} : {
@@ -1844,8 +1844,8 @@ function workReport(
   handoff: WorkHandoff,
   target: Chat | undefined,
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>,
-  leadAgentName: string,
-  agents: readonly AgentConfig[],
+  leadBotName: string,
+  bots: readonly BotConfig[],
 ): WorkResult | undefined {
   const report = handoff.goalReport
   if (report === undefined) return undefined
@@ -1866,9 +1866,9 @@ function workReport(
     ...(report.limitations === undefined ? {} : { limitations: report.limitations }),
     ...(report.points === undefined || report.points.length === 0 ? {} : { points: report.points }),
     ...(report.choices === undefined || report.choices.length === 0 ? {} : { choices: report.choices }),
-    leadAgentName,
+    leadBotName,
     files,
-    ...(reviewed ? { reviewer: agents.find((agent) => agent.id === CODE_REVIEWER_ID)?.name ?? 'Argus' } : {}),
+    ...(reviewed ? { reviewer: bots.find((bot) => bot.id === CODE_REVIEWER_ID)?.name ?? 'Argus' } : {}),
     operation: handoff.goalCompletion?.operation === 'none' ? 'none' : 'commit',
     ...(mergeInto === undefined ? {} : { mergeInto }),
     worktree,
@@ -2310,7 +2310,7 @@ function workOutcomeLead(result: string): string {
 /** The question a chat is blocked on, with the persona whose turn is waiting on it. */
 export interface OpenAsk {
   requestId: string
-  agentId: string
+  botId: string
   questions: UserInputQuestion[]
   /** How many further questions are open behind this one, usually none. */
   more: number
@@ -2337,7 +2337,7 @@ export function openAsk(rows: Row[]): OpenAsk | null {
     for (const ask of row.asks ?? []) {
       if (ask.answers !== undefined) continue
       if (first === null) {
-        first = { requestId: ask.requestId, agentId: row.agentId, questions: ask.questions }
+        first = { requestId: ask.requestId, botId: row.botId, questions: ask.questions }
       } else {
         more += 1
       }
@@ -2354,7 +2354,7 @@ export function openAsk(rows: Row[]): OpenAsk | null {
 const NO_IMAGES: EventImage[] = []
 
 /** Adds one durable assistant message to the turn's lossless timeline. */
-function appendSay(turn: TurnRow, event: AgentEvent): void {
+function appendSay(turn: TurnRow, event: BotEvent): void {
   const images = event.images ?? NO_IMAGES
   const step: SayStep = {
     kind: 'say',
@@ -2373,9 +2373,9 @@ function appendSay(turn: TurnRow, event: AgentEvent): void {
 
 /**
  * For a turn that delivered a page the chat draws. The page is the result; the pictures
- * the agent checked it with only repeat it. They reach a turn on its calls and, collected
+ * the bot checked it with only repeat it. They reach a turn on its calls and, collected
  * from its work folder at the end, on its replies. A reply that was only those pictures
- * goes. What the agent delivered on purpose is in `files` and stays.
+ * goes. What the bot delivered on purpose is in `files` and stays.
  */
 function hideOwnPictures(turn: TurnRow): void {
   for (const step of turn.activities) {
@@ -2535,7 +2535,7 @@ function segmentsOf(
   dmBeats: boolean,
 ): { segments: TurnSegment[]; answer: TurnReply[]; tail: TurnStanding[] } {
   const segments: TurnSegment[] = []
-  // Both stay open until the next thing the agent says, which is what makes the
+  // Both stay open until the next thing the bot says, which is what makes the
   // sentence the only boundary. A step arriving after a write joins the run that is
   // already there rather than starting a second one below the files.
   let work: TurnWork | undefined
@@ -2707,9 +2707,9 @@ interface DurableRows {
   replayed: ReadonlySet<string>
 }
 
-const turnIdentity = (turnId: string, agentId: string): string => `${turnId}\0${agentId}`
-const turnKey = (turnId: string, agentId: string, occurrence: number): string =>
-  `turn:${turnId}:${agentId}${occurrence > 1 ? `:${occurrence}` : ''}`
+const turnIdentity = (turnId: string, botId: string): string => `${turnId}\0${botId}`
+const turnKey = (turnId: string, botId: string, occurrence: number): string =>
+  `turn:${turnId}:${botId}${occurrence > 1 ? `:${occurrence}` : ''}`
 
 /**
  * Event arrays are immutable. Keep their expensive durable transcript projection for
@@ -2796,7 +2796,7 @@ function splitShown(turn: TurnRow, steerKey: string, ts: number): TurnRow {
     kind: 'turn',
     key: `${turn.key}:before:${steerKey}`,
     turnId: turn.turnId,
-    agentId: turn.agentId,
+    botId: turn.botId,
     asks: [],
     drafts: [],
     ...(turn.files === undefined ? {} : { files: turn.files }),
@@ -2862,7 +2862,7 @@ function finishTurn(turn: TurnRow, dmBeats: boolean): void {
 }
 
 const isStepEvent = (event: ThreadEvent): event is StepEvent =>
-  event.type === 'agent_message' || event.type === 'reasoning' || event.type === 'tool_use' || event.type === 'tool_result' || event.type === 'todo_update'
+  event.type === 'bot_message' || event.type === 'reasoning' || event.type === 'tool_use' || event.type === 'tool_result' || event.type === 'todo_update'
 
 /**
  * Each of a turn's tool steps by call id, so a `tool_result` finds its step without
@@ -2875,7 +2875,7 @@ type StepsByCall = Map<string | undefined, ToolStep>
 /** One step of a turn, applied to a turn nobody was handed yet. A replay and an append both go through here. */
 function applyStep(turn: TurnRow, calls: StepsByCall, event: StepEvent): void {
   switch (event.type) {
-    case 'agent_message':
+    case 'bot_message':
       appendSay(turn, event)
       break
     case 'reasoning': {
@@ -2981,7 +2981,7 @@ function appendedRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows | 
   for (let index = before.length; index < events.length; index += 1) {
     const event = events[index]!
     if (!isStepEvent(event) || durable.queuedBehind.has(event.id)) return undefined
-    const identity = turnIdentity(event.turnId, event.agentId)
+    const identity = turnIdentity(event.turnId, event.botId)
     let entry = grown.get(identity)
     if (entry === undefined) {
       const raw = durable.open.get(identity)
@@ -3006,7 +3006,7 @@ function appendedRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows | 
 }
 
 /**
- * One durable agent turn is one grouped visual unit. Its lossless provider messages
+ * One durable bot turn is one grouped visual unit. Its lossless provider messages
  * can project as DM beats or Work answer blocks; tool events stay in the same fold.
  */
 function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
@@ -3058,8 +3058,8 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   /** Who spoke since the newest turn began. The user outranks a wake folded into their turn. */
   let asker: 'user' | 'wake' | undefined
 
-  const turnFor = (turnId: string, agentId: string, ts?: number): TurnRow => {
-    const identity = turnIdentity(turnId, agentId)
+  const turnFor = (turnId: string, botId: string, ts?: number): TurnRow => {
+    const identity = turnIdentity(turnId, botId)
     const known = open.get(identity)
     if (known !== undefined) {
       // Every event of the turn moves the end, so a finished turn knows how long it
@@ -3071,9 +3071,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
     occurrences.set(identity, occurrence)
     const created: TurnRow = {
       kind: 'turn',
-      key: turnKey(turnId, agentId, occurrence),
+      key: turnKey(turnId, botId, occurrence),
       turnId,
-      agentId,
+      botId,
       asks: [],
       drafts: [],
       activities: [],
@@ -3151,19 +3151,19 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         }
         break
       }
-      case 'agent_relay':
-        if (event.phase === 'sent') sentRelays.add(`${event.turnId}\0${event.agentId}`)
+      case 'bot_relay':
+        if (event.phase === 'sent') sentRelays.add(`${event.turnId}\0${event.botId}`)
         rows.push({ kind: 'event', key: event.id, event })
         break
-      case 'agent_message':
+      case 'bot_message':
       case 'reasoning':
       case 'tool_use':
       case 'tool_result':
       case 'todo_update': {
-        const identity = turnIdentity(event.turnId, event.agentId)
+        const identity = turnIdentity(event.turnId, event.botId)
         // The turn's own clock stops at its end: a late child result does not stretch it.
         const closed = event.type !== 'tool_result' || open.has(identity) ? undefined : launchedIn.get(`${identity}\n${event.toolCallId}`)
-        const turn = closed ?? turnFor(event.turnId, event.agentId, event.ts)
+        const turn = closed ?? turnFor(event.turnId, event.botId, event.ts)
         let calls = toolsByCall.get(turn)
         if (calls === undefined) {
           calls = new Map()
@@ -3174,7 +3174,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'user_input_request': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         if (turn.asks.some((ask) => ask.requestId === event.requestId)) break
         const ask: AskRecord = {
           key: event.id,
@@ -3186,7 +3186,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'user_input_response': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         const ask = turn.asks.find((entry) => entry.requestId === event.requestId)
         if (ask !== undefined) ask.answers = event.answers
         // The user answered: what the turn delivered before stays with that stretch.
@@ -3194,21 +3194,21 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'file_delivery': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         turn.files = [...turn.files ?? [], event.file]
         turn.timeline.push({ kind: 'files', key: event.id, files: [event.file] })
-        if (isDeliveredPage(event.file)) pageTurns.add(turnIdentity(event.turnId, event.agentId))
+        if (isDeliveredPage(event.file)) pageTurns.add(turnIdentity(event.turnId, event.botId))
         break
       }
       case 'canvas_design_change': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         // A new array, never a push: a live projection shares it with the cached durable turn.
         if (!turn.designs?.includes(event.designId)) turn.designs = [...turn.designs ?? [], event.designId]
         break
       }
       case 'connect_request': {
         if (connectTurns.has(event.connectId)) break
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         const card: ConnectRecord = {
           key: event.id, connectId: event.connectId, kind: event.kind, app: event.app, status: 'ready',
           ...(event.alias === undefined ? {} : { alias: event.alias }),
@@ -3231,7 +3231,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'outbound_draft': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         if (turn.drafts.some((draft) => draft.draftId === event.draftId)) break
         const draft: DraftRecord = {
           key: event.id,
@@ -3317,7 +3317,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'turn_result': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        const turn = turnFor(event.turnId, event.botId, event.ts)
         if (event.reportedModel !== undefined) turn.reportedModel = event.reportedModel
         if (event.driver !== undefined) {
           const model = event.promptFingerprint?.model ?? event.reportedModel
@@ -3333,12 +3333,12 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         if (event.routineOutcome !== undefined) turn.routineOutcome = event.routineOutcome
         if (event.quiet === true) turn.quiet = true
         turn.completed = true
-        open.delete(turnIdentity(event.turnId, event.agentId))
+        open.delete(turnIdentity(event.turnId, event.botId))
         break
       }
       case 'system_note': {
         // Keep the continuation in history, but leave it out of DM transcripts.
-        if (dmBeats && event.kind === 'info' && event.agentId !== undefined && isStallNudgeLine(event.text)) break
+        if (dmBeats && event.kind === 'info' && event.botId !== undefined && isStallNudgeLine(event.text)) break
         // A thread's own write joins the turn that made it. One without a turn is a
         // Session's status line (or predates turn ids) and a restore is Manor undoing
         // someone else: those keep their own row, which the thread's updates hold.
@@ -3361,7 +3361,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         // the server then refused (review gate, late edit) never gets one.
         for (let index = groups.length - 1; event.workGoalHandoffId !== undefined && index >= 0; index -= 1) {
           const turn = groups[index]!
-          if (turn.agentId !== event.agentId || !turn.activities.some((step) => isToolStep(step) &&
+          if (turn.botId !== event.botId || !turn.activities.some((step) => isToolStep(step) &&
             /goal_reached$/.test(step.tool) && step.status !== 'error' && step.status !== 'stopped')) continue
           turn.goalReached = true
           break
@@ -3372,8 +3372,8 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
           const link = { sessionChatId: forward.sessionChatId, title: forward.title }
           const message = event.hintFor === undefined ? undefined : userRows.get(event.hintFor)
           if (message !== undefined) message.forwards = [...message.forwards ?? [], link]
-          const identity = turnIdentity(forward.turnId, forward.agentId)
-          const turn = open.get(identity) ?? latest.get(identity) ?? turnFor(forward.turnId, forward.agentId, event.ts)
+          const identity = turnIdentity(forward.turnId, forward.botId)
+          const turn = open.get(identity) ?? latest.get(identity) ?? turnFor(forward.turnId, forward.botId, event.ts)
           turn.sessionLinks = [...turn.sessionLinks ?? [], link]
           break
         }
@@ -3382,20 +3382,20 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
           about.hints = [...about.hints ?? [], event.text]
           break
         }
-        if (event.trace === true && event.turnId !== undefined && event.agentId !== undefined) {
+        if (event.trace === true && event.turnId !== undefined && event.botId !== undefined) {
           // Written after the turn may have ended: it joins that turn without reopening it.
-          const identity = turnIdentity(event.turnId, event.agentId)
+          const identity = turnIdentity(event.turnId, event.botId)
           const turn = open.get(identity) ?? latest.get(identity)
           if (turn !== undefined) turn.traceNotes = [...turn.traceNotes ?? [], { key: event.id, text: event.text }]
           break
         }
-        if (event.turnId !== undefined && event.agentId !== undefined) {
-          const turn = turnFor(event.turnId, event.agentId, event.ts)
+        if (event.turnId !== undefined && event.botId !== undefined) {
+          const turn = turnFor(event.turnId, event.botId, event.ts)
           turn.note = event
           if (event.runtime !== undefined) turn.runtime = event.runtime
           // An error or an abort ends the turn; the info note is the mid-turn
           // "hit a problem and carried on", which the same turn keeps writing past.
-          if (event.kind !== 'info') open.delete(turnIdentity(event.turnId, event.agentId))
+          if (event.kind !== 'info') open.delete(turnIdentity(event.turnId, event.botId))
         } else {
           rows.push({ kind: 'event', key: event.id, event })
         }
@@ -3418,12 +3418,12 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   }
 
   // By identity, so a DM turn cut at a steer hides them in both of its rows.
-  for (const turn of groups) if (pageTurns.has(turnIdentity(turn.turnId, turn.agentId))) hideOwnPictures(turn)
+  for (const turn of groups) if (pageTurns.has(turnIdentity(turn.turnId, turn.botId))) hideOwnPictures(turn)
 
   // A turn that ended without showing anything after its last steer had said it all
   // before: it folds back into the part above, rather than leaving an empty turn below.
   for (const [turn, shown] of shownBefore) {
-    if (open.get(turnIdentity(turn.turnId, turn.agentId)) === turn || deliveredFiles(turn) || turn.connects !== undefined || turn.designs !== undefined ||
+    if (open.get(turnIdentity(turn.turnId, turn.botId)) === turn || deliveredFiles(turn) || turn.connects !== undefined || turn.designs !== undefined ||
       turn.timeline.some((item) => shownInDm(item) || item.kind === 'draft' || item.kind === 'ask')) continue
     const { key, startedAt, timeline, activities } = shown
     Object.assign(shown, turn, { key, startedAt, timeline: [...timeline, ...turn.timeline], activities: [...activities, ...turn.activities] })
@@ -3431,7 +3431,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
     groups.splice(groups.indexOf(turn), 1)
   }
   for (const turn of groups) {
-    if (sentRelays.has(`${turn.turnId}\0${turn.agentId}`)) turn.hasSentRelay = true
+    if (sentRelays.has(`${turn.turnId}\0${turn.botId}`)) turn.hasSentRelay = true
   }
   const unfinished = new Map<string, TurnRow>()
   for (const [identity, turn] of open) {
@@ -3451,7 +3451,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
     unattached,
     woken: asker === 'wake',
     queuedBehind,
-    replayed: new Set([...pageTurns, ...[...shownBefore.keys()].map((turn) => turnIdentity(turn.turnId, turn.agentId))]),
+    replayed: new Set([...pageTurns, ...[...shownBefore.keys()].map((turn) => turnIdentity(turn.turnId, turn.botId))]),
   })
 }
 
@@ -3475,7 +3475,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
   const claimed = new Set<string>()
 
   for (const live of [...state.liveTurns].sort((a, b) => a.startedAt - b.startedAt)) {
-    const identity = turnIdentity(live.turnId, live.agentId)
+    const identity = turnIdentity(live.turnId, live.botId)
     let turn = projected.get(identity)
     if (turn === undefined) {
       const existing = durable.open.get(identity)
@@ -3490,9 +3490,9 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
         claimed.add(live.turnId)
         turn = {
           kind: 'turn',
-          key: turnKey(live.turnId, live.agentId, (durable.occurrences.get(identity) ?? 0) + 1),
+          key: turnKey(live.turnId, live.botId, (durable.occurrences.get(identity) ?? 0) + 1),
           turnId: live.turnId,
-          agentId: live.agentId,
+          botId: live.botId,
           startedAt: Math.min(live.startedAt, ...early?.map((row) => row.event.ts) ?? []),
           asks: [],
           drafts: [],
@@ -3713,24 +3713,24 @@ function projectDmRoutineFailures(rows: readonly Row[]): Row[] {
 }
 
 /**
- * An agent id with no roster entry shows the raw id rather than an invented name.
+ * A bot id with no roster entry shows the raw id rather than an invented name.
  * That is the ordinary state of a deleted persona: the messages she wrote stay in
  * the transcript with her id on them, so this fallback is what renders them.
  */
-export function personaOf(agents: AgentConfig[], agentId: string): Persona {
-  const agent = agents.find((candidate) => candidate.id === agentId)
-  if (!agent) {
-    return agentId === SINGLE_CHAT_VOICE.id
+export function personaOf(bots: BotConfig[], botId: string): Persona {
+  const bot = bots.find((candidate) => candidate.id === botId)
+  if (!bot) {
+    return botId === SINGLE_CHAT_VOICE.id
       ? { name: SINGLE_CHAT_VOICE.name, color: UNKNOWN_ACCENT }
-      : { name: agentId, color: UNKNOWN_ACCENT }
+      : { name: botId, color: UNKNOWN_ACCENT }
   }
   return {
-    name: agent.name,
-    color: agent.color,
-    avatar: agent.avatar,
-    avatarShape: agent.avatarShape,
-    avatarTone: agent.avatarTone,
-    avatarFinish: agent.avatarFinish,
+    name: bot.name,
+    color: bot.color,
+    avatar: bot.avatar,
+    avatarShape: bot.avatarShape,
+    avatarTone: bot.avatarTone,
+    avatarFinish: bot.avatarFinish,
   }
 }
 
@@ -3739,33 +3739,33 @@ export function personaOf(agents: AgentConfig[], agentId: string): Persona {
  * about who is there, so an id with no persona behind it (a deleted one, or a roster
  * the room trimmed) draws nothing rather than a grey face seeded from the raw id.
  */
-export function knownAgentIds(agents: readonly AgentConfig[], agentIds: readonly string[]): string[] {
-  return agentIds.filter((agentId) => agents.some((agent) => agent.id === agentId))
+export function knownBotIds(bots: readonly BotConfig[], botIds: readonly string[]): string[] {
+  return botIds.filter((botId) => bots.some((bot) => bot.id === botId))
 }
 
 /** The personas who have actually taken part in this transcript, once each. */
 export function participantIds(thread: ThreadShape): string[] {
   const ids = new Set<string>()
   for (const event of thread.events) {
-    if ('agentId' in event && event.agentId !== undefined) ids.add(event.agentId)
+    if ('botId' in event && event.botId !== undefined) ids.add(event.botId)
   }
-  for (const turn of thread.liveTurns) ids.add(turn.agentId)
+  for (const turn of thread.liveTurns) ids.add(turn.botId)
   return [...ids]
 }
 
 /** Personas whose first turn has started, including a turn that is still live. */
-export function runtimeStartedAgentIds(thread: Pick<ThreadShape, 'events' | 'liveTurns'>): string[] {
-  const ids = new Set(thread.liveTurns.map((turn) => turn.agentId))
+export function runtimeStartedBotIds(thread: Pick<ThreadShape, 'events' | 'liveTurns'>): string[] {
+  const ids = new Set(thread.liveTurns.map((turn) => turn.botId))
   for (const event of thread.events) {
-    if (event.type === 'agent_message' || event.type === 'turn_result') {
-      ids.add(event.agentId)
+    if (event.type === 'bot_message' || event.type === 'turn_result') {
+      ids.add(event.botId)
     } else if (
       event.type === 'system_note' &&
       event.kind !== 'info' &&
       event.turnId !== undefined &&
-      event.agentId !== undefined
+      event.botId !== undefined
     ) {
-      ids.add(event.agentId)
+      ids.add(event.botId)
     }
   }
   return [...ids]

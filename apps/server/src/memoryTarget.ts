@@ -52,7 +52,7 @@ export function memoryRoot(target: MemoryTarget | undefined): string | undefined
 }
 
 /** Per-persona standing notes, sibling of `memory/daily`. A missing file reads as no notes; `update_notes` creates it. */
-export function agentNotesPath(target: MemoryTarget | undefined, agentId: string): string | undefined {
-  if (target === undefined || agentId.length === 0) return undefined
-  return path.resolve(target.dailyDir, '..', 'agents', `${agentId}.md`)
+export function botNotesPath(target: MemoryTarget | undefined, botId: string): string | undefined {
+  if (target === undefined || botId.length === 0) return undefined
+  return path.resolve(target.dailyDir, '..', 'agents', `${botId}.md`)
 }

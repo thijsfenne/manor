@@ -24,17 +24,17 @@ const MINUTE = 60_000
 const project: Project = { id: 'p1', name: 'Garden', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project' }
 const chat = (id: string, minutesAgo: number, extra: Partial<Chat> = {}): Chat => ({
   id, projectId: project.id, kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: `Plan ${id}`, createdAt: 1, lastMessageAt: NOW - minutesAgo * MINUTE, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: `Plan ${id}`, createdAt: 1, lastMessageAt: NOW - minutesAgo * MINUTE, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null }, ...extra,
 })
 const directory = (chats: Chat[], projects = [project]): ServerMessage => ({ type: 'directory', projects, chats, workHandoffs: [] })
 const listed = [chat('a', 1), chat('b', 2), chat('c', 3), chat('old', 9, { settledAt: NOW })]
 const toolUse = (chatId: string, ts: number): ServerMessage => ({
   type: 'event', chatId,
-  event: { id: `evt-${ts}`, ts, type: 'tool_use', agentId: 'single', turnId: 'turn', toolCallId: `call-${ts}`, tool: 'Read', subject: 'notes.md', targets: ['notes.md'] },
+  event: { id: `evt-${ts}`, ts, type: 'tool_use', botId: 'single', turnId: 'turn', toolCallId: `call-${ts}`, tool: 'Read', subject: 'notes.md', targets: ['notes.md'] },
 })
 
-const agents: [] = []
+const bots: [] = []
 const nothing = () => {}
 const yes = () => true
 
@@ -43,7 +43,7 @@ function Sessions({ workspace, onOpen }: { workspace: WorkspaceState; onOpen: (c
   const { chatInbox } = useWorkspaceLists(workspace, false, false)
   return (
     <InboxView
-      inbox={chatInbox} agents={agents} hasDirectory showChatSelection armed={null}
+      inbox={chatInbox} bots={bots} hasDirectory showChatSelection armed={null}
       onArm={nothing} onOpenChat={(chatId) => onOpen(chatId)} onDeleteChat={nothing}
       onSetSettled={yes} onSetArchived={yes} onHoldPeek={nothing}
       subagentGroups={subagentGroups(workspace)} onOpenSubagent={nothing}
@@ -98,7 +98,7 @@ describe('sidebar rows across workspace updates', () => {
     expect(show(withActivity('a', { runningTurns: ['turn'], runStartedAt: NOW }))).toEqual(['a'])
     expect(marks()).toEqual(['running', 'unread', 'waiting'])
 
-    expect(show({ ...state, subagents: [{ id: 'child', parentChatId: 'a', title: 'Check', agentId: 'sage', turnId: 't', toolCallId: 'call', driver: 'claude', model: 'claude-sonnet-5', effort: 'high', state: 'running', startedAt: NOW, depth: 1 }] })).toEqual(['a'])
+    expect(show({ ...state, subagents: [{ id: 'child', parentChatId: 'a', title: 'Check', botId: 'sage', turnId: 't', toolCallId: 'call', driver: 'claude', model: 'claude-sonnet-5', effort: 'high', state: 'running', startedAt: NOW, depth: 1 }] })).toEqual(['a'])
     expect(tree.root.findAllByProps({ 'aria-label': 'Collapse Plan a' }).length).toBeGreaterThan(0)
 
     expect(show({ ...state, projects: [{ ...project, name: 'Orchard' }] })).toEqual(['a', 'b', 'c', 'settled'])

@@ -43,7 +43,7 @@ describe('Slack draft editing', () => {
     expect(unstyled.success && unstyled.data.elements[0]).toEqual({ type: 'rich_text_section', elements: [{ type: 'user', user_id: 'U053J6TH7RN', style: { bold: true } }] })
   })
 
-  it('turns agent-written <@U…> text into user elements when the draft is parsed', () => {
+  it('turns bot-written <@U…> text into user elements when the draft is parsed', () => {
     const parsed = SlackRichTextSchema.parse({ type: 'rich_text', elements: [{ type: 'rich_text_list', style: 'ordered', elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'ask <@U053J6TH7RN> first', style: { bold: true } }] }] }] })
     expect(parsed.elements[0]).toMatchObject({ elements: [{ elements: [{ type: 'text', text: 'ask ', style: { bold: true } }, { type: 'user', user_id: 'U053J6TH7RN', style: { bold: true } }, { type: 'text', text: ' first', style: { bold: true } }] }] })
     expect(slackRichTextFallback(parsed)).toBe('1. ask @U053J6TH7RN first')

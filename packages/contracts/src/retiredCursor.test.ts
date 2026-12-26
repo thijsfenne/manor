@@ -27,7 +27,7 @@ test('the place a chat left on Cursor becomes its place on Grok, unless it has o
 })
 
 test('a frame from a phone that still knows Cursor validates, and its text stays as typed', () => {
-  const pin = { type: 'set_chat_override', chatId: 'chat', agentId: 'sage', override: { driver: 'cursor', model: 'cursor-grok-4.7', effort: 'max', speed: 'fast' } }
+  const pin = { type: 'set_chat_override', chatId: 'chat', botId: 'sage', override: { driver: 'cursor', model: 'cursor-grok-4.7', effort: 'max', speed: 'fast' } }
   assert.equal(ClientMessageSchema.safeParse(pin).success, false)
   const parsed = ClientMessageSchema.parse(moveCursorRuntimes(pin))
   assert.deepEqual(parsed.type === 'set_chat_override' && parsed.override, { driver: 'grok', model: 'grok-4.7', effort: 'xhigh' })

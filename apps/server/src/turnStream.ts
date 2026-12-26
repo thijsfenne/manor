@@ -3,8 +3,8 @@ import {
   OutboundDraftContentSchema,
   slackRichTextFallback,
   REASONING_LIMIT,
-  type AgentConfig,
-  type AgentStatus,
+  type BotConfig,
+  type BotStatus,
   type BackgroundWait,
   type LiveContext,
   type MemoryRead,
@@ -22,7 +22,7 @@ import { endedBackgroundNote, unconfirmedBackgroundNote } from './turnSweep.js'
 import { createRepeatWatch, repeatedCallOf, type RepeatedCall } from './repeatedCalls.js'
 import type { DraftEvent } from './store.js'
 
-type DeferredAgentMessage = Extract<DraftEvent, { type: 'agent_message' }>
+type DeferredBotMessage = Extract<DraftEvent, { type: 'bot_message' }>
 
 export type TurnOutcome =
   | {
@@ -58,7 +58,7 @@ export type TurnOutcome =
       /** Successful explicit memory reads observed during this driver attempt. */
       memoryReads: MemoryRead[]
       /** Held until a provider-independent postcondition accepts this attempt. */
-      deferredMessages?: DeferredAgentMessage[]
+      deferredMessages?: DeferredBotMessage[]
     }
   | {
       kind: 'error'
@@ -101,7 +101,7 @@ export interface TurnStream {
 export function createTurnStream({
   chatId,
   turnId,
-  agent,
+  bot,
   liveMessages,
   append,
   emit,
@@ -114,7 +114,7 @@ export function createTurnStream({
 }: {
   chatId: string
   turnId: string
-  agent: AgentConfig
+  bot: BotConfig
   liveMessages: Map<string, string>
   append: (draft: DraftEvent) => Promise<void>
   emit: (message: ServerMessage) => void
@@ -127,24 +127,24 @@ export function createTurnStream({
   onResult?: () => void
   /** The turn answered and waits on background work, or stopped waiting (zero counts). */
   onBackgroundWait?: (wait: BackgroundWait | undefined) => void
-  /** The DM agent named its own status, or wrote on without one, which ends the last. */
-  onStatus?: (status: AgentStatus | undefined) => void
+  /** The DM bot named its own status, or wrote on without one, which ends the last. */
+  onStatus?: (status: BotStatus | undefined) => void
   /** The live context state the clients were just sent; the snapshot carries the latest. */
   onContext?: (context: LiveContext) => void
 }): TurnStream {
   // Per turn, not per attempt: a retried attempt continues the same session's reading.
   const liveContext = createLiveContext((context) => {
     onContext?.(context)
-    emit({ type: 'turn_context', chatId, turnId, agentId: agent.id, context })
+    emit({ type: 'turn_context', chatId, turnId, botId: bot.id, context })
   })
-  // Per turn like the context: a status stands until the agent writes again or the turn ends.
+  // Per turn like the context: a status stands until the bot writes again or the turn ends.
   let statusShown = false
   const showStatus = (text: string | undefined): void => {
     if (text === undefined && !statusShown) return
     statusShown = text !== undefined
     const status = text === undefined ? undefined : { text, at: Date.now() }
     onStatus?.(status)
-    emit({ type: 'turn_status', chatId, turnId, agentId: agent.id, ...(status === undefined ? {} : { status }) })
+    emit({ type: 'turn_status', chatId, turnId, botId: bot.id, ...(status === undefined ? {} : { status }) })
   }
   return {
     /** Drains one driver stream, turning runtime events into wire deltas and durable events. */
@@ -192,9 +192,9 @@ export function createTurnStream({
         handle.stop()
       }
       let memoryReads: MemoryRead[] = []
-      const deferredMessages: DeferredAgentMessage[] = []
+      const deferredMessages: DeferredBotMessage[] = []
       const messageId = (runtimeId: string) => `${messageNamespace}:${runtimeId}`
-      const publishPiece = async (draft: DeferredAgentMessage): Promise<void> => {
+      const publishPiece = async (draft: DeferredBotMessage): Promise<void> => {
         if (deferMessages) {
           deferredMessages.push(draft)
           return
@@ -207,7 +207,7 @@ export function createTurnStream({
       }
       // The first piece keeps the provider's message id, which is what the clients' live
       // text is filed under; a message of break lines alone has no piece and publishes nothing.
-      const publishMessage = async (draft: DeferredAgentMessage): Promise<void> => {
+      const publishMessage = async (draft: DeferredBotMessage): Promise<void> => {
         if (!dm || draft.messageId === undefined || draft.images !== undefined) return publishPiece(draft)
         const said = dmStatusLine(draft.text)
         // A routine's held messages show no working header, so its status goes nowhere.
@@ -234,7 +234,7 @@ export function createTurnStream({
                   type: 'delta',
                   chatId,
                   turnId,
-                  agentId: agent.id,
+                  botId: bot.id,
                   messageId: canonicalId,
                   text: event.text,
                 })
@@ -246,8 +246,8 @@ export function createTurnStream({
               completedMessages.add(canonicalId)
               reportedAfterTools = true
               await publishMessage({
-                type: 'agent_message',
-                agentId: agent.id,
+                type: 'bot_message',
+                botId: bot.id,
                 turnId,
                 messageId: canonicalId,
                 text: event.text,
@@ -261,7 +261,7 @@ export function createTurnStream({
             case 'reasoning':
               await append({
                 type: 'reasoning',
-                agentId: agent.id,
+                botId: bot.id,
                 turnId,
                 ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
                 // Clamped here as well as in each driver. Nothing validates on the way
@@ -274,7 +274,7 @@ export function createTurnStream({
             case 'todo_update':
               await append({
                 type: 'todo_update',
-                agentId: agent.id,
+                botId: bot.id,
                 turnId,
                 todos: event.todos,
               })
@@ -296,7 +296,7 @@ export function createTurnStream({
                 await append({
                   type: 'system_note',
                   kind: 'error',
-                  agentId: agent.id,
+                  botId: bot.id,
                   turnId,
                   text: 'The outbound draft was invalid and was not added.',
                 })
@@ -304,9 +304,9 @@ export function createTurnStream({
               }
               await append({
                 type: 'outbound_draft',
-                agentId: agent.id,
+                botId: bot.id,
                 turnId,
-                draftId: `${turnId}:${agent.id}:${crypto.randomUUID()}`,
+                draftId: `${turnId}:${bot.id}:${crypto.randomUUID()}`,
                 channel: draft.data.channel,
                 to: draft.data.to,
                 ...(draft.data.channel === 'gmail' && draft.data.subject !== undefined && draft.data.subject !== ''
@@ -366,7 +366,7 @@ export function createTurnStream({
               }
               await append({
                 type: 'tool_use',
-                agentId: agent.id,
+                botId: bot.id,
                 turnId,
                 ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
                 ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
@@ -392,7 +392,7 @@ export function createTurnStream({
               // Live only: a reconnecting client reads it from the active turn instead.
               const waiting = event.agents + event.commands > 0
               onBackgroundWait?.(waiting ? { agents: event.agents, commands: event.commands } : undefined)
-              emit({ type: 'turn_background', chatId, turnId, agentId: agent.id, agents: event.agents, commands: event.commands })
+              emit({ type: 'turn_background', chatId, turnId, botId: bot.id, agents: event.agents, commands: event.commands })
               break
             }
             case 'context':
@@ -403,8 +403,8 @@ export function createTurnStream({
               break
             case 'background_stopped':
               await append({
-                type: 'system_note', kind: event.unconfirmed ? 'error' : 'info', agentId: agent.id, turnId,
-                text: (event.unconfirmed ? unconfirmedBackgroundNote : endedBackgroundNote)(agent.name, event.titles),
+                type: 'system_note', kind: event.unconfirmed ? 'error' : 'info', botId: bot.id, turnId,
+                text: (event.unconfirmed ? unconfirmedBackgroundNote : endedBackgroundNote)(bot.name, event.titles),
               })
               break
             case 'tool_result':
@@ -424,7 +424,7 @@ export function createTurnStream({
                 pendingMemoryReads.delete(event.toolCallId)
                 await append({
                   type: 'tool_result',
-                  agentId: agent.id,
+                  botId: bot.id,
                   turnId,
                   toolCallId: event.toolCallId,
                   ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
@@ -462,8 +462,8 @@ export function createTurnStream({
                   // that call is a preamble, not a report-back.
                   if (event.text.length > 0) reportedAfterTools = true
                   await publishMessage({
-                    type: 'agent_message',
-                    agentId: agent.id,
+                    type: 'bot_message',
+                    botId: bot.id,
                     turnId,
                     messageId: canonicalId,
                     text: effectiveText,
@@ -493,7 +493,7 @@ export function createTurnStream({
             case 'error':
               hadError = true
               if (firstError === undefined) {
-                console.warn(`[manor] turn error (${agent.driver}, ${agent.model ?? 'default model'}): ${event.message.slice(0, 200)}`)
+                console.warn(`[manor] turn error (${bot.driver}, ${bot.model ?? 'default model'}): ${event.message.slice(0, 200)}`)
               }
               firstError ??= event
               break
@@ -508,7 +508,7 @@ export function createTurnStream({
         for (const toolCallId of pendingTools.keys()) {
           await append({
             type: 'tool_result',
-            agentId: agent.id,
+            botId: bot.id,
             turnId,
             toolCallId,
             outcome: finishedByTool ? 'stopped' : 'error',
@@ -520,8 +520,8 @@ export function createTurnStream({
 
       if (isSuperseded?.() !== true && attachments.length > 0) {
         await publishMessage({
-          type: 'agent_message',
-          agentId: agent.id,
+          type: 'bot_message',
+          botId: bot.id,
           turnId,
           messageId: `${messageNamespace}:attachments`,
           text: '',
@@ -552,7 +552,7 @@ export function createTurnStream({
             type: 'system_note',
             kind: 'info',
             text: `Problem mid-turn, carried on: ${firstError.message}`,
-            agentId: agent.id,
+            botId: bot.id,
             turnId,
             trace: true,
           })
@@ -588,8 +588,8 @@ export function createTurnStream({
           continue
         }
         await append({
-          type: 'agent_message',
-          agentId: agent.id,
+          type: 'bot_message',
+          botId: bot.id,
           turnId,
           messageId,
           text,

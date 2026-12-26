@@ -1,4 +1,4 @@
-import { SUBAGENT_VOICE, lostConnectionNote, type AgentConfig, type ThreadEvent } from '@manor/contracts'
+import { SUBAGENT_VOICE, lostConnectionNote, type BotConfig, type ThreadEvent } from '@manor/contracts'
 import type { Store } from './store.js'
 
 /**
@@ -12,7 +12,7 @@ import type { Store } from './store.js'
  */
 export interface UnterminatedTurn {
   turnId: string
-  agentId: string
+  botId: string
   /** Timestamp of the last thing the turn managed to record. */
   lastTs: number
 }
@@ -40,11 +40,11 @@ export function unterminatedTurns(events: readonly ThreadEvent[]): UnterminatedT
 
   for (const event of events) {
     const turnId = 'turnId' in event ? event.turnId : undefined
-    const agentId = 'agentId' in event ? event.agentId : undefined
-    if (turnId === undefined || agentId === undefined) continue
+    const botId = 'botId' in event ? event.botId : undefined
+    if (turnId === undefined || botId === undefined) continue
     let turn = turns.get(turnId)
     if (turn === undefined) {
-      turn = { turnId, agentId, lastTs: event.ts, ended: false, spoke: false, background: new Set() }
+      turn = { turnId, botId, lastTs: event.ts, ended: false, spoke: false, background: new Set() }
       turns.set(turnId, turn)
     }
     if (turn.ended) continue
@@ -53,20 +53,20 @@ export function unterminatedTurns(events: readonly ThreadEvent[]): UnterminatedT
       continue
     }
     turn.lastTs = event.ts
-    if (event.type === 'agent_message') turn.spoke = true
+    if (event.type === 'bot_message') turn.spoke = true
     else if (event.type === 'tool_use' && event.background === true && event.toolCallId !== undefined) turn.background.add(event.toolCallId)
     else if (event.type === 'tool_result') turn.background.delete(event.toolCallId)
   }
 
   return [...turns.values()]
     .filter((turn) => !turn.ended && (!turn.spoke || turn.background.size > 0))
-    .map(({ turnId, agentId, lastTs }) => ({ turnId, agentId, lastTs }))
+    .map(({ turnId, botId, lastTs }) => ({ turnId, botId, lastTs }))
 }
 
 /** A background launch whose work never reported its end. */
 export interface OpenBackgroundRow {
   turnId: string
-  agentId: string
+  botId: string
   toolCallId: string
   title: string
 }
@@ -83,12 +83,12 @@ export function openBackgroundRows(events: readonly ThreadEvent[]): OpenBackgrou
   const ended = new Set<string>()
   for (const event of events) {
     if (event.type === 'tool_use' && event.background === true && event.toolCallId !== undefined &&
-      event.turnId !== undefined && event.agentId !== undefined) {
+      event.turnId !== undefined && event.botId !== undefined) {
       // Codex announces a row as background at its turn's answer; one that already ended stays ended.
       if (ended.has(event.toolCallId) && !background.has(event.toolCallId)) continue
       background.add(event.toolCallId)
       open.set(event.toolCallId, {
-        turnId: event.turnId, agentId: event.agentId, toolCallId: event.toolCallId,
+        turnId: event.turnId, botId: event.botId, toolCallId: event.toolCallId,
         title: event.subagent?.title ?? event.subject ?? event.detail ?? event.tool,
       })
     } else if (event.type === 'tool_result') {
@@ -138,8 +138,8 @@ export type RecoveryInputs = ReadonlyMap<string, readonly WaitingInput[]>
 
 export interface SweepOptions {
   store: Store
-  /** The roster, for turning an agent id into the name the note reads with. */
-  agents: readonly AgentConfig[]
+  /** The roster, for turning a bot id into the name the note reads with. */
+  bots: readonly BotConfig[]
   /** Reports what was closed, so a boot that swept something says so out loud. */
   onSwept?: (count: number) => void
   /**
@@ -160,8 +160,8 @@ export interface SweepOptions {
  * settled Sessions above all, holds nothing to close. That is exact, not a cutoff by age.
  * Before the first mark, or once the marked event is gone, every chat is read.
  */
-export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecoveryInputs }: SweepOptions): Promise<number> {
-  const named = new Map([...agents.map((agent) => [agent.id, agent.name] as const), [SUBAGENT_VOICE.id, SUBAGENT_VOICE.name] as const])
+export async function sweepUnterminatedTurns({ store, bots, onSwept, onRecoveryInputs }: SweepOptions): Promise<number> {
+  const named = new Map([...bots.map((bot) => [bot.id, bot.name] as const), [SUBAGENT_VOICE.id, SUBAGENT_VOICE.name] as const])
   // The mark before the chat list, so a chat created in between has only events above it.
   const scope = await store.turnSweepScope()
   const chats = await store.listChats()
@@ -185,8 +185,8 @@ export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecover
       await store.appendEvent(chatId, {
         type: 'system_note',
         kind: 'aborted',
-        text: lostConnectionNote(named.get(turn.agentId) ?? turn.agentId),
-        agentId: turn.agentId,
+        text: lostConnectionNote(named.get(turn.botId) ?? turn.botId),
+        botId: turn.botId,
         turnId: turn.turnId,
       })
       closed += 1
@@ -194,12 +194,12 @@ export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecover
     // Rows a live session would have settled: each closes as stopped, one note per persona.
     const lost = openBackgroundRows(events)
     for (const row of lost) {
-      await store.appendEvent(chatId, { type: 'tool_result', turnId: row.turnId, agentId: row.agentId, toolCallId: row.toolCallId, outcome: 'stopped' })
+      await store.appendEvent(chatId, { type: 'tool_result', turnId: row.turnId, botId: row.botId, toolCallId: row.toolCallId, outcome: 'stopped' })
     }
-    for (const agentId of new Set(lost.map((row) => row.agentId))) {
+    for (const botId of new Set(lost.map((row) => row.botId))) {
       await store.appendEvent(chatId, {
-        type: 'system_note', kind: 'info', agentId,
-        text: lostBackgroundNote(named.get(agentId) ?? agentId, lost.filter((row) => row.agentId === agentId).map((row) => row.title)),
+        type: 'system_note', kind: 'info', botId,
+        text: lostBackgroundNote(named.get(botId) ?? botId, lost.filter((row) => row.botId === botId).map((row) => row.title)),
       })
       closed += 1
     }

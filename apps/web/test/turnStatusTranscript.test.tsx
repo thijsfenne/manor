@@ -1,4 +1,4 @@
-import type { AgentConfig, Project, SkillConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, Project, SkillConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
@@ -14,7 +14,7 @@ import { emptyThread, rowsOf, type LiveTurn, type ThreadState } from '../src/sta
  * how the zero-step stop went silent in the first place.
  */
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -29,7 +29,7 @@ const smith: AgentConfig = {
   isCos: false,
 }
 
-const wren: AgentConfig = {
+const wren: BotConfig = {
   ...smith,
   id: 'wren',
   name: 'Wren',
@@ -55,14 +55,14 @@ const thread = (events: ThreadEvent[]): ThreadState => ({
 const render = (
   events: ThreadEvent[],
   bubbleReplies = false,
-  agents: AgentConfig[] = [smith],
+  bots: BotConfig[] = [smith],
   liveTurns: LiveTurn[] = [],
   threadProject?: Project,
 ) =>
   renderToStaticMarkup(
     <Transcript
       rows={rowsOf({ ...thread(events), liveTurns }, bubbleReplies ? 'dm' : 'project')}
-      agents={agents}
+      bots={bots}
       skills={SKILLS}
       hasSnapshot
       bubbleReplies={bubbleReplies}
@@ -78,8 +78,8 @@ describe('a turn with no trace at all', () => {
   // and Worked for line shown: a new install saw the line on every first reply.
   it('rests the Worked for line of a project thread’s first reply, without the model or the project name', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Saved.' }, 1_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_1', reportedModel: 'gpt-6.1-sol' }, 5_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Saved.' }, 1_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_1', reportedModel: 'gpt-6.1-sol' }, 5_000),
     ], false, [smith], [], {
       id: 'manor', name: 'Manor', color: '#14A8B8', icon: 'folder', repoPaths: [], memoryScope: 'project',
     })
@@ -93,8 +93,8 @@ describe('a turn with no trace at all', () => {
 
   it('rests what a direct answer cost beside the name, and never names the model', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Ja.' }, 1_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_1', reportedModel: 'claude-opus-5' }, 5_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Ja.' }, 1_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_1', reportedModel: 'claude-opus-5' }, 5_000),
     ])
 
     // The reply stands on its own below; the line beside the name is the only place
@@ -107,8 +107,8 @@ describe('a turn with no trace at all', () => {
 
   it('keeps the wait on a finished DM answer and drops the model name', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Ja.' }, 1_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_1', reportedModel: 'claude-opus-5' }, 5_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_1', messageId: 'm1', text: 'Ja.' }, 1_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_1', reportedModel: 'claude-opus-5' }, 5_000),
     ], true)
 
     expect(html).toMatch(QUIET_WORKED)
@@ -119,7 +119,7 @@ describe('a turn with no trace at all', () => {
   it('keeps a turn stopped before it produced anything as its name and Stopped, without the note', () => {
     const html = render([
       event({ type: 'user_message', text: 'Doe iets groots.', mentions: ['smith'] }, 1_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'smith', turnId: 'turn_2', text: 'Stopped by you' }, 2_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'smith', turnId: 'turn_2', text: 'Stopped by you' }, 2_000),
     ])
 
     expect(html).toContain('Smith')
@@ -136,7 +136,7 @@ describe('a turn with no trace at all', () => {
         {
           type: 'system_note',
           kind: 'error',
-          agentId: 'smith',
+          botId: 'smith',
           turnId: 'turn_3',
           text: 'Could not finish: the driver died',
         },
@@ -150,10 +150,10 @@ describe('a turn with no trace at all', () => {
 
   it('says Stopped on the stopped turn only, never as a line of its own', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'wren', turnId: 'turn_wren', messageId: 'm1', text: 'Partial work.' }, 1_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'wren', turnId: 'turn_wren', text: 'Stopped by you' }, 2_000),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_smith', messageId: 'm2', text: 'Finished work.' }, 3_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_smith' }, 4_000),
+      event({ type: 'bot_message', botId: 'wren', turnId: 'turn_wren', messageId: 'm1', text: 'Partial work.' }, 1_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'wren', turnId: 'turn_wren', text: 'Stopped by you' }, 2_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_smith', messageId: 'm2', text: 'Finished work.' }, 3_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_smith' }, 4_000),
     ], false, [smith, wren])
 
     expect(html).toContain('Wren')
@@ -167,21 +167,21 @@ describe('a turn with no trace at all', () => {
   it('shows live compact as one Compacting row in the open trace and keeps Compacted out of the footer', () => {
     const live: LiveTurn = {
       turnId: 'turn_compact',
-      agentId: 'smith',
+      botId: 'smith',
       messages: [],
       state: 'running',
       startedAt: 1_000,
     }
     const compacting = render(
-      [event({ type: 'system_note', kind: 'info', agentId: 'smith', turnId: 'turn_compact', text: LIVE_COMPACT_NOTE }, 1_000)],
+      [event({ type: 'system_note', kind: 'info', botId: 'smith', turnId: 'turn_compact', text: LIVE_COMPACT_NOTE }, 1_000)],
       false,
       [smith],
       [live],
     )
     const settled = render([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_compact', messageId: 'm1', text: 'Klaar.' }, 1_000),
-      event({ type: 'system_note', kind: 'info', agentId: 'smith', turnId: 'turn_compact', text: LIVE_COMPACT_DONE }, 2_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_compact' }, 3_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_compact', messageId: 'm1', text: 'Klaar.' }, 1_000),
+      event({ type: 'system_note', kind: 'info', botId: 'smith', turnId: 'turn_compact', text: LIVE_COMPACT_DONE }, 2_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_compact' }, 3_000),
     ])
 
     // One line per compaction: the row says Compacting, the status keeps working.
@@ -207,9 +207,9 @@ describe('what Manor says about a message or a turn', () => {
 
   it('keeps bookkeeping inside the turn’s closed trace, with a control to open it', () => {
     const html = render([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn_cap', messageId: 'm1', text: 'Asked Argus.' }, 1_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn_cap' }, 2_000),
-      event({ type: 'system_note', kind: 'info', agentId: 'smith', turnId: 'turn_cap', trace: true, text: 'Argus was not asked: delegated turn limit (6) reached' }, 3_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn_cap', messageId: 'm1', text: 'Asked Argus.' }, 1_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn_cap' }, 2_000),
+      event({ type: 'system_note', kind: 'info', botId: 'smith', turnId: 'turn_cap', trace: true, text: 'Argus was not asked: delegated turn limit (6) reached' }, 3_000),
     ])
     expect(html).toContain('Asked Argus.')
     expect(html).not.toContain('delegated turn limit')

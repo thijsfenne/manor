@@ -27,7 +27,7 @@ export type WorkToolInput = z.infer<typeof WorkToolInputSchema>
 
 export interface WorkToolContext {
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
   /**
    * A project thread wake: it sees `start_work` so the thread's toolset stays the same

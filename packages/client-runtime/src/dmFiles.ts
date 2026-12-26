@@ -11,8 +11,8 @@ export type DmFileFilter = (typeof DM_FILE_FILTERS)[number]['value']
 
 /** What the library says when it has nothing to list, the same words on the Mac and the phone. */
 export const DM_FILES_EMPTY_TITLE = 'No files yet'
-export const dmFilesEmptyLine = (agentName: string): string =>
-  `Files you attach and files ${agentName} makes in this chat show up here.`
+export const dmFilesEmptyLine = (botName: string): string =>
+  `Files you attach and files ${botName} makes in this chat show up here.`
 export const DM_FILTER_EMPTY: Record<Exclude<DmFileFilter, 'all'>, string> = {
   media: 'No pictures or video in this chat yet.',
   files: 'No documents in this chat yet.',

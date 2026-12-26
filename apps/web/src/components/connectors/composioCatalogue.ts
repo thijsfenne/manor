@@ -64,7 +64,7 @@ export const APP_CATEGORIES = [
   {
     id: 'ai',
     label: 'AI',
-    hint: 'Models, agents, chatbots and assistants.',
+    hint: 'Models, bots, chatbots and assistants.',
     composio: ['artificial intelligence', 'ai agents', 'ai models', 'ai chatbots', 'ai assistants', 'ai safety compliance detection'],
   },
   {

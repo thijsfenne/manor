@@ -257,9 +257,9 @@ export function createRemoteImages(options: {
   }
 
   const observeEvent = (chatId: string, event: ThreadEvent) => {
-    if (event.type !== 'agent_message' && event.type !== 'user_message') return
+    if (event.type !== 'bot_message' && event.type !== 'user_message') return
     remember(event.text)
-    if (event.type === 'agent_message' && event.messageId !== undefined) live.delete(`${chatId}:${event.messageId}`)
+    if (event.type === 'bot_message' && event.messageId !== undefined) live.delete(`${chatId}:${event.messageId}`)
   }
 
   const guardedLookup = createGuardedLookup(lookup, allowPrivate)

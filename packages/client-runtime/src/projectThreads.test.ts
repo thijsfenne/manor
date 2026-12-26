@@ -5,17 +5,17 @@ import { sessionRuntimeLabel } from './runtimeChoices'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
-import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, threadBriefAgentId, waitingOnYou, withSessionTitle } from './workspaceSelectors'
+import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, threadBriefBotId, waitingOnYou, withSessionTitle } from './workspaceSelectors'
 
 const project: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project', threadChatId: 'thread' }
 const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
   id, projectId: project.id, kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null }, ...extra,
 })
 const handoff = (id: string, extra: Partial<WorkHandoff>): WorkHandoff => ({
   id, sourceChatId: 'thread', sourceTurnId: 't', workChatId: null, projectId: project.id, projectName: project.name,
-  title: id, leadAgentId: 'wren', leadAgentName: 'Wren', supportingAgentIds: [], supportingAgentNames: [],
+  title: id, leadBotId: 'wren', leadBotName: 'Wren', supportingBotIds: [], supportingBotNames: [],
   acceptedAt: 1, state: 'active', result: null, resultAt: null, version: 1, createdAt: 1, ...extra,
 })
 
@@ -53,20 +53,20 @@ describe('project picker order', () => {
 describe('project thread selectors', () => {
   const started = handoff('h1', { workChatId: 'session' })
 
-  it('names the DM agent behind a brief the thread was handed, never a brief from elsewhere', () => {
+  it('names the DM bot behind a brief the thread was handed, never a brief from elsewhere', () => {
     const chats = [chat('dm', { projectId: null, kind: 'dm', memberIds: ['marlow'] }), chat('group', { projectId: null, kind: 'group' }), chat('thread', { mode: 'single' })]
     const state = { chats, workHandoffs: [
-      handoff('old', { sourceChatId: 'dm', authorAgentId: 'sage', task: 'Clone worktrees', forwardedAt: 2 }),
-      handoff('brief', { sourceChatId: 'dm', authorAgentId: 'marlow', task: 'Clone worktrees\n', forwardedAt: 5 }),
-      handoff('later', { sourceChatId: 'dm', authorAgentId: 'smith', task: 'Clone worktrees', forwardedAt: 50 }),
-      handoff('group', { sourceChatId: 'group', authorAgentId: 'sage', task: 'Group brief', forwardedAt: 5 }),
-      handoff('card', { authorAgentId: 'manor-single', task: 'Thread card' }),
-      handoff('elsewhere', { sourceChatId: 'dm', authorAgentId: 'sage', task: 'Clone worktrees', forwardedAt: 8, projectId: 'p2' }),
+      handoff('old', { sourceChatId: 'dm', authorBotId: 'sage', task: 'Clone worktrees', forwardedAt: 2 }),
+      handoff('brief', { sourceChatId: 'dm', authorBotId: 'marlow', task: 'Clone worktrees\n', forwardedAt: 5 }),
+      handoff('later', { sourceChatId: 'dm', authorBotId: 'smith', task: 'Clone worktrees', forwardedAt: 50 }),
+      handoff('group', { sourceChatId: 'group', authorBotId: 'sage', task: 'Group brief', forwardedAt: 5 }),
+      handoff('card', { authorBotId: 'manor-single', task: 'Thread card' }),
+      handoff('elsewhere', { sourceChatId: 'dm', authorBotId: 'sage', task: 'Clone worktrees', forwardedAt: 8, projectId: 'p2' }),
     ] }
-    expect(threadBriefAgentId(state, project.id, 'Clone worktrees', 10)).toBe('marlow')
-    expect(threadBriefAgentId(state, project.id, 'Group brief', 10)).toBeUndefined()
-    expect(threadBriefAgentId(state, project.id, 'Thread card', 10)).toBeUndefined()
-    expect(threadBriefAgentId(state, project.id, 'Something else', 10)).toBeUndefined()
+    expect(threadBriefBotId(state, project.id, 'Clone worktrees', 10)).toBe('marlow')
+    expect(threadBriefBotId(state, project.id, 'Group brief', 10)).toBeUndefined()
+    expect(threadBriefBotId(state, project.id, 'Thread card', 10)).toBeUndefined()
+    expect(threadBriefBotId(state, project.id, 'Something else', 10)).toBeUndefined()
   })
 
   it('keeps the thread out of the inbox and its sessions out of the Mac list only', () => {
@@ -106,7 +106,7 @@ describe('project thread selectors', () => {
   })
 
   it('counts running sessions and says when one waits on the user', () => {
-    const running = reduce(workspace([started]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 1 })
+    const running = reduce(workspace([started]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 1 })
     expect(projectThreads(running)).toMatchObject([{ chat: { id: 'thread' }, running: 1, waiting: false, lastActivityAt: 9 }])
     const asking = workspace([started], { awaitingInput: { session: ['request_1'] } })
     expect(projectThreads(asking)[0]?.waiting).toBe(true)
@@ -142,7 +142,7 @@ describe('project thread selectors', () => {
     const asking = workspace([...handled, handoff('question', { workChatId: 'question' })], {
       chats: [chat('thread', { mode: 'single' }), ...chats, chat('question')], awaitingInput: { question: ['request_1'] },
     })
-    const asked = reduce(asking, { type: 'turn_state', chatId: 'question', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 })
+    const asked = reduce(asking, { type: 'turn_state', chatId: 'question', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 2 })
     expect(projectSessionOverview(asked, 'thread').waiting.map((row) => row.status)).toContain('waiting')
     expect(projectThreads(asked)[0]?.waiting).toBe(true)
     const blocked = handoff('blocked', { workChatId: 'blocked', ...result, goalConfirmedAt: 4, goalCompletion: { status: 'blocked', operation: 'commit', repos: [] } })
@@ -171,8 +171,8 @@ describe('project thread selectors', () => {
       ],
       awaitingInput: { asking: ['request_1'] },
     })
-    state = reduce(state, { type: 'turn_state', chatId: 'busy', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 7 })
-    state = reduce(state, { type: 'turn_state', chatId: 'asking', turnId: 'turn_2', agentId: 'wren', state: 'running', startedAt: 2 })
+    state = reduce(state, { type: 'turn_state', chatId: 'busy', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 7 })
+    state = reduce(state, { type: 'turn_state', chatId: 'asking', turnId: 'turn_2', botId: 'wren', state: 'running', startedAt: 2 })
     const overview = projectSessionOverview(state, 'thread')
     // A result to confirm and a question mid-turn are the user's move; a quiet session never
     // settled reads Done under Working, and Settled holds only the stamped one (2026-11-28).
@@ -194,14 +194,14 @@ describe('project thread selectors', () => {
     // Two quiet Sessions, read, sit under Working but run nothing.
     expect(projectSessionOverview(base, 'thread').working).toHaveLength(2)
     expect(dot(base)).toBeNull()
-    const running = reduce(base, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 })
+    const running = reduce(base, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 2 })
     expect(dot(running)).toBe('working')
     // A turn that ends while the room is elsewhere is unread, and its Session is `done`.
-    const finished = reduce(reduce(running, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'done', startedAt: 2 }), { type: 'turn_state', chatId: 'b', turnId: 'turn_2', agentId: 'wren', state: 'running', startedAt: 3 })
+    const finished = reduce(reduce(running, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', botId: 'wren', state: 'done', startedAt: 2 }), { type: 'turn_state', chatId: 'b', turnId: 'turn_2', botId: 'wren', state: 'running', startedAt: 3 })
     expect(projectSessionOverview(finished, 'thread').working.find((row) => row.key === 'a')?.unread).toBe(true)
     expect(dot(finished)).toBe('finished')
     const asking = workspace(handoffs, { chats: [chat('thread', { mode: 'single' }), chat('a'), chat('b')], awaitingInput: { b: ['request_1'] } })
-    expect(dot(reduce(asking, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 }))).toBe('waiting')
+    expect(dot(reduce(asking, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 2 }))).toBe('waiting')
     expect(dot(workspace([handoff('p', { acceptedAt: null })]))).toBe('waiting')
   })
 
@@ -210,7 +210,7 @@ describe('project thread selectors', () => {
       waitingOnYou(projectSessionOverview(workspace(handoffs, { chats: [chat('thread', { mode: 'single' }), chat('a'), chat('b')], ...extra }), 'thread'))
     const result = { goalReachedAt: 3, goalReport: { result: 'Done.' } }
     const working = reduce(workspace([handoff('a', { workChatId: 'a' })], { chats: [chat('thread', { mode: 'single' }), chat('a')] }),
-      { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 })
+      { type: 'turn_state', chatId: 'a', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 2 })
     expect(waitingOnYou(projectSessionOverview(working, 'thread'))).toBe(0)
     // A result arrives, then a proposal and a question join it.
     expect(count([handoff('a', { workChatId: 'a', ...result })])).toBe(1)
@@ -267,7 +267,7 @@ describe('project thread selectors', () => {
     expect(sitsSettled(active, active.chats.find((row) => row.id === 'session')!)).toBe(false)
     expect(projectSessionOverview(active, 'thread').working[0]?.status).toBe('done')
     expect(inbox(active).unsettled.map((row) => row.chat.id)).toContain('session')
-    const working = reduce(active, { type: 'turn_state', chatId: 'session', turnId: 'follow-up', agentId: 'wren', state: 'running', startedAt: 5 })
+    const working = reduce(active, { type: 'turn_state', chatId: 'session', turnId: 'follow-up', botId: 'wren', state: 'running', startedAt: 5 })
     expect(projectSessionOverview(working, 'thread').working[0]?.status).toBe('working')
     const ready = workspace([{ ...reopened, version: 3, goalReachedAt: 6, goalReport: { result: 'Follow up fixed.' } }])
     expect(projectSessionOverview(ready, 'thread').waiting[0]?.status).toBe('ready')
@@ -325,7 +325,7 @@ describe('project thread selectors', () => {
     let state = workspace([started], { awaitingInput: { session: ['request_1'] } })
     const asked: ThreadEvent = {
       id: 'e1', ts: 2, type: 'system_note', kind: 'info', text: 'session vraagt: Corners?',
-      sessionQuestion: { sessionChatId: 'session', requestId: 'request_1', agentId: 'wren', title: 'Corners', questions: [{ id: 'corners', question: 'Corners?', options: [{ label: 'Round' }, { label: 'Square' }] }] },
+      sessionQuestion: { sessionChatId: 'session', requestId: 'request_1', botId: 'wren', title: 'Corners', questions: [{ id: 'corners', question: 'Corners?', options: [{ label: 'Round' }, { label: 'Square' }] }] },
     }
     state = reduce(state, { type: 'snapshot', chatId: 'thread', events: [asked], usage: {}, overrides: {} } as ServerMessage)
     expect(openThreadQuestion(state, 'thread')).toMatchObject({ sessionChatId: 'session', requestId: 'request_1', more: 0 })
@@ -338,10 +338,10 @@ describe('project thread selectors', () => {
 
   it('offers Other answer on an answer from preferences until the user replaced it', () => {
     const questions = [{ id: 'corners', question: 'Corners?', options: [{ label: 'Round' }, { label: 'Square' }] }]
-    const asked: ThreadEvent = { id: 'q', ts: 1, type: 'system_note', kind: 'info', text: 'asks', sessionQuestion: { sessionChatId: 'session', requestId: 'r1', agentId: 'wren', title: 'Corners', questions } }
+    const asked: ThreadEvent = { id: 'q', ts: 1, type: 'system_note', kind: 'info', text: 'asks', sessionQuestion: { sessionChatId: 'session', requestId: 'r1', botId: 'wren', title: 'Corners', questions } }
     const fromThread: ThreadEvent = { id: 'a', ts: 2, type: 'system_note', kind: 'info', text: 'Answered from preferences.md: Round', sessionAnswer: { sessionChatId: 'session', requestId: 'r1', answers: { corners: 'Round' }, by: 'thread', preference: 'Corners are always round' } }
     const changed: ThreadEvent = { id: 'c', ts: 3, type: 'system_note', kind: 'info', text: 'Changed to: Square', sessionAnswer: { sessionChatId: 'session', requestId: 'r1', answers: { corners: 'Square' }, by: 'user' } }
-    expect([...changeableAnswers([asked, fromThread])]).toEqual([['a', { sessionChatId: 'session', requestId: 'r1', agentId: 'wren', title: 'Corners', questions, answers: { corners: 'Round' } }]])
+    expect([...changeableAnswers([asked, fromThread])]).toEqual([['a', { sessionChatId: 'session', requestId: 'r1', botId: 'wren', title: 'Corners', questions, answers: { corners: 'Round' } }]])
     expect(changeableAnswers([asked, fromThread, changed]).size).toBe(0)
   })
 })
@@ -415,7 +415,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     },
   })
   const card = (state: WorkspaceState, handoffId: string) => {
-    const rows = projectWorkHandoffs([created(handoffId)], state.workHandoffs, state.chats, state.projects, state.agents, state.checkoutStatus, sessionLiveOf(state))
+    const rows = projectWorkHandoffs([created(handoffId)], state.workHandoffs, state.chats, state.projects, state.bots, state.checkoutStatus, sessionLiveOf(state))
     return rows[0] as WorkHandoffRow
   }
   const standing = (state: WorkspaceState, key: string) => {
@@ -427,7 +427,7 @@ describe('one status per Session, read by its card, its overview row and its pro
   const accepted = handoff('h1', { workChatId: 'session' })
 
   it('agrees while it works, asks, stops, settles and waits for Accept', () => {
-    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 1 })
+    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 1 })
     expect(workCardStatus(card(running, 'h1'))?.text).toBe('Working')
     expect(standing(running, 'session')).toEqual({ group: 'working', status: 'working', running: true, waiting: false })
     expect(projectThreads(running)[0]).toMatchObject({ running: 1, waiting: false })
@@ -441,7 +441,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     // Stopped, or a turn that ended without a result, reads Done (2026-11-24): its card and
     // its row in the thread; the overview keeps it under Working until it is settled (2026-11-28),
     // and nothing counts it as the user's move or as running.
-    const stopped = reduce(running, { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'done' } as ServerMessage)
+    const stopped = reduce(running, { type: 'turn_state', chatId: 'session', turnId: 'turn_1', botId: 'wren', state: 'done' } as ServerMessage)
     expect(workCardStatus(card(stopped, 'h1'))?.text).toBe('Done')
     expect(threadCardWaits(card(stopped, 'h1'))).toBe(false)
     expect(forwardedLine({ ...card(stopped, 'h1'), forwarded: { threadChatId: 'thread', phase: 'working' } })).toBe('Done in project thread Manor')
@@ -482,7 +482,7 @@ describe('one status per Session, read by its card, its overview row and its pro
   })
 
   it('reads a Session still running after a reconnect as Working, not Needs you', () => {
-    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 1 })
+    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 1 })
     // The socket came back: every dot went dark, and the reconnect directory still lists the turn.
     const reconnected = reduce(clearRunningTurns(running), {
       type: 'directory', projects: [project], chats: running.chats, workHandoffs: [accepted], runningTurns: { session: ['turn_1'] },
@@ -498,8 +498,8 @@ describe('one status per Session, read by its card, its overview row and its pro
   })
 
   it('reads Working once the user writes instead of answering the open question', () => {
-    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 1 })
-    const ask: ThreadEvent = { id: 'q1', ts: 2, type: 'user_input_request', agentId: 'wren', turnId: 'turn_1', requestId: 'request_1', questions: [{ id: 'a', question: 'Round?', options: [{ label: 'Yes' }, { label: 'No' }] }] }
+    const running = reduce(workspace([accepted]), { type: 'turn_state', chatId: 'session', turnId: 'turn_1', botId: 'wren', state: 'running', startedAt: 1 })
+    const ask: ThreadEvent = { id: 'q1', ts: 2, type: 'user_input_request', botId: 'wren', turnId: 'turn_1', requestId: 'request_1', questions: [{ id: 'a', question: 'Round?', options: [{ label: 'Yes' }, { label: 'No' }] }] }
     const steer: ThreadEvent = { id: 's1', ts: 3, type: 'user_message', text: 'Make it round.', mentions: [], steersTurnId: 'turn_1' }
     const asking = reduce(running, { type: 'event', chatId: 'session', event: ask })
     expect(standing(asking, 'session')).toMatchObject({ status: 'waiting' })
@@ -510,7 +510,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     const superseded = reduce(steered, { type: 'directory', projects: [project], chats: running.chats, workHandoffs: [accepted], runningTurns: { session: ['turn_1'] }, awaitingInput: {} })
     expect(standing(superseded, 'session')).toEqual({ group: 'working', status: 'working', running: true, waiting: false })
     // Opening the Session rebuilds the same reading from its transcript.
-    const opened = reduce(running, { type: 'snapshot', chatId: 'session', events: [ask, steer], usage: {}, activeTurn: { turnId: 'turn_1', agentId: 'wren', startedAt: 1 } })
+    const opened = reduce(running, { type: 'snapshot', chatId: 'session', events: [ask, steer], usage: {}, activeTurn: { turnId: 'turn_1', botId: 'wren', startedAt: 1 } })
     expect(standing(opened, 'session')).toMatchObject({ status: 'working' })
     // A question the steered turn asks afterwards waits on the user again.
     const again = reduce(superseded, { type: 'event', chatId: 'session', event: { ...ask, id: 'q2', ts: 4, requestId: 'request_2' } })
@@ -533,7 +533,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     expect(sessionsDot(projectSessionOverview(waiting, 'thread'))).toBeNull()
 
     // Its wake starts a turn: Working again.
-    const woken = reduce(waiting, { type: 'turn_state', chatId: 'session', turnId: 'wake', agentId: 'wren', state: 'running', startedAt: 2 })
+    const woken = reduce(waiting, { type: 'turn_state', chatId: 'session', turnId: 'wake', botId: 'wren', state: 'running', startedAt: 2 })
     expect(standing(woken, 'session')).toMatchObject({ group: 'working', status: 'working', running: true })
 
     // The work ended without a wake: back to how the turn ended, Done, or Ready for a result.
@@ -553,10 +553,10 @@ describe('one status per Session, read by its card, its overview row and its pro
     expect(standing(listing(retry, completion({ status: 'pending' })), 'session')).toMatchObject({ group: 'working', status: 'working' })
     expect(standing(listing(retry, completion({})), 'session')).toMatchObject({ group: 'background', status: 'background' })
 
-    // Several things running are counted, and a running Manor child counts as an agent.
-    const child = { id: 'child', parentChatId: 'session', title: 'Review the diff', agentId: 'sage', turnId: 't', toolCallId: 'c', driver: 'claude' as const, model: 'claude-sonnet-5', effort: 'high' as const, state: 'running' as const, startedAt: 1, depth: 1 }
+    // Several things running are counted, and a running Manor child counts as a bot.
+    const child = { id: 'child', parentChatId: 'session', title: 'Review the diff', botId: 'sage', turnId: 't', toolCallId: 'c', driver: 'claude' as const, model: 'claude-sonnet-5', effort: 'high' as const, state: 'running' as const, startedAt: 1, depth: 1 }
     expect(projectSessionOverview(listing({ subagents: [child] }), 'thread').background[0]?.line).toBe('Review the diff')
-    expect(projectSessionOverview(listing({ ...retry, subagents: [child] }), 'thread').background[0]?.line).toBe('Waiting on 1 background agent and 1 command')
+    expect(projectSessionOverview(listing({ ...retry, subagents: [child] }), 'thread').background[0]?.line).toBe('Waiting on 1 background subagent and 1 command')
     // A question its child asks is the user's move, ahead of Waiting.
     const childAsks = { ...child, ask: { requestId: 'r1', questions: [{ id: 'q', question: 'Go?', options: [{ label: 'Yes' }, { label: 'No' }] }] } }
     expect(standing(listing({ ...retry, subagents: [childAsks] }), 'session')).toMatchObject({ group: 'waiting', status: 'waiting' })
@@ -584,7 +584,7 @@ describe('a Session card in its project thread', () => {
     },
   }
   const row = (state: ReturnType<typeof workspace>) =>
-    projectWorkHandoffs([note], state.workHandoffs, state.chats, state.projects, state.agents, state.checkoutStatus, sessionLiveOf(state))[0] as WorkHandoffRow
+    projectWorkHandoffs([note], state.workHandoffs, state.chats, state.projects, state.bots, state.checkoutStatus, sessionLiveOf(state))[0] as WorkHandoffRow
   const settled = (one: WorkHandoff) => threadCardWaits(row(withChatSettled(workspace([one]), 'session', true, 5)))
   const stands = (one: WorkHandoff) => threadCardWaits(row(workspace([one])))
   const confirmed = { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Export works.' }, goalConfirmedAt: 4 }
@@ -597,7 +597,7 @@ describe('a Session card in its project thread', () => {
   it('leaves the row to say it once nothing is asked', () => {
     // Accepted and quiet without a result.
     expect(stands(handoff('h1', { workChatId: 'session' }))).toBe(false)
-    const busy = reduce(workspace([handoff('h1', { workChatId: 'session' })]), { type: 'turn_state', chatId: 'session', turnId: 't1', agentId: 'wren', state: 'running', startedAt: 1 })
+    const busy = reduce(workspace([handoff('h1', { workChatId: 'session' })]), { type: 'turn_state', chatId: 'session', turnId: 't1', botId: 'wren', state: 'running', startedAt: 1 })
     expect(threadCardWaits(row(busy))).toBe(false)
     expect(stands(handoff('h1', confirmed))).toBe(false)
     // Reopened after Confirm and quiet again: never Needs you.
@@ -620,8 +620,8 @@ describe('project file writes in the thread', () => {
     ...base, id, text: line,
     projectFileWrite: { file, action, by: 'Project thread', ...(action === 'remove' ? { old: line } : { line }), ...(turnId === undefined ? {} : { turnId }) },
   })
-  const reply = (id: string, turnId: string): ThreadEvent => ({ id, ts: 1, type: 'agent_message', turnId, agentId: '__single__', messageId: id, text: 'Saved.' })
-  const end = (id: string, turnId: string): ThreadEvent => ({ id, ts: 2, type: 'turn_result', turnId, agentId: '__single__', usage: { inputTokens: 0, outputTokens: 0 } } as ThreadEvent)
+  const reply = (id: string, turnId: string): ThreadEvent => ({ id, ts: 1, type: 'bot_message', turnId, botId: '__single__', messageId: id, text: 'Saved.' })
+  const end = (id: string, turnId: string): ThreadEvent => ({ id, ts: 2, type: 'turn_result', turnId, botId: '__single__', usage: { inputTokens: 0, outputTokens: 0 } } as ThreadEvent)
 
   it('folds each write into the turn that made it and leaves a Session’s write and a restore on their own rows', () => {
     const events = [
@@ -662,8 +662,8 @@ describe('project file writes in the thread', () => {
     expect(fileWriteGroups(writes)[0]!.writes).toEqual([writes[0], writes[2]])
   })
 
-  it('names an agent’s own notes as its notes, since the file is named after the agent', () => {
-    const own = { file: 'sage.md', action: 'add' as const, line: 'Write in Dutch', agentId: 'sage', by: 'Sage' }
+  it('names a bot’s own notes as its notes, since the file is named after the bot', () => {
+    const own = { file: 'sage.md', action: 'add' as const, line: 'Write in Dutch', botId: 'sage', by: 'Sage' }
     expect(fileWriteGroups([own]).map((group) => group.label)).toEqual(['Saved 1 line to its notes'])
   })
 
@@ -679,19 +679,19 @@ describe('project file writes in the thread', () => {
 describe('the project thread feed', () => {
   const events: ThreadEvent[] = [
     { id: 'e1', ts: 1, type: 'user_message', text: 'Start de export', mentions: [] },
-    { id: 'e2', ts: 2, type: 'agent_message', turnId: 't1', agentId: '__single__', messageId: 'm1', text: 'Voorgesteld.' },
-    { id: 'e3', ts: 3, type: 'turn_result', turnId: 't1', agentId: '__single__' },
+    { id: 'e2', ts: 2, type: 'bot_message', turnId: 't1', botId: '__single__', messageId: 'm1', text: 'Voorgesteld.' },
+    { id: 'e3', ts: 3, type: 'turn_result', turnId: 't1', botId: '__single__' },
     { id: 'e4', ts: 4, type: 'system_note', kind: 'info', text: 'Export asks: Ronde hoeken?',
-      sessionQuestion: { sessionChatId: 's', requestId: 'r1', agentId: 'wren', title: 'Export', questions: [] } },
+      sessionQuestion: { sessionChatId: 's', requestId: 'r1', botId: 'wren', title: 'Export', questions: [] } },
     { id: 'e5', ts: 5, type: 'user_message', source: 'project_thread', threadReason: 'question', text: 'wake', mentions: [] },
-    { id: 'e6', ts: 6, type: 'agent_message', turnId: 't2', agentId: '__single__', messageId: 'm2', text: 'Beantwoord.' },
-    { id: 'e7', ts: 7, type: 'turn_result', turnId: 't2', agentId: '__single__' },
+    { id: 'e6', ts: 6, type: 'bot_message', turnId: 't2', botId: '__single__', messageId: 'm2', text: 'Beantwoord.' },
+    { id: 'e7', ts: 7, type: 'turn_result', turnId: 't2', botId: '__single__' },
     { id: 'e8', ts: 8, type: 'system_note', kind: 'info', text: 'Answered: Rond', sessionAnswer: { sessionChatId: 's', requestId: 'r1', answers: {}, by: 'user' } },
     { id: 'e9', ts: 9, type: 'system_note', kind: 'error', text: 'Verbinding weg' },
     { id: 'e10', ts: 10, type: 'user_message', source: 'project_thread', threadReason: 'brief', text: 'Task:\nBouw', mentions: [] },
     { id: 'e11', ts: 11, type: 'user_message', text: 'Top, bedankt', mentions: [] },
     { id: 'e12', ts: 12, type: 'user_message', source: 'background_wake', text: 'Helper klaar', mentions: [] },
-    { id: 'e13', ts: 13, type: 'system_note', kind: 'info', agentId: '__single__', text: 'Manor runs at most 3 wakes per message.' },
+    { id: 'e13', ts: 13, type: 'system_note', kind: 'info', botId: '__single__', text: 'Manor runs at most 3 wakes per message.' },
   ]
   const rows = rowsOf({ ...emptyThread, events })
 
@@ -710,10 +710,10 @@ describe('the project thread feed', () => {
     const asked: ThreadEvent[] = [
       { id: 'u1', ts: 1, type: 'user_message', text: 'Start de export', mentions: [] },
       { id: 'q1', ts: 2, type: 'system_note', kind: 'info', text: 'Export asks: Ronde hoeken?', threadPending: 'prompt',
-        sessionQuestion: { sessionChatId: 's', requestId: 'r1', agentId: 'wren', title: 'Export', questions: [] } },
+        sessionQuestion: { sessionChatId: 's', requestId: 'r1', botId: 'wren', title: 'Export', questions: [] } },
       { id: 'w1', ts: 3, type: 'user_message', source: 'project_thread', threadReason: 'question', threadDelivered: ['q1'], text: 'wake', mentions: [] },
-      { id: 'm1', ts: 4, type: 'agent_message', turnId: 't1', agentId: '__single__', messageId: 'm1', text: 'Ik zou kiezen voor **Rond**: past bij de rest.' },
-      { id: 'e1', ts: 5, type: 'turn_result', turnId: 't1', agentId: '__single__' } as ThreadEvent,
+      { id: 'm1', ts: 4, type: 'bot_message', turnId: 't1', botId: '__single__', messageId: 'm1', text: 'Ik zou kiezen voor **Rond**: past bij de rest.' },
+      { id: 'e1', ts: 5, type: 'turn_result', turnId: 't1', botId: '__single__' } as ThreadEvent,
     ]
     const pending = rowsOf({ ...emptyThread, events: asked })
     // While it waits, the card above the composer carries the advice and the thread shows only the user.
@@ -767,8 +767,8 @@ describe('the Session list in a project thread', () => {
   })
   const mine = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'user_message', text: 'Hoe staat het?', mentions: [] })
   const reply = (turnId: string, ts: number, text = 'Klaar.'): ThreadEvent[] => [
-    { id: `m_${turnId}`, ts, type: 'agent_message', turnId, agentId: '__single__', messageId: `m_${turnId}`, text },
-    { id: `r_${turnId}`, ts: ts + 1, type: 'turn_result', turnId, agentId: '__single__' } as ThreadEvent,
+    { id: `m_${turnId}`, ts, type: 'bot_message', turnId, botId: '__single__', messageId: `m_${turnId}`, text },
+    { id: `r_${turnId}`, ts: ts + 1, type: 'turn_result', turnId, botId: '__single__' } as ThreadEvent,
   ]
   const wake = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'user_message', source: 'project_thread', threadReason: 'report', text: 'wake', mentions: [] })
   const session = (id: string, extra: Partial<Chat> = {}): Chat => chat(id, { mode: 'single', lastTurnEnding: 'finished', ...extra })
@@ -790,7 +790,7 @@ describe('the Session list in a project thread', () => {
     awaitingInput: { asks: ['request_1'] },
   }), 'runs')
   const rowsWith = (events: ThreadEvent[], from: WorkspaceState = state) => projectWorkHandoffs(
-    rowsOf({ ...emptyThread, events }), from.workHandoffs, from.chats, from.projects, from.agents, from.checkoutStatus, sessionLiveOf(from))
+    rowsOf({ ...emptyThread, events }), from.workHandoffs, from.chats, from.projects, from.bots, from.checkoutStatus, sessionLiveOf(from))
   const feedOf = (events: ThreadEvent[]) => projectThreadFeed(rowsWith(events))
   const lists = (feed: Row[]) => feed.flatMap((row) => row.kind === 'session_list' ? [row] : [])
   const stacks = (feed: Row[]) => feed.flatMap((row) => row.kind === 'card_stack' ? [row.cards.map(({ key }) => key)] : [])
@@ -977,9 +977,9 @@ describe('the Session list in a project thread', () => {
     expect(feedOf([mine('u1', 1), wake('k1', 2), ...reply('t1', 3), wake('k2', 10), ...reply('t2', 11)]).map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__'])
     const steered = feedOf([
       mine('u1', 1), ...reply('t1', 2), card('c1', 'h_runs', 4), wake('k1', 5),
-      { id: 'm_t2', ts: 6, type: 'agent_message', turnId: 't2', agentId: '__single__', messageId: 'm_t2', text: 'Bezig' },
+      { id: 'm_t2', ts: 6, type: 'bot_message', turnId: 't2', botId: '__single__', messageId: 'm_t2', text: 'Bezig' },
       { id: 's1', ts: 7, type: 'user_message', text: 'Nee, rond.', mentions: [], steersTurnId: 't2' } as ThreadEvent,
-      { id: 'r_t2', ts: 8, type: 'turn_result', turnId: 't2', agentId: '__single__' } as ThreadEvent,
+      { id: 'r_t2', ts: 8, type: 'turn_result', turnId: 't2', botId: '__single__' } as ThreadEvent,
       card('c2', 'h_quiet', 9),
     ])
     expect(steered.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'sessions:u1', 'turn:t2:__single__', 'sessions:s1'])
@@ -988,15 +988,15 @@ describe('the Session list in a project thread', () => {
   it('shows a wake turn once it asks the user something, never while it only runs', () => {
     const running = rowsOf({
       ...emptyThread,
-      events: [wake('k1', 1), { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: '__single__', messageId: 'm1', text: 'Bezig' }],
-      liveTurns: [{ turnId: 't1', agentId: '__single__', state: 'running', startedAt: 2, messages: [] } as never],
+      events: [wake('k1', 1), { id: 'm1', ts: 2, type: 'bot_message', turnId: 't1', botId: '__single__', messageId: 'm1', text: 'Bezig' }],
+      liveTurns: [{ turnId: 't1', botId: '__single__', state: 'running', startedAt: 2, messages: [] } as never],
     })
     expect(projectThreadFeed(running)).toEqual([])
     expect(threadUpdates(running)).toEqual([])
     const asking = projectThreadFeed(rowsOf({ ...emptyThread, events: [
       wake('k1', 1),
-      { id: 'q1', ts: 2, type: 'user_input_request', turnId: 't1', agentId: '__single__', requestId: 'r1', questions: [{ id: 'a', question: 'Welke?', options: [{ label: 'A' }, { label: 'B' }] }] } as never,
-      { id: 'r_t1', ts: 3, type: 'turn_result', turnId: 't1', agentId: '__single__' } as ThreadEvent,
+      { id: 'q1', ts: 2, type: 'user_input_request', turnId: 't1', botId: '__single__', requestId: 'r1', questions: [{ id: 'a', question: 'Welke?', options: [{ label: 'A' }, { label: 'B' }] }] } as never,
+      { id: 'r_t1', ts: 3, type: 'turn_result', turnId: 't1', botId: '__single__' } as ThreadEvent,
     ] }))
     expect(asking.map((row) => row.kind)).toEqual(['turn'])
     for (const text of ['De vraag blijft op jou wachten: kloppen de labels of niet?', '**Kloppen de labels?**', '“Kloppen de labels?”', '(Kloppen de labels?)']) {

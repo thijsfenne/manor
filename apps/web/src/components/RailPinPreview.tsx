@@ -12,7 +12,7 @@ const WIDTH = 264
  * or a question for the user goes under the line, in the sidebar's words.
  */
 export function RailPinPreview({
-  agent,
+  bot,
   preview,
   fromUser,
   lastMessageAt,
@@ -32,23 +32,23 @@ export function RailPinPreview({
   onPointerLeave: () => void
 }) {
   const now = useMinuteClock()
-  const speaker = fromUser === undefined ? null : fromUser ? 'You' : agent.name
+  const speaker = fromUser === undefined ? null : fromUser ? 'You' : bot.name
   return (
     <HoverCard
       anchor={anchor}
       open={open}
       width={WIDTH}
-      label={`${agent.name}, last message`}
+      label={`${bot.name}, last message`}
       className="gap-1.5 p-3"
       onClose={onClose}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
-      <span className="flex min-w-0 items-baseline gap-1.5" data-rail-preview={agent.id}>
-        <span className="min-w-0 shrink truncate text-[14px] font-medium text-text">{agent.name}</span>
-        {agent.role ? (
+      <span className="flex min-w-0 items-baseline gap-1.5" data-rail-preview={bot.id}>
+        <span className="min-w-0 shrink truncate text-[14px] font-medium text-text">{bot.name}</span>
+        {bot.role ? (
           <span className="min-w-0 max-w-[50%] shrink-0">
-            <RoleBadge label={agent.role} />
+            <RoleBadge label={bot.role} />
           </span>
         ) : null}
         <span className="ml-auto flex flex-none items-center gap-1.5 self-center pl-1 text-[12px] text-muted tabular-nums">

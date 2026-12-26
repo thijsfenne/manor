@@ -1,8 +1,8 @@
-import { agentFitsChat, formatImageRef, mentionSpans, parseMentions, sessionFallbackAgent, type AgentConfig, type Chat, type MessageReply, type SkillConfig, type ThreadEvent } from '@manor/contracts'
+import { botFitsChat, formatImageRef, mentionSpans, parseMentions, sessionFallbackBot, type BotConfig, type Chat, type MessageReply, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 
 /** Persona chips on both clients exclude reserved tool targets. */
-export function agentMentionSpans(text: string, agents: readonly AgentConfig[]) {
-  const names = new Set(agents.map((agent) => agent.name.toLowerCase()))
+export function botMentionSpans(text: string, bots: readonly BotConfig[]) {
+  const names = new Set(bots.map((bot) => bot.name.toLowerCase()))
   return mentionSpans(text).filter((span) => {
     const handle = span.handle.toLowerCase()
     return handle !== 'browser' && handle !== 'computer' && names.has(handle)
@@ -15,13 +15,13 @@ export function agentMentionSpans(text: string, agents: readonly AgentConfig[]) 
  * the matching skill eligibility input.
  */
 export function replyFallbackTargets(
-  replyTo: Pick<MessageReply, 'agentId'> | undefined,
-  agents: readonly AgentConfig[],
-  fallback?: readonly AgentConfig[],
+  replyTo: Pick<MessageReply, 'botId'> | undefined,
+  bots: readonly BotConfig[],
+  fallback?: readonly BotConfig[],
   memberIds?: readonly string[],
-): readonly AgentConfig[] | undefined {
+): readonly BotConfig[] | undefined {
   if (replyTo === undefined) return fallback
-  const target = agents.find((agent) => agent.id === replyTo.agentId)
+  const target = bots.find((bot) => bot.id === replyTo.botId)
   return target === undefined || (memberIds !== undefined && !memberIds.includes(target.id)) ? [] : [target]
 }
 
@@ -31,7 +31,7 @@ export function replyFallbackTargets(
  * by placement) or outside `memberIds`. A mention of only those is "no one", not a
  * silent fall back: the server recognises `@Smith` in a Session and refuses it, and
  * the label must say so. Pass the room's eligible personas as `seats` and the full
- * roster as `agents`; the picker offers `seats` only.
+ * roster as `bots`; the picker offers `seats` only.
  *
  * With no mention at all, `fallback` is the DM's recipient or the chat's
  * follow-up target, or the chief of staff when the caller passes none. An
@@ -40,20 +40,20 @@ export function replyFallbackTargets(
  */
 export function draftRecipients(
   text: string,
-  agents: readonly AgentConfig[],
-  fallback?: readonly AgentConfig[],
+  bots: readonly BotConfig[],
+  fallback?: readonly BotConfig[],
   memberIds?: readonly string[],
-  seats: readonly AgentConfig[] = agents,
-): AgentConfig[] {
-  const byId = new Map(agents.map((agent) => [agent.id, agent]))
-  const mentioned = parseMentions(text, agents).flatMap((id) => {
-    const agent = byId.get(id)
-    return agent === undefined ? [] : [agent]
+  seats: readonly BotConfig[] = bots,
+): BotConfig[] {
+  const byId = new Map(bots.map((bot) => [bot.id, bot]))
+  const mentioned = parseMentions(text, bots).flatMap((id) => {
+    const bot = byId.get(id)
+    return bot === undefined ? [] : [bot]
   })
-  const seated = new Set(seats.map((agent) => agent.id))
-  const inRoom = mentioned.filter((agent) => seated.has(agent.id) && (memberIds === undefined || memberIds.includes(agent.id)))
+  const seated = new Set(seats.map((bot) => bot.id))
+  const inRoom = mentioned.filter((bot) => seated.has(bot.id) && (memberIds === undefined || memberIds.includes(bot.id)))
   if (mentioned.length > 0) return inRoom
-  return [...(fallback ?? agents.filter((agent) => agent.isCos).slice(0, 1))]
+  return [...(fallback ?? bots.filter((bot) => bot.isCos).slice(0, 1))]
 }
 
 /**
@@ -65,17 +65,17 @@ export function draftRecipients(
  */
 export function composerRecipients(
   text: string,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   room: {
-    fallback?: readonly AgentConfig[] | undefined
+    fallback?: readonly BotConfig[] | undefined
     memberIds?: readonly string[] | undefined
-    seats?: readonly AgentConfig[] | undefined
+    seats?: readonly BotConfig[] | undefined
     busy: boolean
     replying: boolean
   },
-): AgentConfig[] | 'unknown' {
-  if (room.busy && !room.replying && parseMentions(text, agents).length === 0) return 'unknown'
-  return draftRecipients(text, agents, room.fallback, room.memberIds, room.seats)
+): BotConfig[] | 'unknown' {
+  if (room.busy && !room.replying && parseMentions(text, bots).length === 0) return 'unknown'
+  return draftRecipients(text, bots, room.fallback, room.memberIds, room.seats)
 }
 
 /**
@@ -93,16 +93,16 @@ export function composerShowsRecipients(
   return queued > 0 || events.some((event) => event.type === 'user_message')
 }
 
-type RoomShape = Pick<Chat, 'kind'> & Partial<Pick<Chat, 'mode' | 'legacySessionAgentIds'>>
+type RoomShape = Pick<Chat, 'kind'> & Partial<Pick<Chat, 'mode' | 'legacySessionBotIds'>>
 
 /**
  * The personas this room can seat by placement, before membership. Chat personas
  * talk in DMs and groups, Session personas work in project rooms; a Single, side or
  * child thread has no persona seats, so it keeps the whole roster as before.
  */
-export function roomAgents<T extends AgentConfig>(agents: readonly T[], chat: RoomShape | null | undefined): T[] {
-  if (chat == null || chat.mode === 'single' || chat.kind === 'side' || chat.kind === 'subagent') return [...agents]
-  return agents.filter((agent) => agentFitsChat(agent, chat))
+export function roomBots<T extends BotConfig>(bots: readonly T[], chat: RoomShape | null | undefined): T[] {
+  if (chat == null || chat.mode === 'single' || chat.kind === 'side' || chat.kind === 'subagent') return [...bots]
+  return bots.filter((bot) => botFitsChat(bot, chat))
 }
 
 /**
@@ -112,16 +112,16 @@ export function roomAgents<T extends AgentConfig>(agents: readonly T[], chat: Ro
  */
 export function followUpTargets(
   events: readonly ThreadEvent[],
-  agents: readonly AgentConfig[],
-): AgentConfig[] | undefined {
+  bots: readonly BotConfig[],
+): BotConfig[] | undefined {
   const repliers = new Set<string>()
   for (const event of [...events].reverse()) {
     if (event.type === 'user_message') break
-    if (event.type === 'agent_message') repliers.add(event.agentId)
+    if (event.type === 'bot_message') repliers.add(event.botId)
   }
   if (repliers.size !== 1) return undefined
-  const agent = agents.find((candidate) => repliers.has(candidate.id))
-  return agent === undefined ? undefined : [agent]
+  const bot = bots.find((candidate) => repliers.has(candidate.id))
+  return bot === undefined ? undefined : [bot]
 }
 
 /**
@@ -129,28 +129,28 @@ export function followUpTargets(
  * follow-up target while still in the room, else the chief of staff, and in a group
  * the chief of staff is not part of explicitly nobody. A Session falls back to its
  * lead, then the chief of staff if it works there, then the roster's first Session
- * persona the room seats (`sessionFallbackAgent`, as the server routes). Undefined
+ * persona the room seats (`sessionFallbackBot`, as the server routes). Undefined
  * leaves the default inside `draftRecipients` to apply.
  */
 export function chatFallbackTargets(
   chat: RoomShape & { memberIds?: readonly string[] },
   events: readonly ThreadEvent[],
-  agents: readonly AgentConfig[],
-  leadAgentId?: string,
-): AgentConfig[] | undefined {
-  const reachable = roomAgents(agents, chat)
+  bots: readonly BotConfig[],
+  leadBotId?: string,
+): BotConfig[] | undefined {
+  const reachable = roomBots(bots, chat)
   const members = chat.kind === 'group' ? chat.memberIds : undefined
-  const inRoom = (agent: AgentConfig) => members === undefined || members.includes(agent.id)
+  const inRoom = (bot: BotConfig) => members === undefined || members.includes(bot.id)
   const followUp = followUpTargets(events, reachable)?.filter(inRoom)
   if (followUp !== undefined && followUp.length > 0) return followUp
   if (chat.kind === 'project' && chat.mode !== 'single') {
-    const fallback = [leadAgentId, agents.find((agent) => agent.isCos)?.id]
-      .map((id) => reachable.find((agent) => agent.id === id))
-      .find((agent) => agent !== undefined) ?? sessionFallbackAgent(reachable, chat)
+    const fallback = [leadBotId, bots.find((bot) => bot.isCos)?.id]
+      .map((id) => reachable.find((bot) => bot.id === id))
+      .find((bot) => bot !== undefined) ?? sessionFallbackBot(reachable, chat)
     return fallback === undefined ? [] : [fallback]
   }
   if (members === undefined) return undefined
-  const cos = reachable.find((agent) => agent.isCos)
+  const cos = reachable.find((bot) => bot.isCos)
   return cos !== undefined && inRoom(cos) ? [cos] : []
 }
 
@@ -204,13 +204,13 @@ export function applyMention(text: string, caret: number, start: number, handle:
 }
 
 /**
- * The composer's recipient menu: "@handle " takes the place of the agent mentions that
+ * The composer's recipient menu: "@handle " takes the place of the bot mentions that
  * open the draft, so a pick changes who hears it rather than adding a second recipient.
  * Mentions later in the text stay where they are.
  */
-export function addressDraft(text: string, agents: readonly AgentConfig[], handle: string) {
+export function addressDraft(text: string, bots: readonly BotConfig[], handle: string) {
   let end = 0
-  for (const span of agentMentionSpans(text, agents)) {
+  for (const span of botMentionSpans(text, bots)) {
     if (!/^[\s,&]*$/.test(text.slice(end, span.start))) break
     end = span.start + 1 + span.handle.length
   }
@@ -269,14 +269,14 @@ export function insertTrigger(text: string, caret: number, trigger: '@' | '$' | 
 }
 
 /** Roster order, prefix matches first, so the obvious candidate is preselected. */
-export function matchAgents(agents: readonly AgentConfig[], query: string): AgentConfig[] {
+export function matchBots(bots: readonly BotConfig[], query: string): BotConfig[] {
   const needle = query.toLowerCase()
-  const mentionable = agents.filter((agent) => !['browser', 'computer'].includes(agent.name.toLowerCase()))
+  const mentionable = bots.filter((bot) => !['browser', 'computer'].includes(bot.name.toLowerCase()))
   if (needle === '') return mentionable
-  const matches = mentionable.filter((agent) => agent.name.toLowerCase().includes(needle))
+  const matches = mentionable.filter((bot) => bot.name.toLowerCase().includes(needle))
   return [
-    ...matches.filter((agent) => agent.name.toLowerCase().startsWith(needle)),
-    ...matches.filter((agent) => !agent.name.toLowerCase().startsWith(needle)),
+    ...matches.filter((bot) => bot.name.toLowerCase().startsWith(needle)),
+    ...matches.filter((bot) => !bot.name.toLowerCase().startsWith(needle)),
   ]
 }
 
@@ -361,19 +361,19 @@ export function matchFiles(files: readonly string[], query: string): string[] {
 }
 
 /**
- * Skills every addressed agent holds, addressed as `draftRecipients` reads it.
- * With several agents only the intersection is offered, so picking a row never
+ * Skills every addressed bot holds, addressed as `draftRecipients` reads it.
+ * With several bots only the intersection is offered, so picking a row never
  * produces a half-applied instruction.
  */
 export function eligibleSkills(
   text: string,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   skills: readonly SkillConfig[],
-  fallback?: readonly AgentConfig[],
+  fallback?: readonly BotConfig[],
   memberIds?: readonly string[],
-  seats: readonly AgentConfig[] = agents,
+  seats: readonly BotConfig[] = bots,
 ): SkillConfig[] {
-  const targets = draftRecipients(text, agents, fallback, memberIds, seats)
+  const targets = draftRecipients(text, bots, fallback, memberIds, seats)
   if (targets.length === 0) return []
-  return skills.filter((skill) => targets.every((agent) => (agent.skillIds ?? []).includes(skill.id)))
+  return skills.filter((skill) => targets.every((bot) => (bot.skillIds ?? []).includes(skill.id)))
 }

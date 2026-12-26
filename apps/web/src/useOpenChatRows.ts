@@ -33,8 +33,8 @@ export function useOpenChatRows(
     [baseRows, thread, bornChat, openChatId],
   )
   const rows = useMemo(
-    () => projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus),
-    [rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus],
+    () => projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus),
+    [rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus],
   )
   // Recheck pending Work when its folders change or this client reconnects.
   usePendingWorkCheckouts(rows, workspace.projects, status, manor.askProjectCheckout)

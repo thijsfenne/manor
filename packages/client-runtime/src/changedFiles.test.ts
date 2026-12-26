@@ -15,7 +15,7 @@ const tool = (path: string, before = 'old\n', after = 'new\n') => ({
   edits: [{ path, before, after }],
 })
 const turn = (patch: Partial<TurnRow>): TurnRow => ({
-  kind: 'turn', key: 'turn', turnId: 'turn', agentId: 'smith', asks: [], drafts: [],
+  kind: 'turn', key: 'turn', turnId: 'turn', botId: 'smith', asks: [], drafts: [],
   activities: [], timeline: [], segments: [], answer: [], tail: [], ...patch,
 })
 
@@ -172,7 +172,7 @@ describe('measured turn changes', () => {
   })
 
   it('hydrates the measured result from durable transcript events', () => {
-    const events: ThreadEvent[] = [{ id: 'result', ts: 1, type: 'turn_result', turnId: 'turn', agentId: 'smith',
+    const events: ThreadEvent[] = [{ id: 'result', ts: 1, type: 'turn_result', turnId: 'turn', botId: 'smith',
       fileChanges: [], fileChangeRoots: [root] }]
     const row = rowsOf({ ...emptyThread, events }).find((item): item is TurnRow => item.kind === 'turn')
     expect(row).toMatchObject({ fileChanges: [], fileChangeRoots: [root] })

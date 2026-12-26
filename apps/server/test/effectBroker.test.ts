@@ -16,7 +16,7 @@ const server = (name: string, tools: string[]) => ({
 
 const request = (overrides: Partial<EffectRequest> = {}): EffectRequest => ({
   chatId: 'chat_1',
-  agentId: 'sage',
+  botId: 'sage',
   turnId: 'turn_1',
   canApprove: true,
   connector: { id: 'mcp_1', name: 'gmail' },
@@ -34,7 +34,7 @@ describe('EffectBroker', () => {
     const broker = new EffectBroker({ request: ask }, review, true)
     for (let call = 0; call < EFFECT_CALL_LIMIT; call += 1) {
       await broker.authorize(request(call % 2 === 0 ? {} : {
-        agentId: 'smith',
+        botId: 'smith',
         connector: { id: 'builtin_browser', name: 'browser' },
         tool: 'browser_click',
         loadReviewArguments: snapshot,
@@ -143,24 +143,24 @@ describe('EffectBroker', () => {
     await expect(broker.authorize(request({ effect: 'confirm_write', readOnly: true })))
       .rejects.toBeInstanceOf(EffectApprovalDeniedError)
     await expect(broker.authorize(request({ effect: 'read', readOnly: true }))).resolves.toBeUndefined()
-    await expect(broker.authorize(request({ effect: 'agent_message', readOnly: true }))).resolves.toBeUndefined()
+    await expect(broker.authorize(request({ effect: 'bot_message', readOnly: true }))).resolves.toBeUndefined()
     await expect(broker.authorize(request({ effect: 'trusted_write', canApprove: false }))).resolves.toBeUndefined()
     expect(ask).not.toHaveBeenCalled()
   })
 
-  it('treats agent messages as brokered calls without prompting for approval', async () => {
+  it('treats bot messages as brokered calls without prompting for approval', async () => {
     const ask = vi.fn()
     const broker = new EffectBroker({ request: ask })
     for (let call = 0; call < EFFECT_CALL_LIMIT; call += 1) {
       await broker.authorize(request({
         connector: { id: 'builtin_manor', name: 'manor' },
-        tool: 'message_agent',
-        effect: 'agent_message',
+        tool: 'message_bot',
+        effect: 'bot_message',
       }))
     }
 
     expect(ask).not.toHaveBeenCalled()
-    await expect(broker.authorize(request({ effect: 'agent_message' })))
+    await expect(broker.authorize(request({ effect: 'bot_message' })))
       .rejects.toBeInstanceOf(EffectBudgetExceededError)
   })
 
@@ -225,7 +225,7 @@ describe('EffectBroker', () => {
     const review = vi.fn().mockResolvedValue(true)
     const broker = new EffectBroker({ request: ask }, review)
     for (let call = 0; call < EFFECT_CALL_LIMIT; call += 1) {
-      await broker.authorize(request({ agentId: call % 2 === 0 ? 'sage' : 'smith' }))
+      await broker.authorize(request({ botId: call % 2 === 0 ? 'sage' : 'smith' }))
     }
     expect(ask).not.toHaveBeenCalled()
     expect(review).toHaveBeenCalledTimes(EFFECT_CALL_LIMIT)

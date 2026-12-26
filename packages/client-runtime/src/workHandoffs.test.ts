@@ -1,4 +1,4 @@
-import type { AgentConfig, Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
+import type { BotConfig, Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { ClientMessageSchema } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadCardWaits, workByline, openWorkDecisions, workDecisionCounts, workDecisionsShown, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
@@ -10,23 +10,23 @@ import { emptyWorkspace, reduce } from './workspaceState'
 const project: Project = {
   id: 'project_1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project',
 }
-const lead: AgentConfig = {
+const lead: BotConfig = {
   id: 'sage', name: 'Sage', color: '#6FA8A0', driver: 'mock', effort: 'high',
   allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '',
   isCos: false, character: '',
 }
-const support: AgentConfig = { ...lead, id: 'smith', name: 'Smith' }
+const support: BotConfig = { ...lead, id: 'smith', name: 'Smith' }
 const target: Chat = {
   id: 'work_1', projectId: project.id, kind: 'project', routineId: null, parentChatId: null,
-  sideModel: null, sideEffort: null, memberIds: [], agentIds: [], title: 'Ship handoffs',
+  sideModel: null, sideEffort: null, memberIds: [], botIds: [], title: 'Ship handoffs',
   createdAt: 1, lastMessageAt: 1, lastMessagePreview: null, settledAt: null, archivedAt: null,
   checkout: { mode: 'current', branch: null },
 }
 const handoff: WorkHandoff = {
   id: 'handoff_1', sourceChatId: 'dm_1', sourceTurnId: 'turn_1', workChatId: target.id,
   projectId: project.id, projectName: project.name, title: target.title,
-  leadAgentId: lead.id, leadAgentName: lead.name,
-  supportingAgentIds: [support.id], supportingAgentNames: [support.name],
+  leadBotId: lead.id, leadBotName: lead.name,
+  supportingBotIds: [support.id], supportingBotNames: [support.name],
   acceptedAt: null, state: 'active', result: null, resultAt: null, version: 1, createdAt: 1,
 }
 const rows: Row[] = [
@@ -48,7 +48,7 @@ describe('the shared Work handoff projection', () => {
   it('leaves the note where the lead marked it ready out of the Session, with or without its handoff', () => {
     const note = (id: string, workGoalHandoffId?: string): Row => ({
       kind: 'event', key: id, event: {
-        id, ts: 3, type: 'system_note', kind: 'info', agentId: lead.id, text: 'Sage marked the goal reached.',
+        id, ts: 3, type: 'system_note', kind: 'info', botId: lead.id, text: 'Sage marked the goal reached.',
         ...(workGoalHandoffId === undefined ? {} : { workGoalHandoffId }),
       },
     })
@@ -90,11 +90,11 @@ describe('the shared Work handoff projection', () => {
   })
 
   it('shows the assigned executor independently of the lead, including renames and deletion', () => {
-    const assigned = { ...handoff, firstExecutor: { agentId: support.id, agentName: support.name } }
-    const projectRow = (agents: AgentConfig[], record = assigned) =>
-      projectWorkHandoffs(rows, [record], [target], [project], agents)[0]
+    const assigned = { ...handoff, firstExecutor: { botId: support.id, botName: support.name } }
+    const projectRow = (bots: BotConfig[], record = assigned) =>
+      projectWorkHandoffs(rows, [record], [target], [project], bots)[0]
     expect(projectRow([lead, { ...support, name: 'Smith Prime' }])).toMatchObject({
-      leadAgentName: 'Sage', firstExecutorName: 'Smith Prime',
+      leadBotName: 'Sage', firstExecutorName: 'Smith Prime',
     })
     expect(projectRow([lead])).toMatchObject({ firstExecutorName: 'Smith' })
     expect(projectWorkHandoffs(rows, [handoff], [target], [project], [lead])[0])
@@ -123,11 +123,11 @@ describe('the shared Work handoff projection', () => {
     const handoffs = [accepted]
     const chats = [target]
     const projects = [project]
-    const agents = [lead]
+    const bots = [lead]
     const status = {}
     const quiet = () => ({ running: false, background: false, asking: false })
     const card = (live = quiet, chatList = chats) =>
-      projectWorkHandoffs(rows, handoffs, chatList, projects, agents, status, live)[0] as WorkHandoffRow
+      projectWorkHandoffs(rows, handoffs, chatList, projects, bots, status, live)[0] as WorkHandoffRow
     const first = card()
     expect(card()).toBe(first)
     expect(card(quiet, [{ ...target, title: 'Renamed' }]).title).toBe('Renamed')
@@ -186,8 +186,8 @@ describe('the shared Work handoff projection', () => {
       key: 'work:handoff_1',
       title: 'Ship Chat handoffs',
       projectName: 'Manor Desktop',
-      leadAgentName: 'Sage Prime',
-      supportingAgentNames: ['Smith'],
+      leadBotName: 'Sage Prime',
+      supportingBotNames: ['Smith'],
       status: 'Archived',
       result: 'The feature shipped.',
       mode: 'single',
@@ -208,8 +208,8 @@ describe('the shared Work handoff projection', () => {
       workChatId: null,
       title: 'Ship handoffs',
       projectName: 'Manor',
-      leadAgentName: 'Sage',
-      supportingAgentNames: ['Smith'],
+      leadBotName: 'Sage',
+      supportingBotNames: ['Smith'],
       status: 'Deleted',
     })])
   })
@@ -387,7 +387,7 @@ describe('the shared Work handoff projection', () => {
   })
 
   it('cuts a done card’s line at the first real sentence, abbreviations included', () => {
-    expect(firstSentence('Dr. Smith kept per-agent memory beside the shared layer. A pause.')).toBe('Dr. Smith kept per-agent memory beside the shared layer.')
+    expect(firstSentence('Dr. Smith kept per-bot memory beside the shared layer. A pause.')).toBe('Dr. Smith kept per-bot memory beside the shared layer.')
     expect(firstSentence('Use e.g. this one. Then that.')).toBe('Use e.g. this one.')
     expect(firstSentence('No stop at all')).toBe('No stop at all')
     expect(firstSentence('Fixed it. Added regression tests.')).toBe('Fixed it.')
@@ -445,16 +445,16 @@ describe('the shared Work handoff projection', () => {
 
   it('starts a Claude Single card on Opus 5.5 High, whatever the chief of staff runs, and keeps other providers on the CoS runtime', () => {
     const solo = { ...projectWorkHandoffs(rows, [{ ...handoff, workChatId: null }], [], [project], [lead, support])
-      .find((row): row is WorkHandoffRow => row.kind === 'work_handoff')!, handoffId: 'cos-default', supportingAgentIds: [], supportingAgentNames: [] }
-    const claudeCos: AgentConfig = { ...lead, id: 'cos', isCos: true, driver: 'claude', model: 'claude-fable-5-2', effort: 'medium' }
-    const codexCos: AgentConfig = { ...claudeCos, driver: 'codex', model: 'gpt-6-luna' }
+      .find((row): row is WorkHandoffRow => row.kind === 'work_handoff')!, handoffId: 'cos-default', supportingBotIds: [], supportingBotNames: [] }
+    const claudeCos: BotConfig = { ...lead, id: 'cos', isCos: true, driver: 'claude', model: 'claude-fable-5-2', effort: 'medium' }
+    const codexCos: BotConfig = { ...claudeCos, driver: 'codex', model: 'gpt-6-luna' }
     expect(workProposalDraft(solo, [claudeCos]).runtime).toEqual({ driver: 'claude', model: 'claude-opus-5-5', effort: 'high' })
     expect(workProposalDraft(solo, [codexCos]).runtime).toEqual({ driver: 'codex', model: 'gpt-6-luna', effort: 'medium' })
     updateWorkProposal('cos-default', { runtime: { driver: 'claude', model: 'claude-sonnet-5-5', effort: 'high' } })
     expect(workProposalDraft(solo, [claudeCos]).runtime.model).toBe('claude-sonnet-5-5')
   })
 
-  it('opens a chat agent\'s card as Single on the model it proposed from another provider, with Multiple still a choice', () => {
+  it('opens a chat bot\'s card as Single on the model it proposed from another provider, with Multiple still a choice', () => {
     const proposedRuntime = { runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' } as const, reason: 'performance work' }
     const sessionLead = { ...lead, placement: 'session' as const }
     const base = projectWorkHandoffs(rows, [{ ...handoff, workChatId: null, proposedRuntime }], [], [project], [sessionLead, support])
@@ -463,7 +463,7 @@ describe('the shared Work handoff projection', () => {
     expect(row).toMatchObject({ proposedRuntime })
     expect(row.threadAuthored).not.toBe(true)
     // A team would start as Multiple; the proposed model is why this card starts as Single.
-    expect(row.supportingAgentIds.length).toBeGreaterThan(0)
+    expect(row.supportingBotIds.length).toBeGreaterThan(0)
     expect(workProposalDraft({ ...row, proposedRuntime: undefined }, [sessionLead]).mode).toBe('house')
     expect(workProposalDraft(row, [sessionLead])).toMatchObject({ mode: 'single', runtime: proposedRuntime.runtime })
     expect(workProposalRuntimeName(workProposalStart(row, [sessionLead]))).toBe('GPT-6.2 Sol, High')
@@ -475,11 +475,11 @@ describe('the shared Work handoff projection', () => {
   it('keeps a thread card Single on its proposed runtime, whatever mode an old draft holds, and accepts it as Single', async () => {
     const proposedRuntime = { runtime: { driver: 'claude', model: 'claude-sonnet-5-5', effort: 'high' } as const, reason: 'small UI change' }
     const sessionLead = { ...lead, placement: 'session' as const }
-    const row = { ...projectWorkHandoffs(rows, [{ ...handoff, workChatId: null, authorAgentId: '__single__', proposedRuntime }], [], [project], [sessionLead, support])
+    const row = { ...projectWorkHandoffs(rows, [{ ...handoff, workChatId: null, authorBotId: '__single__', proposedRuntime }], [], [project], [sessionLead, support])
       .find((candidate): candidate is WorkHandoffRow => candidate.kind === 'work_handoff')!, handoffId: 'thread-card' }
     expect(row).toMatchObject({ threadAuthored: true, proposedRuntime })
     // A starting team and a lead who could run Multiple do not turn a thread card into Multiple.
-    expect(row.supportingAgentIds.length).toBeGreaterThan(0)
+    expect(row.supportingBotIds.length).toBeGreaterThan(0)
     expect(workProposalSingleOnly(row, [sessionLead])).toBe(true)
     expect(workProposalDraft(row, [sessionLead])).toMatchObject({ mode: 'single', runtime: proposedRuntime.runtime })
     updateWorkProposal('thread-card', { mode: 'house', runtime: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } })
@@ -579,9 +579,9 @@ describe('a result card that tells the truth (2026-10-14)', () => {
   })
 
   it('reads a report from before points as its sentences, at most three lines', () => {
-    const report = card({ goalReport: { result: 'Sessions show helpers as cards. Dr. Smith checked it.\nAgent DMs show none. One more. And another.' }, goalCompletion: none }).report!
+    const report = card({ goalReport: { result: 'Sessions show helpers as cards. Dr. Smith checked it.\nBot DMs show none. One more. And another.' }, goalCompletion: none }).report!
     expect(report.points).toBeUndefined()
-    expect(workResultLines(report)).toEqual(['Sessions show helpers as cards.', 'Dr. Smith checked it.', 'Agent DMs show none.'])
+    expect(workResultLines(report)).toEqual(['Sessions show helpers as cards.', 'Dr. Smith checked it.', 'Bot DMs show none.'])
     expect(workResultLines({ result: 'One line without a stop' })).toEqual(['One line without a stop'])
   })
 
@@ -658,12 +658,12 @@ describe('a result card that tells the truth (2026-10-14)', () => {
 
   it('finds the report in the last turn that called goal_reached, the longest thing the lead said there', () => {
     const events: ThreadEvent[] = [
-      { id: 'old', ts: 1, type: 'agent_message', turnId: 't1', agentId: 'sage', text: 'An earlier answer that is long but not a report at all.' },
-      { id: 'old_done', ts: 2, type: 'turn_result', turnId: 't1', agentId: 'sage' },
-      { id: 'report', ts: 3, type: 'agent_message', turnId: 't2', agentId: 'sage', text: 'The report: options, a recommendation and two choices for Sam.' },
-      { id: 'call', ts: 4, type: 'tool_use', turnId: 't2', agentId: 'sage', tool: 'mcp__manor__goal_reached' },
-      { id: 'closing', ts: 5, type: 'agent_message', turnId: 't2', agentId: 'sage', text: 'Ready for you.' },
-      { id: 'done', ts: 6, type: 'turn_result', turnId: 't2', agentId: 'sage' },
+      { id: 'old', ts: 1, type: 'bot_message', turnId: 't1', botId: 'sage', text: 'An earlier answer that is long but not a report at all.' },
+      { id: 'old_done', ts: 2, type: 'turn_result', turnId: 't1', botId: 'sage' },
+      { id: 'report', ts: 3, type: 'bot_message', turnId: 't2', botId: 'sage', text: 'The report: options, a recommendation and two choices for Sam.' },
+      { id: 'call', ts: 4, type: 'tool_use', turnId: 't2', botId: 'sage', tool: 'mcp__manor__goal_reached' },
+      { id: 'closing', ts: 5, type: 'bot_message', turnId: 't2', botId: 'sage', text: 'Ready for you.' },
+      { id: 'done', ts: 6, type: 'turn_result', turnId: 't2', botId: 'sage' },
     ]
     const rows = rowsOf({ ...emptyThread, events })
     expect(goalReportEventId(rows)).toBe('report')
@@ -671,10 +671,10 @@ describe('a result card that tells the truth (2026-10-14)', () => {
     // A later call the server refused ("already reached") does not move the target.
     const refused = rowsOf({ ...emptyThread, events: [
       ...events,
-      { id: 'again_text', ts: 7, type: 'agent_message', turnId: 't3', agentId: 'sage', text: 'A follow-up answer longer than the closing line.' },
-      { id: 'again', ts: 8, type: 'tool_use', turnId: 't3', agentId: 'sage', tool: 'mcp__manor__goal_reached', toolCallId: 'c3' },
-      { id: 'again_result', ts: 9, type: 'tool_result', turnId: 't3', agentId: 'sage', toolCallId: 'c3', outcome: 'error' },
-      { id: 'again_done', ts: 10, type: 'turn_result', turnId: 't3', agentId: 'sage' },
+      { id: 'again_text', ts: 7, type: 'bot_message', turnId: 't3', botId: 'sage', text: 'A follow-up answer longer than the closing line.' },
+      { id: 'again', ts: 8, type: 'tool_use', turnId: 't3', botId: 'sage', tool: 'mcp__manor__goal_reached', toolCallId: 'c3' },
+      { id: 'again_result', ts: 9, type: 'tool_result', turnId: 't3', botId: 'sage', toolCallId: 'c3', outcome: 'error' },
+      { id: 'again_done', ts: 10, type: 'turn_result', turnId: 't3', botId: 'sage' },
     ] })
     expect(goalReportEventId(refused)).toBe('report')
   })

@@ -1,22 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentConfig, RuntimeEvent } from '@manor/contracts'
+import type { BotConfig, RuntimeEvent } from '@manor/contracts'
 import { DM_BUBBLE_BREAK, dmBubbles } from '../src/composer.js'
 import type { DraftEvent } from '../src/store.js'
 import { createTurnStream } from '../src/turnStream.js'
 
-const agent = { id: 'sage', name: 'Sage' } as AgentConfig
+const bot = { id: 'sage', name: 'Sage' } as BotConfig
 
 async function run(events: RuntimeEvent[], dm: boolean) {
   const stored: DraftEvent[] = []
   const outcome = await createTurnStream({
-    chatId: 'chat', turnId: 'turn', agent, liveMessages: new Map(), emit: () => {}, dm,
+    chatId: 'chat', turnId: 'turn', bot, liveMessages: new Map(), emit: () => {}, dm,
     append: async (draft) => { stored.push(draft) },
   }).consume({ events: (async function* () { yield* events })(), stop() {} }, 'attempt')
   return { outcome, stored }
 }
 
 const said = (stored: DraftEvent[]) => stored.flatMap((draft) =>
-  draft.type === 'agent_message' ? [{ messageId: draft.messageId, text: draft.text }] : [])
+  draft.type === 'bot_message' ? [{ messageId: draft.messageId, text: draft.text }] : [])
 
 describe('dmBubbles', () => {
   it('cuts only at a line that holds the break alone', () => {
@@ -60,14 +60,14 @@ describe('DM bubbles in the turn stream', () => {
       { type: 'message', messageId: 'message_2', text: 'The train leaves at 9:12.' },
       { type: 'result', text: 'The train leaves at 9:12.' },
     ], true)
-    expect(stored.map((draft) => draft.type)).toEqual(['agent_message', 'tool_use', 'tool_result', 'agent_message'])
+    expect(stored.map((draft) => draft.type)).toEqual(['bot_message', 'tool_use', 'tool_result', 'bot_message'])
     expect(outcome).toMatchObject({ usedTools: true, reportedAfterTools: true })
   })
 
   it('holds the pieces of a deferred DM message apart as well', async () => {
     const stored: DraftEvent[] = []
     const outcome = await createTurnStream({
-      chatId: 'chat', turnId: 'turn', agent, liveMessages: new Map(), emit: () => {}, dm: true,
+      chatId: 'chat', turnId: 'turn', bot, liveMessages: new Map(), emit: () => {}, dm: true,
       append: async (draft) => { stored.push(draft) },
     }).consume({
       events: (async function* (): AsyncGenerator<RuntimeEvent> {

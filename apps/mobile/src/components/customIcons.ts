@@ -6,14 +6,14 @@ import type { IconSvgElement } from '@hugeicons/react-native'
  * `apps/web/src/components/customIcons.ts`; change both together.
  */
 
-/** A round head glancing right: the Agents room. */
+/** A round head glancing right: the Bots room. */
 export const AiBotHeadLookingIcon: IconSvgElement = [
   ['circle', { cx: '12', cy: '12', r: '10', stroke: 'currentColor', strokeWidth: '1.5', key: '0' }],
   ['path', { d: 'M11.2 9.3V12.55', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '1' }],
   ['path', { d: 'M16.05 9.3V12.55', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '2' }],
 ]
 
-/** The same head filled, for the Agents room while it is the current one. */
+/** The same head filled, for the Bots room while it is the current one. */
 export const AiBotHeadLookingSolidIcon: IconSvgElement = [
   [
     'path',

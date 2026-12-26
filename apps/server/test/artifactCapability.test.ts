@@ -6,7 +6,7 @@ import {
   InvalidArtifactCapabilityError,
 } from '../src/artifactCapability.js'
 
-const context = { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1' }
 
 describe('ArtifactCapabilities', () => {
   it('stays usable until its turn closes', () => {

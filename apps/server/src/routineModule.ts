@@ -1,5 +1,5 @@
 import type {
-  AgentConfig,
+  BotConfig,
   Chat,
   ClientMessage,
   Routine,
@@ -40,7 +40,7 @@ type RoutineClientMessage = Extract<
 
 interface RoutineModuleOptions {
   store: Store
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   orchestrator: RoutineRuntime
   knownChats: () => readonly Chat[]
   broadcast: (message: ServerMessage) => void
@@ -138,15 +138,15 @@ export class RoutineModule {
     tool: RoutineToolName,
     input?: RoutineToolInput,
   ): Promise<unknown> {
-    if (!this.options.orchestrator.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (!this.options.orchestrator.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('This routine tool belongs to a turn that is no longer active.')
     }
     const chat = await this.options.store.getChat(context.chatId)
-    if (chat?.kind !== 'dm' || chat.memberIds[0] !== context.agentId) {
-      throw new Error('Routines can only be managed by the persona in its own direct message.')
+    if (chat?.kind !== 'dm' || chat.memberIds[0] !== context.botId) {
+      throw new Error('Routines can only be managed by the bot in its own direct message.')
     }
     const own = (await this.options.store.listRoutines()).filter(
-      (routine) => routine.chatId === context.chatId && routine.agentId === context.agentId,
+      (routine) => routine.chatId === context.chatId && routine.botId === context.botId,
     )
     if (tool === 'routine_list') return { routines: own.map(routineToolRow) }
     const ownRoutine = (routineId: string | undefined) => {
@@ -196,14 +196,14 @@ export class RoutineModule {
     }
     const cron = runAt === null ? checkCron(rawCron) : ''
     const action = fields.action ?? current?.action ?? 'run'
-    const refused = await this.attendedOnlyRefusal({ agentId: context.agentId, chatId: context.chatId, model: null, action })
+    const refused = await this.attendedOnlyRefusal({ botId: context.botId, chatId: context.chatId, model: null, action })
     if (refused !== undefined) throw new Error(refused)
 
     const saved = await this.options.store.saveRoutine({
       ...(current === undefined ? {} : { id: current.id }),
       projectId: null,
       chatId: context.chatId,
-      agentId: context.agentId,
+      botId: context.botId,
       name,
       description: current?.description ?? '',
       prompt,
@@ -235,11 +235,11 @@ export class RoutineModule {
   }
 
   /** Why this routine's runtime may not run on a schedule. A literal reminder calls no model, so it always may. */
-  private async attendedOnlyRefusal(routine: Pick<Routine, 'agentId' | 'chatId' | 'model' | 'action'>): Promise<string | undefined> {
+  private async attendedOnlyRefusal(routine: Pick<Routine, 'botId' | 'chatId' | 'model' | 'action'>): Promise<string | undefined> {
     if (routine.action === 'remind') return undefined
-    const pinned = routine.chatId === null ? undefined : (await this.options.store.loadChatOverrides(routine.chatId))[routine.agentId]?.driver
+    const pinned = routine.chatId === null ? undefined : (await this.options.store.loadChatOverrides(routine.chatId))[routine.botId]?.driver
     const driver = routine.model === null
-      ? pinned ?? this.options.agents().find((agent) => agent.id === routine.agentId)?.driver
+      ? pinned ?? this.options.bots().find((bot) => bot.id === routine.botId)?.driver
       : driverForModel(routine.model)
     return isAttendedOnly(driver) ? 'Scheduled runs are not available on Antigravity. Pick another model for this routine.' : undefined
   }
@@ -250,7 +250,7 @@ export class RoutineModule {
       source: 'routine',
       routineId: routine.id,
       routineName: routine.name,
-      targetAgentId: routine.agentId,
+      targetBotId: routine.botId,
       previousRunAt: routine.lastRunAt,
       ...(routine.runAt === null ? {} : { dueAt: routine.runAt }),
       ...(routine.action === 'remind' ? { literal: routine.prompt } : {}),
@@ -267,9 +267,9 @@ export class RoutineModule {
     }, [], [], undefined, [], [], continuation ? CONTINUE_ROUTINE_INSTRUCTION : undefined)
   }
 
-  /** Stops routine work that an agent delete will cascade from persistence. */
-  async discardAgentWork(agentId: string): Promise<string[]> {
-    const routines = (await this.options.store.listRoutines()).filter((routine) => routine.agentId === agentId)
+  /** Stops routine work that a bot delete will cascade from persistence. */
+  async discardBotWork(botId: string): Promise<string[]> {
+    const routines = (await this.options.store.listRoutines()).filter((routine) => routine.botId === botId)
     const runs = (await Promise.all(routines.map((routine) => this.options.store.listRuns(routine.id)))).flat()
     const dmTargets = routines.flatMap((routine) => routine.chatId === null ? [] : [routine.chatId])
     for (const chatId of new Set([...runs.map((run) => run.id), ...dmTargets])) {
@@ -309,16 +309,16 @@ export class RoutineModule {
       }
       case 'save_routine': {
         let draft = message.routine
-        if (draft.agentId === SINGLE_CHAT_VOICE.id) singleRoutineRuntime(draft)
-        const targetAgent = draft.agentId === SINGLE_CHAT_VOICE.id
+        if (draft.botId === SINGLE_CHAT_VOICE.id) singleRoutineRuntime(draft)
+        const targetBot = draft.botId === SINGLE_CHAT_VOICE.id
           ? SINGLE_CHAT_VOICE
-          : this.options.agents().find((agent) => agent.id === draft.agentId)
-        if (targetAgent === undefined) {
-          reply({ type: 'notice', kind: 'error', text: `There is no persona ${draft.agentId} to give a routine to.` })
+          : this.options.bots().find((bot) => bot.id === draft.botId)
+        if (targetBot === undefined) {
+          reply({ type: 'notice', kind: 'error', text: `There is no bot ${draft.botId} to give a routine to.` })
           return
         }
-        if ('placement' in targetAgent && targetAgent.placement === 'session') {
-          reply({ type: 'notice', kind: 'error', text: 'Routines need a chat persona or Single runtime.' })
+        if ('placement' in targetBot && targetBot.placement === 'session') {
+          reply({ type: 'notice', kind: 'error', text: 'Routines need a bot with a DM or a Single runtime.' })
           return
         }
         if (draft.name.trim().length === 0 || draft.prompt.trim().length === 0) {
@@ -341,23 +341,23 @@ export class RoutineModule {
             reply({ type: 'notice', kind: 'error', text: 'That room is gone, so there is nowhere to put the runs.' })
             return
           }
-        } else if (draft.agentId !== SINGLE_CHAT_VOICE.id) {
+        } else if (draft.botId !== SINGLE_CHAT_VOICE.id) {
           if (draft.model !== null || draft.effort !== null) {
             reply({ type: 'notice', kind: 'error', text: 'A DM routine uses the runtime already selected for that conversation.' })
             return
           }
-          if (draft.chatId !== null && isRoutineDmTarget(draft.chatId, draft.agentId)) {
+          if (draft.chatId !== null && isRoutineDmTarget(draft.chatId, draft.botId)) {
             const dm = await this.options.store.createChat({
               kind: 'dm',
-              memberIds: [draft.agentId],
-              title: targetAgent.name,
+              memberIds: [draft.botId],
+              title: targetBot.name,
             })
             draft = { ...draft, chatId: dm.id }
             createdDm = true
           }
           const target = draft.chatId === null ? undefined : await this.options.store.getChat(draft.chatId)
-          if (target?.kind !== 'dm' || target.memberIds[0] !== draft.agentId) {
-            reply({ type: 'notice', kind: 'error', text: 'A direct-message routine must target that persona’s own DM.' })
+          if (target?.kind !== 'dm' || target.memberIds[0] !== draft.botId) {
+            reply({ type: 'notice', kind: 'error', text: 'A direct-message routine must target that bot’s own DM.' })
             return
           }
         }

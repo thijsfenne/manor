@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseServerMessage } from '@manor/client-runtime/connection'
-import { driverForModel, type AgentConfig, type ChatOverride } from '@manor/contracts'
+import { driverForModel, type BotConfig, type ChatOverride } from '@manor/contracts'
 import {
   activeEffort,
   activeModel,
@@ -30,7 +30,7 @@ import {
 import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from './runtimes'
 import { cleanDraft, draftOf } from './persona'
 
-const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
+const bot = (driver: BotConfig['driver'], model: string): BotConfig => ({
   id: `${driver}-${model}`,
   name: model,
   color: '#ffffff',
@@ -48,7 +48,7 @@ const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
 
 describe('Auto runtime choices', () => {
   it('runs Auto in an untouched chat, and keeps the switch-off as a stored value', () => {
-    const persona = agent('codex', 'gpt-5.6-sol')
+    const persona = bot('codex', 'gpt-5.6-sol')
     // The state every new chat starts in. Nobody has said anything, so Auto decides.
     expect(isAutoOn({}, true)).toBe(true)
     expect(isAutoPending(persona, {}, true)).toBe(true)
@@ -65,7 +65,7 @@ describe('Auto runtime choices', () => {
   })
 
   it('has no Auto on a host that cannot choose, so an untouched chat names her own model', () => {
-    const persona = { ...agent('codex', 'gpt-6-astra'), effort: 'high' as const }
+    const persona = { ...bot('codex', 'gpt-6-astra'), effort: 'high' as const }
     expect(isAutoOn({}, false)).toBe(false)
     // A switch left on by another host changes nothing here either.
     expect(isAutoOn({ auto: true }, false)).toBe(false)
@@ -95,7 +95,7 @@ describe('Auto runtime choices', () => {
   })
 
   it('reads a runtime picked by hand as Auto off, whether or not the flag is there', () => {
-    const persona = agent('codex', 'gpt-5.6-sol')
+    const persona = bot('codex', 'gpt-5.6-sol')
     // What a pin stored before Auto had a default looks like. Re-deciding it under
     // whoever pinned it is the one thing the default must not do.
     expect(isAutoOn({ model: 'gpt-6-astra' }, true)).toBe(false)
@@ -107,8 +107,8 @@ describe('Auto runtime choices', () => {
   })
 
   it('leaves a mock persona on her own runtime, the way the server does', () => {
-    expect(isAutoPending(agent('mock', ''), {}, true)).toBe(false)
-    expect(isAutoPending(agent('mock', ''), { auto: true }, true)).toBe(false)
+    expect(isAutoPending(bot('mock', ''), {}, true)).toBe(false)
+    expect(isAutoPending(bot('mock', ''), { auto: true }, true)).toBe(false)
   })
 
   it('preserves existing pins and the resolved marker across an Auto toggle cycle', () => {
@@ -117,7 +117,7 @@ describe('Auto runtime choices', () => {
   })
 
   it('disables Auto on every manual choice while preserving the once-only marker', () => {
-    const persona = agent('codex', 'gpt-5.6-sol')
+    const persona = bot('codex', 'gpt-5.6-sol')
     const automatic = { ...withAuto({}, true), autoResolved: true as const }
     const manual = [
       withModel(persona, automatic, 'grok-4.7', 'grok'),
@@ -137,22 +137,22 @@ describe('Auto runtime choices', () => {
 
 describe('contextWindow', () => {
   it('uses the active model window for subscription-backed personas', () => {
-    expect(contextWindow(agent('claude', 'claude-opus-5-5'))).toBe(1_000_000)
-    expect(contextWindow(agent('codex', 'gpt-5.6-sol'))).toBe(258_000)
-    expect(contextWindow(agent('codex', 'gpt-6-astra'))).toBe(258_000)
-    expect(contextWindow(agent('grok', 'grok-4.6'))).toBe(500_000)
-    expect(contextWindow(agent('grok', 'grok-4.7'))).toBe(500_000)
+    expect(contextWindow(bot('claude', 'claude-opus-5-5'))).toBe(1_000_000)
+    expect(contextWindow(bot('codex', 'gpt-5.6-sol'))).toBe(258_000)
+    expect(contextWindow(bot('codex', 'gpt-6-astra'))).toBe(258_000)
+    expect(contextWindow(bot('grok', 'grok-4.6'))).toBe(500_000)
+    expect(contextWindow(bot('grok', 'grok-4.7'))).toBe(500_000)
   })
 
   it('uses a chat model pin before the persona default', () => {
-    expect(contextWindow(agent('codex', 'older-model'), { model: 'gpt-5.6-terra' })).toBe(258_000)
+    expect(contextWindow(bot('codex', 'older-model'), { model: 'gpt-5.6-terra' })).toBe(258_000)
   })
 
   it('reads a pinned provider default rather than the roster model it left behind', () => {
     // The roster model is a Claude id, so measuring against its million-token window
     // while the chat runs on Codex is the lie this rule exists to prevent.
-    expect(contextWindow(agent('claude', 'claude-opus-5'), { driver: 'codex' })).toBe(258_000)
-    expect(contextWindow(agent('claude', 'claude-opus-5'), { driver: 'grok', model: 'grok-4.5' })).toBe(500_000)
+    expect(contextWindow(bot('claude', 'claude-opus-5'), { driver: 'codex' })).toBe(258_000)
+    expect(contextWindow(bot('claude', 'claude-opus-5'), { driver: 'grok', model: 'grok-4.5' })).toBe(500_000)
   })
 })
 
@@ -168,22 +168,22 @@ describe('Codex catalog', () => {
       'gpt-6.2-sol',
       'gpt-6.3-astra',
     ])
-    expect(activeModel(agent('codex', 'gpt-6-luna'), { model: 'gpt-6-sol' })).toBe('gpt-6-sol')
+    expect(activeModel(bot('codex', 'gpt-6-luna'), { model: 'gpt-6-sol' })).toBe('gpt-6-sol')
     expect(driverForModel('gpt-6.1-sol')).toBe('codex')
     expect(modelLabel('codex', 'gpt-6.1-sol')).toBe('GPT-6.1 Sol')
-    expect(contextWindow(agent('codex', 'gpt-6.1-sol'))).toBe(475_000)
+    expect(contextWindow(bot('codex', 'gpt-6.1-sol'))).toBe(475_000)
     expect(driverForModel('gpt-6.1-terra')).toBe('codex')
     expect(modelLabel('codex', 'gpt-6.1-terra')).toBe('GPT-6.1 Terra')
-    expect(contextWindow(agent('codex', 'gpt-6.1-terra'))).toBe(475_000)
+    expect(contextWindow(bot('codex', 'gpt-6.1-terra'))).toBe(475_000)
     expect(driverForModel('gpt-6.2-sol')).toBe('codex')
     expect(modelLabel('codex', 'gpt-6.2-sol')).toBe('GPT-6.2 Sol')
-    expect(contextWindow(agent('codex', 'gpt-6.2-sol'))).toBe(475_000)
+    expect(contextWindow(bot('codex', 'gpt-6.2-sol'))).toBe(475_000)
     expect(driverForModel('gpt-6.2-astra')).toBe('codex')
     expect(modelLabel('codex', 'gpt-6.2-astra')).toBe('GPT-6.2 Astra')
-    expect(contextWindow(agent('codex', 'gpt-6.2-astra'))).toBe(258_000)
+    expect(contextWindow(bot('codex', 'gpt-6.2-astra'))).toBe(258_000)
     expect(driverForModel('gpt-6.3-astra')).toBe('codex')
     expect(modelLabel('codex', 'gpt-6.3-astra')).toBe('GPT-6.3 Astra')
-    expect(contextWindow(agent('codex', 'gpt-6.3-astra'))).toBe(258_000)
+    expect(contextWindow(bot('codex', 'gpt-6.3-astra'))).toBe(258_000)
   })
 })
 
@@ -205,9 +205,9 @@ describe('Claude catalog', () => {
     expect(driverForModel('claude-sonnet-5-6')).toBe('claude')
     expect(modelLabel('claude', 'claude-opus-5-6')).toBe('Opus 5.6')
     expect(modelLabel('claude', 'claude-sonnet-5-6')).toBe('Sonnet 5.6')
-    expect(contextWindow(agent('claude', 'claude-haiku-5-5'))).toBe(1_000_000)
-    expect(contextWindow(agent('claude', 'claude-opus-5-6'))).toBe(1_000_000)
-    expect(contextWindow(agent('claude', 'claude-sonnet-5-6'))).toBe(1_000_000)
+    expect(contextWindow(bot('claude', 'claude-haiku-5-5'))).toBe(1_000_000)
+    expect(contextWindow(bot('claude', 'claude-opus-5-6'))).toBe(1_000_000)
+    expect(contextWindow(bot('claude', 'claude-sonnet-5-6'))).toBe(1_000_000)
     expect(modelLabel('claude', 'claude-opus-5')).toBe('Opus 5')
     expect(modelLabel('claude', 'claude-sonnet-5')).toBe('Sonnet 5')
     expect(modelLabel('claude', 'claude-fable-5-1')).toBe('Fable 5.1')
@@ -218,7 +218,7 @@ describe('a pinned provider', () => {
   it('defaults to Grok 4.7 and routes an explicit pick without changing saved models', () => {
     expect(defaultModel('grok')).toBe('grok-4.7')
     expect(driverForModel('grok-4.7')).toBe('grok')
-    const sage = agent('grok', 'grok-4.6')
+    const sage = bot('grok', 'grok-4.6')
     expect(activeModel(sage, {})).toBe('grok-4.6')
     const pin = withModel(sage, {}, 'grok-4.7')
     expect(runtimeLabel(sage, pin, true)).toBe('Grok 4.7, Medium')
@@ -226,14 +226,14 @@ describe('a pinned provider', () => {
   })
 
   it('leaves the persona her own settings when nothing is pinned', () => {
-    const sage = agent('claude', 'claude-opus-5')
+    const sage = bot('claude', 'claude-opus-5')
     expect(effectiveDriver(sage, {})).toBe('claude')
     expect(activeModel(sage, {})).toBe('claude-opus-5')
     expect(isPinned({})).toBe(false)
   })
 
   it('drops the roster model, because it belongs to the other CLI', () => {
-    const sage = agent('claude', 'claude-opus-5')
+    const sage = bot('claude', 'claude-opus-5')
     expect(effectiveDriver(sage, { driver: 'codex' })).toBe('codex')
     expect(activeModel(sage, { driver: 'codex' })).toBe('gpt-6-luna')
     expect(runtimeLabel(sage, { driver: 'codex' }, true)).toBe('GPT-6 Luna, Medium')
@@ -245,7 +245,7 @@ describe('a pinned provider', () => {
   })
 
   it('offers that provider models, not the persona own and not an unnamed default', () => {
-    const sage = agent('claude', 'claude-opus-5')
+    const sage = bot('claude', 'claude-opus-5')
     expect(modelRowsFor(sage, { driver: 'grok' }).map((row) => row.value)).toEqual([
       'grok-4.5',
       'grok-4.6',
@@ -257,7 +257,7 @@ describe('a pinned provider', () => {
 })
 
 describe('models turned off in Settings', () => {
-  const sage = agent('claude', 'claude-opus-5-5')
+  const sage = bot('claude', 'claude-opus-5-5')
 
   it('leaves a picker, except the model this chat still runs on, which stays marked off', () => {
     const off = ['claude-haiku-5-5', 'claude-opus-5-5']
@@ -289,10 +289,10 @@ describe('models turned off in Settings', () => {
 describe('optimistic override composition', () => {
   it('replays later whole-value picks over the last server truth', () => {
     expect(withOptimisticOverrides({}, [
-      { requestId: 'model', agentId: 'sage', override: { model: 'claude-sonnet-5' } },
+      { requestId: 'model', botId: 'sage', override: { model: 'claude-sonnet-5' } },
       {
         requestId: 'effort',
-        agentId: 'sage',
+        botId: 'sage',
         override: { model: 'claude-sonnet-5', effort: 'low' },
       },
     ])).toEqual({ sage: { model: 'claude-sonnet-5', effort: 'low' } })
@@ -300,19 +300,19 @@ describe('optimistic override composition', () => {
 
   it('keeps a fast-only pin while its request settles', () => {
     expect(withOptimisticOverrides({}, [
-      { requestId: 'speed', agentId: 'sage', override: { speed: 'fast' } },
+      { requestId: 'speed', botId: 'sage', override: { speed: 'fast' } },
     ])).toEqual({ sage: { speed: 'fast' } })
   })
 
   it('keeps Auto switched off while its request settles', () => {
     expect(withOptimisticOverrides({ sage: { auto: true } }, [
-      { requestId: 'auto', agentId: 'sage', override: { auto: false } },
+      { requestId: 'auto', botId: 'sage', override: { auto: false } },
     ])).toEqual({ sage: { auto: false } })
   })
 })
 
 describe('fast mode', () => {
-  const codex = agent('codex', 'gpt-5.6-sol')
+  const codex = bot('codex', 'gpt-5.6-sol')
 
   it('offers Fast on Codex alone', () => {
     expect((['claude', 'codex', 'grok', 'antigravity', 'mock'] as const).filter(supportsFastMode)).toEqual(['codex'])
@@ -329,7 +329,7 @@ describe('fast mode', () => {
   it('keeps Fast across supported picks and drops it before a provider without it runs', () => {
     expect(landsOn(codex, { speed: 'fast' }, 'grok-4.7', 'grok')).toEqual({ driver: 'grok', model: 'grok-4.7' })
     expect(withModel(codex, { speed: 'fast' }, 'gpt-6-astra')).toEqual({ model: 'gpt-6-astra', speed: 'fast' })
-    expect(activeSpeed(agent('grok', 'grok-4.6'), { speed: 'fast' })).toBe('standard')
+    expect(activeSpeed(bot('grok', 'grok-4.6'), { speed: 'fast' })).toBe('standard')
   })
 
   it('inherits Fast from the persona and keeps an explicit Standard choice through other picks', () => {
@@ -345,19 +345,19 @@ describe('fast mode', () => {
     expect(withEffort(fast, standard, 'high')).toMatchObject({ speed: 'standard' })
     expect(withModel(fast, standard, 'gpt-6-astra')).toMatchObject({ speed: 'standard' })
     expect(activeSpeed(fast, { driver: 'claude' })).toBe('standard')
-    expect(withOptimisticOverrides({}, [{ requestId: 'standard', agentId: fast.id, override: standard }]))
+    expect(withOptimisticOverrides({}, [{ requestId: 'standard', botId: fast.id, override: standard }]))
       .toEqual({ [fast.id]: standard })
     expect(activeSpeed(fast, withSpeed(fast, standard, 'fast'))).toBe('fast')
   })
 
   it('carries a persona Fast default through the edit form', () => {
-    const fast = { ...agent('codex', 'gpt-6.1-sol'), speed: 'fast' as const }
+    const fast = { ...bot('codex', 'gpt-6.1-sol'), speed: 'fast' as const }
     expect(cleanDraft(draftOf(fast)).speed).toBe('fast')
     expect(cleanDraft({ ...draftOf(fast), speed: undefined })).not.toHaveProperty('speed')
   })
 
   it('never revives a stale Fast pin when a later provider supports it', () => {
-    expect(landsOn(agent('claude', 'claude-opus-5'), { speed: 'fast' }, 'gpt-6.1-sol', 'codex')).toEqual({
+    expect(landsOn(bot('claude', 'claude-opus-5'), { speed: 'fast' }, 'gpt-6.1-sol', 'codex')).toEqual({
       driver: 'codex',
       model: 'gpt-6.1-sol',
     })
@@ -371,7 +371,7 @@ function landsOn(...pick: Parameters<typeof withModel>): ChatOverride {
 }
 
 describe('switching back to a provider', () => {
-  const sage = agent('claude', 'claude-opus-5-5')
+  const sage = bot('claude', 'claude-opus-5-5')
 
   it('takes the effort the chat had there with the model picked, however many picks came between', () => {
     let pin: ChatOverride = withEffort(sage, {}, 'low')
@@ -389,13 +389,13 @@ describe('switching back to a provider', () => {
     const back = withModel(sage, away, 'claude-opus-5-5', 'claude')
     expect(differsFromRoster(sage, back)).toBe(false)
     // The only thing in it is where Codex was, and that has to reach the store.
-    expect(withOptimisticOverrides({}, [{ requestId: 'back', agentId: sage.id, override: back }])).toEqual({ [sage.id]: back })
+    expect(withOptimisticOverrides({}, [{ requestId: 'back', botId: sage.id, override: back }])).toEqual({ [sage.id]: back })
     expect(isPinned(back)).toBe(true)
   })
 })
 
 describe('picking a model of another provider', () => {
-  const sage = agent('claude', 'claude-opus-5')
+  const sage = bot('claude', 'claude-opus-5')
 
   it('brings its provider along and keeps the effort', () => {
     expect(landsOn(sage, { model: 'claude-sonnet-5', effort: 'max' }, 'gpt-6.2-sol', 'codex')).toEqual({
@@ -414,7 +414,7 @@ describe('picking a model of another provider', () => {
     // A roster edit after the pin leaves the two naming the same provider. Nothing
     // re-normalises that on its own, so the reading side has to treat it as no pin and
     // the clicking side has to keep offering the way out.
-    const onCodex: AgentConfig = { ...agent('codex', 'gpt-5.6-sol') }
+    const onCodex: BotConfig = { ...bot('codex', 'gpt-5.6-sol') }
     const stale = { driver: 'codex' as const }
 
     // Her own model is hers again, and the roster dot stops pointing at nothing.
@@ -440,7 +440,7 @@ describe('picking a model of another provider', () => {
   it('shows the level that will actually run, not the one that was picked', () => {
     // A persona configured at Max, pinned to Grok: High is what the CLI does, so High
     // is what the label says.
-    const deep: AgentConfig = { ...agent('claude', 'claude-opus-5'), effort: 'max' }
+    const deep: BotConfig = { ...bot('claude', 'claude-opus-5'), effort: 'max' }
     expect(activeEffort(deep, { driver: 'grok' })).toBe('high')
     expect(activeEffort(deep, {})).toBe('max')
     expect(effortsFor('grok', 'grok-4.6').map((option) => option.value)).toEqual([
@@ -506,7 +506,7 @@ describe('picking a model of another provider', () => {
   })
 
   it('treats the driver first model as the way out for a persona with no roster model', () => {
-    const blank: AgentConfig = { ...agent('claude', 'claude-opus-5'), model: undefined }
+    const blank: BotConfig = { ...bot('claude', 'claude-opus-5'), model: undefined }
 
     expect(modelRowsFor(blank, { model: 'claude-sonnet-5' }).map((row) => row.value)).not.toContain(undefined)
     expect(withModel(blank, { model: 'claude-sonnet-5' }, defaultModel('claude'))).toEqual({})
@@ -514,7 +514,7 @@ describe('picking a model of another provider', () => {
 })
 
 describe('the models of the Google account', () => {
-  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as AgentConfig
+  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as BotConfig
 
   it('offer Antigravity only once there are any, redraw the pickers, and stay named on a chat that runs one', () => {
     const heard = vi.fn()
@@ -540,7 +540,7 @@ describe('the models of the Google account', () => {
 })
 
 describe('the other brands of the Grok Build account', () => {
-  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as AgentConfig
+  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as BotConfig
 
   it('stand under Grok Build behind Grok\'s own models, and run there when picked', () => {
     const own = modelRowsFor(sage, {}, [], 'grok')

@@ -11,7 +11,7 @@ const statusOf = (value: unknown, completed: unknown): TodoItem['status'] => {
 function normalize(raw: unknown, textKeys: readonly string[]): TodoItem[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const todos = raw.flatMap((value): TodoItem[] => {
-    // A task the agent dropped is no longer part of its plan: Grok cancels one when a
+    // A task the bot dropped is no longer part of its plan: Grok cancels one when a
     // revised plan leaves it out.
     if (!isRecord(value) || value.status === 'cancelled') return []
     const text = textKeys

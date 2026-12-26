@@ -51,7 +51,7 @@ const BUNDLE_TIMEOUT_MS = Number(process.env.MANOR_MOBILE_VERIFY_BUNDLE_TIMEOUT_
 const RENDER_TIMEOUT_MS = Number(process.env.MANOR_MOBILE_VERIFY_RENDER_TIMEOUT_MS ?? 180_000)
 const PAIR_ON = process.env.MANOR_MOBILE_VERIFY_PAIR === 'on'
 // Visible once the first screen has rendered: the house chrome, the Connect screen in pair
-// mode, or the one DM's Library button on a phone limited to one agent.
+// mode, or the one DM's Library button on a phone limited to one bot.
 const READY_LABEL = PAIR_ON ? 'Connect to your Mac' : process.env.MANOR_MOBILE_VERIFY_DATA === 'limited' ? 'Library' : 'Open menu'
 // One run at a time owns the simulator and the fixed ports; another lease file is for testing the lease itself.
 const LEASE_PATH = resolve(process.env.MANOR_MOBILE_VERIFY_LEASE ?? DEFAULT_LEASE_PATH)
@@ -1534,7 +1534,7 @@ function cmdScreenshot() {
   console.log(JSON.stringify({ path: dest, ...writePreview(dest) }))
 }
 
-// The agent reads `<name>.preview.png` (about one pixel per point); the full-size file at --path is the evidence.
+// The bot reads `<name>.preview.png` (about one pixel per point); the full-size file at --path is the evidence.
 const PREVIEW_WIDTH = 400
 
 function pngSize(path) {

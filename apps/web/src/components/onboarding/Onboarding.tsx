@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { DEFAULT_USER_PROFILE, type AgentConfig, type AgentDraft, type ProviderConnection, type UserProfile } from '@manor/contracts'
+import { DEFAULT_USER_PROFILE, type BotConfig, type BotDraft, type ProviderConnection, type UserProfile } from '@manor/contracts'
 import { PROVIDERS } from '@manor/client-runtime/runtimes'
 import { useRequest, type RequestEvents } from '../../useRequest'
-import { withRuntime } from '../agents/newAgent'
-import { NewAgentFields } from '../agents/NewAgentFields'
+import { withRuntime } from '../bots/newBot'
+import { NewBotFields } from '../bots/NewBotFields'
 import { ProviderMark } from '../ProviderMark'
 import { ProviderConnectionStatus } from '../settings/SystemPages'
 import { Button } from '../ui/Button'
 import { FormField, formInputClass } from '../ui/FormField'
-import { firstAgentDraft, firstAgentToCreate, usableProviders } from './firstAgent'
+import { firstBotDraft, firstBotToCreate, usableProviders } from './firstBot'
 
 type Provider = ProviderConnection['provider']
 
@@ -23,34 +23,34 @@ const SUBSCRIPTION: Record<Provider, string> = {
   antigravity: 'Your Google account, free or paid',
 }
 
-/** Shown first; the others wait behind "More agents" unless an agent could already run on them. */
+/** Shown first; the others wait behind "More bots" unless a bot could already run on them. */
 const LEADING: readonly Provider[] = ['claude', 'codex']
 
 export interface OnboardingProps {
   profile: UserProfile | null
   connections: readonly ProviderConnection[]
-  agents: AgentConfig[]
+  bots: BotConfig[]
   requestEvents: RequestEvents
   onSaveProfile: (profile: UserProfile) => boolean
   onCheckProviders: () => void
   onSignIn: (provider: Provider) => void
   onCancelSignIn: (provider: Provider) => void
   onInstall: (provider: Provider) => void
-  onSaveAgent: (draft: AgentDraft, requestId: string, interview?: boolean) => boolean
+  onSaveBot: (draft: BotDraft, requestId: string, interview?: boolean) => boolean
 }
 
 /**
  * The first minutes in an empty workspace: a name, one provider that is signed in, and
- * one agent to talk to. One decision per screen. It shows while the house has no
- * agent, and saving the agent is what ends it; the workspace then opens that DM.
+ * one bot to talk to. One decision per screen. It shows while the house has no
+ * bot, and saving the bot is what ends it; the workspace then opens that DM.
  */
-export function Onboarding({ profile, connections, agents, requestEvents, onSaveProfile, onCheckProviders, onSignIn, onCancelSignIn, onInstall, onSaveAgent }: OnboardingProps) {
+export function Onboarding({ profile, connections, bots, requestEvents, onSaveProfile, onCheckProviders, onSignIn, onCancelSignIn, onInstall, onSaveBot }: OnboardingProps) {
   const reduceMotion = useReducedMotion()
   const { start, pending } = useRequest(requestEvents)
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [name, setName] = useState<string | null>(null)
   const [showMore, setShowMore] = useState(false)
-  const [draft, setDraft] = useState<AgentDraft | null>(null)
+  const [draft, setDraft] = useState<BotDraft | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // A login can change outside Manor, so the rows are asked for again on the way in
@@ -66,11 +66,11 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
   const known = profile === null || profile.name === DEFAULT_USER_PROFILE.name ? '' : profile.name
   const typed = name ?? known
   const ready = usableProviders(connections)
-  // The agent follows the providers until the user has edited it: a provider that
+  // The bot follows the providers until the user has edited it: a provider that
   // signs out while the card is open must not stay on the card.
-  const agent = draft !== null && ready.includes(draft.driver as Provider)
+  const bot = draft !== null && ready.includes(draft.driver as Provider)
     ? draft
-    : ready[0] === undefined ? null : draft === null ? firstAgentDraft(agents, ready[0]) : withRuntime(draft, ready[0])
+    : ready[0] === undefined ? null : draft === null ? firstBotDraft(bots, ready[0]) : withRuntime(draft, ready[0])
 
   const saveName = () => {
     const trimmed = typed.trim()
@@ -80,9 +80,9 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
   }
 
   const create = () => {
-    if (agent === null || agent.name.trim() === '') return
+    if (bot === null || bot.name.trim() === '') return
     setError(null)
-    const sent = start((requestId) => onSaveAgent(firstAgentToCreate(agent), requestId, true), { onNotice: (notice) => setError(notice.text) })
+    const sent = start((requestId) => onSaveBot(firstBotToCreate(bot), requestId, true), { onNotice: (notice) => setError(notice.text) })
     if (!sent) setError('Manor is not connected. Try again in a moment.')
   }
 
@@ -108,8 +108,8 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
 
           {step === 1 ? (
             <form className="contents" onSubmit={(event) => { event.preventDefault(); saveName() }}>
-              <Heading title="Welcome to Manor" text="A workspace of AI agents that runs on the subscriptions you already have. Three quick things and you are in." />
-              <FormField label="What should your agents call you?">
+              <Heading title="Welcome to Manor" text="A workspace of AI bots that runs on the subscriptions you already have. Three quick things and you are in." />
+              <FormField label="What should your bots call you?">
                 <input className={formInputClass} value={typed} onChange={(event) => setName(event.target.value)} placeholder="Your first name" autoFocus maxLength={80} />
               </FormField>
               <Footer>
@@ -121,7 +121,7 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
 
           {step === 2 ? (
             <>
-              <Heading title="Connect an agent" text="Manor uses the apps you sign in to yourself. One is enough to start." />
+              <Heading title="Connect a bot" text="Manor uses the apps you sign in to yourself. One is enough to start." />
               {connections.length === 0 ? <p className="m-0 text-label text-dim">Asking this Mac…</p> : (
                 <div className="flex flex-col gap-1">
                   <div className="divide-y divide-line rounded-xl border border-line bg-surface">
@@ -140,7 +140,7 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
                   </div>
                   {hidden.length === 0 ? null : (
                     <button type="button" className="cursor-pointer self-start border-0 bg-transparent px-0.5 py-2 text-label text-muted hover:text-text" onClick={() => setShowMore(true)}>
-                      More agents ({hidden.map((row) => providerName(row.provider)).join(', ')})
+                      More bots ({hidden.map((row) => providerName(row.provider)).join(', ')})
                     </button>
                   )}
                 </div>
@@ -154,17 +154,17 @@ export function Onboarding({ profile, connections, agents, requestEvents, onSave
 
           {step === 3 ? (
             <form className="contents" onSubmit={(event) => { event.preventDefault(); create() }}>
-              <Heading title="Create your first agent" text="Give it a face, a name and a job. Everything else can change later." />
-              {agent === null ? <p className="m-0 text-label text-muted">No provider is signed in any more. Go back and connect one.</p> : (
+              <Heading title="Create your first bot" text="Give it a face, a name and a job. Everything else can change later." />
+              {bot === null ? <p className="m-0 text-label text-muted">No provider is signed in any more. Go back and connect one.</p> : (
                 <div className="flex flex-col gap-2">
-                  <NewAgentFields draft={agent} providers={ready} disabled={pending} onChange={setDraft} />
-                  <p className="m-0 text-label text-dim">Your first agent also takes every message you don't address to someone else.</p>
+                  <NewBotFields draft={bot} providers={ready} disabled={pending} onChange={setDraft} />
+                  <p className="m-0 text-label text-dim">Your first bot also takes every message you don't address to someone else.</p>
                 </div>
               )}
               {error === null ? null : <p className="m-0 text-label text-danger" role="alert">{error}</p>}
               <Footer>
                 <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
-                <Button type="submit" variant="primary" disabled={agent === null || agent.name.trim() === '' || pending}>{pending ? 'Creating…' : 'Create agent'}</Button>
+                <Button type="submit" variant="primary" disabled={bot === null || bot.name.trim() === '' || pending}>{pending ? 'Creating…' : 'Create bot'}</Button>
               </Footer>
             </form>
           ) : null}

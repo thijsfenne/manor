@@ -13,7 +13,7 @@ A persona can prepare a Gmail or Slack draft that the user edits, sends or disca
 
 ## How to get to it (user POV)
 
-- Ask an agent for a draft. On the spike, send `Draft a gmail to ada@example.com: Hello Ada, see you Thursday.` in the Marlow DM.
+- Ask a bot for a draft. On the spike, send `Draft a gmail to ada@example.com: Hello Ada, see you Thursday.` in the Marlow DM.
 
 ## Driving it with control-manor
 

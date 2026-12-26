@@ -19,6 +19,7 @@ import { completionNotice } from '../src/pushNotifications.js'
 import { WorkModule } from '../src/workModule.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
 import type { Store } from '../src/store.js'
+import { asOlderManor } from './olderDatabase.js'
 
 const directories: string[] = []
 const opened: ReturnType<typeof createSqliteStore>[] = []
@@ -30,7 +31,7 @@ function fixture() {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'manor-sqlite-'))
   directories.push(directory)
   const filename = path.join(directory, 'manor.db')
-  const store = createSqliteStore({ filename, seed: true, agents: [sage] })
+  const store = createSqliteStore({ filename, seed: true, bots: [sage] })
   opened.push(store)
   return { store, filename }
 }
@@ -177,33 +178,33 @@ describe('subagent policy record', () => {
 describe('persistent SQLite store', () => {
   it('refuses placement migration without altering a persona still attached to a group', async () => {
     const { store, filename } = fixture()
-    new SqliteRecords(store.db, 'agents').set('wren', { ...sage, id: 'wren', name: 'Wren' })
+    new SqliteRecords(store.db, 'bots').set('wren', { ...sage, id: 'wren', name: 'Wren' })
     await store.createChat({ kind: 'group', memberIds: ['sage', 'wren'], title: 'Existing team' })
-    store.db.exec('PRAGMA user_version = 6')
+    asOlderManor(store.db, 6)
     expect(() => createSqliteStore({ filename })).toThrow('out of groups and routines')
-    expect((await store.loadRoster()).find((agent) => agent.id === 'wren')?.placement).toBeUndefined()
+    expect((await store.loadRoster()).find((bot) => bot.id === 'wren')?.placement).toBeUndefined()
     expect(store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(6)
   })
 
   it('migrates only accepted unfinished teams and preserves persona settings and history', async () => {
     const { store, filename } = fixture()
-    const roster = new SqliteRecords(store.db, 'agents')
+    const roster = new SqliteRecords(store.db, 'bots')
     const wren = { ...sage, id: 'wren', name: 'Wren', model: 'custom-model', memoryScope: true,
       mentionAllowlist: ['sage'], character: 'Existing craft instructions.', skillIds: ['pdf'] }
     roster.set('wren', wren)
     roster.set('argus', { ...sage, id: 'argus', name: 'Argus', driver: 'codex', mentionAllowlist: ['sage'] })
     const accepted = await pendingProposal(store)
     const target = await workModule(store).module.accept(accepted.id)
-    await store.appendEvent(target, { type: 'agent_message', agentId: 'wren', turnId: 'old', text: 'Existing work.' })
+    await store.appendEvent(target, { type: 'bot_message', botId: 'wren', turnId: 'old', text: 'Existing work.' })
     const originalEvents = await store.loadEvents(target)
     const pending = await pendingProposal(store, 'another-turn')
     const oldChat = await store.createChat({ projectId: accepted.projectId })
-    store.db.exec('PRAGMA user_version = 6')
+    asOlderManor(store.db, 6)
     store.close()
     const restarted = createSqliteStore({ filename })
     opened.push(restarted)
-    expect((await restarted.getChat(target))?.legacySessionAgentIds?.sort()).toEqual(['sage', 'wren'])
-    expect((await restarted.getChat(oldChat.id))?.legacySessionAgentIds).toBeUndefined()
+    expect((await restarted.getChat(target))?.legacySessionBotIds?.sort()).toEqual(['sage', 'wren'])
+    expect((await restarted.getChat(oldChat.id))?.legacySessionBotIds).toBeUndefined()
     expect((await restarted.listWorkHandoffs()).find((h) => h.id === pending.id)?.acceptedAt).toBeNull()
     expect(await restarted.loadEvents(target)).toEqual(originalEvents)
     const migrated = await restarted.loadRoster()
@@ -215,7 +216,7 @@ describe('persistent SQLite store', () => {
     expect(migrated.find((a) => a.id === 'ellis')).toMatchObject({ name: 'Ellis', placement: 'session', isCos: false })
     await restarted.setChatSettled(target, true)
     await restarted.setChatSettled(target, false)
-    expect((await restarted.getChat(target))?.legacySessionAgentIds).toBeUndefined()
+    expect((await restarted.getChat(target))?.legacySessionBotIds).toBeUndefined()
     restarted.close()
     const again = createSqliteStore({ filename })
     opened.push(again)
@@ -229,41 +230,41 @@ describe('persistent SQLite store', () => {
       'Use plain language with Sam.',
       'Your Session role now covers architecture, backend, runtime, tooling and frontend. Implement the approved brief across the stack. Preserve your frontend craft. Bring Argus in for review. Do not route backend implementation to Smith; he is the technical contact in chat.',
     ].join('\n\n')
-    const roster = new SqliteRecords(store.db, 'agents')
+    const roster = new SqliteRecords(store.db, 'bots')
     roster.set('wren', { ...sage, id: 'wren', name: 'Wren', character: seeded })
     roster.set('smith', { ...sage, id: 'smith', name: 'Smith', character: 'Sam edited: commit and push it yourself.' })
-    store.db.exec('PRAGMA user_version = 10')
+    asOlderManor(store.db, 10)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
     const roster11 = await migrated.loadRoster()
-    const character = roster11.find((agent) => agent.id === 'wren')?.character ?? ''
+    const character = roster11.find((bot) => bot.id === 'wren')?.character ?? ''
     expect(character).not.toMatch(/Iris|commit and push it yourself|Your Session role now covers/)
     expect(character).toContain('Never commit or push yourself.')
     expect(character).toContain("Manor commits a Session's changes at the user's Confirm")
     expect(character).toContain('Smith is the technical contact in chat, not a route for implementation.')
     expect(character.endsWith('Use plain language with Sam.')).toBe(true)
-    expect(roster11.find((agent) => agent.id === 'smith')?.character).toBe('Sam edited: commit and push it yourself.')
+    expect(roster11.find((bot) => bot.id === 'smith')?.character).toBe('Sam edited: commit and push it yourself.')
   })
 
-  it('clears the retired DM-only flag and folder link from every agent, leaving chats and the rest of the agent', async () => {
+  it('clears the retired DM-only flag and folder link from every bot, leaving chats and the rest of the bot', async () => {
     const { store, filename } = fixture()
-    const roster = new SqliteRecords(store.db, 'agents')
+    const roster = new SqliteRecords(store.db, 'bots')
     roster.set('post', { ...sage, id: 'post', name: 'Post', dmOnly: true, projectId: null })
     roster.set('nova', { ...sage, id: 'nova', name: 'Nova', dmOnly: true, projectId: 'project_gone', mentionAllowlist: ['sage'] })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['post'], title: 'Post' })
-    store.db.exec('PRAGMA user_version = 12')
+    asOlderManor(store.db, 12)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
-    const agents = await migrated.loadRoster()
+    const bots = await migrated.loadRoster()
     for (const id of ['post', 'nova', 'sage']) {
-      const agent = agents.find((row) => row.id === id)
-      expect(agent).toBeDefined()
-      expect(agent).not.toHaveProperty('dmOnly')
-      expect(agent).not.toHaveProperty('projectId')
+      const bot = bots.find((row) => row.id === id)
+      expect(bot).toBeDefined()
+      expect(bot).not.toHaveProperty('dmOnly')
+      expect(bot).not.toHaveProperty('projectId')
     }
-    expect(agents.find((row) => row.id === 'nova')).toMatchObject({ name: 'Nova', character: sage.character, mentionAllowlist: ['sage'] })
+    expect(bots.find((row) => row.id === 'nova')).toMatchObject({ name: 'Nova', character: sage.character, mentionAllowlist: ['sage'] })
     expect((await migrated.getChat(dm.id))?.memberIds).toEqual(['post'])
   })
 
@@ -274,7 +275,7 @@ describe('persistent SQLite store', () => {
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Mine', mentions: [] })
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Theirs', instruction, mentions: [] })
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Quoting "paired to this chat only"', mentions: [], instruction: '[Manor] A phone is paired to this chat only.' })
-    store.db.exec('PRAGMA user_version = 24')
+    asOlderManor(store.db, 24)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -289,7 +290,7 @@ describe('persistent SQLite store', () => {
     await store.appendEvent(shared.id, { type: 'user_message', text: 'Theirs', mentions: [], sender: { name: 'Guest Person', guest: true } })
     await store.appendEvent(shared.id, { type: 'user_message', text: 'Mine', mentions: [] })
     await store.appendEvent(alone.id, { type: 'user_message', text: 'Mine', mentions: [], sender: { name: 'Owner' } })
-    store.db.exec('PRAGMA user_version = 26')
+    asOlderManor(store.db, 26)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -324,7 +325,7 @@ describe('persistent SQLite store', () => {
     const former = await thread(listed.id, 'Studio')
     const current = await thread(listed.id, 'Studio')
     await store.setProjectThread(listed.id, current.id)
-    store.db.exec('PRAGMA user_version = 14')
+    asOlderManor(store.db, 14)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -346,7 +347,7 @@ describe('persistent SQLite store', () => {
     for (const collection of ['authOwner', 'authSessions', 'pushTokens', 'houseSettings']) {
       new SqliteRecords(store.db, collection).set('k', { collection })
     }
-    store.db.exec('PRAGMA user_version = 15')
+    asOlderManor(store.db, 15)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -358,14 +359,14 @@ describe('persistent SQLite store', () => {
     const { store, filename } = fixture()
     const session = (await store.listChats()).find((chat) => chat.kind === 'project')!
     const dm = await store.createChat({ kind: 'dm', memberIds: [sage.id], title: 'Sage' })
-    new SqliteRecords(store.db, 'agents').set('nova', { ...sage, id: 'nova', name: 'Nova' })
+    new SqliteRecords(store.db, 'bots').set('nova', { ...sage, id: 'nova', name: 'Nova' })
     const group = await store.createChat({ kind: 'group', memberIds: [sage.id, 'nova'], title: 'Crew' })
     await expect(store.setChatSettled(dm.id, true)).rejects.toThrow('never settles')
     // The stamp an older server wrote, straight into the record.
     store.db.prepare("UPDATE records SET value = json_set(value, '$.settledAt', 1) WHERE collection = 'chats'").run()
-    await store.appendEvent(dm.id, { type: 'agent_message', agentId: sage.id, turnId: 'tu', text: 'Booked.' })
+    await store.appendEvent(dm.id, { type: 'bot_message', botId: sage.id, turnId: 'tu', text: 'Booked.' })
     expect(await completionNotice(store, [sage], dm.id, 0)).toBeNull()
-    store.db.exec('PRAGMA user_version = 18')
+    asOlderManor(store.db, 18)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -382,7 +383,8 @@ describe('persistent SQLite store', () => {
 
   it('uses the chat and event id index for event replacement after a schema upgrade', () => {
     const { store, filename } = fixture()
-    store.db.exec('DROP INDEX IF EXISTS events_chat_event_id; PRAGMA user_version = 4;')
+    asOlderManor(store.db, 4)
+    store.db.exec('DROP INDEX IF EXISTS events_chat_event_id;')
     store.close()
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)
@@ -400,7 +402,7 @@ describe('persistent SQLite store', () => {
     // The shape every row had before sessions were kept per provider.
     sessions.set(`${chat.id}::${sage.id}`, { sessionId: 'on-codex', driver: 'codex', seededThroughEventId: 'evt_000003' })
     sessions.set(`${chat.id}::smith`, { sessionId: 'nobody-vouches' })
-    store.db.exec('PRAGMA user_version = 7')
+    asOlderManor(store.db, 7)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -420,19 +422,19 @@ describe('persistent SQLite store', () => {
     const listed = async (from: Store) => (await from.listChats()).find((row) => row.id === chat.id)
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Book the ferry.', mentions: [] })
     expect(await listed(store)).toMatchObject({ lastMessagePreview: 'Book the ferry.', lastMessageFromUser: true })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: sage.id, turnId: 'tu', text: 'Booked.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: sage.id, turnId: 'tu', text: 'Booked.' })
     // A turn's bookkeeping sets no line, so it leaves the speaker as it was.
-    await store.appendEvent(chat.id, { type: 'turn_result', agentId: sage.id, turnId: 'tu' })
+    await store.appendEvent(chat.id, { type: 'turn_result', botId: sage.id, turnId: 'tu' })
     expect(await listed(store)).toMatchObject({ lastMessagePreview: 'Booked.', lastMessageFromUser: false })
     // A routine's prompt is Manor speaking for a schedule, not the user.
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Morning brief', mentions: [], source: 'routine' })
     expect((await listed(store))?.lastMessageFromUser).toBeUndefined()
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: sage.id, turnId: 'tu2', text: 'Booked.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: sage.id, turnId: 'tu2', text: 'Booked.' })
     const metadata = new SqliteRecords<Record<string, unknown>>(store.db, 'transcriptMetadata')
     const { fromUser: _dropped, ...older } = metadata.get(chat.id)!
     metadata.set(chat.id, older)
     expect((await listed(store))?.lastMessageFromUser).toBeUndefined()
-    store.db.exec('PRAGMA user_version = 17')
+    asOlderManor(store.db, 17)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -443,14 +445,14 @@ describe('persistent SQLite store', () => {
     const { store, filename } = fixture()
     const chat = (await store.listChats())[0]!
     const ending = async (from: Store) => (await from.listChats()).find((row) => row.id === chat.id)?.lastTurnEnding
-    const note = (kind: 'error' | 'aborted', turnId: string) => store.appendEvent(chat.id, { type: 'system_note', kind, turnId, agentId: sage.id, text: 'Ended.' })
+    const note = (kind: 'error' | 'aborted', turnId: string) => store.appendEvent(chat.id, { type: 'system_note', kind, turnId, botId: sage.id, text: 'Ended.' })
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Book the ferry.', mentions: [] })
     expect(await ending(store)).toBeUndefined()
     await note('aborted', 't1')
     expect(await ending(store)).toBe('stopped')
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Again.', mentions: [] })
     expect(await ending(store)).toBe('stopped')
-    await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't2', agentId: sage.id, messageId: 'm2', text: 'Booked.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', turnId: 't2', botId: sage.id, messageId: 'm2', text: 'Booked.' })
     expect(await ending(store)).toBe('finished')
     await note('error', 't3')
     expect(await ending(store)).toBe('failed')
@@ -458,7 +460,7 @@ describe('persistent SQLite store', () => {
     const { ended: _dropped, ...older } = metadata.get(chat.id)!
     metadata.set(chat.id, older)
     expect(await ending(store)).toBeUndefined()
-    store.db.exec('PRAGMA user_version = 28')
+    asOlderManor(store.db, 28)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -487,20 +489,20 @@ describe('persistent SQLite store', () => {
     const { store, filename } = fixture()
     const chat = (await store.listChats())[0]!
     await store.appendEvent(chat.id, {
-      type: 'turn_result', agentId: sage.id, turnId: 'tu', driver: 'codex', reportedModel: 'gpt-5.6-sol',
+      type: 'turn_result', botId: sage.id, turnId: 'tu', driver: 'codex', reportedModel: 'gpt-5.6-sol',
       usage: { inputTokens: 100, outputTokens: 5, breakdown: { freshInputTokens: 10, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, cacheReadTokens: 90, apiPricedInputEquivalent: 19 } },
     })
     // The shape rows had before the split and provider were recorded.
     const runs = new SqliteRecords(store.db, 'usageRuns')
     runs.clear()
-    runs.set('stale', { chatId: chat.id, agentId: sage.id, at: 0, toolCalls: 3, inputTokens: 1, outputTokens: 1, costUsd: null, reported: true })
-    store.db.exec('PRAGMA user_version = 8')
+    runs.set('stale', { chatId: chat.id, botId: sage.id, at: 0, toolCalls: 3, inputTokens: 1, outputTokens: 1, costUsd: null, reported: true })
+    asOlderManor(store.db, 8)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
     expect(migrated.db.prepare('PRAGMA user_version').get()?.user_version).toBe(SQLITE_SCHEMA_VERSION)
     expect(await migrated.usageRuns()).toMatchObject([
-      { chatId: chat.id, agentId: sage.id, driver: 'codex', reportedModel: 'gpt-5.6-sol', inputTokens: 100, split: { uncached: 10, cached: 90, cacheWrite: 0 } },
+      { chatId: chat.id, botId: sage.id, driver: 'codex', reportedModel: 'gpt-5.6-sol', inputTokens: 100, split: { uncached: 10, cached: 90, cacheWrite: 0 } },
     ])
   })
 
@@ -511,7 +513,7 @@ describe('persistent SQLite store', () => {
     directories.push(scratch)
     writeFileSync(path.join(scratch, 'report.pdf'), '%PDF-1.7 report')
     const { file, bytes } = await readDeliverable(path.join(scratch, 'report.pdf'))
-    const event = await store.appendEvent(chat.id, { type: 'file_delivery', agentId: 'sage', turnId: 't1', file }, [{ id: file.id, bytes }])
+    const event = await store.appendEvent(chat.id, { type: 'file_delivery', botId: 'sage', turnId: 't1', file }, [{ id: file.id, bytes }])
     rmSync(scratch, { recursive: true, force: true })
     store.close()
 
@@ -553,7 +555,7 @@ describe('persistent SQLite store', () => {
     const seen: TurnInput[] = []
     let accepted = 0
     const create = (current: Store) => new Orchestrator({
-      store: current, agents: () => [sage], mcpServers: () => [],
+      store: current, bots: () => [sage], mcpServers: () => [],
       resolveDriver: () => recording(createMockDriver({ deltaDelayMs: 0 }), seen), ensureScratchDir: scratchFor,
       emit: (message) => { if (message.type === 'event' && message.event.type === 'user_message' && message.event.dispatchState === 'pending') accepted += 1 },
     })
@@ -566,7 +568,7 @@ describe('persistent SQLite store', () => {
     await until(() => accepted === 2, 'durable waiting inputs')
     // The previous answer's cursor is newer than the accepted waiting messages.
     await store.setSession(chat.id, sage.id, 'existing', { driver: sage.driver })
-    await store.appendEvent(chat.id, { type: 'turn_result', turnId: 'earlier', agentId: sage.id })
+    await store.appendEvent(chat.id, { type: 'turn_result', turnId: 'earlier', botId: sage.id })
     store.close()
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)
@@ -623,7 +625,8 @@ describe('persistent SQLite store', () => {
     const chat = (await store.listChats())[0]!
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Keep this conversation.', mentions: [] })
     const before = await store.loadEvents(chat.id)
-    store.db.exec("UPDATE records SET value = json_remove(value, '$.mode') WHERE collection = 'chats'; PRAGMA user_version = 2")
+    asOlderManor(store.db, 2)
+    store.db.exec("UPDATE records SET value = json_remove(value, '$.mode') WHERE collection = 'chats';")
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -633,7 +636,8 @@ describe('persistent SQLite store', () => {
   it('migrates old projects to the narrow memory scope', async () => {
     const { store, filename } = fixture()
     const project = (await store.listProjects())[0]!
-    store.db.exec("UPDATE records SET value = json_remove(value, '$.memoryScope') WHERE collection = 'projects'; PRAGMA user_version = 3")
+    asOlderManor(store.db, 3)
+    store.db.exec("UPDATE records SET value = json_remove(value, '$.memoryScope') WHERE collection = 'projects';")
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -653,10 +657,10 @@ describe('persistent SQLite store', () => {
     const pin = { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' } as const
     await store.setChatOverride(chat.id, '__single__', pin)
     await store.setSession(chat.id, '__single__', 'provider-session', { driver: 'codex' })
-    const namesake = await store.saveAgent({ ...sage, id: undefined, name: 'Single' })
-    await store.deleteAgent(namesake.id)
+    const namesake = await store.saveBot({ ...sage, id: undefined, name: 'Single' })
+    await store.deleteBot(namesake.id)
     expect(await store.getSessions(chat.id, '__single__')).toMatchObject([{ sessionId: 'provider-session' }])
-    await expect(store.setChatOverride(chat.id, sage.id, pin)).rejects.toThrow('no persona pins')
+    await expect(store.setChatOverride(chat.id, sage.id, pin)).rejects.toThrow('no bot pins')
     await expect(store.createChat({ kind: 'dm', memberIds: [sage.id], mode: 'single' })).rejects.toThrow('project chats')
     store.close()
     const reopened = createSqliteStore({ filename })
@@ -695,10 +699,10 @@ describe('persistent SQLite store', () => {
     const project = (await store.listProjects())[0]!
     const source = await store.createChat({ kind: 'dm', memberIds: [sage.id], title: 'Source' })
     const draft = { sourceChatId: source.id, sourceTurnId: 'turn_1', projectId: project.id,
-      projectName: project.name, title: 'Work', leadAgentId: sage.id, leadAgentName: sage.name,
-      supportingAgentIds: [], supportingAgentNames: [],
+      projectName: project.name, title: 'Work', leadBotId: sage.id, leadBotName: sage.name,
+      supportingBotIds: [], supportingBotNames: [],
     }
-    const assigned = await store.reserveWorkHandoff({ ...draft, assignmentKey: 'implementation', firstExecutor: { agentId: 'smith', agentName: 'Smith' } })
+    const assigned = await store.reserveWorkHandoff({ ...draft, assignmentKey: 'implementation', firstExecutor: { botId: 'smith', botName: 'Smith' } })
     const legacy = await store.reserveWorkHandoff({ ...draft, sourceTurnId: 'turn_2' })
     store.close()
     const reopened = createSqliteStore({ filename })
@@ -706,7 +710,7 @@ describe('persistent SQLite store', () => {
     const rows = await reopened.listWorkHandoffs()
     expect(rows.find((row) => row.id === assigned.handoff.id)).toMatchObject({ assignmentKey: 'implementation' })
     expect(rows.find((row) => row.id === assigned.handoff.id)?.firstExecutor)
-      .toEqual({ agentId: 'smith', agentName: 'Smith' })
+      .toEqual({ botId: 'smith', botName: 'Smith' })
     expect(rows.find((row) => row.id === legacy.handoff.id)).toMatchObject({ assignmentKey: 'default' })
     expect(rows.find((row) => row.id === legacy.handoff.id)?.firstExecutor).toBeUndefined()
   })
@@ -725,8 +729,8 @@ describe('persistent SQLite store', () => {
     const chat = (await store.listChats())[0]
     if (!chat) throw new Error('missing chat')
     await store.setSession(chat.id, sage.id, 'before-delete')
-    await store.deleteAgent(sage.id)
-    await expect(store.setSession(chat.id, sage.id, 'late-result')).rejects.toThrow('unknown agent')
+    await store.deleteBot(sage.id)
+    await expect(store.setSession(chat.id, sage.id, 'late-result')).rejects.toThrow('unknown bot')
     expect(await store.getSessions(chat.id, sage.id)).toEqual([])
     await store.deleteChat(chat.id)
     await expect(store.setSession(chat.id, sage.id, 'late-result')).rejects.toThrow('unknown chat')
@@ -740,7 +744,7 @@ describe('persistent SQLite store', () => {
     await store.setSession(chat.id, sage.id, 'provider-session', { driver: 'codex', seededThroughEventId: event.id })
     await store.setChatSummary(chat.id, 'A summary', event.id)
     await store.setChatOverride(chat.id, sage.id, { model: 'gpt-5.5' })
-    await store.saveAgent({ ...sage, avatarTone: 0.9, avatarFinish: 'flat' })
+    await store.saveBot({ ...sage, avatarTone: 0.9, avatarFinish: 'flat' })
     await store.saveSkill({ id: 'example', name: 'Example', description: '', instructions: '', sources: [] }, [
       { path: 'SKILL.md', bytes: new Uint8Array([1, 2, 3]), sha256: 'test-hash', mode: 0o644 },
     ])
@@ -760,7 +764,7 @@ describe('persistent SQLite store', () => {
     const { store } = fixture()
     const chat = (await store.listChats())[0]!
     await store.appendEvent(chat.id, { type: 'user_message', text: 'Look into it', mentions: [] })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: sage.id, turnId: 't1', messageId: 'm1', text: 'Half a sent', interrupted: true })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: sage.id, turnId: 't1', messageId: 'm1', text: 'Half a sent', interrupted: true })
     expect((await store.listChats())[0]?.lastMessagePreview).toBe('Look into it')
   })
 
@@ -769,7 +773,7 @@ describe('persistent SQLite store', () => {
     const chat = (await store.listChats())[0]!
     expect((await store.listChats())[0]).not.toHaveProperty('planProgress')
     const todo = (todos: [string, 'pending' | 'in_progress' | 'completed'][]) => store.appendEvent(chat.id, {
-      type: 'todo_update', agentId: sage.id, turnId: 't1', todos: todos.map(([text, status]) => ({ text, status })),
+      type: 'todo_update', botId: sage.id, turnId: 't1', todos: todos.map(([text, status]) => ({ text, status })),
     })
     await todo([['Read', 'completed'], ['Build', 'in_progress'], ['Test', 'pending']])
     expect((await store.listChats())[0]?.planProgress).toEqual({ done: 1, total: 3 })
@@ -780,14 +784,14 @@ describe('persistent SQLite store', () => {
     opened.push(reopened)
     expect((await reopened.listChats())[0]?.planProgress).toEqual({ done: 2, total: 4 })
     // A card cleared to no lines draws nothing, so it leaves no count.
-    await reopened.appendEvent(chat.id, { type: 'todo_update', agentId: sage.id, turnId: 't1', todos: [] })
+    await reopened.appendEvent(chat.id, { type: 'todo_update', botId: sage.id, turnId: 't1', todos: [] })
     expect((await reopened.listChats())[0]).not.toHaveProperty('planProgress')
   })
 
   it('persists a Fast default and a Standard chat override across restart, and clears the default', async () => {
     const { store, filename } = fixture()
     const chat = (await store.listChats())[0]!
-    await store.saveAgent({ ...sage, driver: 'codex', model: 'gpt-6.1-sol', speed: 'fast' })
+    await store.saveBot({ ...sage, driver: 'codex', model: 'gpt-6.1-sol', speed: 'fast' })
     await store.setChatOverride(chat.id, sage.id, { speed: 'standard' })
     store.close()
     const reopened = createSqliteStore({ filename })
@@ -795,7 +799,7 @@ describe('persistent SQLite store', () => {
     const fast = (await reopened.loadRoster())[0]!
     expect(fast.speed).toBe('fast')
     expect(await reopened.loadChatOverrides(chat.id)).toEqual({ [sage.id]: { speed: 'standard' } })
-    await reopened.saveAgent({ ...fast, speed: undefined })
+    await reopened.saveBot({ ...fast, speed: undefined })
     expect((await reopened.loadRoster())[0]).not.toHaveProperty('speed')
   })
 
@@ -835,8 +839,8 @@ describe('persistent SQLite store', () => {
     const source = (await store.listChats())[0]!
     const draft = {
       sourceChatId: source.id, sourceTurnId: 'turn_1', projectId: source.projectId!,
-      projectName: 'Manor', title: 'First', leadAgentId: sage.id, leadAgentName: sage.name,
-      supportingAgentIds: [], supportingAgentNames: [],
+      projectName: 'Manor', title: 'First', leadBotId: sage.id, leadBotName: sage.name,
+      supportingBotIds: [], supportingBotNames: [],
     }
     const first = await store.reserveWorkHandoff({ ...draft, assignmentKey: 'first' })
     const second = await store.reserveWorkHandoff({ ...draft, assignmentKey: 'second' })
@@ -871,7 +875,7 @@ function workModule(store: Store) {
   const submit = vi.fn(async (_chatId: string, _text: string) => undefined)
   const run = vi.fn(async (_chatId: string, _event: ThreadEvent) => undefined)
   return { start, submit, run, module: new WorkModule({
-    store, agents: () => [sage], broadcast: () => undefined, broadcastDirectory: async () => undefined,
+    store, bots: () => [sage], broadcast: () => undefined, broadcastDirectory: async () => undefined,
     orchestrator: { isActiveTurn: () => true, startStoredWorkHandoff: start,
     isIdle: () => true,
       discard: () => undefined, stopChat: () => undefined, resumeChat: () => undefined, submitUserMessage: submit,
@@ -883,7 +887,7 @@ async function pendingProposal(store: Store, title = 'Pending task') {
   const project = (await store.listProjects())[0]!
   const source = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
   const runtime = workModule(store)
-  await runtime.module.useTool({ chatId: source.id, agentId: 'sage', turnId: 'source-turn' }, {
+  await runtime.module.useTool({ chatId: source.id, botId: 'sage', turnId: 'source-turn' }, {
     assignmentKey: title, project: project.id, title, task: `Brief for ${title}`, supportingPersonas: [],
   })
   return (await store.listWorkHandoffs()).find((row) => row.title === title)!
@@ -939,7 +943,7 @@ describe('durable Work proposals', () => {
     const { store, filename } = fixture()
     const proposal = await pendingProposal(store)
     const target = await workModule(store).module.accept(proposal.id)
-    const todo = (done: number) => store.appendEvent(target, { type: 'todo_update', agentId: sage.id, turnId: 't1',
+    const todo = (done: number) => store.appendEvent(target, { type: 'todo_update', botId: sage.id, turnId: 't1',
       todos: ['One', 'Two', 'Three', 'Four', 'Five'].map((text, at) => ({ text, status: at < done ? 'completed' as const : 'pending' as const })) })
     const count = async () => {
       const { chats, workHandoffs } = await store.listChatsAndHandoffs()
@@ -968,10 +972,10 @@ describe('durable Work proposals', () => {
     opened.push(reopened)
     expect((await reopened.listChats()).find((chat) => chat.id === target)?.planProgress).toEqual({ done: 1, total: 2 })
     // A blank plan draws no card, so Confirm's stays the newest one.
-    await reopened.appendEvent(target, { type: 'todo_update', agentId: sage.id, turnId: 't2', todos: [] })
+    await reopened.appendEvent(target, { type: 'todo_update', botId: sage.id, turnId: 't2', todos: [] })
     expect((await reopened.listChats()).find((chat) => chat.id === target)?.planProgress).toEqual({ done: 1, total: 2 })
-    // A plan the agent publishes afterwards is the newest card again.
-    await reopened.appendEvent(target, { type: 'todo_update', agentId: sage.id, turnId: 't2', todos: [{ text: 'Follow up', status: 'pending' }] })
+    // A plan the bot publishes afterwards is the newest card again.
+    await reopened.appendEvent(target, { type: 'todo_update', botId: sage.id, turnId: 't2', todos: [{ text: 'Follow up', status: 'pending' }] })
     expect((await reopened.listChats()).find((chat) => chat.id === target)?.planProgress).toEqual({ done: 0, total: 1 })
   })
 
@@ -1077,7 +1081,7 @@ describe('durable Work proposals', () => {
       goalReport: { result: 'Done.', evidence: ids.map((id) => ({ id, name: `${id}.png`, mediaType: 'image/png' as const, size: 1 })) },
     }, ids.map((id) => ({ id, bytes })))
     const revise = async () => store.reviseWorkGoal(proposal.id, (await store.listWorkHandoffs())[0]!.version, 'Again.')
-    await store.appendEvent(target, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Delivered.' }, [{ id: 'file_1', bytes }])
+    await store.appendEvent(target, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'Delivered.' }, [{ id: 'file_1', bytes }])
     await reach('evidence_a', 'evidence_b')
     await revise()
     expect([...await store.documentIds(target)].sort()).toEqual(['evidence_a', 'evidence_b', 'file_1'])
@@ -1088,7 +1092,7 @@ describe('durable Work proposals', () => {
     for (const [chat, id] of [[target, 'evidence_old'], [other, 'evidence_c'], [other, 'upload_1'], [other, 'evidenceless']] as const) {
       store.db.prepare('INSERT INTO documents(chat_id, document_id, bytes) VALUES (?, ?, ?)').run(chat, id, bytes)
     }
-    store.db.exec('PRAGMA user_version = 29')
+    asOlderManor(store.db, 29)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -1167,7 +1171,7 @@ describe('durable Work proposals', () => {
     const broadcast = vi.fn()
     const run = vi.fn(async () => undefined)
     const module = new WorkModule({
-      store, agents: () => [sage], broadcast, broadcastDirectory: async () => undefined,
+      store, bots: () => [sage], broadcast, broadcastDirectory: async () => undefined,
       orchestrator: { isActiveTurn: () => true, startStoredWorkHandoff: async () => undefined,
       isIdle: () => true,
         discard: () => undefined, stopChat: () => undefined, resumeChat: () => undefined,
@@ -1262,7 +1266,7 @@ describe('durable Work proposals', () => {
     await store.updateProject(proposal.projectId, 'Manor', [root])
     const target = await runtime.module.accept(proposal.id)
     await store.appendEvent(target, {
-      type: 'turn_result', agentId: 'sage', turnId: 't1',
+      type: 'turn_result', botId: 'sage', turnId: 't1',
       fileChanges: [{ path: path.join(root, 'a.ts'), status: 'edited', added: 1, removed: 0, edits: [] }],
     })
     await store.reachWorkGoal(proposal.id, { type: 'system_note', kind: 'info', text: 'Sage marked the goal reached.', workGoalHandoffId: proposal.id })
@@ -1303,7 +1307,7 @@ describe('durable Work proposals', () => {
       const target = await runtime.module.accept(proposal.id)
       await store.replaceChatWorktrees(target, [{ sourcePath: source, worktreePath: tree, branch: 'manor/goal', createdAt }])
       await store.appendEvent(target, {
-        type: 'turn_result', agentId: 'sage', turnId: 't1',
+        type: 'turn_result', botId: 'sage', turnId: 't1',
         fileChanges: [{ path: path.join(tree, 'a.ts'), status: 'edited', added: 1, removed: 0, edits: [] }],
       })
       await store.reachWorkGoal(proposal.id, { type: 'system_note', kind: 'info', text: 'Sage marked the goal reached.', workGoalHandoffId: proposal.id })
@@ -1408,7 +1412,7 @@ describe('durable Work proposals', () => {
       git(tree, 'rebase', '--quiet', 'main')
       writeFileSync(path.join(tree, `${earlier}.md`), `${title}\n`)
       await store.appendEvent(target, {
-        type: 'turn_result', agentId: 'sage', turnId: 't1',
+        type: 'turn_result', botId: 'sage', turnId: 't1',
         fileChanges: [{ path: path.join(tree, `${earlier}.md`), status: 'created', added: 1, removed: 0, edits: [] }],
       })
       await store.reachWorkGoal(proposal.id, { type: 'system_note', kind: 'info', text: 'Ready.',
@@ -1456,7 +1460,7 @@ describe('durable Work proposals', () => {
     git('commit', '--quiet', '-m', 'First round')
     writeFileSync(path.join(root, 'second.md'), 'second\n')
     await store.appendEvent(target, {
-      type: 'turn_result', agentId: 'sage', turnId: 't1',
+      type: 'turn_result', botId: 'sage', turnId: 't1',
       fileChanges: [{ path: path.join(root, 'second.md'), status: 'created', added: 1, removed: 0, edits: [] }],
     })
     await store.reachWorkGoal(proposal.id, { type: 'system_note', kind: 'info', text: 'Ready.',
@@ -1572,20 +1576,20 @@ describe('durable Work proposals', () => {
       // The old kickoff predates display-name snapshots as well as proposals.
       const transcript = (await store.loadEvents(target)).map((event) => {
         if (event.type !== 'user_message') return event
-        const { workAuthorAgentName: _name, ...legacyEvent } = event
+        const { workAuthorBotName: _name, ...legacyEvent } = event
         return legacyEvent
       })
-      store.db.prepare("UPDATE events SET payload = json_remove(payload, '$.workAuthorAgentName') WHERE chat_id = ?").run(target)
+      store.db.prepare("UPDATE events SET payload = json_remove(payload, '$.workAuthorBotName') WHERE chat_id = ?").run(target)
       // Simulate the pre-proposal shape, where the kickoff lived only in the target.
       const records = new SqliteRecords<Record<string, unknown>>(store.db, 'workHandoffs')
       const legacy = records.get(proposal.id)!
       delete legacy.task
       delete legacy.kickoff
-      delete legacy.authorAgentId
+      delete legacy.authorBotId
       records.set(proposal.id, legacy)
       cases.push({ kind, proposal, target, transcript })
     }
-    store.db.exec('PRAGMA user_version = 1')
+    asOlderManor(store.db, 1)
     store.close()
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
@@ -1593,7 +1597,7 @@ describe('durable Work proposals', () => {
     for (const entry of cases) {
       const handoff = (await migrated.listWorkHandoffs()).find((row) => row.id === entry.proposal.id)!
       if (entry.kind === 'pending' || entry.kind === 'rejected') {
-        expect(handoff).toMatchObject({ workChatId: null, acceptedAt: null, kickoff: entry.proposal.task, authorAgentId: 'sage' })
+        expect(handoff).toMatchObject({ workChatId: null, acceptedAt: null, kickoff: entry.proposal.task, authorBotId: 'sage' })
         expect(await migrated.getChat(entry.target)).toBeUndefined()
         expect(new SqliteRecords(migrated.db, 'workHandoffs').get(handoff.id)).toMatchObject({ legacyKickoffEvent: entry.transcript[0] })
       } else {

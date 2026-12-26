@@ -157,7 +157,7 @@ export async function burnMarks(original: string, name: string, marks: ImageMark
 
 /**
  * A picture from the transcript as a staged one, read back through the same shrink a
- * picked file gets. An agent's picture reaches a client as a signed link, never bytes.
+ * picked file gets. A bot's picture reaches a client as a signed link, never bytes.
  */
 export async function fetchImageAttachment(src: string, name: string, shrink: (file: File) => Promise<ImageAttachment>): Promise<ImageAttachment> {
   const response = await fetch(src)

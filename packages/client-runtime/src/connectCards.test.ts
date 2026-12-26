@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { emptyThread, rowsOf } from './state'
 
 const card = (status?: 'waiting' | 'connected' | 'failed', extra: Record<string, unknown> = {}): ThreadEvent[] => [
-  { id: 'c1', ts: 1, type: 'connect_request', agentId: 'smith', turnId: 'turn-1', connectId: 'k1', kind: 'composio', app: 'gmail', alias: 'personal' },
-  ...(status === undefined ? [] : [{ id: 'c2', ts: 2, type: 'connect_status', agentId: 'smith', turnId: 'turn-1', connectId: 'k1', status, ...extra } as ThreadEvent]),
+  { id: 'c1', ts: 1, type: 'connect_request', botId: 'smith', turnId: 'turn-1', connectId: 'k1', kind: 'composio', app: 'gmail', alias: 'personal' },
+  ...(status === undefined ? [] : [{ id: 'c2', ts: 2, type: 'connect_status', botId: 'smith', turnId: 'turn-1', connectId: 'k1', status, ...extra } as ThreadEvent]),
 ]
 
 const connectsOf = (events: ThreadEvent[]) => {

@@ -26,7 +26,7 @@ describe('outbound draft editing', () => {
 
   it('retains ignored edits and releases a discarded draft without a mounted card', () => {
     writeOutboundDraftEdit(draft.draftId, { ...readOutboundDraftEdit(draft), body: 'Local reply' })
-    const event = { id: 'closed', ts: 1, type: 'outbound_draft_closed' as const, agentId: 'marlow', turnId: 'turn', draftId: draft.draftId, channel: 'gmail' as const, to: draft.to }
+    const event = { id: 'closed', ts: 1, type: 'outbound_draft_closed' as const, botId: 'marlow', turnId: 'turn', draftId: draft.draftId, channel: 'gmail' as const, to: draft.to }
     observeOutboundDraftEdits({ type: 'event', chatId: 'chat', event: { ...event, outcome: 'ignored' } })
     expect(readOutboundDraftEdit(draft).body).toBe('Local reply')
     observeOutboundDraftEdits({ type: 'event', chatId: 'chat', event: { ...event, outcome: 'discarded' } })
@@ -34,7 +34,7 @@ describe('outbound draft editing', () => {
   })
 
   it('releases recorded deliveries from reconnect snapshots and preserves failed sends', () => {
-    const event = { id: 'submission', ts: 1, type: 'outbound_draft_submission' as const, agentId: 'marlow', turnId: 'turn', draftId: draft.draftId, channel: 'gmail' as const, to: draft.to, body: draft.body, submissionId: 'f44feb1b-4259-44e0-9b70-55b142927c5a' }
+    const event = { id: 'submission', ts: 1, type: 'outbound_draft_submission' as const, botId: 'marlow', turnId: 'turn', draftId: draft.draftId, channel: 'gmail' as const, to: draft.to, body: draft.body, submissionId: 'f44feb1b-4259-44e0-9b70-55b142927c5a' }
     writeOutboundDraftEdit(draft.draftId, { ...readOutboundDraftEdit(draft), body: 'Retry edit' })
     observeOutboundDraftEdits({ type: 'snapshot', chatId: 'chat', usage: {}, events: [{ ...event, status: 'failed' }] })
     expect(readOutboundDraftEdit(draft).body).toBe('Retry edit')

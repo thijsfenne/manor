@@ -3,7 +3,7 @@ import { HOME_PROJECT_ID, defaultSingleRuntime, isFolder, isProjectThreadFile, S
 import { readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { singleRuntime, singleRuntimeRequired } from './singleChat.js'
-import type { AgentConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage } from '@manor/contracts'
+import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage } from '@manor/contracts'
 import {
   ARCHIVE_RETENTION_MS,
   DEFAULT_PROJECT_COLOR,
@@ -91,7 +91,7 @@ interface ProjectModuleOptions {
   externalFiles?: ExternalFileOpener
   structuredMemoryRoot?: string
   store: Store
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   orchestrator: ProjectRuntime
   worktreesRoot?: string
   broadcast: (message: ServerMessage) => void
@@ -523,7 +523,7 @@ export class ProjectModule {
           try {
             if (kind !== 'project' && kind !== 'browser') throw new Error('Single sessions must be project chats or browser sessions.')
             if (Object.keys(message.overrides ?? {}).some((id) => id !== SINGLE_CHAT_VOICE.id)) {
-              throw new Error('Single sessions take no persona pins.')
+              throw new Error('Single sessions take no bot pins.')
             }
             const pin = message.overrides?.[SINGLE_CHAT_VOICE.id]
             if (singleRuntimeRequired(pin)) singleRuntime(pin)
@@ -533,22 +533,22 @@ export class ProjectModule {
           }
         }
         if (kind === 'pair') {
-          reply({ type: 'notice', kind: 'error', text: 'Agent pair chats are created by message_agent.' })
+          reply({ type: 'notice', kind: 'error', text: 'Bot pair chats are created by message_bot.' })
           return
         }
         const memberIds = message.memberIds ?? []
-        const unknown = memberIds.filter((agentId) => !this.options.agents().some((agent) => agent.id === agentId))
+        const unknown = memberIds.filter((botId) => !this.options.bots().some((bot) => bot.id === botId))
         if (unknown.length > 0) {
-          reply({ type: 'notice', kind: 'error', text: `No such persona: ${unknown.join(', ')}.` })
+          reply({ type: 'notice', kind: 'error', text: `No such bot: ${unknown.join(', ')}.` })
           return
         }
         if ((kind === 'dm' || kind === 'group') && memberIds.some((id) =>
-          this.options.agents().some((agent) => agent.id === id && agent.placement === 'session'))) {
-          reply({ type: 'notice', kind: 'error', text: 'Session personas cannot join a DM or group. Their existing conversations remain readable.' })
+          this.options.bots().some((bot) => bot.id === id && bot.placement === 'session'))) {
+          reply({ type: 'notice', kind: 'error', text: 'Session bots cannot join a DM or group. Their existing conversations remain readable.' })
           return
         }
         const named = kind === 'dm'
-          ? this.options.agents().find((agent) => agent.id === memberIds[0])?.name
+          ? this.options.bots().find((bot) => bot.id === memberIds[0])?.name
           : undefined
         const title = message.title ?? named
         if (message.checkout?.mode === 'worktree') {
@@ -592,15 +592,15 @@ export class ProjectModule {
         }
         // A Single chat sent without a runtime (a Browser session) runs the house default,
         // so when that model is off it starts on one still on, Auto still free to choose.
-        const fallback = defaultSingleRuntime(this.options.agents())
+        const fallback = defaultSingleRuntime(this.options.bots())
         const start = runtimeOn(fallback, this.options.offModels?.() ?? [])
         const overrides = single && message.overrides?.[SINGLE_CHAT_VOICE.id] === undefined && start !== fallback
           ? { ...message.overrides, [SINGLE_CHAT_VOICE.id]: { ...start, auto: true } }
           : message.overrides
-        for (const [agentId, override] of Object.entries(overrides ?? {})) {
-          if (!single && !this.options.agents().some((agent) => agent.id === agentId)) continue
+        for (const [botId, override] of Object.entries(overrides ?? {})) {
+          if (!single && !this.options.bots().some((bot) => bot.id === botId)) continue
           try {
-            await this.options.orchestrator.setOverride(chat.id, agentId, override)
+            await this.options.orchestrator.setOverride(chat.id, botId, override)
           } catch (error: unknown) {
             const why = error instanceof Error ? error.message : 'the store refused it'
             if (single) {
@@ -836,21 +836,21 @@ export class ProjectModule {
       case 'set_chat_members': {
         const current = await store.getChat(message.chatId)
         const unknown = message.memberIds.filter(
-          (agentId) =>
-            !this.options.agents().some((agent) => agent.id === agentId) &&
-            !(current?.memberIds.includes(agentId) ?? false),
+          (botId) =>
+            !this.options.bots().some((bot) => bot.id === botId) &&
+            !(current?.memberIds.includes(botId) ?? false),
         )
         if (unknown.length > 0) {
-          reply({ type: 'notice', kind: 'error', text: `No such persona: ${unknown.join(', ')}.` })
+          reply({ type: 'notice', kind: 'error', text: `No such bot: ${unknown.join(', ')}.` })
           return
         }
         const sessionAdded = message.memberIds.find(
-          (agentId) =>
-            !(current?.memberIds.includes(agentId) ?? false) &&
-            this.options.agents().some((agent) => agent.id === agentId && agent.placement === 'session'),
+          (botId) =>
+            !(current?.memberIds.includes(botId) ?? false) &&
+            this.options.bots().some((bot) => bot.id === botId && bot.placement === 'session'),
         )
         if (sessionAdded !== undefined) {
-          reply({ type: 'notice', kind: 'error', text: 'Only chat personas can join this conversation.' })
+          reply({ type: 'notice', kind: 'error', text: 'Only bots with a DM can join this conversation.' })
           return
         }
         try {

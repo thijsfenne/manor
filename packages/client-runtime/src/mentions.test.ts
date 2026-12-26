@@ -1,17 +1,17 @@
-import type { AgentConfig, SkillConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, SkillConfig, ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { imageRefSpans, snapRefDeletion } from '@manor/contracts'
-import { addressDraft, agentMentionSpans, activeImageRef, activeMention, applyImageRef, applyMention, matchAgents, matchImageRefs, matchesBrowserMention, matchesWorkMention, chatFallbackTargets, composerRecipients, composerShowsRecipients, draftRecipients, eligibleSkills, followUpTargets, replyFallbackTargets, roomAgents } from './mentions'
+import { addressDraft, botMentionSpans, activeImageRef, activeMention, applyImageRef, applyMention, matchBots, matchImageRefs, matchesBrowserMention, matchesWorkMention, chatFallbackTargets, composerRecipients, composerShowsRecipients, draftRecipients, eligibleSkills, followUpTargets, replyFallbackTargets, roomBots } from './mentions'
 
-const agent = (id: string, name: string, isCos = false) => ({ id, name, isCos }) as AgentConfig
-const smith = agent('smith', 'Smith', true)
-const ada = agent('ada', 'Ada')
-const bob = agent('bob', 'Bob')
+const bot = (id: string, name: string, isCos = false) => ({ id, name, isCos }) as BotConfig
+const smith = bot('smith', 'Smith', true)
+const ada = bot('ada', 'Ada')
+const bob = bot('bob', 'Bob')
 const roster = [smith, ada, bob]
 
 const user = { type: 'user_message', text: 'hi' } as ThreadEvent
-const reply = (agentId: string) => ({ type: 'agent_message', agentId } as ThreadEvent)
+const reply = (botId: string) => ({ type: 'bot_message', botId } as ThreadEvent)
 
 /** The picture case every plain text field runs: its spans come from the text before the edit. */
 const snapImageRefDeletion = (previous: string, next: string, count: number, selection?: { start: number; end: number }) =>
@@ -30,12 +30,12 @@ describe('draftRecipients', () => {
   it('keeps an explicitly empty fallback empty', () => {
     expect(draftRecipients('help', roster, [])).toEqual([])
   })
-  it('reaches every chat agent by mention, a former DM-only one included', () => {
+  it('reaches every chat bot by mention, a former DM-only one included', () => {
     const watcher = { ...ada, id: 'watcher', name: 'Watcher' }
     expect(draftRecipients('@Watcher help', [...roster, watcher])).toEqual([watcher])
   })
   it('uses a staged reply as fallback while leaving explicit mentions in charge', () => {
-    const fallback = replyFallbackTargets({ agentId: 'ada' }, roster, [smith], ['smith', 'ada'])
+    const fallback = replyFallbackTargets({ botId: 'ada' }, roster, [smith], ['smith', 'ada'])
     expect(draftRecipients('help', roster, fallback, ['smith', 'ada'])).toEqual([ada])
     expect(draftRecipients('@Smith help', roster, fallback, ['smith', 'ada'])).toEqual([smith])
   })
@@ -95,7 +95,7 @@ describe('composerShowsRecipients', () => {
 })
 
 describe('the skills a draft may run', () => {
-  const withSkills = (one: AgentConfig, skillIds: string[]) => ({ ...one, skillIds }) as AgentConfig
+  const withSkills = (one: BotConfig, skillIds: string[]) => ({ ...one, skillIds }) as BotConfig
   const skill = (id: string) => ({ id, name: id, description: '' }) as SkillConfig
 
   const sage = withSkills(ada, ['distill', 'wiki'])
@@ -122,7 +122,7 @@ describe('the skills a draft may run', () => {
   })
 
   it('offers the reply target skills until an explicit mention replaces it', () => {
-    const fallback = replyFallbackTargets({ agentId: dev.id }, [sage, dev], [sage])
+    const fallback = replyFallbackTargets({ botId: dev.id }, [sage, dev], [sage])
     expect(eligibleSkills('$', [sage, dev], skills, fallback).map((one) => one.id)).toEqual(['deploy'])
     expect(eligibleSkills('@Ada $', [sage, dev], skills, fallback).map((one) => one.id)).toEqual(['distill', 'wiki'])
   })
@@ -139,8 +139,8 @@ describe('the shared browser completion used by web and mobile', () => {
     expect(matchesBrowserMention('smith')).toBe(false)
     expect(['', 'wo', 'Ses', 'sessions'].every(matchesWorkMention)).toBe(true)
     expect(matchesWorkMention('smith')).toBe(false)
-    expect(matchAgents([...roster, agent('browser-agent', 'Browser')], 'bro')).toEqual([])
-    expect(matchAgents([...roster, agent('computer-agent', 'Computer')], 'comp')).toEqual([])
+    expect(matchBots([...roster, bot('browser-bot', 'Browser')], 'bro')).toEqual([])
+    expect(matchBots([...roster, bot('computer-bot', 'Computer')], 'comp')).toEqual([])
     expect(applyMention(text, caret, query.start, 'browser')).toEqual({
       text: 'Check @browser  after this', caret: 'Check @browser '.length,
     })
@@ -155,31 +155,31 @@ describe('the shared browser completion used by web and mobile', () => {
 
 describe('persona chips shared by mobile Markdown and web', () => {
   it('preserves known-persona chips while leaving tool targets as text', () => {
-    const agents = [...roster, agent('browser-persona', 'Browser'), agent('computer-persona', 'Computer')]
-    expect(agentMentionSpans('@Browser @Computer ask @Ada in @browser, @unknown', agents)).toEqual([
+    const bots = [...roster, bot('browser-persona', 'Browser'), bot('computer-persona', 'Computer')]
+    expect(botMentionSpans('@Browser @Computer ask @Ada in @browser, @unknown', bots)).toEqual([
       { start: '@Browser @Computer ask '.length, handle: 'Ada' },
     ])
   })
 })
 
 describe('placement', () => {
-  const wren = { ...agent('wren', 'Wren'), placement: 'session' } as AgentConfig
-  const argus = { ...agent('argus', 'Argus'), placement: 'session' } as AgentConfig
-  const sage = { ...agent('sage', 'Sage', true), placement: 'chat' } as AgentConfig
+  const wren = { ...bot('wren', 'Wren'), placement: 'session' } as BotConfig
+  const argus = { ...bot('argus', 'Argus'), placement: 'session' } as BotConfig
+  const sage = { ...bot('sage', 'Sage', true), placement: 'chat' } as BotConfig
   const house = [sage, wren, argus]
   it('seats Session personas in a Session and chat personas everywhere else', () => {
-    expect(roomAgents(house, { kind: 'project' })).toEqual([wren, argus])
-    expect(roomAgents(house, { kind: 'group' })).toEqual([sage])
-    expect(roomAgents(house, { kind: 'project', legacySessionAgentIds: ['sage'] })).toEqual([sage])
+    expect(roomBots(house, { kind: 'project' })).toEqual([wren, argus])
+    expect(roomBots(house, { kind: 'group' })).toEqual([sage])
+    expect(roomBots(house, { kind: 'project', legacySessionBotIds: ['sage'] })).toEqual([sage])
   })
   it('reads a typed name against the whole house and reaches nobody when the room cannot seat it', () => {
     const session = { kind: 'project' } as const
     // A chat persona named in a Session reaches nobody, not the Session lead.
-    expect(draftRecipients('@Sage help', house, [wren], undefined, roomAgents(house, session))).toEqual([])
-    expect(eligibleSkills('@Sage $', house, [{ id: 'distill' } as SkillConfig], [wren], undefined, roomAgents(house, session))).toEqual([])
+    expect(draftRecipients('@Sage help', house, [wren], undefined, roomBots(house, session))).toEqual([])
+    expect(eligibleSkills('@Sage $', house, [{ id: 'distill' } as SkillConfig], [wren], undefined, roomBots(house, session))).toEqual([])
     // And a Session persona named in a group reaches nobody, not the chief of staff.
-    expect(draftRecipients('@Wren help', house, [sage], ['sage', 'wren'], roomAgents(house, { kind: 'group' }))).toEqual([])
-    expect(draftRecipients('@Argus help', house, [wren], undefined, roomAgents(house, session))).toEqual([argus])
+    expect(draftRecipients('@Wren help', house, [sage], ['sage', 'wren'], roomBots(house, { kind: 'group' }))).toEqual([])
+    expect(draftRecipients('@Argus help', house, [wren], undefined, roomBots(house, session))).toEqual([argus])
   })
   it('falls back to the Session lead, then a fitting chief of staff, then the first Session persona seated', () => {
     expect(chatFallbackTargets({ kind: 'project' }, [], house, 'argus')).toEqual([argus])
@@ -187,10 +187,10 @@ describe('placement', () => {
     expect(chatFallbackTargets({ kind: 'project' }, [user, reply('argus')], house, 'wren')).toEqual([argus])
   })
   it('names the same fallback on an install without that persona, or nobody', () => {
-    const ellis = { ...agent('ellis', 'Ellis'), placement: 'session' } as AgentConfig
+    const ellis = { ...bot('ellis', 'Ellis'), placement: 'session' } as BotConfig
     expect(chatFallbackTargets({ kind: 'project' }, [], [sage, ellis, argus])).toEqual([ellis])
     expect(chatFallbackTargets({ kind: 'project' }, [], [sage, ellis, argus], 'gone')).toEqual([ellis])
-    expect(chatFallbackTargets({ kind: 'project', legacySessionAgentIds: ['argus'] }, [], [sage, ellis, argus])).toEqual([argus])
+    expect(chatFallbackTargets({ kind: 'project', legacySessionBotIds: ['argus'] }, [], [sage, ellis, argus])).toEqual([argus])
     expect(chatFallbackTargets({ kind: 'project' }, [], [sage])).toEqual([])
     // The author's roster order is argus, wren, ellis, and the default persona still answers.
     expect(chatFallbackTargets({ kind: 'project' }, [], [sage, argus, wren, ellis])).toEqual([wren])
@@ -233,7 +233,7 @@ describe('addressDraft', () => {
     expect(addressDraft('@Smith & @Bob, kijk', roster, 'Ada').text).toBe('@Ada kijk')
   })
 
-  it('keeps mentions later in the text and handles that are not agents', () => {
+  it('keeps mentions later in the text and handles that are not bots', () => {
     expect(addressDraft('@Smith vraag @Bob ook', roster, 'Ada').text).toBe('@Ada vraag @Bob ook')
     expect(addressDraft('@browser open de site', roster, 'Ada').text).toBe('@Ada @browser open de site')
   })

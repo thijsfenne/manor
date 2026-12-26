@@ -10,7 +10,7 @@ import {
   ViewIcon,
   Wrench01Icon,
 } from '@hugeicons/core-free-icons'
-import { ROUTINE_LATE_AFTER_MS, type AgentConfig, type FileEdit } from '@manor/contracts'
+import { ROUTINE_LATE_AFTER_MS, type BotConfig, type FileEdit } from '@manor/contracts'
 import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react'
@@ -39,7 +39,7 @@ import {
   activeCall, activityBlocks, backgroundWaitLabel, groupLabel, isCompacting, isSettledCompactNote, isWaiting, shownSegments,
   stepDetail, stepImages, stepLabel, subagentStepState, thumbnailStrip, traceRows, type StepDetail, type StepImage, type TraceRow,
 } from '../turnTrace'
-import { AgentBubble } from './Bubbles'
+import { BotBubble } from './Bubbles'
 import { AskAnswers } from './AskCard'
 import { DeliveredBlock } from './DeliveredFiles'
 import type { DraftActions } from './OutboundDraftBubble'
@@ -51,7 +51,7 @@ import { SubagentRows } from './SubagentRows'
 import { useSubagentDirectory } from '../subagentContext'
 import { TodoList } from './TodoList'
 import { MiddleCut } from './MiddleCut'
-import { useShowAgentBrowser } from './ExternalLink'
+import { useShowBotBrowser } from './ExternalLink'
 
 interface TurnActivityProps {
   turn: TurnRow
@@ -66,14 +66,14 @@ interface TurnActivityProps {
   /** The list's own element, which the owner measures when the user clicks the fold. */
   rootRef?: RefObject<HTMLDivElement>
   /** Passed straight through to the replies folded in here, which mention like any other. */
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   connected?: boolean
   draftActions?: DraftActions
   /** Opens one helper's view, by its launch call id. Absent where there is nowhere to open it. */
   onOpenSubagents?: (toolCallId: string) => void
-  /** The turn is waiting on another agent's reply, so it is not thinking. */
-  waitingOnAgent?: boolean
-  /** A DM, which shows no helper cards outside the open trace: the sidebar and Agents reach them. */
+  /** The turn is waiting on another bot's reply, so it is not thinking. */
+  waitingOnBot?: boolean
+  /** A DM, which shows no helper cards outside the open trace: the sidebar and Bots reach them. */
   bubble?: boolean
   /**
    * Draws one steering message the user sent into this running turn, with the same
@@ -120,7 +120,7 @@ function toolIcon(tool: string) {
 }
 
 export function TurnActivity({
-  turn, persona, agents, open: foldOpen, foldToggle, rootRef, connected = true, draftActions, onOpenSubagents, waitingOnAgent = false,
+  turn, persona, bots, open: foldOpen, foldToggle, rootRef, connected = true, draftActions, onOpenSubagents, waitingOnBot = false,
   bubble = false, renderUser,
 }: TurnActivityProps) {
   const running = turn.live?.state === 'running'
@@ -142,8 +142,8 @@ export function TurnActivity({
   // The user's steering messages are their own words, not work: they stay in order even
   // in a closed fold, and so does a reply still streaming in beside them.
   const directory = useSubagentDirectory()
-  // Agents browse with the panel closed; this line says where, folded or open, and Show brings the page up.
-  const showBrowser = useShowAgentBrowser()
+  // Bots browse with the panel closed; this line says where, folded or open, and Show brings the page up.
+  const showBrowser = useShowBotBrowser()
   const browsed = showBrowser === null ? undefined : browsingSite(turn)
   const folded = blocks.filter((segment) => segment.kind === 'ask' || segment.kind === 'todo' || segment.kind === 'draft'
     || segment.kind === 'user' || segment.kind === 'files'
@@ -169,7 +169,7 @@ export function TurnActivity({
     !isWaiting(turn) &&
     // Answered and waiting on background work: the status beside the name says so.
     backgroundWaitLabel(turn) === undefined &&
-    !waitingOnAgent &&
+    !waitingOnBot &&
     !isCompacting(turn) &&
     !liveWritten(turn.live)
 
@@ -234,7 +234,7 @@ export function TurnActivity({
   return (
     <div ref={root} className="flex w-full min-w-0 flex-col gap-1.5" style={accentStyle(persona.color)}>
       {/* Narration is the boundary. Every uninterrupted run between two things the
-          agent said becomes one capped accordion: closed it is one useful line,
+          bot said becomes one capped accordion: closed it is one useful line,
           opened it is the complete scrollable record. */}
       <ol className="flex list-none flex-col gap-2 p-0">
         {open && turn.routineTrigger !== undefined ? <RoutineTriggerRow trigger={turn.routineTrigger} /> : null}
@@ -255,10 +255,10 @@ export function TurnActivity({
               {...(segment.live === true && segment.quoteSources.length === 0 ? {} : { 'data-message-ids': segment.quoteSources.map((source) => source.eventId).join(' ') })}
               className="min-w-0"
             >
-              <AgentBubble
+              <BotBubble
                 color={persona.color}
                 text={segment.text}
-                agents={agents}
+                bots={bots}
                 images={segment.images}
                 {...(segment.live === true ? { live: running } : {})}
               />
@@ -287,7 +287,7 @@ export function TurnActivity({
             </li>
           ) : segment.kind === 'files' ? (
             <li key={segment.key} className="flex min-w-0 flex-col gap-1.5">
-              <DeliveredBlock files={segment.files} color={persona.color} agents={agents} bubble={bubble} />
+              <DeliveredBlock files={segment.files} color={persona.color} bots={bots} bubble={bubble} />
             </li>
           ) : segment.kind === 'subagents' ? (
             <li key={segment.key} data-chrome="" className={card}>
@@ -330,7 +330,7 @@ export function TurnActivity({
   )
 }
 
-/** "Browsing hm.com · Show": where the agent's browser is, and the one click that opens the panel on it. */
+/** "Browsing hm.com · Show": where the bot's browser is, and the one click that opens the panel on it. */
 function BrowsingRow({ site, running, onShow }: { site: string; running: boolean; onShow: () => void }) {
   return (
     <li data-chrome="" className="flex min-w-0 items-center gap-1.5 text-[14px] text-dim">

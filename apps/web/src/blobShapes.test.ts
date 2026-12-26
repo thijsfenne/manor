@@ -29,7 +29,7 @@ describe('blobatar shapes', () => {
   })
 
   it('gives two faces of one silhouette the same eyes, whatever their names', () => {
-    const names = Array.from({ length: 40 }, (_, index) => `agent${index}`)
+    const names = Array.from({ length: 40 }, (_, index) => `bot${index}`)
     for (const shape of BLOB_SHAPES) {
       for (const still of [{}, WORKING_GAZE]) {
         const eyes = names.map((name) => {
@@ -142,7 +142,7 @@ describe('blobatar shapes', () => {
   // that has to be held together.
   it('reads the same silhouette off a name as the library draws', () => {
     for (let seed = 0; seed < 200; seed += 1) {
-      const name = `Agent ${seed}`
+      const name = `Bot ${seed}`
       expect(blobShapeOf(name)?.id).toBe(_layout(name, {}).shape)
     }
   })

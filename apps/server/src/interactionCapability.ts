@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { rekeyEntry, type RekeyResult } from './capabilityRekey.js'
-import type { RelayTurnContext } from './agentRelay.js'
+import type { RelayTurnContext } from './botRelay.js'
 
 export const USER_INPUT_CALL_LIMIT = 4
 export const OUTBOUND_DRAFT_CALL_LIMIT = 50
@@ -9,7 +9,7 @@ export const FILE_DELIVERY_CALL_LIMIT = 8
 
 export interface UserInputContext {
   chatId: string
-  agentId: string
+  botId: string
   turnId: string
   /** False for unattended and relayed turns; only user-originated turns may approve. */
   canApprove?: boolean
@@ -19,11 +19,11 @@ export interface UserInputContext {
   mayAnswer?: true
   /** Where a secret card's command runs. Absent for a persona without a shell. */
   commandCwd?: string
-  /** Only a new agent's interview turn: `write_instructions`, which its open interview takes once. */
+  /** Only a new bot's interview turn: `write_instructions`, which its open interview takes once. */
   mayWriteInstructions?: true
   /** Only a memory-off persona's attended turn: `offer_instructions_line`, a suggestion the user may take. */
   mayOfferInstructions?: true
-  /** Only a turn the user started in the DM of the agent that reports new mail: `update_mail_filter`. */
+  /** Only a turn the user started in the DM of the bot that reports new mail: `update_mail_filter`. */
   mayEditMailFilter?: true
   relay?: RelayTurnContext
 }
@@ -53,10 +53,10 @@ export class UserInputCapabilities {
       throw new InvalidUserInputCapabilityError()
     }
     if (use === 'instructions' && capability.mayWriteInstructions !== true) {
-      throw new Error('Only a new agent\'s interview writes its instructions; after that only the user changes them.')
+      throw new Error('Only a new bot\'s interview writes its instructions; after that only the user changes them.')
     }
     if (use === 'offer' && capability.mayOfferInstructions !== true) {
-      throw new Error('Only an agent with memory off offers a line for its instructions; with memory on, keep it in your notes.')
+      throw new Error('Only a bot with memory off offers a line for its instructions; with memory on, keep it in your notes.')
     }
     if (use === 'ask' && capability.askCalls >= USER_INPUT_CALL_LIMIT) {
       throw new Error(`Ask-user budget exhausted after ${USER_INPUT_CALL_LIMIT} questions.`)
@@ -72,7 +72,7 @@ export class UserInputCapabilities {
     else if (use === 'deliver') capability.deliverCalls += 1
     return {
       chatId: capability.chatId,
-      agentId: capability.agentId,
+      botId: capability.botId,
       turnId: capability.turnId,
       ...(capability.canApprove === undefined ? {} : { canApprove: capability.canApprove }),
       ...(capability.mayForward === true ? { mayForward: true as const } : {}),

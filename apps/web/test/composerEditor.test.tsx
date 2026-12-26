@@ -1,5 +1,5 @@
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import type { AgentConfig, InlineQuote, SkillConfig } from '@manor/contracts'
+import type { BotConfig, InlineQuote, SkillConfig } from '@manor/contracts'
 import { $isListItemNode, $isListNode } from '@lexical/list'
 import { $convertToMarkdownString, ORDERED_LIST, UNORDERED_LIST } from '@lexical/markdown'
 import { registerRichText } from '@lexical/rich-text'
@@ -28,7 +28,7 @@ const sage = {
   model: 'claude-opus-5',
   effort: 'high',
   allowedTools: [],
-} as unknown as AgentConfig
+} as unknown as BotConfig
 
 const distill = {
   id: 'distill',
@@ -62,7 +62,7 @@ const composer = (value: string, caret = value.length, onCommand: (...args: unkn
     ref={editorRef}
     value={value}
     caret={caret}
-    agents={[sage]}
+    bots={[sage]}
     skills={[distill]}
     allowBrowser
     allowComputer
@@ -96,7 +96,7 @@ afterEach(async () => {
 })
 
 describe('the desktop composer editor', () => {
-  it('renders agents, Browser, Computer, Work and skills as atomic nodes without changing the message text', async () => {
+  it('renders bots, Browser, Computer, Work and skills as atomic nodes without changing the message text', async () => {
     const value = 'Vraag @Sage om $distill in @browser en @computer te gebruiken en naar @work te sturen.'
     await renderEditor(value)
 

@@ -6,7 +6,7 @@ import type { RateSnapshot } from '../src/usageRates.js'
 
 /**
  * The Usage view's aggregate, tested against the shapes the live transcript actually
- * holds: turn ids shared across personas, legacy usage on `agent_message`, Claude
+ * holds: turn ids shared across personas, legacy usage on `bot_message`, Claude
  * turns that price themselves and Codex turns that do not.
  */
 
@@ -19,8 +19,8 @@ const split = (fresh: number, write: number, read: number) => ({
   apiPricedInputEquivalent: 0,
 })
 
-const result = (turnId: string, agentId: string, ts: number, usage: Usage, extra: Record<string, unknown> = {}) =>
-  stamp({ type: 'turn_result', agentId, turnId, usage, ...extra }, ts)
+const result = (turnId: string, botId: string, ts: number, usage: Usage, extra: Record<string, unknown> = {}) =>
+  stamp({ type: 'turn_result', botId, turnId, usage, ...extra }, ts)
 
 // 8 October 2026, 14:00 in Amsterdam.
 const NOW = Date.UTC(2026, 9, 8, 12, 0)
@@ -52,12 +52,12 @@ describe('usage report', () => {
       result('turn_3', 'marlow', NOW, { inputTokens: 1_000, outputTokens: 100 }),
       result('turn_3', 'smith', NOW, { inputTokens: 9_000, outputTokens: 400 }),
     ]]]))
-    expect(runs.map((run) => [run.agentId, run.inputTokens])).toEqual([['marlow', 1_000], ['smith', 9_000]])
+    expect(runs.map((run) => [run.botId, run.inputTokens])).toEqual([['marlow', 1_000], ['smith', 9_000]])
   })
 
-  it('sums legacy usage on an agent_message with the result of the same run', () => {
+  it('sums legacy usage on a bot_message with the result of the same run', () => {
     const [run] = usageRunsFrom(new Map([['c1', [
-      stamp({ type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'a', usage: { inputTokens: 300, outputTokens: 30 } }, NOW),
+      stamp({ type: 'bot_message', botId: 'sage', turnId: 't1', text: 'a', usage: { inputTokens: 300, outputTokens: 30 } }, NOW),
       result('t1', 'sage', NOW + 1, { inputTokens: 200, outputTokens: 20 }),
     ]]]))
     expect(run).toMatchObject({ inputTokens: 500, outputTokens: 50, reported: true })
@@ -67,7 +67,7 @@ describe('usage report', () => {
     const day = 86_400_000
     const { rows } = report({
       c1: [
-        stamp({ type: 'turn_result', agentId: 'sage', turnId: 't0', driver: 'claude' }, NOW),
+        stamp({ type: 'turn_result', botId: 'sage', turnId: 't0', driver: 'claude' }, NOW),
         result('t1', 'sage', NOW - 7 * day, { inputTokens: 1, outputTokens: 1, costUsd: 1 }),
         result('t2', 'sage', NOW - 6 * day, { inputTokens: 2, outputTokens: 2, costUsd: 1 }),
       ],
@@ -133,7 +133,7 @@ describe('usage report', () => {
 
   it('drops a run\'s split once one of its usage events lacks it', () => {
     const [run] = usageRunsFrom(new Map([['c1', [
-      stamp({ type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'a', usage: { inputTokens: 50, outputTokens: 1 } }, NOW),
+      stamp({ type: 'bot_message', botId: 'sage', turnId: 't1', text: 'a', usage: { inputTokens: 50, outputTokens: 1 } }, NOW),
       result('t1', 'sage', NOW, { inputTokens: 100, outputTokens: 1, breakdown: split(10, 0, 90) }),
     ]]]))
     expect(run?.split).toBeNull()

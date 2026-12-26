@@ -16,7 +16,7 @@ import { colors } from '@/theme'
  * solid one on the current tab, both tinted by the bar.
  */
 const ICONS = {
-  agents: { default: require('../../../assets/images/tab-icons/agents.png'), selected: require('../../../assets/images/tab-icons/agents-selected.png') },
+  bots: { default: require('../../../assets/images/tab-icons/bots.png'), selected: require('../../../assets/images/tab-icons/bots-selected.png') },
   sessions: { default: require('../../../assets/images/tab-icons/sessions.png'), selected: require('../../../assets/images/tab-icons/sessions-selected.png') },
   knowledge: { default: require('../../../assets/images/tab-icons/knowledge.png'), selected: require('../../../assets/images/tab-icons/knowledge-selected.png') },
   search: { default: require('../../../assets/images/tab-icons/search.png'), selected: require('../../../assets/images/tab-icons/search-selected.png') },
@@ -24,9 +24,9 @@ const ICONS = {
 
 const ROOMS = new Set<string>(['artifacts', 'routines', 'plugins'] satisfies HouseSection[])
 /** The screens that wear the menu button: each tab's root and the rooms. */
-const MENU_SCREENS = new Set<string>([...ROOMS, '(agents)', 'sessions', 'knowledge', 'search'])
+const MENU_SCREENS = new Set<string>([...ROOMS, '(bots)', 'sessions', 'knowledge', 'search'])
 const TAB_SECTIONS: Record<string, HouseSection> = {
-  '(agents)': 'direct',
+  '(bots)': 'direct',
   '(sessions)': 'inbox',
   '(knowledge)': 'knowledge',
   '(search)': 'search',
@@ -45,7 +45,7 @@ export default function TabsLayout() {
   const leaf = segments.at(-1) ?? ''
   const active: HouseSection = ROOMS.has(leaf) ? (leaf as HouseSection) : (TAB_SECTIONS[segments[1] ?? ''] ?? 'direct')
   // Everywhere else the left edge is the native back swipe, so the menu stays put.
-  // A phone limited to one agent has her DM only: no tabs and no house menu, whose rooms would all be refused.
+  // A phone limited to one bot has her DM only: no tabs and no house menu, whose rooms would all be refused.
   const limited = useWorkspaceSelector((workspace) => workspace.deviceScope !== null)
   const swipeOpens = MENU_SCREENS.has(leaf) && !limited
   const drawer = useMemo(() => ({ open: menuOpen, setOpen: setMenuOpen }), [menuOpen])
@@ -65,9 +65,9 @@ export default function TabsLayout() {
             iconColor={{ default: colors.muted, selected: colors.text }}
             labelStyle={{ default: { color: colors.muted }, selected: { color: colors.text } }}
           >
-            <NativeTabs.Trigger disableAutomaticContentInsets name="(agents)">
-              <NativeTabs.Trigger.Icon renderingMode="template" src={ICONS.agents} />
-              <NativeTabs.Trigger.Label>Agents</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger disableAutomaticContentInsets name="(bots)">
+              <NativeTabs.Trigger.Icon renderingMode="template" src={ICONS.bots} />
+              <NativeTabs.Trigger.Label>Bots</NativeTabs.Trigger.Label>
             </NativeTabs.Trigger>
             <NativeTabs.Trigger disableAutomaticContentInsets name="(sessions)">
               <NativeTabs.Trigger.Icon renderingMode="template" src={ICONS.sessions} />

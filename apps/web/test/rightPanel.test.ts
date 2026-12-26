@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  AGENTS_PANEL_WIDTH,
+  BOTS_PANEL_WIDTH,
   LIST_PANEL_WIDTH,
   clampedSplit,
   columnSizingPanel,
@@ -50,17 +50,17 @@ describe('independent thread panels', () => {
       panel.showFor('right', 'files')
     })
     // Wide, a shown panel stacks under the roster a first visit opens on; compact, it replaces it.
-    expect(panel.layoutFor('left')).toEqual(compact ? [['memory']] : [['agents', 'memory']])
-    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['agents', 'files']])
+    expect(panel.layoutFor('left')).toEqual(compact ? [['memory']] : [['bots', 'memory']])
+    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['bots', 'files']])
     act(() => view.update(createElement(Probe, { focused: 'right', compact })))
     expect(panel.layout).toEqual(panel.layoutFor('right'))
     act(() => panel.closeFor('left', 'memory'))
-    expect(panel.layoutFor('left')).toEqual(compact ? [] : [['agents']])
-    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['agents', 'files']])
+    expect(panel.layoutFor('left')).toEqual(compact ? [] : [['bots']])
+    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['bots', 'files']])
     act(() => panel.toggle())
     expect(panel.layoutFor('right')).toEqual([])
     act(() => panel.toggle())
-    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['agents', 'files']])
+    expect(panel.layoutFor('right')).toEqual(compact ? [['files']] : [['bots', 'files']])
   })
 
   it.each([false, true])('keeps a panel closed in A after a visit to B and back (compact=%s)', (compact) => {
@@ -113,102 +113,102 @@ describe('the panel layout', () => {
     expect(withoutPanel([['side', 'browser'], ['files']], 'side')).toEqual([['browser'], ['files']])
   })
 
-  it('places Agents like any panel, with room for one under it', () => {
-    expect(opened('agents')).toEqual([['agents']])
-    expect(opened('side', 'agents')).toEqual([['side', 'agents']])
-    expect(opened('agents', 'side')).toEqual([['agents', 'side']])
-    expect(opened('side', 'files', 'agents', 'browser')).toEqual([['side', 'files'], ['agents', 'browser']])
+  it('places Bots like any panel, with room for one under it', () => {
+    expect(opened('bots')).toEqual([['bots']])
+    expect(opened('side', 'bots')).toEqual([['side', 'bots']])
+    expect(opened('bots', 'side')).toEqual([['bots', 'side']])
+    expect(opened('side', 'files', 'bots', 'browser')).toEqual([['side', 'files'], ['bots', 'browser']])
   })
 
   it('opens the diff in a column of its own on the chat side of the Session panel', () => {
-    expect(withPanel([['agents']], 'diff')).toEqual([['diff'], ['agents']])
-    expect(withPanel([['agents', 'files']], 'diff')).toEqual([['diff'], ['agents', 'files']])
+    expect(withPanel([['bots']], 'diff')).toEqual([['diff'], ['bots']])
+    expect(withPanel([['bots', 'files']], 'diff')).toEqual([['diff'], ['bots', 'files']])
     expect(withPanel([], 'diff')).toEqual([['diff']])
     // Two columns already: the others share one, so the diff still has its own.
-    expect(withPanel([['agents'], ['files']], 'diff')).toEqual([['diff'], ['agents', 'files']])
+    expect(withPanel([['bots'], ['files']], 'diff')).toEqual([['diff'], ['bots', 'files']])
     // Three panels: never under Session; a full neighbour moves its second panel under Session.
-    expect(withPanel([['agents'], ['files', 'browser']], 'diff')).toEqual([['agents', 'browser'], ['files', 'diff']])
-    expect(withPanel([['agents', 'files'], ['browser']], 'diff')).toEqual([['agents', 'files'], ['browser', 'diff']])
+    expect(withPanel([['bots'], ['files', 'browser']], 'diff')).toEqual([['bots', 'browser'], ['files', 'diff']])
+    expect(withPanel([['bots', 'files'], ['browser']], 'diff')).toEqual([['bots', 'files'], ['browser', 'diff']])
     // Closing it gives the Session panel its column back as it was.
-    expect(withoutPanel([['diff'], ['agents']], 'diff')).toEqual([['agents']])
+    expect(withoutPanel([['diff'], ['bots']], 'diff')).toEqual([['bots']])
   })
 
   it('stops at four without replacing anything', () => {
     const four = opened('side', 'browser', 'files', 'knowledge')
     expect(withPanel(four, 'memory')).toBe(four)
-    expect(withPanel(four, 'agents')).toBe(four)
+    expect(withPanel(four, 'bots')).toBe(four)
     expect(withPanel(four, 'side')).toBe(four)
   })
 
   it('toggles against what is on screen, not what is stored', () => {
     const stored = { open: true, layout: [['files']] as PanelLayout }
     // A chat that cannot browse shows the roster in Files' place; its door closes the roster.
-    expect(toggledPanels(stored, [['agents']], 'agents')).toEqual({ open: false, layout: [['agents']] })
-    expect(toggledPanels(stored, [['agents']], 'side')).toEqual({ open: true, layout: [['agents', 'side']] })
+    expect(toggledPanels(stored, [['bots']], 'bots')).toEqual({ open: false, layout: [['bots']] })
+    expect(toggledPanels(stored, [['bots']], 'side')).toEqual({ open: true, layout: [['bots', 'side']] })
     expect(toggledPanels({ open: false, layout: [['files', 'side']] }, [], 'browser')).toEqual({ open: true, layout: [['browser']] })
   })
 
   it('shows what a chat offers in place, and the roster when nothing remembered is offered', () => {
     const layout: PanelLayout = [['files', 'side'], ['browser']]
-    expect(offeredLayout(layout, ['side', 'browser', 'agents'])).toEqual([['side'], ['browser']])
-    expect(offeredLayout([['files']], ['side', 'agents'])).toEqual([['agents']])
+    expect(offeredLayout(layout, ['side', 'browser', 'bots'])).toEqual([['side'], ['browser']])
+    expect(offeredLayout([['files']], ['side', 'bots'])).toEqual([['bots']])
     expect(offeredLayout([['files']], ['side'])).toEqual([])
     expect(offeredLayout(layout, ['files', 'side', 'browser'])).toBe(layout)
   })
 
   it('drops a remembered side chat from a DM, whose rail no longer has the door', () => {
-    const dmDoors = ['knowledge', 'browser', 'agent'] as const
-    expect(offeredLayout([['side'], ['agent']], dmDoors)).toEqual([['agent']])
+    const dmDoors = ['knowledge', 'browser', 'bot'] as const
+    expect(offeredLayout([['side'], ['bot']], dmDoors)).toEqual([['bot']])
     expect(offeredLayout([['side']], dmDoors)).toEqual([])
-    // Agent memory moved into Agent settings (2026-11-14), so its remembered panel goes too.
-    expect(offeredLayout([['memory'], ['agent']], dmDoors)).toEqual([['agent']])
+    // Bot memory moved into Bot settings (2026-11-14), so its remembered panel goes too.
+    expect(offeredLayout([['memory'], ['bot']], dmDoors)).toEqual([['bot']])
   })
 
   it('keeps no hole for a held Canvas panel once its last frame is gone', () => {
-    expect(offeredLayout([['canvas'], ['agent']], ['browser', 'agent'])).toEqual([['agent']])
-    expect(offeredLayout([['canvas']], ['browser', 'agent'])).toEqual([])
-    expect(offeredLayout([['canvas']], ['agents', 'browser'])).toEqual([['agents']])
+    expect(offeredLayout([['canvas'], ['bot']], ['browser', 'bot'])).toEqual([['bot']])
+    expect(offeredLayout([['canvas']], ['browser', 'bot'])).toEqual([])
+    expect(offeredLayout([['canvas']], ['bots', 'browser'])).toEqual([['bots']])
     expect(offeredLayout([['canvas']], ['browser', 'canvas'])).toEqual([['canvas']])
   })
 })
 
 describe('the stored layout', () => {
   it('opens on the roster for a first visit or a value it does not recognise', () => {
-    expect(storedPanels(null)).toEqual({ open: true, layout: [['agents']] })
-    expect(storedPanels('nonsense')).toEqual({ open: true, layout: [['agents']] })
-    expect(storedPanels('')).toEqual({ open: true, layout: [['agents']] })
+    expect(storedPanels(null)).toEqual({ open: true, layout: [['bots']] })
+    expect(storedPanels('nonsense')).toEqual({ open: true, layout: [['bots']] })
+    expect(storedPanels('')).toEqual({ open: true, layout: [['bots']] })
   })
 
   it('reads a value from the one-panel rail as that panel alone', () => {
     expect(storedPanels('files')).toEqual({ open: true, layout: [['files']] })
     expect(storedPanels('none:browser')).toEqual({ open: false, layout: [['browser']] })
-    expect(storedPanels('none')).toEqual({ open: false, layout: [['agents']] })
+    expect(storedPanels('none')).toEqual({ open: false, layout: [['bots']] })
     expect(storedPanels('canvas')).toEqual({ open: true, layout: [['canvas']] })
   })
 
   it('drops the removed Subagents panel and its stand-in suffix from an older value, keeping the rest', () => {
-    expect(storedPanels('files+subagents~subagents>agents')).toEqual({ open: true, layout: [['files']] })
-    expect(storedPanels('none:subagents|browser~subagents>agents')).toEqual({ open: false, layout: [['browser']] })
+    expect(storedPanels('files+subagents~subagents>bots')).toEqual({ open: true, layout: [['files']] })
+    expect(storedPanels('none:subagents|browser~subagents>bots')).toEqual({ open: false, layout: [['browser']] })
     // Nothing left of it opens on the roster, with no empty column.
-    expect(storedPanels('subagents~subagents>agents')).toEqual({ open: true, layout: [['agents']] })
-    expect(layoutFromKey('agents|subagents')).toEqual([['agents']])
+    expect(storedPanels('subagents~subagents>bots')).toEqual({ open: true, layout: [['bots']] })
+    expect(layoutFromKey('bots|subagents')).toEqual([['bots']])
   })
 
   it('round-trips a layout, hidden or shown, and repairs one it could not have written', () => {
     expect(storedPanels('side+browser|files')).toEqual({ open: true, layout: [['side', 'browser'], ['files']] })
-    expect(storedPanels('none:side|agents')).toEqual({ open: false, layout: [['side'], ['agents']] })
-    expect(layoutFromKey('agents+side|side|files+browser+memory')).toEqual([['agents', 'side'], ['files', 'browser']])
+    expect(storedPanels('none:side|bots')).toEqual({ open: false, layout: [['side'], ['bots']] })
+    expect(layoutFromKey('bots+side|side|files+browser+memory')).toEqual([['bots', 'side'], ['files', 'browser']])
     // The roster's old column of its own, poured back into the free slot.
-    expect(layoutFromKey('side+files|browser|agents')).toEqual([['side', 'files'], ['browser', 'agents']])
+    expect(layoutFromKey('side+files|browser|bots')).toEqual([['side', 'files'], ['browser', 'bots']])
   })
 })
 
 describe('tiledColumnWidths', () => {
   it('starts a column from what it holds', () => {
     expect(columnSizingPanel(['side'])).toBe('side')
-    expect(columnSizingPanel(['agents', 'files'])).toBe('files')
-    expect(columnSizingPanel(['agents'])).toBe('agents')
-    expect(columnSizingPanel(['runs', 'agents'])).toBe('runs')
+    expect(columnSizingPanel(['bots', 'files'])).toBe('files')
+    expect(columnSizingPanel(['bots'])).toBe('bots')
+    expect(columnSizingPanel(['runs', 'bots'])).toBe('runs')
   })
 
   it('gives each column what it asks for when that fits', () => {
@@ -308,7 +308,7 @@ describe('rightRegionWidth', () => {
   })
 
   it('keeps the roster and the list panels on their own fixed widths', () => {
-    expect(rightRegionWidth('agents', 512, none)).toBe(AGENTS_PANEL_WIDTH)
+    expect(rightRegionWidth('bots', 512, none)).toBe(BOTS_PANEL_WIDTH)
     expect(rightRegionWidth('runs', 512, none)).toBe(LIST_PANEL_WIDTH)
   })
 
@@ -324,48 +324,48 @@ describe('the right panel slot', () => {
   it('reads a stored runs choice back as itself and forgets retired doors', () => {
     expect(storedPanels('runs')).toEqual({ open: true, layout: [['runs']] })
     expect(storedPanels('none:runs')).toEqual({ open: false, layout: [['runs']] })
-    expect(storedPanels('routines')).toEqual({ open: true, layout: [['agents']] })
+    expect(storedPanels('routines')).toEqual({ open: true, layout: [['bots']] })
   })
 
   it('a first visit opens on the roster, or on nothing where the chat starts closed', () => {
-    expect(storedPanels(null)).toEqual({ open: true, layout: [['agents']] })
-    expect(storedPanels(null, false)).toEqual({ open: false, layout: [['agents']] })
-    const opened = toggledPanels(storedPanels(null, false), [], 'agents')
-    expect(opened).toEqual({ open: true, layout: [['agents']] })
-    expect(toggledPanels(opened, opened.layout, 'agents')).toEqual({ open: false, layout: [['agents']] })
-    expect(storedPanels('agents', false)).toEqual({ open: true, layout: [['agents']] })
+    expect(storedPanels(null)).toEqual({ open: true, layout: [['bots']] })
+    expect(storedPanels(null, false)).toEqual({ open: false, layout: [['bots']] })
+    const opened = toggledPanels(storedPanels(null, false), [], 'bots')
+    expect(opened).toEqual({ open: true, layout: [['bots']] })
+    expect(toggledPanels(opened, opened.layout, 'bots')).toEqual({ open: false, layout: [['bots']] })
+    expect(storedPanels('bots', false)).toEqual({ open: true, layout: [['bots']] })
   })
 
   it('the diff from Changes takes the Session panel\'s place, and closing it leaves the region closed', () => {
-    const session = { open: true, layout: [['agents']] as PanelLayout }
-    const diff = toggledPanels(session, session.layout, 'diff', 'agents')
+    const session = { open: true, layout: [['bots']] as PanelLayout }
+    const diff = toggledPanels(session, session.layout, 'diff', 'bots')
     expect(diff).toEqual({ open: true, layout: [['diff']] })
     expect(toggledPanels(diff, diff.layout, 'diff')).toEqual({ open: false, layout: [['diff']] })
-    const four = { open: true, layout: [['agents', 'files'], ['side', 'browser']] as PanelLayout }
-    expect(toggledPanels(four, four.layout, 'diff', 'agents').layout).toEqual([['files', 'diff'], ['side', 'browser']])
+    const four = { open: true, layout: [['bots', 'files'], ['side', 'browser']] as PanelLayout }
+    expect(toggledPanels(four, four.layout, 'diff', 'bots').layout).toEqual([['files', 'diff'], ['side', 'browser']])
   })
 })
 
 describe('moving a panel by dragging its tile', () => {
-  const two: PanelLayout = [['files', 'side'], ['agents']]
+  const two: PanelLayout = [['files', 'side'], ['bots']]
 
   it('swaps, stacks, opens and drops columns within two-by-two limits and round-trips through storage', () => {
-    expect(movedPanel(two, 'files', 'agents', 'swap')).toEqual([['agents', 'side'], ['files']])
+    expect(movedPanel(two, 'files', 'bots', 'swap')).toEqual([['bots', 'side'], ['files']])
     expect(movedPanel([['files', 'side']], 'side', 'files', 'swap')).toEqual([['side', 'files']])
-    expect(movedPanel(two, 'side', 'agents', 'above')).toEqual([['files'], ['side', 'agents']])
-    expect(movedPanel(two, 'side', 'agents', 'below')).toEqual([['files'], ['agents', 'side']])
+    expect(movedPanel(two, 'side', 'bots', 'above')).toEqual([['files'], ['side', 'bots']])
+    expect(movedPanel(two, 'side', 'bots', 'below')).toEqual([['files'], ['bots', 'side']])
     expect(movedPanel([['files', 'side']], 'side', 'files', 'right')).toEqual([['files'], ['side']])
     expect(movedPanel([['files'], ['side']], 'files', 'side', 'above')).toEqual([['files', 'side']])
-    expect(movedPanel(two, 'agents', 'files', 'left')).toEqual([['agents'], ['files', 'side']])
+    expect(movedPanel(two, 'bots', 'files', 'left')).toEqual([['bots'], ['files', 'side']])
 
-    const full: PanelLayout = [['files', 'side'], ['agents', 'browser']]
-    expect(movedPanel(full, 'files', 'agents', 'above')).toBe(full)
-    expect(movedPanel(full, 'files', 'agents', 'left')).toBe(full)
+    const full: PanelLayout = [['files', 'side'], ['bots', 'browser']]
+    expect(movedPanel(full, 'files', 'bots', 'above')).toBe(full)
+    expect(movedPanel(full, 'files', 'bots', 'left')).toBe(full)
     expect(movedPanel(two, 'files', 'side', 'above')).toBe(two)
     expect(movedPanel(two, 'files', 'files', 'swap')).toBe(two)
-    expect(dropAt(full, 'files', 'agents', 0.1, 0.1)).toBe('swap')
+    expect(dropAt(full, 'files', 'bots', 0.1, 0.1)).toBe('swap')
 
-    const moved = movedPanel(two, 'side', 'agents', 'below')
+    const moved = movedPanel(two, 'side', 'bots', 'below')
     expect(layoutFromKey(layoutKey(moved))).toEqual(moved)
     expect(storedPanels(layoutKey(moved))).toEqual({ open: true, layout: moved })
   })
@@ -373,14 +373,14 @@ describe('moving a panel by dragging its tile', () => {
 
 describe('where a moved panel will be drawn', () => {
   it('matches the cards the region draws and follows a dragged split and unequal columns', () => {
-    const layout: PanelLayout = [['side', 'agents'], ['knowledge']]
-    const at = (id: 'side' | 'agents' | 'knowledge') => tileCardBox(layout, id, [504, 504], [0.5, 0.5], 1000, 12)
+    const layout: PanelLayout = [['side', 'bots'], ['knowledge']]
+    const at = (id: 'side' | 'bots' | 'knowledge') => tileCardBox(layout, id, [504, 504], [0.5, 0.5], 1000, 12)
     expect(at('side')).toEqual({ left: 0, top: 12, width: 492, height: 482 })
-    expect(at('agents')).toEqual({ left: 0, top: 506, width: 492, height: 482 })
+    expect(at('bots')).toEqual({ left: 0, top: 506, width: 492, height: 482 })
     expect(at('knowledge')).toEqual({ left: 504, top: 12, width: 492, height: 976 })
 
-    const unequal: PanelLayout = [['files'], ['side', 'agents']]
-    expect(tileCardBox(unequal, 'agents', [600, 360], [0.5, 0.3], 1000, 12)).toEqual({ left: 600, top: 306, width: 348, height: 682 })
+    const unequal: PanelLayout = [['files'], ['side', 'bots']]
+    expect(tileCardBox(unequal, 'bots', [600, 360], [0.5, 0.3], 1000, 12)).toEqual({ left: 600, top: 306, width: 348, height: 682 })
   })
 
   it('places the columns where a floating, scrolled row draws them', () => {

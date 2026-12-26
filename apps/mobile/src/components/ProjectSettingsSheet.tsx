@@ -459,7 +459,7 @@ const styles = StyleSheet.create({
   confirmInner: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
-  // Centred like the agent overview: the tile, then the name as the page's title.
+  // Centred like the bot overview: the tile, then the name as the page's title.
   hero: { alignItems: 'center', gap: spacing.lg },
   markSlot: { width: 88, height: 88 },
   mark: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 44 },
@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
   iconChosen: { backgroundColor: colors.sheetPressed },
   section: { gap: spacing.sm },
   label: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, paddingHorizontal: spacing.lg },
-  // The grouped list of the agent overview: one surface, rows split by an inset hairline.
+  // The grouped list of the bot overview: one surface, rows split by an inset hairline.
   card: { overflow: 'hidden', borderRadius: radius.panel, ...squircle, backgroundColor: colors.sheetSurface },
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg },
   rowPressed: { backgroundColor: colors.sheetPressed },

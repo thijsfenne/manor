@@ -1,4 +1,4 @@
-import type { AgentDraft, McpAttachment, McpServerConfig } from '@manor/contracts'
+import type { BotDraft, McpAttachment, McpServerConfig } from '@manor/contracts'
 
 /**
  * What a connector costs in the window. No provider loads its schemas up front any
@@ -26,10 +26,10 @@ export const connectorCost = (server: Pick<McpServerConfig, 'tools' | 'schemaCha
 })
 
 /** Registry rows for a draft's attachments, in registry order. Unknown ids are dropped. */
-export const attachedServers = (draft: AgentDraft, registry: McpServerConfig[]): McpServerConfig[] =>
+export const attachedServers = (draft: BotDraft, registry: McpServerConfig[]): McpServerConfig[] =>
   registry.filter((server) => draft.mcpServers.some((attachment) => attachment.serverId === server.id))
 
-export const attachmentOf = (draft: AgentDraft, serverId: string): McpAttachment | undefined =>
+export const attachmentOf = (draft: BotDraft, serverId: string): McpAttachment | undefined =>
   draft.mcpServers.find((attachment) => attachment.serverId === serverId)
 
 /** 7.3k reads better than 7342 in a form. */
@@ -42,7 +42,7 @@ export const formatTokens = (tokens: number): string =>
  * decision to attach it is the decision, and a half-excluded default would only make
  * the form disagree with itself.
  */
-export function toggleAttachment(draft: AgentDraft, serverId: string): McpAttachment[] {
+export function toggleAttachment(draft: BotDraft, serverId: string): McpAttachment[] {
   const held = draft.mcpServers.some((attachment) => attachment.serverId === serverId)
   if (held) return draft.mcpServers.filter((attachment) => attachment.serverId !== serverId)
   return [...draft.mcpServers, { serverId, disabledTools: [] }]
@@ -54,14 +54,14 @@ export function toggleAttachment(draft: AgentDraft, serverId: string): McpAttach
  * left holding a name it no longer offers. Detaching stays the way to reach zero: a
  * fully excluded server still ships its instructions block on every turn.
  */
-export function setExcludedTools(draft: AgentDraft, serverId: string, tools: string[]): McpAttachment[] {
+export function setExcludedTools(draft: BotDraft, serverId: string, tools: string[]): McpAttachment[] {
   return draft.mcpServers.map((attachment) =>
     attachment.serverId === serverId ? { ...attachment, disabledTools: tools } : attachment,
   )
 }
 
 /** Excludes or restores one tool of one attached server. */
-export function toggleExcludedTool(draft: AgentDraft, serverId: string, tool: string): McpAttachment[] {
+export function toggleExcludedTool(draft: BotDraft, serverId: string, tool: string): McpAttachment[] {
   return draft.mcpServers.map((attachment) => {
     if (attachment.serverId !== serverId) return attachment
     const excluded = attachment.disabledTools.includes(tool)

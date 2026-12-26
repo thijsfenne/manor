@@ -63,7 +63,7 @@ export function usePanelSelections(manor: Manor, rightPanel: ReturnType<typeof u
   reviewTurn.current = (chatId, turnId) => {
     setDiffScope(chatId, { kind: 'turn', turnId })
     // Like the Session panel's Changes row, a turn's Review takes that panel's room.
-    rightPanel.showFor(chatId, 'diff', 'agents')
+    rightPanel.showFor(chatId, 'diff', 'bots')
   }
   const reviewers = useRef(new Map<string, (turnId: string) => void>())
   const reviewerFor = (chatId: string) => {

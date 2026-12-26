@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hasBrowserMention, hasComputerMention, parseMentions, type AgentConfig } from '@manor/contracts'
+import { hasBrowserMention, hasComputerMention, parseMentions, type BotConfig } from '@manor/contracts'
 
-const agent = (name: string): AgentConfig =>
-  ({ id: name.toLowerCase(), name, color: '#ffffff' }) as AgentConfig
+const bot = (name: string): BotConfig =>
+  ({ id: name.toLowerCase(), name, color: '#ffffff' }) as BotConfig
 
-const ROSTER = [agent('Sage'), agent('Smith'), agent('Manor')]
+const ROSTER = [bot('Sage'), bot('Smith'), bot('Manor')]
 
 describe('parseMentions', () => {
   it('resolves a handle case-insensitively, in order, deduplicated', () => {
@@ -22,7 +22,7 @@ describe('parseMentions', () => {
   })
 
   it('does not let the class backtrack into a shorter handle', () => {
-    expect(parseMentions('@Manorx/y', [agent('Manor'), agent('Mano')])).toEqual([])
+    expect(parseMentions('@Manorx/y', [bot('Manor'), bot('Mano')])).toEqual([])
   })
 
   it('still mentions a persona at the end of a sentence', () => {
@@ -55,7 +55,7 @@ describe('explicit browser mentions', () => {
   })
 
   it('reserves browser without changing the addressed personas', () => {
-    expect(parseMentions('@Browser @Smith @Sage', [...ROSTER, agent('Browser')])).toEqual(['smith', 'sage'])
+    expect(parseMentions('@Browser @Smith @Sage', [...ROSTER, bot('Browser')])).toEqual(['smith', 'sage'])
   })
 })
 
@@ -69,6 +69,6 @@ describe('explicit computer mentions', () => {
   })
 
   it('reserves computer without changing the addressed personas', () => {
-    expect(parseMentions('@Computer @Smith @Sage', [...ROSTER, agent('Computer')])).toEqual(['smith', 'sage'])
+    expect(parseMentions('@Computer @Smith @Sage', [...ROSTER, bot('Computer')])).toEqual(['smith', 'sage'])
   })
 })

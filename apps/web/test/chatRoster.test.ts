@@ -1,14 +1,14 @@
-import type { AgentConfig, Chat } from '@manor/contracts'
+import type { BotConfig, Chat } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { chatRoster } from '../src/chatRoster'
 
-const agent = (id: string): AgentConfig => ({ id, name: id, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string): BotConfig => ({ id, name: id, color: '#8b5cf6', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('jeeves'), agent('sage'), agent('smith'), agent('argus')]
+const ROSTER = [bot('jeeves'), bot('sage'), bot('smith'), bot('argus')]
 
 const chat = (kind: Chat['kind'], memberIds: string[] = []) => ({ kind, memberIds })
 
-const ids = (agents: AgentConfig[]) => agents.map((a) => a.id)
+const ids = (bots: BotConfig[]) => bots.map((a) => a.id)
 
 describe('chatRoster', () => {
   it('gives a dormant persona a row in a project chat, which is what makes her pin reachable', () => {
@@ -32,9 +32,9 @@ describe('chatRoster', () => {
     expect(ids(chatRoster(ROSTER, chat('dm', ['sage']), ['sage']))).toEqual(['sage'])
   })
 
-  it('lists a group by its membership, not by who has spoken, including chat-placed agents', () => {
+  it('lists a group by its membership, not by who has spoken, including chat-placed bots', () => {
     expect(ids(chatRoster(ROSTER, chat('group', ['smith', 'argus']), ['smith']))).toEqual(['smith', 'argus'])
-    const chatPlaced = [{ ...agent('sage'), placement: 'chat' as const }, { ...agent('watcher'), placement: 'chat' as const }]
+    const chatPlaced = [{ ...bot('sage'), placement: 'chat' as const }, { ...bot('watcher'), placement: 'chat' as const }]
     expect(ids(chatRoster(chatPlaced, chat('group', ['sage', 'watcher']), []))).toEqual(['sage', 'watcher'])
   })
 

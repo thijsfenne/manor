@@ -10,7 +10,7 @@ import { decidesMemoryRequest, memoryRequest } from '../src/turnRunner.js'
 import { roster, scratchFor, seededChat } from './helpers.js'
 
 async function chatOf(count: number, text = '') {
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { chatId, projectId } = await seededChat(store)
   for (let index = 0; index < count; index += 1) await store.appendEvent(chatId, { type: 'user_message', text: `m${index}${text}`, mentions: [] })
   const all = [...await store.loadEvents(chatId)]
@@ -60,7 +60,7 @@ type Placed = Record<string, unknown> & { type: ThreadEvent['type'] }
 const chatWith = (length: number, placed: readonly (readonly [distance: number, event: Placed])[]): ThreadEvent[] => {
   const at = new Map(placed.map(([distance, event]) => [length - distance, event]))
   return Array.from({ length }, (_, index) => ({
-    id: `evt_${index}`, ts: index, ...(at.get(index) ?? { type: 'tool_use', agentId: 'single', turnId: 't', toolCallId: `c${index}`, tool: 'Read' }),
+    id: `evt_${index}`, ts: index, ...(at.get(index) ?? { type: 'tool_use', botId: 'single', turnId: 't', toolCallId: `c${index}`, tool: 'Read' }),
   }) as ThreadEvent)
 }
 
@@ -89,18 +89,18 @@ function chats(markers: readonly Placed[], others: readonly Placed[]): ThreadEve
 
 const user = (extra: object = {}): Placed => ({ type: 'user_message', text: 'do it', mentions: [], ...extra })
 const note = (extra: object = {}): Placed => ({ type: 'system_note', kind: 'info', text: 'note', ...extra })
-const result = (extra: object = {}): Placed => ({ type: 'turn_result', agentId: 'single', turnId: 't', ...extra })
+const result = (extra: object = {}): Placed => ({ type: 'turn_result', botId: 'single', turnId: 't', ...extra })
 
 describe('what the end of a chat decides', () => {
   it('ranks memory for the same messages as the whole chat, a /clear and what it kept included', async () => {
     /** The rule as it read the whole chat. */
     const before = (events: readonly ThreadEvent[]) => {
       const messages = contextEvents(events).filter((event) =>
-        event.type === 'agent_message' || (event.type === 'user_message' && event.dispatchState !== 'pending'))
+        event.type === 'bot_message' || (event.type === 'user_message' && event.dispatchState !== 'pending'))
       const latestUser = [...messages].reverse().find((event) => event.type === 'user_message')
       return { latestUser, messages: messages.slice(0, latestUser === undefined ? 0 : messages.indexOf(latestUser) + 1).slice(-6) }
     }
-    const reply = { type: 'agent_message', agentId: 'single', turnId: 't', text: 'done' } as const
+    const reply = { type: 'bot_message', botId: 'single', turnId: 't', text: 'done' } as const
     let short = 0
     for (const events of chats(
       [note({ contextBoundary: { keepEventIds: [] } }), note({ contextBoundary: { keepEventIds: ['evt_0'] } }), note({ contextBoundary: { keepEventIds: ['gone'] } }), user()],
@@ -119,13 +119,13 @@ describe('what the end of a chat decides', () => {
     const session = await store.createChat({ projectId, mode: 'single' })
     const child = async (path?: string) => {
       const { id } = await store.createChat({ projectId })
-      if (path !== undefined) await store.appendEvent(id, { type: 'tool_use', agentId: 'smith', turnId: 'c', toolCallId: 'e', tool: 'Write', edits: [{ path, after: 'x' }] })
-      return { type: 'tool_use', agentId: 'single', turnId: 't', toolCallId: 'd', tool: 'delegate_task', subagent: { childChatId: id } } as const
+      if (path !== undefined) await store.appendEvent(id, { type: 'tool_use', botId: 'smith', turnId: 'c', toolCallId: 'e', tool: 'Write', edits: [{ path, after: 'x' }] })
+      return { type: 'tool_use', botId: 'single', turnId: 't', toolCallId: 'd', tool: 'delegate_task', subagent: { childChatId: id } } as const
     }
     const [writes, only] = [await child('/repo/b.ts'), await child()]
     let events: readonly ThreadEvent[] = []
     const orchestrator = new Orchestrator({
-      agents: () => roster, mcpServers: () => [], skills: () => [], resolveDriver: () => { throw new Error('no turn runs here') },
+      bots: () => roster, mcpServers: () => [], skills: () => [], resolveDriver: () => { throw new Error('no turn runs here') },
       ensureScratchDir: scratchFor, emit: () => undefined,
       store: {
         ...store,
@@ -172,7 +172,7 @@ describe('what the end of a chat decides', () => {
     const file = (path: string) => ({ path, status: 'edited' as const, added: 1, removed: 0, edits: [] })
     for (let index = 0; index < 300; index += 1) {
       await store.appendEvent(chatId, index % 50 === 0
-        ? { type: 'turn_result', agentId: 'single', turnId: `t${index}`, fileChanges: [file(`/repo/${index}.ts`)] }
+        ? { type: 'turn_result', botId: 'single', turnId: `t${index}`, fileChanges: [file(`/repo/${index}.ts`)] }
         : index % 70 === 0 ? { type: 'system_note', kind: 'error', text: 'Stopped.', changedFiles: [`/repo/${index}.ts`] }
         : { type: 'user_message', text: `m${index}${text}`, mentions: [] })
     }
@@ -185,7 +185,7 @@ describe('what the end of a chat decides', () => {
     const first = (await store.loadEvents(chatId))[0]!
     if (first.type !== 'turn_result') throw new Error('Missing turn result')
     await store.replaceEvent(chatId, { ...first, fileChanges: [file('/repo/moved.ts')] })
-    await store.appendEvent(chatId, { type: 'turn_result', agentId: 'single', turnId: 'last', fileChanges: [file('/repo/last.ts')] })
+    await store.appendEvent(chatId, { type: 'turn_result', botId: 'single', turnId: 'last', fileChanges: [file('/repo/last.ts')] })
     expect(await same()).toEqual(expect.arrayContaining(['/repo/moved.ts', '/repo/last.ts']))
   })
 })

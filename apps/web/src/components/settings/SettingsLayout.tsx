@@ -113,7 +113,7 @@ export const saveShortcut = (save: () => void) => ({
 
 /**
  * A page holding an unsaved edit says so while it does. Leaving Settings, switching
- * page or picking another agent then asks before the edit is lost.
+ * page or picking another bot then asks before the edit is lost.
  */
 export function useUnsavedGuard(dirty: boolean, report: (dirty: boolean) => void) {
   useEffect(() => {

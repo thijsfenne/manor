@@ -63,7 +63,7 @@ const LINE_MARKER_EVERY = new RegExp(LINE_MARKER.source, 'gm')
 const FENCE_LINE = /^[ \t]{0,3}(?:```|~~~)[^\n]*$/gm
 
 const RULES: readonly (readonly [RegExp, string])[] = [
-  // A link keeps its label and drops its target, which in an agent's reply is a
+  // A link keeps its label and drops its target, which in a bot's reply is a
   // machine-length absolute path and the least readable thing in the line. The
   // second rule is the same link with its closing paren cut off by the 120-char
   // preview limit, which is how most of them arrive.

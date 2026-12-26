@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { MailWatchSettingsSchema, SIDE_CHAT_DEFAULTS, isAttendedOnly, type AgentConfig, type HouseSettings, type MailWatchSettings } from '@manor/contracts'
+import { MailWatchSettingsSchema, SIDE_CHAT_DEFAULTS, isAttendedOnly, type BotConfig, type HouseSettings, type MailWatchSettings } from '@manor/contracts'
 import { cosOf } from '../../persona'
 import { activeModel } from '../../runtimeChoices'
 import type { Notice } from '../../state'
@@ -15,7 +15,7 @@ import { SaveBar, SettingsGroup, SettingsPage, SettingsRow, useUnsavedGuard } fr
 interface WatchDraft {
   on: boolean
   description: string
-  reportAgentId: string
+  reportBotId: string
   days: number[]
   from: string
   until: string
@@ -30,7 +30,7 @@ const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'S
 const draftOf = (watch: MailWatchSettings): WatchDraft => ({
   on: watch.on,
   description: watch.description,
-  reportAgentId: watch.reportAgentId ?? NOBODY,
+  reportBotId: watch.reportBotId ?? NOBODY,
   days: [...watch.days].sort(),
   from: watch.from,
   until: watch.until,
@@ -44,7 +44,7 @@ const lines = (text: string) => text.split('\n').map((line) => line.trim()).filt
 /** The draft checked with the schema the server saves with, so a refusal reads the same here. */
 const watchOf = (draft: WatchDraft) => MailWatchSettingsSchema.safeParse({
   ...draft,
-  reportAgentId: draft.reportAgentId === NOBODY ? null : draft.reportAgentId,
+  reportBotId: draft.reportBotId === NOBODY ? null : draft.reportBotId,
   important: lines(draft.important),
   blocked: lines(draft.blocked),
 })
@@ -70,13 +70,13 @@ function WideSetting({ label, description, optional = false, children }: { label
 /**
  * Settings → Mail. The mail watch on top: "What is important" is the filter itself, the
  * sender lists are its exceptions, and one Save keeps the group. Below it, what writes
- * reply drafts: null keeps following the default agent's own model and effort, so a pick
- * equal to them is saved as null and a later change to the agent carries over.
+ * reply drafts: null keeps following the default bot's own model and effort, so a pick
+ * equal to them is saved as null and a later change to the bot carries over.
  */
-export function MailPage({ settings, agents, notice, requestEvents, onSave, onDismissNotice, onDirtyChange }: {
+export function MailPage({ settings, bots, notice, requestEvents, onSave, onDismissNotice, onDirtyChange }: {
   /** Null until the server has sent them. */
   settings: HouseSettings | null
-  agents: AgentConfig[]
+  bots: BotConfig[]
   notice: Notice | null
   requestEvents: RequestEvents
   onSave: (settings: HouseSettings, requestId?: string) => boolean
@@ -105,20 +105,20 @@ export function MailPage({ settings, agents, notice, requestEvents, onSave, onDi
     if (!request.start((requestId) => onSave(next, requestId), { onAck: () => setEdit(null) })) setOffline(true)
   }
 
-  const cos = cosOf(agents)
+  const cos = cosOf(bots)
   const cosModel = cos === null ? undefined : activeModel(cos, {})
   const own = cos === null || cosModel === undefined ? null : { model: cosModel, effort: cos.effort }
   const shown = own ?? SIDE_CHAT_DEFAULTS
-  const agentOptions = [{ value: NOBODY, label: 'Nobody' }, ...agents.filter((agent) => !isAttendedOnly(agent.driver) || agent.id === draft?.reportAgentId).map((agent) => ({ value: agent.id, label: agent.name }))]
+  const botOptions = [{ value: NOBODY, label: 'Nobody' }, ...bots.filter((bot) => !isAttendedOnly(bot.driver) || bot.id === draft?.reportBotId).map((bot) => ({ value: bot.id, label: bot.name }))]
   const timeClass = `${formInputClass.replace('w-full', 'w-[64px]')} text-center tabular-nums`
 
   return (
     <SettingsPage title="Mail" onSaveShortcut={save}>
       <SettingsGroup title="Mail watch">
-        <SettingsRow label="Watch new mail" description="Checks the Inbox every minute while Manor runs. New mail is sorted into the tabs, gets a reply draft when it needs one, and an agent tells you about it.">
+        <SettingsRow label="Watch new mail" description="Checks the Inbox every minute while Manor runs. New mail is sorted into the tabs, gets a reply draft when it needs one, and a bot tells you about it.">
           <Switch label="Watch new mail" checked={draft?.on ?? false} disabled={draft === null} onChange={(on) => change({ on })} />
         </SettingsRow>
-        <WideSetting label="What is important" description="In your own words. Triage labels new mail by this, and the agent below can change it when you tell it something is missing or too noisy.">
+        <WideSetting label="What is important" description="In your own words. Triage labels new mail by this, and the bot below can change it when you tell it something is missing or too noisy.">
           <textarea
             aria-label="What is important"
             className={`${formInputClass} min-h-[92px] resize-y leading-relaxed`}
@@ -128,7 +128,7 @@ export function MailPage({ settings, agents, notice, requestEvents, onSave, onDi
           />
         </WideSetting>
         <SettingsRow label="Reported by" description="Tells you in its DM about mail that lands in Needs attention, Waiting or FYI.">
-          <Select label="Reported by" value={draft?.reportAgentId ?? NOBODY} options={agentOptions} disabled={draft === null} onChange={(reportAgentId) => change({ reportAgentId })} />
+          <Select label="Reported by" value={draft?.reportBotId ?? NOBODY} options={botOptions} disabled={draft === null} onChange={(reportBotId) => change({ reportBotId })} />
         </SettingsRow>
         <WideSetting label="Work window" description="Mail that arrives outside it waits, and is reported together when the window opens. Until is the first minute outside it.">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -185,7 +185,7 @@ export function MailPage({ settings, agents, notice, requestEvents, onSave, onDi
         ) : null}
       </SettingsGroup>
       <SettingsGroup title="Replies">
-        <SettingsRow label="Reply draft model" description="Writes reply drafts in Mail, in your default agent's voice. Runs without tools.">
+        <SettingsRow label="Reply draft model" description="Writes reply drafts in Mail, in your default bot's voice. Runs without tools.">
           <SideRuntimeMenu
             model={settings?.mailDraftModel ?? shown.model}
             effort={settings?.mailDraftEffort ?? shown.effort}

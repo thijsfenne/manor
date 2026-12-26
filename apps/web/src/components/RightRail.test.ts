@@ -15,7 +15,7 @@ describe('chatRailItems', () => {
     expect(chatRailItems(chat, { ...options, projectThread: true, sidebar: true }).map((item) => item.id)).toEqual(['files', 'browser'])
   })
   it('keeps every door in a plain Single chat', () => {
-    expect(ids(false)).toEqual(['agents', 'side', 'files', 'knowledge', 'browser'])
+    expect(ids(false)).toEqual(['bots', 'side', 'files', 'knowledge', 'browser'])
   })
   it('draws Files as a folder and Context as pages', () => {
     const icon = (kind: Chat['kind'], id: string) => chatRailItems({ kind } as Chat, { ...options, projectThread: true }).find((item) => item.id === id)?.icon
@@ -26,19 +26,19 @@ describe('chatRailItems', () => {
     const bare = { ...options, hasProject: false, canBrowseFiles: false, hasVault: false, hasBrowser: false, hasRoster: false, hasRepo: false }
     const doors = (extra: Partial<Parameters<typeof chatRailItems>[1]>) => chatRailItems(chat, { ...bare, ...extra })
     it('is absent from a No project Single Session without subagents', () => {
-      expect(doors({}).map((item) => item.id)).not.toContain('agents')
+      expect(doors({}).map((item) => item.id)).not.toContain('bots')
     })
-    it('opens a panel of only Agents for a No project Single Session with subagents', () => {
-      const agents = doors({ hasHelpers: true }).filter((item) => item.id === 'agents')
-      expect(agents).toHaveLength(1)
-      expect(agents[0]?.busy).toBeUndefined()
+    it('opens a panel of only Bots for a No project Single Session with subagents', () => {
+      const bots = doors({ hasHelpers: true }).filter((item) => item.id === 'bots')
+      expect(bots).toHaveLength(1)
+      expect(bots[0]?.busy).toBeUndefined()
     })
     it('dots the door while a subagent runs', () => {
-      expect(doors({ hasHelpers: true, helpersRunning: true }).find((item) => item.id === 'agents')?.busy).toBe(true)
+      expect(doors({ hasHelpers: true, helpersRunning: true }).find((item) => item.id === 'bots')?.busy).toBe(true)
     })
     it('keeps the one Session door in a room Session with a repo, dotted while one runs', () => {
       const items = doors({ roomSession: true, hasRepo: true, hasHelpers: true, helpersRunning: true })
-      expect(items).toEqual([expect.objectContaining({ id: 'agents', label: 'Session', busy: true })])
+      expect(items).toEqual([expect.objectContaining({ id: 'bots', label: 'Session', busy: true })])
     })
   })
   describe('the Simulator door', () => {
@@ -66,14 +66,14 @@ describe('chatRailItems', () => {
       expect(doors('dm')).toContain('canvas')
     })
     it('sits between Browser and Simulator in a standalone Session with No project', () => {
-      expect(doors('project', { hasProject: false }, null, null)).toEqual(['agents', 'side', 'files', 'knowledge', 'browser', 'canvas', 'simulator'])
+      expect(doors('project', { hasProject: false }, null, null)).toEqual(['bots', 'side', 'files', 'knowledge', 'browser', 'canvas', 'simulator'])
       expect(doors('project', {}, null, HOME_PROJECT_ID)).toContain('canvas')
     })
     it('sits in a standalone Session that carries a project chip', () => {
       expect(doors('project', { hasProject: true })).toContain('canvas')
     })
     it('is absent only from a Session its project thread started', () => {
-      expect(doors('project', { hasProject: true, roomSession: true })).toEqual(['agents', 'simulator'])
+      expect(doors('project', { hasProject: true, roomSession: true })).toEqual(['bots', 'simulator'])
     })
     it('is the same question where the panel opens on its own', () => {
       const session = { kind: 'project', routineId: null, projectId: 'p1' } as Chat
@@ -104,14 +104,14 @@ describe('chatRailItems', () => {
     it('is false in a DM, whatever else its rail offers', () => {
       expect(offers('dm')).toBe(false)
       expect(offers('dm', { hasProject: false, hasVault: false, hasBrowser: false })).toBe(false)
-      expect(chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.id)).toEqual(['files', 'knowledge', 'browser', 'canvas', 'agent'])
+      expect(chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.id)).toEqual(['files', 'knowledge', 'browser', 'canvas', 'bot'])
     })
-    it('gives a DM one door for its agent: memory and scheduled tasks are pages of Agent settings', () => {
+    it('gives a DM one door for its bot: memory and scheduled tasks are pages of Bot settings', () => {
       const dm = chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.label)
-      expect(dm).toContain('Agent settings')
-      expect(dm).not.toContain('Agent memory')
+      expect(dm).toContain('Bot settings')
+      expect(dm).not.toContain('Bot memory')
       expect(dm).not.toContain('Scheduled tasks')
-      expect(chatRailItems({ kind: 'dm' } as Chat, { ...options, phone: true }).map((item) => item.id)).toEqual(['agent'])
+      expect(chatRailItems({ kind: 'dm' } as Chat, { ...options, phone: true }).map((item) => item.id)).toEqual(['bot'])
     })
     it('is false in a project thread, a project Session, a pair chat and on the phone', () => {
       expect(offers('group', { projectThread: true })).toBe(false)

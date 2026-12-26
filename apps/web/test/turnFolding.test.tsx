@@ -1,4 +1,4 @@
-import type { AgentConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
@@ -25,7 +25,7 @@ import { LIVE_COMPACT_DONE, LIVE_COMPACT_NOTE } from '../src/turnTrace'
  * own accordion. Recoverable tool trouble stays neutral and inside that evidence.
  */
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -57,7 +57,7 @@ const runTurn = (steps: TurnStep[], live = false, messages: Array<{ messageId: s
     kind: 'turn',
     key: 'turn:1',
     turnId: 'turn-1',
-    agentId: 'smith',
+    botId: 'smith',
     asks: [],
     drafts: [],
     activities: steps,
@@ -66,7 +66,7 @@ const runTurn = (steps: TurnStep[], live = false, messages: Array<{ messageId: s
     answer: [],
     tail: [],
     ...(live
-      ? { live: { turnId: 'turn-1', agentId: 'smith', messages, state: 'running' as const, startedAt: 1 } }
+      ? { live: { turnId: 'turn-1', botId: 'smith', messages, state: 'running' as const, startedAt: 1 } }
       : {}),
   }
 }
@@ -74,7 +74,7 @@ const runTurn = (steps: TurnStep[], live = false, messages: Array<{ messageId: s
 const renderRun = (steps: TurnStep[], live = false, messages: Array<{ messageId: string; text: string }> = []) => {
   const turn = runTurn(steps, live, messages)
   return renderToStaticMarkup(
-    <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+    <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
   )
 }
 
@@ -87,7 +87,7 @@ describe('a run of work', () => {
     [false, false, true, 'Hello world'],
   ] as const)('preserves copied and quoted text across a steer (earlier: %s, later: %s, image at end: %s)', (earlier, later, imageAtEnd, expected) => {
     const message = (id: string, ts: number, text: string): ThreadEvent => ({
-      id, ts, type: 'agent_message', turnId: 'turn-1', agentId: smith.id, messageId: id, text,
+      id, ts, type: 'bot_message', turnId: 'turn-1', botId: smith.id, messageId: id, text,
       ...(id === 'm1' && imageAtEnd ? { images: [{ name: 'example.png', src: '/example.png' }] } : {}),
     })
     const events: ThreadEvent[] = [
@@ -96,37 +96,37 @@ describe('a run of work', () => {
         steerAfter: { messageId: 'm1', textOffset: imageAtEnd ? 'Hello world'.length : 5 } },
       message('m1', 4, 'Hello world'),
       ...(later ? [message('m2', 5, 'Done')] : []),
-      { id: 'result', ts: 6, type: 'turn_result', turnId: 'turn-1', agentId: smith.id },
+      { id: 'result', ts: 6, type: 'turn_result', turnId: 'turn-1', botId: smith.id },
     ]
     const onReply = vi.fn()
     let view!: ReactTestRenderer
-    act(() => { view = create(<Transcript rows={rowsOf({ ...emptyThread, events }, 'project')} agents={[smith]} skills={[]} hasSnapshot onReply={onReply} />) })
+    act(() => { view = create(<Transcript rows={rowsOf({ ...emptyThread, events }, 'project')} bots={[smith]} skills={[]} hasSnapshot onReply={onReply} />) })
     const footer = view.root.findByType(MessageFooter)
     expect(footer.props.text).toBe(expected)
     act(() => { footer.props.onReply() })
-    expect(onReply).toHaveBeenCalledWith({ turnId: 'turn-1', agentId: smith.id, text: expected })
+    expect(onReply).toHaveBeenCalledWith({ turnId: 'turn-1', botId: smith.id, text: expected })
     act(() => { view.unmount() })
   })
 
   it('keeps an inline user bubble visible with the trace closed and in focus mode', () => {
     const events: ThreadEvent[] = [
       { id: 'prompt', ts: 1, type: 'user_message', text: 'Inspect the files.', mentions: [] },
-      { id: 'thought', ts: 2, type: 'reasoning', turnId: 'turn-1', agentId: smith.id, text: 'Planning the inspection.' },
+      { id: 'thought', ts: 2, type: 'reasoning', turnId: 'turn-1', botId: smith.id, text: 'Planning the inspection.' },
       { id: 'steer', ts: 3, type: 'user_message', text: 'Check the order too.', mentions: [], steersTurnId: 'turn-1',
         steerAfter: { messageId: 'message', textOffset: 7 }, files: [{ name: 'order.txt', mime: 'text/plain', content: 'test' }] },
-      { id: 'narration', ts: 4, type: 'agent_message', turnId: 'turn-1', agentId: smith.id, messageId: 'message', text: 'Before After' },
-      { id: 'read', ts: 5, type: 'tool_use', turnId: 'turn-1', agentId: smith.id, tool: 'Read', toolCallId: 'read' },
-      { id: 'answer', ts: 6, type: 'agent_message', turnId: 'turn-1', agentId: smith.id, text: 'The order is correct.' },
-      { id: 'result', ts: 7, type: 'turn_result', turnId: 'turn-1', agentId: smith.id },
+      { id: 'narration', ts: 4, type: 'bot_message', turnId: 'turn-1', botId: smith.id, messageId: 'message', text: 'Before After' },
+      { id: 'read', ts: 5, type: 'tool_use', turnId: 'turn-1', botId: smith.id, tool: 'Read', toolCallId: 'read' },
+      { id: 'answer', ts: 6, type: 'bot_message', turnId: 'turn-1', botId: smith.id, text: 'The order is correct.' },
+      { id: 'result', ts: 7, type: 'turn_result', turnId: 'turn-1', botId: smith.id },
     ]
     const rows = rowsOf({ ...emptyThread, events }, 'project')
     let view!: ReactTestRenderer
-    act(() => { view = create(<Transcript rows={rows} agents={[smith]} skills={[]} hasSnapshot />) })
+    act(() => { view = create(<Transcript rows={rows} bots={[smith]} skills={[]} hasSnapshot />) })
     const user = view.root.findAllByType(UserBubble).find((bubble) => bubble.props.text === 'Check the order too.')!
     expect(user).toBeDefined()
     expect(user.props.files).toMatchObject([{ name: 'order.txt' }])
     for (let parent = user.parent; parent !== null; parent = parent.parent) expect(parent.props['data-chrome']).toBeUndefined()
-    const html = renderToStaticMarkup(<Transcript rows={rows} agents={[smith]} skills={[]} hasSnapshot />)
+    const html = renderToStaticMarkup(<Transcript rows={rows} bots={[smith]} skills={[]} hasSnapshot />)
     expect(html.match(/Check the order too\./g)).toHaveLength(1)
     expect(html).toContain('order.txt')
     expect(html).toContain('The order is correct.')
@@ -142,10 +142,10 @@ describe('a run of work', () => {
         { id: 'steer', ts: 3, type: 'user_message', text: 'Change direction.', mentions: [], steersTurnId: 'turn-1',
           steerAfter: { messageId: 'message', textOffset: 7 } },
       ],
-      liveTurns: [{ turnId: 'turn-1', agentId: smith.id, state: 'running', startedAt: 2,
+      liveTurns: [{ turnId: 'turn-1', botId: smith.id, state: 'running', startedAt: 2,
         messages: [{ messageId: 'message', text: 'Before After' }] }],
     }, 'project')
-    const html = renderToStaticMarkup(<Transcript rows={rows} agents={[smith]} skills={[]} hasSnapshot />)
+    const html = renderToStaticMarkup(<Transcript rows={rows} bots={[smith]} skills={[]} hasSnapshot />)
     expect(html.match(/Before/g)).toHaveLength(1)
     expect(html.match(/After/g)).toHaveLength(1)
     expect(html.match(/Change direction\./g)).toHaveLength(1)
@@ -159,7 +159,7 @@ describe('a run of work', () => {
       kind: 'turn',
       key: 'turn:1',
       turnId: 'turn-1',
-      agentId: 'smith',
+      botId: 'smith',
       asks: [],
       drafts: [],
       activities: steps,
@@ -173,7 +173,7 @@ describe('a run of work', () => {
       view.root.findAllByType('button').filter((button) => button.props['aria-expanded'] !== undefined)
 
     act(() => {
-      view = create(<Transcript rows={[turn]} agents={[smith]} skills={[]} hasSnapshot />)
+      view = create(<Transcript rows={[turn]} bots={[smith]} skills={[]} hasSnapshot />)
     })
     expect(disclosures().map((button) => button.props['aria-expanded'])).toEqual([false])
 
@@ -220,14 +220,14 @@ describe('a run of work', () => {
     const settled = runTurn(steps)
     settled.note = { id: 'compact', ts: 1, type: 'system_note', kind: 'info', text: LIVE_COMPACT_DONE }
     const open = renderToStaticMarkup(
-      <TurnActivity turn={settled} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={settled} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )
     const closed = renderToStaticMarkup(
-      <TurnActivity turn={settled} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open={false} />,
+      <TurnActivity turn={settled} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open={false} />,
     )
 
     expect(renderToStaticMarkup(
-      <TurnActivity turn={compacting} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={compacting} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )).not.toContain(LIVE_COMPACT_NOTE)
     expect(open).toContain(LIVE_COMPACT_DONE)
     expect(closed).not.toContain(LIVE_COMPACT_DONE)
@@ -238,11 +238,11 @@ describe('a run of work', () => {
     turn.segments = []
     turn.note = { id: 'compact', ts: 1, type: 'system_note', kind: 'info', text: LIVE_COMPACT_DONE }
     expect(renderToStaticMarkup(
-      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )).toContain(LIVE_COMPACT_DONE)
   })
 
-  it('keeps the latest completed call live until the agent speaks', () => {
+  it('keeps the latest completed call live until the bot speaks', () => {
     const active = renderRun([
       read(0),
       read(1, { tool: 'Search', targets: ['Turn.tsx'] }),
@@ -258,7 +258,7 @@ describe('a run of work', () => {
       { kind: 'reply', key: 'message-1', text: 'De zoekresultaten zijn binnen.', images: [], quoteSources: [] },
     ]
     const durable = renderToStaticMarkup(
-      <TurnActivity turn={durableTurn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={durableTurn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )
 
     expect(active).toContain('Searching Turn.tsx')
@@ -275,9 +275,9 @@ describe('a run of work', () => {
     // Narration with no next step yet: the turn is thinking, and only that line shimmers.
     expect(durable).toContain('data-text="Thinking"')
     const waiting = renderToStaticMarkup(
-      <TurnActivity turn={durableTurn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open waitingOnAgent />,
+      <TurnActivity turn={durableTurn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open waitingOnBot />,
     )
-    // Waiting on another agent's reply is not thinking; the status line already says so.
+    // Waiting on another bot's reply is not thinking; the status line already says so.
     expect(waiting).not.toContain('Thinking')
   })
 
@@ -296,7 +296,7 @@ describe('a run of work', () => {
     try {
       act(() => {
         view = create(
-          <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+          <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
           {
             createNodeMock: (element) => element.props['data-activity-scroller'] ? scroller : null,
           },
@@ -328,7 +328,7 @@ describe('a run of work', () => {
       kind: 'turn',
       key: 'turn:1',
       turnId: 'turn-1',
-      agentId: 'smith',
+      botId: 'smith',
       asks: [],
       drafts: [],
       activities: steps,
@@ -341,7 +341,7 @@ describe('a run of work', () => {
       tail: [],
     }
     const html = renderToStaticMarkup(
-      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )
 
     expect(html).toContain('Edited files, read files')
@@ -444,7 +444,7 @@ describe('the DM outer fold', () => {
 
   it('shows no work stream live, only the face and a label at the foot of the chat', () => {
     const html = renderToStaticMarkup(
-      <Transcript rows={[live()]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />,
+      <Transcript rows={[live()]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />,
     )
 
     expect(html).not.toContain('file-0.ts')
@@ -457,7 +457,7 @@ describe('the DM outer fold', () => {
 
   it('still opens a live Work stream without being asked', () => {
     const html = renderToStaticMarkup(
-      <Transcript rows={[live()]} agents={[smith]} skills={[]} hasSnapshot />,
+      <Transcript rows={[live()]} bots={[smith]} skills={[]} hasSnapshot />,
     )
 
     expect(html).toContain('file-0.ts')
@@ -467,7 +467,7 @@ describe('the DM outer fold', () => {
 
   it('holds a reply back until it is whole and says she is writing', () => {
     const html = renderToStaticMarkup(
-      <Transcript rows={[live([{ messageId: 'm1', text: 'Half a sentence' }])]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />,
+      <Transcript rows={[live([{ messageId: 'm1', text: 'Half a sentence' }])]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />,
     )
 
     expect(html).not.toContain('Half a sentence')
@@ -478,7 +478,7 @@ describe('the DM outer fold', () => {
     const turn: TurnRow = { ...runTurn([read(0)]), answer: [reply], tail: [reply], startedAt: 1_000, endedAt: 5_000 }
     let view!: ReactTestRenderer
     act(() => {
-      view = create(<Transcript rows={[turn]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />)
+      view = create(<Transcript rows={[turn]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />)
     })
     const html = () => JSON.stringify(view.toJSON())
     expect(view.root.findAll((node) => node.props['data-avatar'] !== undefined)).toHaveLength(0)
@@ -500,13 +500,13 @@ describe('the DM outer fold', () => {
     try {
       let view!: ReactTestRenderer
       act(() => {
-        view = create(<Transcript rows={[live()]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />)
+        view = create(<Transcript rows={[live()]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />)
       })
       const html = () => JSON.stringify(view.toJSON())
       expect(html()).toContain('data-dm-working')
 
       const ended: TurnRow = { ...runTurn([read(0)]), answer: [reply], tail: [reply], completed: true, startedAt: 1_000, endedAt: 5_000 }
-      act(() => { view.update(<Transcript rows={[ended]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />) })
+      act(() => { view.update(<Transcript rows={[ended]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />) })
       expect(html()).toContain('Klaar.')
       expect(html()).not.toContain('data-dm-working')
       act(() => view.unmount())
@@ -517,7 +517,7 @@ describe('the DM outer fold', () => {
 
   it('keeps the Worked for line of a finished turn for hover, hung below the bubbles', () => {
     const turn: TurnRow = { ...runTurn([]), segments: [], answer: [reply], tail: [reply], startedAt: 1_000, endedAt: 5_000 }
-    const html = renderToStaticMarkup(<Transcript rows={[turn]} agents={[smith]} skills={[]} hasSnapshot bubbleReplies />)
+    const html = renderToStaticMarkup(<Transcript rows={[turn]} bots={[smith]} skills={[]} hasSnapshot bubbleReplies />)
 
     expect(html).toContain('Worked for 4s')
     expect(html).toContain('group-hover/turn:opacity-100')
@@ -546,7 +546,7 @@ const liveThreadOf = (events: ThreadEvent[]): ThreadState => ({
   liveTurns: [
     {
       turnId: 'turn-1',
-      agentId: 'smith',
+      botId: 'smith',
       messages: [],
       state: 'running',
       startedAt: stamp,
@@ -567,7 +567,7 @@ describe('the sentence as the only boundary', () => {
     const turn = liveTurnOf([
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         toolCallId: 'call_1',
         tool: 'Edit',
@@ -577,7 +577,7 @@ describe('the sentence as the only boundary', () => {
 
     expect(turn.segments.map((segment) => segment.kind)).toEqual(['work'])
     const html = renderToStaticMarkup(
-      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />,
+      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />,
     )
     expect(html).toContain('Editing one.ts')
     expect(html).not.toContain('Edited files')
@@ -586,7 +586,7 @@ describe('the sentence as the only boundary', () => {
   it('keeps an open live-edit bundle open when the edit lands', () => {
     const toolUse = event({
       type: 'tool_use',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn-1',
       toolCallId: 'call_1',
       tool: 'Edit',
@@ -597,14 +597,14 @@ describe('the sentence as the only boundary', () => {
       toolUse,
       event({
         type: 'tool_result',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         toolCallId: 'call_1',
         outcome: 'success',
       }),
     ])
     const activity = (turn: TurnRow) => (
-      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} agents={[smith]} open />
+      <TurnActivity turn={turn} persona={{ name: smith.name, color: smith.color }} bots={[smith]} open />
     )
     const bundleButton = (view: ReactTestRenderer) =>
       view.root.findAllByType('button').find((button) => button.props['aria-expanded'] !== undefined)!
@@ -631,19 +631,19 @@ describe('the sentence as the only boundary', () => {
     const wrote = (path: string) =>
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         tool: 'Edit',
         edits: [{ path, before: 'a', after: 'b' }],
       })
     const segments = segmentsOf([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn-1', text: "I'll move that." }),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn-1', text: "I'll move that." }),
       wrote('one.ts'),
-      event({ type: 'tool_use', agentId: 'smith', turnId: 'turn-1', tool: 'Read', targets: ['two.ts'] }),
+      event({ type: 'tool_use', botId: 'smith', turnId: 'turn-1', tool: 'Read', targets: ['two.ts'] }),
       wrote('two.ts'),
-      event({ type: 'tool_use', agentId: 'smith', turnId: 'turn-1', tool: 'Read', targets: ['three.ts'] }),
+      event({ type: 'tool_use', botId: 'smith', turnId: 'turn-1', tool: 'Read', targets: ['three.ts'] }),
       wrote('three.ts'),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn-1', text: 'Done.' }),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn-1', text: 'Done.' }),
     ])
 
     const edits = segments.filter((segment) => segment.kind === 'edits')
@@ -667,7 +667,7 @@ describe('the sentence as the only boundary', () => {
     const segments = segmentsOf([
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         toolCallId: 'call_1',
         tool: 'Edit',
@@ -675,7 +675,7 @@ describe('the sentence as the only boundary', () => {
       }),
       event({
         type: 'tool_result',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         toolCallId: 'call_1',
         outcome: 'error',
@@ -696,13 +696,13 @@ describe('the sentence as the only boundary', () => {
     const segments = segmentsOf([
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         toolCallId: 'call_1',
         tool: 'Edit',
         edits: [{ path: 'one.ts', before: 'a', after: 'b' }],
       }),
-      event({ type: 'system_note', agentId: 'smith', turnId: 'turn-1', kind: 'aborted', text: 'Stopped.' }),
+      event({ type: 'system_note', botId: 'smith', turnId: 'turn-1', kind: 'aborted', text: 'Stopped.' }),
     ])
 
     expect(segments.filter((segment) => segment.kind === 'edits')).toHaveLength(0)
@@ -720,32 +720,32 @@ describe('the sentence as the only boundary', () => {
     const segments = segmentsOf([
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         tool: 'Edit',
         edits: [{ path: 'one.ts', before: 'a', after: 'b' }],
       }),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn-1' }),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn-1' }),
     ])
 
     expect(segments.filter((segment) => segment.kind === 'edits')).toHaveLength(1)
   })
 
-  it('still starts a new group at the next thing the agent says', () => {
+  it('still starts a new group at the next thing the bot says', () => {
     const wrote = (path: string) =>
       event({
         type: 'tool_use',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         tool: 'Edit',
         edits: [{ path, before: 'a', after: 'b' }],
       })
     const segments = segmentsOf([
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn-1', text: 'First the schema.' }),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn-1', text: 'First the schema.' }),
       wrote('one.ts'),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn-1', text: 'Now the store.' }),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn-1', text: 'Now the store.' }),
       wrote('two.ts'),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 'turn-1', text: 'Done.' }),
+      event({ type: 'bot_message', botId: 'smith', turnId: 'turn-1', text: 'Done.' }),
     ])
 
     expect(segments.filter((segment) => segment.kind === 'edits')).toHaveLength(2)
@@ -794,22 +794,22 @@ describe('a Session plan', () => {
     ...emptyThread,
     events: [
       { id: 'prompt', ts: 1, type: 'user_message', text: 'Ship it.', mentions: [] },
-      { id: 'plan', ts: 2, type: 'todo_update', turnId: 'turn-1', agentId: smith.id,
+      { id: 'plan', ts: 2, type: 'todo_update', turnId: 'turn-1', botId: smith.id,
         todos: [{ text: 'Reproduce the shift', status: 'completed' }, { text: 'Reserve the space', status: 'in_progress' }] },
-      { id: 'read', ts: 3, type: 'tool_use', turnId: 'turn-1', agentId: smith.id, tool: 'Read', toolCallId: 'read' },
+      { id: 'read', ts: 3, type: 'tool_use', turnId: 'turn-1', botId: smith.id, tool: 'Read', toolCallId: 'read' },
       ...running ? [] : [
-        { id: 'answer', ts: 4, type: 'agent_message' as const, turnId: 'turn-1', agentId: smith.id, text: 'Space reserved.' },
-        { id: 'result', ts: 5, type: 'turn_result' as const, turnId: 'turn-1', agentId: smith.id },
+        { id: 'answer', ts: 4, type: 'bot_message' as const, turnId: 'turn-1', botId: smith.id, text: 'Space reserved.' },
+        { id: 'result', ts: 5, type: 'turn_result' as const, turnId: 'turn-1', botId: smith.id },
       ],
     ],
-    liveTurns: running ? [{ turnId: 'turn-1', agentId: smith.id, state: 'running', startedAt: 2, messages: [] }] : [],
+    liveTurns: running ? [{ turnId: 'turn-1', botId: smith.id, state: 'running', startedAt: 2, messages: [] }] : [],
   }, 'project')
 
   it('stands once at the end of the turn, pinned only while it runs', () => {
-    const live = renderToStaticMarkup(<Transcript rows={planned(true)} agents={[smith]} skills={[]} hasSnapshot pinPlan />)
+    const live = renderToStaticMarkup(<Transcript rows={planned(true)} bots={[smith]} skills={[]} hasSnapshot pinPlan />)
     expect(live.match(/Reserve the space/g)).toHaveLength(1)
     expect(live).toMatch(/class="mt-2\.5 sticky[^"]*"><section aria-label="Plan"/)
-    const done = renderToStaticMarkup(<Transcript rows={planned(false)} agents={[smith]} skills={[]} hasSnapshot pinPlan />)
+    const done = renderToStaticMarkup(<Transcript rows={planned(false)} bots={[smith]} skills={[]} hasSnapshot pinPlan />)
     expect(done.match(/Reserve the space/g)).toHaveLength(1)
     expect(done).not.toContain('sticky')
     expect(done.indexOf('Space reserved.')).toBeLessThan(done.indexOf('Reserve the space'))
@@ -819,7 +819,7 @@ describe('a Session plan', () => {
     const text = '[Manor] Sam confirmed the ready result, and that is his approval to commit. Commit …'
     const rows = rowsOf({ ...emptyThread, events: [{ id: 'confirm', ts: 1, type: 'user_message', text, mentions: [] }] }, 'project')
       .map((row) => row.kind === 'event' ? { ...row, confirmTasks: [{ text: 'Commit this Session’s changes', status: 'in_progress' as const }] } : row)
-    const html = renderToStaticMarkup(<Transcript rows={rows} agents={[smith]} skills={[]} hasSnapshot />)
+    const html = renderToStaticMarkup(<Transcript rows={rows} bots={[smith]} skills={[]} hasSnapshot />)
     expect(html).toContain('aria-label="Confirm"')
     expect(html).toContain('Commit this Session’s changes')
     expect(html).not.toContain('approval to commit')

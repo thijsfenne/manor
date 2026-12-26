@@ -162,7 +162,7 @@ async function call(name: unknown, arguments_: JsonRecord): Promise<unknown> {
     }
     const calendar = matches[0]!
     const uid = randomUUID()
-    // A transport failure may still have written the event, so the agent checks before retrying.
+    // A transport failure may still have written the event, so the bot checks before retrying.
     const response = await calDav(
       'confirm the event was created; check with list_events before trying again',
       () => dav.createCalendarObject({ calendar, iCalString: buildCalendarIcs(event, uid), filename: `${uid}.ics` }),

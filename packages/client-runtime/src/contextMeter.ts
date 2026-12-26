@@ -1,4 +1,4 @@
-import { LIVE_COMPACT_CONTEXT_FRACTION, SINGLE_CHAT_VOICE, type AgentConfig, type ChatOverride, type ContextEstimate, type ContextFigure, type LiveContext, type ThreadEvent } from '@manor/contracts'
+import { LIVE_COMPACT_CONTEXT_FRACTION, SINGLE_CHAT_VOICE, type BotConfig, type ChatOverride, type ContextEstimate, type ContextFigure, type LiveContext, type ThreadEvent } from '@manor/contracts'
 import { contextWindow, defaultSingleRuntime, readSingleRuntime, singleRuntimeVoice } from './runtimeChoices'
 import type { LiveTurnShape } from './quietState'
 import { LIVE_COMPACT_DONE } from './turnTrace'
@@ -23,13 +23,13 @@ export function latestSessionContext(
   let estimate: ContextEstimate | undefined
   for (const event of events) {
     if (event.type === 'system_note' && (event.text === LIVE_COMPACT_DONE || event.text === ROLLOVER_COMPACT_DONE || event.contextBoundary !== undefined)) {
-      if (event.agentId !== undefined && event.agentId !== SINGLE_CHAT_VOICE.id) continue
+      if (event.botId !== undefined && event.botId !== SINGLE_CHAT_VOICE.id) continue
       used = undefined
       window = undefined
       estimate = undefined
       continue
     }
-    if (event.type !== 'turn_result' || event.agentId !== SINGLE_CHAT_VOICE.id) continue
+    if (event.type !== 'turn_result' || event.botId !== SINGLE_CHAT_VOICE.id) continue
     if (event.contextTokens === undefined && event.contextEstimate === undefined) continue
     used = event.contextTokens
     window = event.contextWindow
@@ -85,16 +85,16 @@ export function latestPromptCache(
       continue
     }
     if (event.type === 'tool_result') {
-      if (event.agentId === SINGLE_CHAT_VOICE.id) toolAt.set(event.turnId, event.ts)
+      if (event.botId === SINGLE_CHAT_VOICE.id) toolAt.set(event.turnId, event.ts)
       continue
     }
     if (event.type === 'system_note') {
       const compaction = event.text === LIVE_COMPACT_DONE || event.text === ROLLOVER_COMPACT_DONE || event.contextBoundary !== undefined
-      const voiced = event.agentId === undefined || event.agentId === SINGLE_CHAT_VOICE.id
+      const voiced = event.botId === undefined || event.botId === SINGLE_CHAT_VOICE.id
       if (voiced && (compaction || (event.kind !== 'info' && event.trace !== true))) reading = undefined
       continue
     }
-    if (event.type !== 'turn_result' || event.agentId !== SINGLE_CHAT_VOICE.id) continue
+    if (event.type !== 'turn_result' || event.botId !== SINGLE_CHAT_VOICE.id) continue
     const parts = event.usage?.breakdown
     // A turn that wrote both keeps the shorter one: past it, part of the prompt is gone.
     const ttlMs = parts === undefined ? undefined
@@ -212,7 +212,7 @@ export function liveSessionContext(
 ): LiveContext | undefined {
   for (let index = liveTurns.length - 1; index >= 0; index -= 1) {
     const turn = liveTurns[index]!
-    if (turn.agentId === SINGLE_CHAT_VOICE.id && turn.state === 'running' && turn.context !== undefined) return turn.context
+    if (turn.botId === SINGLE_CHAT_VOICE.id && turn.state === 'running' && turn.context !== undefined) return turn.context
   }
   return undefined
 }
@@ -252,10 +252,10 @@ function withLiveContext(latest: Partial<ContextMeter>, live: LiveContext | unde
 export function singleWorkContext(
   events: readonly ThreadEvent[],
   override: ChatOverride,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   live?: LiveContext,
 ): ContextMeter {
-  const voice = singleRuntimeVoice(readSingleRuntime(override, defaultSingleRuntime(agents)))
+  const voice = singleRuntimeVoice(readSingleRuntime(override, defaultSingleRuntime(bots)))
   const catalog = contextWindow(voice, override)
   const latest = withLiveContext(latestSessionContext(events), live)
   const window = latest.window !== undefined && latest.window > 0 ? latest.window : catalog

@@ -10,11 +10,11 @@ import { rowsOf } from './transcriptState'
 const START = 1_786_500_000_000
 let id = 0
 const event = (partial: Partial<ThreadEvent> & { type: ThreadEvent['type'] }, at = START): ThreadEvent => ({ id: `evt_${(id += 1)}`, ts: at, ...partial }) as ThreadEvent
-const live = (extra: object = {}) => [{ turnId: 't1', agentId: 'smith', messages: [], state: 'running' as const, startedAt: START, ...extra }]
+const live = (extra: object = {}) => [{ turnId: 't1', botId: 'smith', messages: [], state: 'running' as const, startedAt: START, ...extra }]
 const turnOf = (events: ThreadEvent[], liveTurns: ReturnType<typeof live> = []) =>
   rowsOf({ ...emptyThread, events, liveTurns, hasSnapshot: true }, 'dm').find((row): row is TurnRow => row.kind === 'turn')!
 const sent = event({ type: 'user_message', text: 'Look into it', mentions: [] })
-const call = (tool: string, toolCallId: string) => event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId, tool })
+const call = (tool: string, toolCallId: string) => event({ type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId, tool })
 
 describe('what a turn asks of its face', () => {
   it('keeps list faces on the live DM action and forgets it when the thread goes away', () => {
@@ -40,11 +40,11 @@ describe('what a turn asks of its face', () => {
     // A call of no known kind is plain work.
     expect(turnFace(turnOf([sent, call('mcp__mail__mail_draft', 'c1')], live()))).toBe('working')
     // Reasoning after a call is thinking again.
-    expect(turnFace(turnOf([sent, call('Bash', 'c1'), event({ type: 'reasoning', agentId: 'smith', turnId: 't1', text: 'So.' })], live()))).toBe('thinking')
+    expect(turnFace(turnOf([sent, call('Bash', 'c1'), event({ type: 'reasoning', botId: 'smith', turnId: 't1', text: 'So.' })], live()))).toBe('thinking')
   })
 
   it('starts when the newest call failed, and carries on with the next', () => {
-    const failed = event({ type: 'tool_result', agentId: 'smith', turnId: 't1', toolCallId: 'c1', outcome: 'error' })
+    const failed = event({ type: 'tool_result', botId: 'smith', turnId: 't1', toolCallId: 'c1', outcome: 'error' })
     expect(turnFace(turnOf([sent, call('Bash', 'c1'), failed], live()))).toBe('snagged')
     expect(turnFace(turnOf([sent, call('Bash', 'c1'), failed, call('Read', 'c2')], live()))).toBe('reading')
   })
@@ -58,7 +58,7 @@ describe('what a turn asks of its face', () => {
     const turn = turnOf([sent, call('Bash', 'c1')], live())
     expect(turnFace(turn, true)).toBe('waiting')
     expect(turnFace({ ...turn, live: { ...turn.live!, background: { agents: 1, commands: 0 } } })).toBe('waiting')
-    const over = turnOf([sent, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })])
+    const over = turnOf([sent, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })])
     expect(turnFace(over)).toBeUndefined()
   })
 
@@ -66,12 +66,12 @@ describe('what a turn asks of its face', () => {
     const asking = { asks: [{ answers: undefined }] } as unknown as Partial<TurnRow>
     expect(turnFace({ ...turnOf([sent, call('Bash', 'c1')], live()), ...asking })).toBe('needs')
     // A turn that stopped with its question open is history: it would bounce on every scroll past.
-    const over = turnOf([sent, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Which one?' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })])
+    const over = turnOf([sent, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Which one?' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })])
     expect(turnFace({ ...over, ...asking })).toBeUndefined()
   })
 
   it('marks an ended turn once: a nod for done, a shake for an error, nothing for a stop', () => {
-    const done = turnOf([sent, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })])
+    const done = turnOf([sent, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })])
     expect(endFace(done)).toBe('done')
     expect(endFace({ ...done, note: { kind: 'error' } as TurnRow['note'] })).toBe('failed')
     // The user stopped it. A sad face over their own call would answer back.

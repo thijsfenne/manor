@@ -1,5 +1,5 @@
 import { plainNotificationText, plainPreview } from '@manor/client-runtime/plain-preview'
-import { COMPLETION_NOTICE_FLOOR_MS, type AgentConfig, type Chat, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
+import { COMPLETION_NOTICE_FLOOR_MS, type BotConfig, type Chat, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
 import { z } from 'zod/v4'
 import { newestEvents } from './chatTail.js'
 import { NEW_CHAT_TITLE } from './chatTitle.js'
@@ -41,7 +41,7 @@ type Schedule = (run: () => void, delay: number) => void
 
 export interface PushNotifierOptions {
   store: Store
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   fetch?: Fetch
   now?: () => number
   schedule?: Schedule
@@ -50,8 +50,8 @@ export interface PushNotifierOptions {
   /** One line per push decision, sent or held back; the trace for checking it on a real phone. */
   log?: (line: string) => void
   /**
-   * The agent a push address's device is limited to, undefined for the owner's devices.
-   * A limited device hears only about that agent's DM, and the Mac's presence does not
+   * The bot a push address's device is limited to, undefined for the owner's devices.
+   * A limited device hears only about that bot's DM, and the Mac's presence does not
    * hold it back: the owner sitting at the Mac says nothing about the person holding it.
    */
   limitOf?: (token: string) => string | undefined
@@ -67,7 +67,7 @@ export interface PushNotifier {
    * A persona is blocked on the user: an ask card or a permission card. No floor, since
    * the turn cannot go on without them, however quickly it got there.
    */
-  notifyAwaitingInput(chatId: string, agentId: string, questions: readonly UserInputQuestion[]): Promise<void>
+  notifyAwaitingInput(chatId: string, botId: string, questions: readonly UserInputQuestion[]): Promise<void>
   /** A host problem with no chat behind it; tapping it opens Manor on its home. */
   notifyHost(title: string, body: string): Promise<void>
 }
@@ -80,7 +80,7 @@ interface PushNotice {
    * The persona the notice speaks for, when the title is her name. The phone's
    * notification extension draws it as a message from her, with her face.
    */
-  sender?: { agentId: string; name: string }
+  sender?: { botId: string; name: string }
 }
 
 /**
@@ -152,11 +152,11 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
     const guests: string[] = []
     let chat: Awaited<ReturnType<Store['getChat']>> | null = null
     for (const token of tokens) {
-      const agentId = options.limitOf?.(token)
-      if (agentId === undefined) { owner.push(token); continue }
+      const botId = options.limitOf?.(token)
+      if (botId === undefined) { owner.push(token); continue }
       if (chatId === undefined) continue
       chat ??= await options.store.getChat(chatId)
-      if (chat?.kind === 'dm' && chat.memberIds[0] === agentId) guests.push(token)
+      if (chat?.kind === 'dm' && chat.memberIds[0] === botId) guests.push(token)
     }
     return { owner, guests }
   }
@@ -193,7 +193,7 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
           body: notice.body,
           data: {
             ...(notice.chatId === undefined ? {} : { chatId: notice.chatId }),
-            ...(notice.sender === undefined ? {} : { agentId: notice.sender.agentId, sender: plainPreview(notice.sender.name) || notice.sender.name }),
+            ...(notice.sender === undefined ? {} : { botId: notice.sender.botId, sender: plainPreview(notice.sender.name) || notice.sender.name }),
           },
           threadId: notice.chatId,
           // Lets the iOS extension rewrite the notice as a message from the persona.
@@ -221,10 +221,10 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
   return {
     async notifyChatFinished(chatId, startedAt, finish) {
       if (finish?.alert !== true && now() - startedAt < PUSH_NOTICE_FLOOR_MS) return
-      await recipients('chat-finished', chatId, () => completionNotice(options.store, options.agents(), chatId, startedAt))
+      await recipients('chat-finished', chatId, () => completionNotice(options.store, options.bots(), chatId, startedAt))
     },
-    async notifyAwaitingInput(chatId, agentId, questions) {
-      await recipients('awaiting-input', chatId, () => awaitingInputNotice(options.store, options.agents(), chatId, agentId, questions))
+    async notifyAwaitingInput(chatId, botId, questions) {
+      await recipients('awaiting-input', chatId, () => awaitingInputNotice(options.store, options.bots(), chatId, botId, questions))
     },
     async notifyHost(title, body) {
       await recipients('host-notice', undefined, () => Promise.resolve({ title, body }))
@@ -239,17 +239,17 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
  */
 export async function awaitingInputNotice(
   store: Store,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   chatId: string,
-  agentId: string,
+  botId: string,
   questions: readonly UserInputQuestion[],
 ): Promise<PushNotice | null> {
   const chat = await store.getChat(chatId)
   const first = questions[0]
   if (chat === undefined || first === undefined || chat.kind === 'side' || chat.settledAt !== null) return null
-  const agent = agents.find((candidate) => candidate.id === agentId)
-  const name = agent?.name ?? 'Manor'
-  const sender = speakerIsPlace(chat) && agent !== undefined ? { sender: { agentId: agent.id, name: agent.name } } : {}
+  const bot = bots.find((candidate) => candidate.id === botId)
+  const name = bot?.name ?? 'Manor'
+  const sender = speakerIsPlace(chat) && bot !== undefined ? { sender: { botId: bot.id, name: bot.name } } : {}
   // Only that one waits: what it is for stays on the card.
   if (first.secret !== undefined) return { chatId, title: speakerIsPlace(chat) ? name : chat.title, body: 'A secret request is waiting', ...sender }
   const verb = first.optionsOnly === true ? 'is waiting for your approval' : 'asks'
@@ -276,7 +276,7 @@ const speakerIsPlace = (chat: Chat) =>
 /** The latest speaker and enough of their answer to judge whether to open Manor. */
 export async function completionNotice(
   store: Store,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   chatId: string,
   startedAt: number,
 ): Promise<PushNotice | null> {
@@ -287,15 +287,15 @@ export async function completionNotice(
   const result = events.filter((event) => event.type === 'turn_result' && event.ts >= startedAt).at(-1)
   if (result?.type === 'turn_result' && (result.routineOutcome === 'quiet' || result.quiet === true)) return null
   const latest = latestReply(events, startedAt)
-  const agentOf = (agentId: string | undefined) =>
-    agentId === undefined ? undefined : agents.find((agent) => agent.id === agentId)
-  const speaker = agentOf(latest?.agentId) ?? (chat.kind === 'dm' ? agentOf(chat.memberIds[0]) : undefined)
+  const botOf = (botId: string | undefined) =>
+    botId === undefined ? undefined : bots.find((bot) => bot.id === botId)
+  const speaker = botOf(latest?.botId) ?? (chat.kind === 'dm' ? botOf(chat.memberIds[0]) : undefined)
   const name = speaker?.name ?? 'Manor'
   const preview = latest === undefined
     ? chat.kind === 'run' ? 'Tap to open the result.' : 'The turn has ended.'
     : pushPreview(latest.text)
   if (!speakerIsPlace(chat)) return { chatId, title: chat.title, body: `${name}: ${preview}` }
-  return { chatId, title: name, body: preview, ...(speaker === undefined ? {} : { sender: { agentId: speaker.id, name: speaker.name } }) }
+  return { chatId, title: name, body: preview, ...(speaker === undefined ? {} : { sender: { botId: speaker.id, name: speaker.name } }) }
 }
 
 /** Push providers render plain text, Markdown included; keep at most three lines of words and 240 chars. */
@@ -314,7 +314,7 @@ function latestReply(events: readonly ThreadEvent[], startedAt: number) {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event?.ts !== undefined && event.ts < startedAt) break
-    if (event?.type === 'agent_message') return event
+    if (event?.type === 'bot_message') return event
   }
   return undefined
 }

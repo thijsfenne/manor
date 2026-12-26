@@ -20,7 +20,7 @@ describe('system info logs', () => {
     writeFileSync(serverLog, 'started\n', 'utf8')
     const open = vi.fn(async () => undefined)
     const manor = new ManorService({
-      store: createMemoryStore({ agents: roster }), agents: () => roster, setAgents: () => {},
+      store: createMemoryStore({ bots: roster }), bots: () => roster, setBots: () => {},
       mcpServers: () => [], setMcpServers: () => {}, resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
       ensureScratchDir: scratchFor, broadcast: () => {},
       externalFiles: { apps: ['finder'], open },
@@ -45,7 +45,7 @@ describe('system info logs', () => {
   })
 
   it('refuses a folder path that is not absolute and shows a folder in Finder', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { manor, open } = await start(store, {})
     const replies: ServerMessage[] = []
     const reply = (message: ServerMessage) => replies.push(message)
@@ -74,7 +74,7 @@ async function start(store: Store, variables: NodeJS.ProcessEnv) {
   const knowledge = vault.ok ? vault.dir : null
   const open = vi.fn(async () => undefined)
   const manor = new ManorService({
-    store, agents: () => roster, setAgents: () => {},
+    store, bots: () => roster, setBots: () => {},
     mcpServers: () => [], setMcpServers: () => {}, resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
     ensureScratchDir: scratchFor, broadcast: () => {},
     externalFiles: { apps: ['finder'], open },
@@ -99,7 +99,7 @@ async function start(store: Store, variables: NodeJS.ProcessEnv) {
 
 describe('folder settings across starts', () => {
   it('lets a pick in Settings outrank the variable from the next start, for both folders', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const variables = { MANOR_MEMORY_DIR: '/env/memory', MANOR_VAULT_DIR: '~/env-notes' }
     const first = await start(store, variables)
     expect(await first.folders()).toMatchObject({
@@ -123,7 +123,7 @@ describe('folder settings across starts', () => {
   })
 
   it('moves nothing on an update: a path the variable shadowed stays shadowed', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     // Saved by a server from before a pick could win, so it carries no mark.
     await store.saveHouseSettings({ ...await store.getHouseSettings(), memoryDir: '/stale/memory', knowledgeDir: '/stale/notes' })
     const variables = { MANOR_MEMORY_DIR: '/env/memory', MANOR_VAULT_DIR: '/env/notes' }
@@ -138,7 +138,7 @@ describe('folder settings across starts', () => {
   })
 
   it('takes a pending move back to exactly what this start read, the variable included', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     await store.saveHouseSettings({ ...await store.getHouseSettings(), memoryDir: '/stale/memory' })
     const variables = { MANOR_MEMORY_DIR: '/env/memory' }
     const before = await store.getHouseSettings()
@@ -158,7 +158,7 @@ describe('folder settings across starts', () => {
   })
 
   it('takes a move back to the default folder where nothing was set', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { folders, save } = await start(store, {})
     await save({ memoryDir: '/picked/memory', memoryDirChosen: true })
     const moving = (await folders()).memory

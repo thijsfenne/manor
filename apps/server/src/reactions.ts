@@ -10,11 +10,11 @@ import {
 } from '@manor/contracts'
 import type { Store } from './store.js'
 
-type AgentMessage = Extract<ThreadEvent, { type: 'agent_message' }>
+type BotMessage = Extract<ThreadEvent, { type: 'bot_message' }>
 type UserMessage = Extract<ThreadEvent, { type: 'user_message' }>
 
 /**
- * What the agent answers when the user's reaction asks nothing of it. A model rarely writes
+ * What the bot answers when the user's reaction asks nothing of it. A model rarely writes
  * nothing at all, so it is given this line instead, and the turn's words are never shown.
  */
 export const REACTION_QUIET_MARKER = '[MANOR_REACTION: no reply]'
@@ -47,10 +47,10 @@ export interface ReactionPorts {
 }
 
 /**
- * Emoji reactions in a DM. The user's reaction on the agent's newest message starts a turn
+ * Emoji reactions in a DM. The user's reaction on the bot's newest message starts a turn
  * once it has stood for `REACTION_SETTLE_MS`; one on a message of the running turn steers
  * it; any other reaction waits and is told once, as a line in the user's next message.
- * The agent's reaction is a field on the user's message and never starts anything.
+ * The bot's reaction is a field on the user's message and never starts anything.
  */
 export class Reactions {
   private readonly timers = new Map<string, NodeJS.Timeout>()
@@ -63,19 +63,19 @@ export class Reactions {
 
   constructor(private readonly ports: ReactionPorts) {}
 
-  /** Sets or, with `null`, removes the user's reaction on one agent message in a DM. */
+  /** Sets or, with `null`, removes the user's reaction on one bot message in a DM. */
   async setUserReaction(chatId: string, eventId: string, emoji: string | null): Promise<void> {
     if (emoji !== null && !isReactionEmoji(emoji)) throw new ReactionRefusal('A reaction is one emoji.')
     const room = await this.ports.store.getChat(chatId)
     if (room?.kind !== 'dm') throw new ReactionRefusal('Reactions are only for direct messages.')
     const updated = await this.ports.store.patchEvent(chatId, eventId, (event) => {
-      if (event.type !== 'agent_message') return undefined
+      if (event.type !== 'bot_message') return undefined
       this.userReactions += 1
       this.allTold.delete(chatId)
       const { reaction: _previous, ...rest } = event
       return emoji === null ? rest : { ...rest, reaction: { emoji, at: Date.now() } }
     })
-    if (updated === undefined) throw new ReactionRefusal('Only an agent\'s message takes a reaction.')
+    if (updated === undefined) throw new ReactionRefusal('Only a bot\'s message takes a reaction.')
     this.ports.emit({ type: 'event', chatId, event: updated })
     // Any change on this message restarts its wait, so a quick change or removal delivers
     // one reaction or none. Another message's reaction keeps its own wait.
@@ -83,7 +83,7 @@ export class Reactions {
     clearTimeout(this.timers.get(key))
     this.timers.delete(key)
     if (emoji === null) return
-    const at = updated.type === 'agent_message' ? updated.reaction?.at : undefined
+    const at = updated.type === 'bot_message' ? updated.reaction?.at : undefined
     const timer = setTimeout(() => {
       if (this.timers.get(key) !== timer) return
       this.timers.delete(key)
@@ -95,19 +95,19 @@ export class Reactions {
   }
 
   /**
-   * The agent's reaction on the user's message that started its turn. Replaces an earlier
+   * The bot's reaction on the user's message that started its turn. Replaces an earlier
    * one; the turn checks it is still running and that this is its own DM before calling.
    */
-  async setAgentReaction(chatId: string, eventId: string, agentId: string, emoji: string): Promise<void> {
+  async setBotReaction(chatId: string, eventId: string, botId: string, emoji: string): Promise<void> {
     if (!isReactionEmoji(emoji)) throw new ReactionRefusal('A reaction is one emoji, such as 👍.')
     const updated = await this.ports.store.patchEvent(chatId, eventId, (event) =>
-      event.type === 'user_message' ? { ...event, reaction: { emoji, at: Date.now(), agentId } } : undefined)
+      event.type === 'user_message' ? { ...event, reaction: { emoji, at: Date.now(), botId } } : undefined)
     if (updated === undefined) throw new ReactionRefusal('The message that started this turn is gone.')
     this.ports.emit({ type: 'event', chatId, event: updated })
   }
 
   /**
-   * Lines for the user's reactions the agent has not been told of, to lead the next
+   * Lines for the user's reactions the bot has not been told of, to lead the next
    * message, and a call that marks them told once that message is stored.
    */
   async untold(chatId: string): Promise<{ lines: string; markTold: () => Promise<unknown> } | undefined> {
@@ -115,8 +115,8 @@ export class Reactions {
     const before = this.userReactions
     // A reaction from before the newest `/clear` is gone for the model, like its message.
     const events = contextEvents(await this.ports.store.loadEvents(chatId))
-    const untold = events.filter((event): event is AgentMessage =>
-      event.type === 'agent_message' && event.reaction !== undefined && event.reaction.seen !== true)
+    const untold = events.filter((event): event is BotMessage =>
+      event.type === 'bot_message' && event.reaction !== undefined && event.reaction.seen !== true)
       .slice(-MAX_CONTEXT_LINES)
     if (untold.length === 0) {
       // One set while the chat was read may not be in what was read.
@@ -135,7 +135,7 @@ export class Reactions {
    */
   async stands(chatId: string, reactionTo: { eventId: string; emoji: string }): Promise<boolean> {
     const target = (await this.ports.store.loadEvents(chatId)).find((event) => event.id === reactionTo.eventId)
-    return target?.type === 'agent_message' && target.reaction?.emoji === reactionTo.emoji && target.reaction.seen === true
+    return target?.type === 'bot_message' && target.reaction?.emoji === reactionTo.emoji && target.reaction.seen === true
   }
 
   dispose(): void {
@@ -149,7 +149,7 @@ export class Reactions {
    */
   private async settle(chatId: string, eventId: string, at: number | undefined): Promise<ReactionNotice | undefined> {
     const events = contextEvents(await this.ports.store.loadEvents(chatId))
-    const target = events.find((event): event is AgentMessage => event.id === eventId && event.type === 'agent_message')
+    const target = events.find((event): event is BotMessage => event.id === eventId && event.type === 'bot_message')
     const reaction = target?.reaction
     if (target === undefined || reaction === undefined || reaction.seen === true || reaction.at !== at) return undefined
     const running = this.ports.runningTurnId(chatId)
@@ -172,12 +172,12 @@ export class Reactions {
   }
 
   /** Marks each reaction told, as long as it is still the one that was read. False when none was. */
-  private async markTold(chatId: string, messages: readonly AgentMessage[]): Promise<boolean> {
+  private async markTold(chatId: string, messages: readonly BotMessage[]): Promise<boolean> {
     let marked = false
     for (const message of messages) {
       const read = message.reaction
       const updated = await this.ports.store.patchEvent(chatId, message.id, (event) =>
-        event.type === 'agent_message' && event.reaction !== undefined && read !== undefined &&
+        event.type === 'bot_message' && event.reaction !== undefined && read !== undefined &&
         event.reaction.emoji === read.emoji && event.reaction.at === read.at && event.reaction.seen !== true
           ? { ...event, reaction: { ...event.reaction, seen: true as const } }
           : undefined)
@@ -194,11 +194,11 @@ export class Reactions {
   }
 }
 
-/** The agent's newest message, with nothing the user wrote after it. A reaction notice is not writing. */
-function isNewest(events: readonly ThreadEvent[], target: AgentMessage): boolean {
+/** The bot's newest message, with nothing the user wrote after it. A reaction notice is not writing. */
+function isNewest(events: readonly ThreadEvent[], target: BotMessage): boolean {
   const at = events.indexOf(target)
   return events.slice(at + 1).every((event) =>
-    event.type !== 'agent_message' && !(event.type === 'user_message' && wroteSomething(event)))
+    event.type !== 'bot_message' && !(event.type === 'user_message' && wroteSomething(event)))
 }
 
 const wroteSomething = (event: UserMessage): boolean => event.reactionTo === undefined && !isModelOnlyMessage(event)

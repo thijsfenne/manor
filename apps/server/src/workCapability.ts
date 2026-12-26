@@ -37,7 +37,7 @@ export class WorkCapabilities {
     }
     held.calls += 1
     return {
-      chatId: held.chatId, agentId: held.agentId, turnId: held.turnId,
+      chatId: held.chatId, botId: held.botId, turnId: held.turnId,
       ...(held.noProposal === true ? { noProposal: true as const } : {}),
       ...(held.fromSession === true ? { fromSession: true as const } : {}),
     }

@@ -75,13 +75,13 @@ const ROOMS: Record<string, Href> = {
   plugins: '/plugins',
   artifacts: '/artifacts',
   'new-chat': '/new-chat',
-  agent: { pathname: '/agent/[chatId]', params: { chatId: TOUR_CHAT } },
-  tasks: { pathname: '/agent/[chatId]/[list]', params: { chatId: TOUR_CHAT, list: 'tasks' } },
+  bot: { pathname: '/bot/[chatId]', params: { chatId: TOUR_CHAT } },
+  tasks: { pathname: '/bot/[chatId]/[list]', params: { chatId: TOUR_CHAT, list: 'tasks' } },
   files: { pathname: '/files/[chatId]', params: { chatId: TOUR_CHAT } },
 }
 
 /**
- * Opens every screen twice from the agents list, for `simctl launch … -benchTour 1`, and marks
+ * Opens every screen twice from the bots list, for `simctl launch … -benchTour 1`, and marks
  * each `press`. `painted` of a press is the second frame after it: the screen's first render is
  * then committed, also for a tab that stays mounted and so never marks itself again.
  */

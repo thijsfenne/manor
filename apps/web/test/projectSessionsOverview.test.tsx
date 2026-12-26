@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,8 +11,8 @@ import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow } from '
  * a Single session its provider, a Multiple one its personas' faces.
  */
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#C77DBB', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#C77DBB', allowedTools: [] }) as unknown as BotConfig
 
 const chat = (fields: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   projectId: 'p1',
@@ -28,7 +28,7 @@ const chat = (fields: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   lastMessageAt: 1,
   settledAt: null,
   archivedAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...fields,
 })
@@ -43,7 +43,7 @@ const rows = (working: SessionOverviewRow[]) => {
     <ProjectSessionsOverview
       threadId="runtime-marks-thread"
       overview={{ waiting: [], working, settled: [], ...noWaitOrArchive }}
-      agents={[agent('wren', 'Wren'), agent('iris', 'Iris')]}
+      bots={[bot('wren', 'Wren'), bot('iris', 'Iris')]}
       onOpen={() => {}}
       onRevealProposal={() => {}}
       openLabel={(title) => `Open ${title}`}
@@ -57,8 +57,8 @@ describe('the sessions overview row mark', () => {
   it('shows a Single session\'s provider and a Multiple session\'s faces, like the sidebar card', () => {
     const [single, multiple, unpinned] = rows([
       row({ id: 'single', mode: 'single', singleDriver: 'claude' }),
-      row({ id: 'multiple', mode: 'house', agentIds: ['wren', 'iris'] }),
-      row({ id: 'unpinned', mode: 'single', agentIds: ['wren'] }),
+      row({ id: 'multiple', mode: 'house', botIds: ['wren', 'iris'] }),
+      row({ id: 'unpinned', mode: 'single', botIds: ['wren'] }),
     ])
     expect(single).toContain('fill="#D97757"')
     expect(single).not.toContain('title="Wren')
@@ -110,7 +110,7 @@ describe('a proposal in the sessions overview', () => {
       <ProjectSessionsOverview
         threadId="proposal-thread"
         overview={{ waiting: [proposal], working: [], settled: [], ...noWaitOrArchive }}
-        agents={[]}
+        bots={[]}
         onOpen={() => {}}
         onRevealProposal={() => {}}
         openLabel={(title) => `Open ${title}`}
@@ -130,7 +130,7 @@ describe('the sessions overview rows', () => {
     <ProjectSessionsOverview
       threadId="sidebar-rows-thread"
       overview={overview}
-      agents={[]}
+      bots={[]}
       project={{ name: 'Manor', icon: 'folder', color: '#8A8F98' }}
       onOpen={() => {}}
       onRevealProposal={() => {}}
@@ -205,7 +205,7 @@ describe('a project thread’s remembered sessions overview', () => {
   const onOpen = vi.fn()
   const mount = (threadId: string, compact = false) => {
     act(() => {
-      view = create(<ProjectSessionsOverview agents={[]} threadId={threadId} overview={pagingOverview} compact={compact}
+      view = create(<ProjectSessionsOverview bots={[]} threadId={threadId} overview={pagingOverview} compact={compact}
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />)
     })
   }
@@ -257,7 +257,7 @@ describe('a project thread’s remembered sessions overview', () => {
     }
     const withArchive: SessionOverview = { ...pagingOverview, archiveKeepMs: 1000, archived: [archivedRow(1, NOW - 10), archivedRow(2, NOW - 500), archivedRow(3, NOW - 5000)] }
     act(() => {
-      view = create(<ProjectSessionsOverview agents={[]} threadId="archive-thread" overview={withArchive}
+      view = create(<ProjectSessionsOverview bots={[]} threadId="archive-thread" overview={withArchive}
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />)
     })
     try {
@@ -281,7 +281,7 @@ describe('a project thread’s remembered sessions overview', () => {
     const quiet: SessionOverviewRow = { ...settledRow(1), key: 'quiet', title: 'Quiet', status: 'done', chat: { ...settledRow(1).chat!, id: 'quiet', title: 'Quiet', settledAt: null } }
     const onSetSettled = vi.fn(() => true)
     act(() => {
-      view = create(<ProjectSessionsOverview agents={[]} threadId="quiet-thread" overview={{ ...pagingOverview, waiting: [], working: [quiet], settled: [settledRow(2)] }}
+      view = create(<ProjectSessionsOverview bots={[]} threadId="quiet-thread" overview={{ ...pagingOverview, waiting: [], working: [quiet], settled: [settledRow(2)] }}
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={onSetSettled} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />)
     })
     const labels = section('working').findAllByType('button').map((button) => button.props['aria-label'])
@@ -294,7 +294,7 @@ describe('a project thread’s remembered sessions overview', () => {
 
   it('opens an empty fold on its own line, and unfolds it at the top once a Session arrives', () => {
     const overviewOf = (working: SessionOverviewRow[]) => (
-      <ProjectSessionsOverview agents={[]} threadId="rising-thread" overview={{ ...pagingOverview, waiting: [], working, settled: [] }}
+      <ProjectSessionsOverview bots={[]} threadId="rising-thread" overview={{ ...pagingOverview, waiting: [], working, settled: [] }}
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />
     )
     const order = () => view.root.findAllByType('section').map((node) => node.props['aria-label'])
@@ -318,7 +318,7 @@ describe('a project thread’s remembered sessions overview', () => {
 
   it('lists only the folds with a match while searching, settled ones too', () => {
     const search = (query: string) => (
-      <ProjectSessionsOverview agents={[]} threadId="search-thread" query={query} overview={{ ...pagingOverview, waiting: [], working: [row({ id: 'live', title: 'Export' })], settled: [settledRow(7)] }}
+      <ProjectSessionsOverview bots={[]} threadId="search-thread" query={query} overview={{ ...pagingOverview, waiting: [], working: [row({ id: 'live', title: 'Export' })], settled: [settledRow(7)] }}
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />
     )
     act(() => { view = create(search('session 7')) })
@@ -332,7 +332,7 @@ describe('a project thread’s remembered sessions overview', () => {
   it('reads the new thread’s state when its id changes without an unmount', () => {
     mount('switch-from')
     act(() => header('settled').props.onClick())
-    act(() => view.update(<ProjectSessionsOverview agents={[]} threadId="switch-to" overview={pagingOverview}
+    act(() => view.update(<ProjectSessionsOverview bots={[]} threadId="switch-to" overview={pagingOverview}
       onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />))
     expect(header('settled').props['aria-expanded']).toBe(false)
     expect(shown('settled')).toBe(20)

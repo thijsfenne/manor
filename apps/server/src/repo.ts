@@ -57,7 +57,7 @@ export async function validateRepoPaths(inputs: readonly string[]): Promise<Repo
   if (wanted.length > MAX_PROJECT_FOLDERS) {
     return {
       ok: false,
-      message: `That is ${wanted.length} folders and a project can link at most ${MAX_PROJECT_FOLDERS}. Every one of them is named in every turn's prompt, so the list has to stay something a persona can read.`,
+      message: `That is ${wanted.length} folders and a project can link at most ${MAX_PROJECT_FOLDERS}. Every one of them is named in every turn's prompt, so the list has to stay something a bot can read.`,
     }
   }
 

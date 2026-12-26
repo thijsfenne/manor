@@ -1,12 +1,12 @@
-import type { AgentConfig, Driver } from '@manor/contracts'
-import { INFRASTRUCTURE_COLOR } from './agents.js'
+import type { BotConfig, Driver } from '@manor/contracts'
+import { INFRASTRUCTURE_COLOR } from './bots.js'
 
 /** Haiku 5.5 first, pinned by id: faster than Luna on this short job (measured 2026-10-14), and an alias or unknown name falls back silently to the CLI default. */
 export const COMMIT_MESSAGE_MODEL = 'claude-haiku-5-5'
 export const COMMIT_MESSAGE_FALLBACK_MODEL = 'gpt-6-luna'
 const SUBJECT_LIMIT = 72
 
-const writerAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig => ({
+const writerBot = (runtime: BotConfig['driver'], model: string): BotConfig => ({
   id: 'manor-commit-writer',
   name: 'Commit message writer',
   color: INFRASTRUCTURE_COLOR,
@@ -33,7 +33,7 @@ export type WriteCommitMessage = (chatId: string, patch: string) => Promise<stri
 
 /** Tries each provider in order, the way the title and outcome writers do. */
 export function createCommitMessageWriter(options: {
-  attempts: Iterable<{ driver: Driver; runtime: AgentConfig['driver']; model: string }>
+  attempts: Iterable<{ driver: Driver; runtime: BotConfig['driver']; model: string }>
   ensureScratchDir: (threadId: string) => Promise<string>
   onError?: (error: unknown, model: string) => void
 }): WriteCommitMessage {
@@ -42,7 +42,7 @@ export function createCommitMessageWriter(options: {
       try {
         const threadId = `commit_message_${chatId}`
         const handle = attempt.driver.startTurn({
-          agent: writerAgent(attempt.runtime, attempt.model),
+          bot: writerBot(attempt.runtime, attempt.model),
           threadId,
           cwd: await options.ensureScratchDir(threadId),
           // Reads the diff it is handed, never the folder.

@@ -9,7 +9,7 @@ import {
   isListedModel,
   mcpHttpUrl,
   WAKE_TITLE_MAX,
-  type AgentConfig,
+  type BotConfig,
   type AttachedMcpServer,
   type Driver,
   type ListedModel,
@@ -23,7 +23,7 @@ import { dataPaths } from '../paths.js'
 import { runtimeVersion } from './runtimeVersion.js'
 import { checkGrok, runUpdater } from './providerUpdate.js'
 import {
-  agentTurnEnv,
+  botTurnEnv,
   appendChildErrorTail,
   attachedMcpEnvironment,
   childProcessEnv,
@@ -50,7 +50,7 @@ export type GrokChildLike = ChildLike
 export type GrokSpawnFn = SpawnFn
 
 export interface GrokDriverOptions {
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   command?: string
   timeoutMs?: number
   idleTimeoutMs?: number
@@ -244,18 +244,18 @@ export function buildGrokMcpConfig(attached: readonly AttachedMcpServer[]): stri
   return `${sections.join('\n\n')}\n`
 }
 
-export async function ensureGrokAgentDir(
+export async function ensureGrokBotDir(
   cwd: string,
-  agent: AgentConfig,
+  bot: BotConfig,
   attached: readonly AttachedMcpServer[],
 ): Promise<string> {
-  const dir = path.join(cwd, agent.id.replace(/[^a-zA-Z0-9_-]/g, '_'))
+  const dir = path.join(cwd, bot.id.replace(/[^a-zA-Z0-9_-]/g, '_'))
   const configDir = path.join(dir, '.grok')
   await mkdir(configDir, { recursive: true })
   await writeFile(path.join(configDir, 'config.toml'), buildGrokMcpConfig(attached), 'utf8')
   // Grok 4.5 ignores the system-prompt override. Other models use that native
   // channel; clear a prior file when switching models to avoid stale duplication.
-  await writeFile(path.join(dir, 'AGENTS.md'), agent.model === 'grok-4.5' ? `${agent.character}\n` : '', 'utf8')
+  await writeFile(path.join(dir, 'AGENTS.md'), bot.model === 'grok-4.5' ? `${bot.character}\n` : '', 'utf8')
   return dir
 }
 
@@ -294,9 +294,9 @@ const GROK_TOOLS: Readonly<Record<string, readonly string[]>> = {
 }
 
 const grokEffort = (
-  effort: AgentConfig['effort'],
-  model: AgentConfig['model'],
-): AgentConfig['effort'] => {
+  effort: BotConfig['effort'],
+  model: BotConfig['model'],
+): BotConfig['effort'] => {
   if (model !== undefined && isListedModel(model)) {
     // The strongest level the account's list gives this model up to the chosen one.
     const runs = effortsFor('grok', model).map((option) => option.value)
@@ -335,13 +335,13 @@ export function buildGrokArgs(input: TurnInput): string[] {
     'streaming-messages-json',
     '--include-partial-messages',
     '--reasoning-effort',
-    grokEffort(input.agent.effort, input.agent.model),
+    grokEffort(input.bot.effort, input.bot.model),
     ...(input.singleSession === true ? [] : ['--no-subagents']),
     '--no-memory',
     '--verbatim',
   ]
-  if (input.agent.model !== 'grok-4.5') args.push('--system-prompt-override', input.agent.character)
-  if (input.agent.model !== undefined) args.push('--model', cliModel(input.agent.model))
+  if (input.bot.model !== 'grok-4.5') args.push('--system-prompt-override', input.bot.character)
+  if (input.bot.model !== undefined) args.push('--model', cliModel(input.bot.model))
   if (input.sessionId !== undefined) args.push('--resume', input.sessionId)
 
   const permissionMode = process.env.MANOR_GROK_PERMISSION_MODE ?? 'bypassPermissions'
@@ -351,7 +351,7 @@ export function buildGrokArgs(input: TurnInput): string[] {
   const selected = unique([
     // Only names with a Grok built-in behind them: a persona holds the whole Claude set,
     // and a name Grok does not know is noise on its argv at best.
-    ...input.agent.allowedTools.flatMap((tool) => GROK_TOOLS[tool] ?? []),
+    ...input.bot.allowedTools.flatMap((tool) => GROK_TOOLS[tool] ?? []),
     ...((input.imagePaths?.length ?? 0) > 0 ? ['read_file'] : []),
     ...(hasAttachedMcp ? ['search_tool', 'use_tool'] : []),
   ])
@@ -419,7 +419,7 @@ export function grokEventLineEndedTurn(line: string): boolean {
   }
 }
 
-/** The line's assistant frame when it is the main agent's, not a helper's. */
+/** The line's assistant frame when it is the main bot's, not a helper's. */
 function topLevelAssistant(line: string): Record<string, unknown> | undefined {
   let parsed: unknown
   try {
@@ -522,7 +522,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
 
     startTurn(input: TurnInput): TurnHandle {
       const context = prepareContext(input)
-      return runTurn(input, turnCatchUp(input, () => options.agents(), context.contextBlock), context)
+      return runTurn(input, turnCatchUp(input, () => options.bots(), context.contextBlock), context)
     },
   }
 
@@ -664,7 +664,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
       // An assistant end_turn frame (or a session turn_ended) is how Grok often
       // narrates while a tool is still open. Settling that while ask-user is
       // holding the idle gate kills the CLI and closes the question.
-      const waitingOnUser = () => options.idleGate?.held(input.threadId, input.agent.id) === true
+      const waitingOnUser = () => options.idleGate?.held(input.threadId, input.bot.id) === true
 
       const armResultGrace = () => {
         if (resultGrace !== undefined || settling || settled || stopped || sawTerminalLine || waitingOnUser()) {
@@ -724,7 +724,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
             ? { ...event, edits: withEditOrigins(event.edits, workDir ?? input.cwd, input.repoPaths) } : event
           const safeEvent = redactEvent(located, redact)
           // Claude run by Grok Build is not Claude Code's: its usage and name carry the prefix too.
-          if (safeEvent.type === 'result' && safeEvent.reportedModel !== undefined && input.agent.model?.startsWith(GROK_MODEL_PREFIX)
+          if (safeEvent.type === 'result' && safeEvent.reportedModel !== undefined && input.bot.model?.startsWith(GROK_MODEL_PREFIX)
             && !/^grok[-:]/.test(safeEvent.reportedModel)) safeEvent.reportedModel = `${GROK_MODEL_PREFIX}${safeEvent.reportedModel}`
           if (safeEvent.type === 'result' || safeEvent.type === 'error') {
             sawTerminalLine = true
@@ -771,7 +771,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
       const timers = bindIdleClock(
         options.idleGate,
         input.threadId,
-        input.agent.id,
+        input.bot.id,
         startTurnTimers(timeouts, failTurn),
       )
       const toolIdle = watchInFlightTools(timers)
@@ -780,8 +780,8 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
         let env: NodeJS.ProcessEnv
         try {
           grokHome = await ensureGrokHome()
-          workDir = await ensureGrokAgentDir(input.cwd, input.agent, input.mcpServers ?? [])
-          env = agentTurnEnv(sourceEnv, grantedKeys, { HOME: grokHome, GROK_HOME: grokHome })
+          workDir = await ensureGrokBotDir(input.cwd, input.bot, input.mcpServers ?? [])
+          env = botTurnEnv(sourceEnv, grantedKeys, { HOME: grokHome, GROK_HOME: grokHome })
         } catch (error: unknown) {
           fail(`could not prepare the ${command} workspace: ${(error as Error).message}`)
           return

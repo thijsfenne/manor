@@ -38,7 +38,7 @@ const key = (toolkit: string, alias: ComposioAlias) => `${toolkit}:${alias}`
 
 /**
  * The Connectors page's Composio marketplace. Owns the catalogue cache and the page's
- * own connects, and keeps the composio row's connected apps (the list every agent's
+ * own connects, and keeps the composio row's connected apps (the list every bot's
  * turn reads) in step with Composio after each connect and disconnect.
  */
 export class ComposioMarketplace {
@@ -87,7 +87,7 @@ export class ComposioMarketplace {
     this.applied = ++this.reads
   }
 
-  /** Re-reads the connected apps, hands them to the agents' registry row and to every open page. */
+  /** Re-reads the connected apps, hands them to the bots' registry row and to every open page. */
   async refreshConnected(): Promise<void> {
     const ticket = ++this.reads
     const connected = await this.deps.ports.connectedApps()
@@ -98,7 +98,7 @@ export class ComposioMarketplace {
   }
 
   /**
-   * After a sign-in landed or an account went: agents learn of it only through this,
+   * After a sign-in landed or an account went: bots learn of it only through this,
    * so a Composio hiccup is retried rather than left until the next page visit.
    */
   async settleAccounts(): Promise<void> {
@@ -149,7 +149,7 @@ export class ComposioMarketplace {
         try {
           await this.refreshConnected()
         } catch {
-          // The account is gone; until Composio lists again, drop it here so no agent is offered
+          // The account is gone; until Composio lists again, drop it here so no bot is offered
           // it, and outrank any read already under way. Named aliases survive a null disconnect.
           this.applied = ++this.reads
           this.publish(this.connected.flatMap((app) => {
@@ -176,7 +176,7 @@ export class ComposioMarketplace {
     const refusal = app === undefined
       ? 'Composio does not list that app.'
       : app.connect === 'no_auth'
-        ? `${app.name} needs no sign-in; agents can use it as it is.`
+        ? `${app.name} needs no sign-in; bots can use it as it is.`
         : app.connect === 'own_credentials'
           ? `${app.name} needs its own credentials set up in Composio before it can connect.`
           : this.connected.some((entry) => entry.toolkit === toolkit && entry.aliases.includes(alias))

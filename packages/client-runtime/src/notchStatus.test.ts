@@ -1,11 +1,11 @@
-import { CURRENT_CHECKOUT, HOME_PROJECT_ID, NOTCH_ROW_LIMIT, type AgentConfig, type Chat, type Project, type ServerMessage, type WorkHandoff } from '@manor/contracts'
+import { CURRENT_CHECKOUT, HOME_PROJECT_ID, NOTCH_ROW_LIMIT, type BotConfig, type Chat, type Project, type ServerMessage, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { doneCount } from './notices'
 import { notchStatus } from './notchStatus'
 import { emptyWorkspace, reduce, type ChatActivity, type WorkspaceState } from './state'
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as BotConfig
 
 const chat = (chat: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   projectId: 'p1',
@@ -20,7 +20,7 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   createdAt: 1_000,
   lastMessageAt: 1_000,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...chat,
   archivedAt: chat.archivedAt ?? null,
@@ -42,7 +42,7 @@ const handoff = (extra: Partial<WorkHandoff> & { id: string }): WorkHandoff =>
 
 const workspace = (chats: Chat[], extra: Partial<WorkspaceState> = {}): WorkspaceState => ({
   ...emptyWorkspace,
-  agents: [agent('smith', 'Smith'), agent('wren', 'Wren')],
+  bots: [bot('smith', 'Smith'), bot('wren', 'Wren')],
   projects: [PROJECT],
   hasRoster: true,
   hasDirectory: true,
@@ -170,7 +170,7 @@ describe('the notch status', () => {
 
   it('agrees with the dock about Done once a watched turn ends off screen', () => {
     const turn = (state: 'running' | 'done'): ServerMessage =>
-      ({ type: 'turn_state', chatId: 'c1', turnId: 't1', agentId: 'smith', state, ...(state === 'running' ? { startedAt: 100 } : {}) }) as ServerMessage
+      ({ type: 'turn_state', chatId: 'c1', turnId: 't1', botId: 'smith', state, ...(state === 'running' ? { startedAt: 100 } : {}) }) as ServerMessage
     let state = workspace([chat({ id: 'c1', title: 'One' })], { openChatId: 'other' })
     state = reduce(state, turn('running'), 100)
     expect(notchStatus(state).rest).toEqual({ kind: 'working', count: 1 })

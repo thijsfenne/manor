@@ -140,7 +140,7 @@ function declaredPixels(style: string, property: string) {
 
 /**
  * The selected layers' properties as the browser computed them, written back as inline
- * style the same allowlists check as an agent's HTML. Only what a static frame may hold is
+ * style the same allowlists check as a bot's HTML. Only what a static frame may hold is
  * offered: place, size and auto layout (flex), opacity and corners, fill, stroke, type and
  * export. With several
  * layers selected a field shows what they share, Mixed where they differ, and a typed value

@@ -18,9 +18,9 @@ async function openDesign(store: Store, designId: string) {
 }
 
 async function harness() {
-  const store = createSqliteStore({ filename: ':memory:', seed: true, agents: roster })
+  const store = createSqliteStore({ filename: ':memory:', seed: true, bots: roster })
   const { id: chatId } = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
-  const use = (tool: CanvasToolName, input: unknown, turnId = 'turn_1') => useCanvasTool(store, { chatId, agentId: 'sage', turnId }, tool, input)
+  const use = (tool: CanvasToolName, input: unknown, turnId = 'turn_1') => useCanvasTool(store, { chatId, botId: 'sage', turnId }, tool, input)
   const { designId, frameId } = await use('write_frame', card) as { designId: string; frameId: string }
   /** The one frame, as the editor holds it. */
   const open = async () => {
@@ -52,7 +52,7 @@ describe('hand edits on the canvas', () => {
     }
     expect(count()).toBe(2)
     const [listed] = await store.listCanvasDesigns(chatId)
-    expect(listed).toMatchObject({ revision: base, agentId: HAND_EDIT_AUTHOR, undo: true, redo: false })
+    expect(listed).toMatchObject({ revision: base, botId: HAND_EDIT_AUTHOR, undo: true, redo: false })
     expect((await open()).tree.layers[firstText(tree)]).toEqual({ id: firstText(tree), kind: 'text', text: 'Abc' })
 
     // The next opening is the next revision, and the panel's Undo steps back over the whole stretch.
@@ -76,7 +76,7 @@ describe('hand edits on the canvas', () => {
     expect(JSON.parse(listed?.frames ?? '[]')).toHaveLength(2)
   })
 
-  it('stores the canvas colour with a hand edit, keeps it through an agent edit and drops it when taken away', async () => {
+  it('stores the canvas colour with a hand edit, keeps it through a bot edit and drops it when taken away', async () => {
     const { open, store, designId, use } = await harness()
     const { revision, frame, tree } = await open()
     const base = await saveHandEdit(store, { designId, editId: 'e1', baseRevision: revision, frames: [frame], background: '#123ABC' })
@@ -114,18 +114,18 @@ describe('hand edits on the canvas', () => {
     await expect(save('edit-2', stored.revision, { roots: ['missing'], layers: {} })).rejects.toThrow('The edited design was not saved: Layer missing does not exist.')
   })
 
-  it('tells the agent the user changed the design and makes it read before it writes', async () => {
+  it('tells the bot the user changed the design and makes it read before it writes', async () => {
     const { open, save, use, designId } = await harness()
     const opened = await open()
     await save('edit-1', opened.revision, setLayerStyle(opened.tree, rootOf(opened.tree), { padding: '24px' }).tree)
 
     await expect(use('edit_layers', { designId, edits: [{ layerId: rootOf(opened.tree), style: { padding: '0' } }] }, 'turn_2'))
       .rejects.toThrow(`The user changed design ${designId} by hand. Read it with read_canvas before you change it.`)
-    const edited = 'The user changed this design by hand since the last agent write.'
+    const edited = 'The user changed this design by hand since the last bot write.'
     expect(await use('read_canvas', {}, 'turn_2')).toEqual({ designs: [expect.objectContaining({ designId, edited })], folders: [] })
     const read = await use('read_canvas', { designId }, 'turn_2')
     expect(read).toMatchObject({ edited, frames: [{ outline: expect.stringContaining('padding: 24px') }] })
-    // Read in this turn, so the write goes through and the design is the agent's again.
+    // Read in this turn, so the write goes through and the design is the bot's again.
     await use('edit_layers', { designId, edits: [{ layerId: rootOf(opened.tree), style: { gap: '4px' } }] }, 'turn_2')
     expect(await use('read_canvas', { designId }, 'turn_3')).not.toHaveProperty('edited')
   })
@@ -162,15 +162,15 @@ describe('hand edits on the canvas', () => {
 
 describe('hand edits through the service', () => {
   it('answers the saved revision before every client hears the list, and a refusal as a notice', async () => {
-    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: roster })
+    const store = createSqliteStore({ filename: ':memory:', seed: true, bots: roster })
     const { id: chatId } = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const sent: ServerMessage[] = []
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      store, bots: () => roster, setBots: () => {}, mcpServers: () => [], setMcpServers: () => {},
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       broadcast: (message) => sent.push(message),
     })
-    const { designId } = await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as { designId: string }
+    const { designId } = await manor.useCanvasTool({ chatId, botId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as { designId: string }
     const { revision, frames } = await openDesign(store, designId)
     sent.length = 0
     const message = { type: 'save_canvas_design' as const, designId, editId: 'e1', baseRevision: revision, frames: [...frames], requestId: 'r1' }
@@ -187,21 +187,21 @@ describe('hand edits through the service', () => {
 })
 
 describe('a design the user starts by hand', () => {
-  const EDITED = 'The user changed this design by hand since the last agent write.'
+  const EDITED = 'The user changed this design by hand since the last bot write.'
 
   async function drawn(inChat: boolean, folderId?: string | null) {
-    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: roster })
+    const store = createSqliteStore({ filename: ':memory:', seed: true, bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const chatId = inChat ? dm.id : null
     const designId = await createHandDesign(store, chatId, folderId)
     const held = await openDesign(store, designId)
-    const use = (tool: CanvasToolName, input: unknown, turnId = 'turn_1') => useCanvasTool(store, { chatId: dm.id, agentId: 'sage', turnId }, tool, input)
+    const use = (tool: CanvasToolName, input: unknown, turnId = 'turn_1') => useCanvasTool(store, { chatId: dm.id, botId: 'sage', turnId }, tool, input)
     return { store, dm, chatId, designId, held, use }
   }
 
-  it('starts with one empty frame as the user\'s own revision and reaches the agent with what was drawn', async () => {
+  it('starts with one empty frame as the user\'s own revision and reaches the bot with what was drawn', async () => {
     const { store, designId, held, use } = await drawn(true)
-    expect(await store.loadCanvasDesign(designId)).toMatchObject({ title: 'Untitled', agentId: HAND_EDIT_AUTHOR, folderId: null })
+    expect(await store.loadCanvasDesign(designId)).toMatchObject({ title: 'Untitled', botId: HAND_EDIT_AUTHOR, folderId: null })
     expect(held.frames).toEqual([expect.objectContaining({ title: 'Frame 1', x: 0, y: 0, width: 1280, height: 800, tree: { roots: [], layers: {} } })])
     expect(await use('read_canvas', {})).toEqual({ designs: [expect.objectContaining({ designId, title: 'Untitled', edited: EDITED })], folders: [] })
 
@@ -215,7 +215,7 @@ describe('a design the user starts by hand', () => {
     expect(read).toMatchObject({ edited: EDITED, frames: [{ title: 'Sketch', width: 800, height: 600 }] })
     expect(read.frames[0]?.outline).toContain(box.id)
     expect(read.frames[0]?.outline).toContain('Hello')
-    // Read in this turn, so the agent may build on what the user drew.
+    // Read in this turn, so the bot may build on what the user drew.
     await expect(use('edit_layers', { designId, edits: [{ layerId: box.id, style: { 'border-radius': '8px' } }] })).resolves.toBeDefined()
   })
 
@@ -235,7 +235,7 @@ describe('a design the user starts by hand', () => {
     })
   })
 
-  it('keeps a design without a chat or folder away from every agent, and removes it by hand', async () => {
+  it('keeps a design without a chat or folder away from every bot, and removes it by hand', async () => {
     const { store, designId, use } = await drawn(false)
     expect(await use('read_canvas', {})).toEqual({ designs: [], folders: [] })
     await expect(use('read_canvas', { designId })).rejects.toThrow(`Design ${designId} is not in this conversation or in a folder.`)
@@ -245,22 +245,22 @@ describe('a design the user starts by hand', () => {
     expect(await removeHandDesign(store, designId)).toBe(false)
   })
 
-  it('goes into the folder it was started in, which every agent reaches', async () => {
-    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: roster })
+  it('goes into the folder it was started in, which every bot reaches', async () => {
+    const store = createSqliteStore({ filename: ':memory:', seed: true, bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const folder = await store.createCanvasFolder('Ideas')
     const designId = await createHandDesign(store, null, folder.id)
     expect(await store.loadCanvasDesign(designId)).toMatchObject({ chatId: null, folderId: folder.id })
-    expect(await useCanvasTool(store, { chatId: dm.id, agentId: 'sage', turnId: 't1' }, 'read_canvas', { designId })).toMatchObject({ designId })
+    expect(await useCanvasTool(store, { chatId: dm.id, botId: 'sage', turnId: 't1' }, 'read_canvas', { designId })).toMatchObject({ designId })
     await expect(createHandDesign(store, null, 'nope')).rejects.toThrow('Folder nope does not exist.')
   })
 
   it('answers the new design before the lists and never asks for a reveal', async () => {
-    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: roster })
+    const store = createSqliteStore({ filename: ':memory:', seed: true, bots: roster })
     const { id: chatId } = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const sent: ServerMessage[] = []
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      store, bots: () => roster, setBots: () => {}, mcpServers: () => [], setMcpServers: () => {},
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
       broadcast: (message) => sent.push(message),
     })

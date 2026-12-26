@@ -3,7 +3,7 @@ import {
   MAIL_DRAFT_BODY_MAX,
   driverForModel,
   isAttendedOnly,
-  type AgentConfig,
+  type BotConfig,
   type ClientMessage,
   type Driver,
   type Effort,
@@ -29,20 +29,20 @@ export const MAIL_CALENDAR_WAIT_MS = 8_000
 /** Days of calendar a draft is handed, today included. */
 export const MAIL_CALENDAR_DAYS = 42
 
-/** What the Mail door needs to run the default agent; absent in a test that runs no turn. */
-export interface MailAgentRuntime {
-  agents: () => readonly AgentConfig[]
-  resolveDriver: (agent: AgentConfig) => Driver
+/** What the Mail door needs to run the default bot; absent in a test that runs no turn. */
+export interface MailBotRuntime {
+  bots: () => readonly BotConfig[]
+  resolveDriver: (bot: BotConfig) => Driver
   ensureScratchDir: (threadId: string) => Promise<string>
   /** The user's calendar for a draft; undefined where none is configured. Absent reads none. */
   calendar?: (signal?: AbortSignal) => Promise<MailCalendar | undefined>
-  /** Where the standing files live, read for a draft when the default agent has memory on. */
+  /** Where the standing files live, read for a draft when the default bot has memory on. */
   memoryTarget?: MemoryTarget
   /** The house's model for drafts, from Settings. The triage run ignores it. */
   draftModel?: () => MailDraftModel
 }
 
-/** Null fields are the default agent's own; a model in `disabledModels` is not used. */
+/** Null fields are the default bot's own; a model in `disabledModels` is not used. */
 export interface MailDraftModel {
   model: string | null
   effort: Effort | null
@@ -62,7 +62,7 @@ export async function readMailCalendar(signal?: AbortSignal, now = Date.now()): 
 }
 
 /** The calendar for one draft, or none: a failed or slow read leaves the draft as it was before calendars. */
-async function draftCalendar(read: MailAgentRuntime['calendar']): Promise<MailCalendar | undefined> {
+async function draftCalendar(read: MailBotRuntime['calendar']): Promise<MailCalendar | undefined> {
   if (read === undefined) return undefined
   const deadline = new AbortController()
   const timer = setTimeout(() => deadline.abort(), MAIL_CALENDAR_WAIT_MS)
@@ -80,32 +80,32 @@ async function draftCalendar(read: MailAgentRuntime['calendar']): Promise<MailCa
   }
 }
 
-/** The standing files for one draft, only for a default agent with memory on; empty when there are none or they cannot be read. */
-async function draftMemory(agent: AgentConfig, target: MemoryTarget | undefined): Promise<string> {
-  if (!agent.memoryScope || target === undefined) return ''
+/** The standing files for one draft, only for a default bot with memory on; empty when there are none or they cannot be read. */
+async function draftMemory(bot: BotConfig, target: MemoryTarget | undefined): Promise<string> {
+  if (!bot.memoryScope || target === undefined) return ''
   return (await composeStandingContextBundle(target, []).catch(() => undefined))?.text ?? ''
 }
 
 /**
- * The default agent as a draft runs it: on the house's draft model when one is set,
+ * The default bot as a draft runs it: on the house's draft model when one is set,
  * known and not turned off in Settings, in its own character either way.
  */
-export function mailDraftAgent(agent: AgentConfig, pick: MailDraftModel | undefined): AgentConfig {
-  if (pick?.model == null || pick.disabledModels.includes(pick.model)) return agent
+export function mailDraftBot(bot: BotConfig, pick: MailDraftModel | undefined): BotConfig {
+  if (pick?.model == null || pick.disabledModels.includes(pick.model)) return bot
   const driver = driverForModel(pick.model)
-  return driver === undefined || isAttendedOnly(driver) ? agent : { ...agent, driver, model: pick.model, effort: pick.effort ?? agent.effort }
+  return driver === undefined || isAttendedOnly(driver) ? bot : { ...bot, driver, model: pick.model, effort: pick.effort ?? bot.effort }
 }
 
 /**
- * The default agent as a mail turn runs it: its runtime, model and effort (a draft's
- * may come from `mailDraftAgent`) and its own character, so the text sounds like it,
+ * The default bot as a mail turn runs it: its runtime, model and effort (a draft's
+ * may come from `mailDraftBot`) and its own character, so the text sounds like it,
  * and nothing that grants a tool or memory.
  */
-export function mailTurnAgent(agent: AgentConfig): AgentConfig {
-  return { ...agent, allowedTools: [], mcpServers: [], skillIds: [], memoryScope: false, mentionAllowlist: [] }
+export function mailTurnBot(bot: BotConfig): BotConfig {
+  return { ...bot, allowedTools: [], mcpServers: [], skillIds: [], memoryScope: false, mentionAllowlist: [] }
 }
 
-export const mailDefaultAgent = (runtime: MailAgentRuntime): AgentConfig | undefined => runtime.agents().find((agent) => agent.isCos)
+export const mailDefaultBot = (runtime: MailBotRuntime): BotConfig | undefined => runtime.bots().find((bot) => bot.isCos)
 
 const reason = (error: unknown, fallback: string) => (error instanceof Error && error.message !== '' ? error.message : fallback)
 
@@ -118,7 +118,7 @@ interface RunningDraft {
 }
 
 interface MailDraftsOptions {
-  runtime?: MailAgentRuntime
+  runtime?: MailBotRuntime
   /** The mailbox's own address, which the reply is sent from. */
   account: () => string
   /** The thread, from the cache when it holds it. */
@@ -182,7 +182,7 @@ export class MailDrafts {
   }
 
   /**
-   * One draft turn: reads the thread, calendar and standing files, runs the default agent
+   * One draft turn: reads the thread, calendar and standing files, runs the default bot
    * without tools and hands each streamed text to `onText`. Answers the final text, and
    * `failure` when the turn failed, timed out or wrote nothing.
    */
@@ -194,13 +194,13 @@ export class MailDrafts {
   ): Promise<{ text: string; failure?: string }> {
     const { runtime } = this.options
     if (runtime === undefined) throw new Error('Drafting a reply is not available on this Manor.')
-    const agent = mailDefaultAgent(runtime)
-    if (agent === undefined) throw new Error('There is no default agent to write the draft.')
-    // Memory follows the agent's own switch, read before the turn agent clears it.
+    const bot = mailDefaultBot(runtime)
+    if (bot === undefined) throw new Error('There is no default bot to write the draft.')
+    // Memory follows the bot's own switch, read before the turn bot clears it.
     const [thread, calendar, memory] = await Promise.all([
       this.options.thread(threadId),
       draftCalendar(runtime.calendar),
-      draftMemory(agent, runtime.memoryTarget),
+      draftMemory(bot, runtime.memoryTarget),
     ])
     const turnThreadId = `${MAIL_DRAFT_THREAD_PREFIX}${randomUUID()}`
     const cwd = await runtime.ensureScratchDir(turnThreadId)
@@ -211,8 +211,8 @@ export class MailDrafts {
       revision,
       { now: Date.now(), ...(calendar === undefined ? {} : { calendar }), memory },
     )
-    const input = mailDraftTurnInput(mailDraftAgent(agent, runtime.draftModel?.()), turnThreadId, cwd, prompt)
-    run.handle = runtime.resolveDriver(input.agent).startTurn(input)
+    const input = mailDraftTurnInput(mailDraftBot(bot, runtime.draftModel?.()), turnThreadId, cwd, prompt)
+    run.handle = runtime.resolveDriver(input.bot).startTurn(input)
     // The newest assistant message is the draft; a turn rarely has more than one.
     let messageId: string | undefined
     let streamed = ''
@@ -221,7 +221,7 @@ export class MailDrafts {
     let failure: string | undefined
     const handle = run.handle
     const timer = setTimeout(() => {
-      failure ??= `${agent.name} took too long.`
+      failure ??= `${bot.name} took too long.`
       handle.stop()
     }, MAIL_DRAFT_TURN_MS)
     try {
@@ -241,7 +241,7 @@ export class MailDrafts {
       clearTimeout(timer)
     }
     const text = (result || said || streamed).trim()
-    if (failure === undefined && text === '') failure = `${agent.name} wrote no draft.`
+    if (failure === undefined && text === '') failure = `${bot.name} wrote no draft.`
     return { text, ...(failure === undefined ? {} : { failure }) }
   }
 
@@ -263,13 +263,13 @@ export class MailDrafts {
 /**
  * The draft turn: a disposable thread with no folders, MCP servers, tool grants, images,
  * skills or memory scope. The prompt is the only thing it is handed; it may carry the
- * user's calendar and standing files as text. `agent` may already run on the house's
+ * user's calendar and standing files as text. `bot` may already run on the house's
  * draft model. What is left is the driver's floor: none on Claude and Grok, a read-only
  * shell without network on Codex. Nothing on any driver can send, write or reach out.
  */
-export function mailDraftTurnInput(agent: AgentConfig, threadId: string, cwd: string, prompt: string): TurnInput {
+export function mailDraftTurnInput(bot: BotConfig, threadId: string, cwd: string, prompt: string): TurnInput {
   return {
-    agent: mailTurnAgent(agent),
+    bot: mailTurnBot(bot),
     threadId,
     cwd,
     repoPaths: [],

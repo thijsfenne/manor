@@ -3,13 +3,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  AgentConfigSchema, ChatOverrideSchema, ChatSchema, HouseSettingsSchema, MODELS, RoutineSchema, SubagentPolicySchema, ThreadEventSchema,
-  WorkHandoffSchema, checkSubagentChoice, type AgentConfig, type TurnInput,
+  BotConfigSchema, ChatOverrideSchema, ChatSchema, HouseSettingsSchema, MODELS, RoutineSchema, SubagentPolicySchema, ThreadEventSchema,
+  WorkHandoffSchema, checkSubagentChoice, type BotConfig, type TurnInput,
 } from '@manor/contracts'
 import { Orchestrator } from '../src/orchestrator.js'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
 import { SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { sage, scratchFor, scripted, seededChat, smith } from './helpers.js'
+import { asOlderManor } from './olderDatabase.js'
 
 type Stored = ReturnType<typeof createSqliteStore>
 const directories: string[] = []
@@ -19,20 +20,20 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
-const open = (filename: string, agents?: AgentConfig[]): Stored => {
-  const store = createSqliteStore({ filename, ...(agents === undefined ? {} : { agents, seed: true }) })
+const open = (filename: string, bots?: BotConfig[]): Stored => {
+  const store = createSqliteStore({ filename, ...(bots === undefined ? {} : { bots, seed: true }) })
   opened.push(store)
   return store
 }
-const fresh = (agents: AgentConfig[] = [sage, smith]) => {
+const fresh = (bots: BotConfig[] = [sage, smith]) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'manor-grok-build-'))
   directories.push(directory)
   const filename = path.join(directory, 'manor.sqlite')
-  return { filename, store: open(filename, agents) }
+  return { filename, store: open(filename, bots) }
 }
 /** Closes the store as a Manor from before Grok Build left it, and opens it again through the migration. */
 const migrate = (store: Stored, filename: string): Stored => {
-  store.db.exec('PRAGMA user_version = 25')
+  asOlderManor(store.db, 25)
   store.close()
   // The copy made first is named to the second, and one test migrates more than once in it.
   rmSync(path.join(path.dirname(filename), 'pre-migration'), { recursive: true, force: true })
@@ -68,8 +69,8 @@ describe('migration 026, Cursor becomes Grok Build', () => {
   it('moves what can still run and leaves every other pin alone', async () => {
     const { store, filename } = fresh()
     const { chatId, projectId } = await seededChat(store)
-    put(store, 'agents', 'sage', { ...sage, ...opus })
-    put(store, 'agents', 'smith', { ...smith, character: 'You review cursor-grok-4.7 and Cursor.' })
+    put(store, 'bots', 'sage', { ...sage, ...opus })
+    put(store, 'bots', 'smith', { ...smith, character: 'You review cursor-grok-4.7 and Cursor.' })
     const pins: Record<string, object> = {
       one: { ...opus, auto: false, autoResolved: true },
       two: { driver: 'cursor', model: 'cursor-grok-4.6', effort: 'medium', auto: true },
@@ -78,26 +79,26 @@ describe('migration 026, Cursor becomes Grok Build', () => {
       five: { driver: 'claude', model: 'claude-opus-5-5', lastOn: { cursor: { model: 'cursor-composer-2.5', effort: 'high' } } },
       six: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'max', speed: 'fast' },
     }
-    for (const [agent, pin] of Object.entries(pins)) put(store, 'pins', `${chatId}::${agent}`, pin)
+    for (const [bot, pin] of Object.entries(pins)) put(store, 'pins', `${chatId}::${bot}`, pin)
     const routine = await store.saveRoutine({
-      projectId, chatId: null, agentId: 'sage', name: 'Morning', description: '', prompt: 'Ask Cursor for news with cursor-grok-4.7.',
+      projectId, chatId: null, botId: 'sage', name: 'Morning', description: '', prompt: 'Ask Cursor for news with cursor-grok-4.7.',
       cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: false, model: null, effort: null,
     })
     put(store, 'routines', routine.id, { ...read(store, 'routines', routine.id), model: 'cursor-muse-wonder-1.0', effort: 'max' })
-    const agentBefore = raw(store, 'agents', 'smith')
+    const botBefore = raw(store, 'bots', 'smith')
 
     const after = migrate(store, filename)
-    const pin = (agent: string) => read(after, 'pins', `${chatId}::${agent}`)
-    expect(read(after, 'agents', 'sage')).toEqual({ ...sage, driver: 'grok', model: 'grok-4.7', effort: 'xhigh' })
-    expect(AgentConfigSchema.safeParse(read(after, 'agents', 'sage')).success).toBe(true)
-    expect(raw(after, 'agents', 'smith')).toBe(agentBefore)
+    const pin = (bot: string) => read(after, 'pins', `${chatId}::${bot}`)
+    expect(read(after, 'bots', 'sage')).toEqual({ ...sage, driver: 'grok', model: 'grok-4.7', effort: 'xhigh' })
+    expect(BotConfigSchema.safeParse(read(after, 'bots', 'sage')).success).toBe(true)
+    expect(raw(after, 'bots', 'smith')).toBe(botBefore)
     expect(pin('one')).toEqual({ driver: 'grok', model: 'grok-4.7', effort: 'xhigh', auto: false, autoResolved: true })
     expect(pin('two')).toEqual({ driver: 'grok', model: 'grok-4.6', effort: 'medium', auto: true })
     expect(pin('three')).toEqual({ driver: 'grok' })
     expect(pin('four')).toEqual({ model: 'grok-4.7', effort: 'xhigh', driver: 'grok' })
     expect(pin('five')).toEqual({ driver: 'claude', model: 'claude-opus-5-5', lastOn: { grok: { model: 'grok-4.7', effort: 'high' } } })
     expect(raw(after, 'pins', `${chatId}::six`)).toBe(JSON.stringify(pins.six))
-    for (const agent of Object.keys(pins)) expect(ChatOverrideSchema.safeParse(pin(agent)).success).toBe(true)
+    for (const bot of Object.keys(pins)) expect(ChatOverrideSchema.safeParse(pin(bot)).success).toBe(true)
     expect(RoutineSchema.parse(read(after, 'routines', routine.id))).toMatchObject({
       model: 'grok-4.7', effort: 'xhigh', prompt: 'Ask Cursor for news with cursor-grok-4.7.',
     })
@@ -129,12 +130,12 @@ describe('migration 026, Cursor becomes Grok Build', () => {
   it('keeps the model of work that already ran, and moves only what can still start', async () => {
     const { store, filename } = fresh()
     const { chatId, projectId } = await seededChat(store)
-    const child = { agentId: 'sage', depth: 1, toolCallId: 'call', turnId: 'turn', driver: 'cursor', model: 'cursor-claude-opus-5-5', effort: 'max', state: 'done', startedAt: 1, endedAt: 2 }
+    const child = { botId: 'sage', depth: 1, toolCallId: 'call', turnId: 'turn', driver: 'cursor', model: 'cursor-claude-opus-5-5', effort: 'max', state: 'done', startedAt: 1, endedAt: 2 }
     put(store, 'chats', chatId, { ...read(store, 'chats', chatId), subagent: child })
     const handoff = (extra: object) => ({
       id: 'x', sourceChatId: chatId, sourceTurnId: 'turn', assignmentKey: 'cursor-gemini-4-neon', task: 'Compare Cursor with cursor-grok-4.7.',
-      workChatId: null, projectId, projectName: 'P', title: 'Cursor', leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [],
-      supportingAgentNames: [], state: 'active', result: null, resultAt: null, version: 0, createdAt: 1, acceptedAt: null, ...extra,
+      workChatId: null, projectId, projectName: 'P', title: 'Cursor', leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [],
+      supportingBotNames: [], state: 'active', result: null, resultAt: null, version: 0, createdAt: 1, acceptedAt: null, ...extra,
     })
     const proposed = { proposedRuntime: { runtime: opus, reason: 'Cursor is cheap' } }
     put(store, 'workHandoffs', 'open', handoff(proposed))
@@ -168,15 +169,15 @@ describe('migration 026, Cursor becomes Grok Build', () => {
       { type: 'user_message', text: 'Cursor is done', mentions: [], wakeItems: [
         { toolCallId: 'a', title: 'Cursor', state: 'done', driver: 'cursor', model: 'cursor-grok-4.7' }, { toolCallId: 'b', title: 'other', state: 'done', driver: 'codex' },
       ] },
-      { type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c', tool: 'spawn_subagent', detail: 'cursor-notes.png',
+      { type: 'tool_use', botId: 'sage', turnId: 't1', toolCallId: 'c', tool: 'spawn_subagent', detail: 'cursor-notes.png',
         subagent: { title: 'Look at Cursor', driver: 'cursor', model: 'cursor-claude-opus-5-5', effort: 'max' } },
       { type: 'system_note', kind: 'info', text: 'Cursor stopped', runtime },
-      { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'cursor-claude-opus-5-5 answered from Cursor.' },
-      { type: 'turn_result', agentId: 'sage', turnId: 't1', usage, sessionId: 's', driver: 'cursor', reportedModel: 'cursor-claude-opus-5-5' },
-      { type: 'turn_result', agentId: 'sage', turnId: 't2', usage, sessionId: 's', reportedModel: 'Composer 2.5' },
-      { type: 'turn_result', agentId: 'sage', turnId: 't3', usage, sessionId: 's', driver: 'claude', reportedModel: 'claude-opus-5-5' },
+      { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'cursor-claude-opus-5-5 answered from Cursor.' },
+      { type: 'turn_result', botId: 'sage', turnId: 't1', usage, sessionId: 's', driver: 'cursor', reportedModel: 'cursor-claude-opus-5-5' },
+      { type: 'turn_result', botId: 'sage', turnId: 't2', usage, sessionId: 's', reportedModel: 'Composer 2.5' },
+      { type: 'turn_result', botId: 'sage', turnId: 't3', usage, sessionId: 's', driver: 'claude', reportedModel: 'claude-opus-5-5' },
     ].map((event, index) => putEvent(store, chatId, index + 1, event))
-    const run = { chatId, turnId: 't1', agentId: 'sage', ts: 6, inputTokens: 1, outputTokens: 1, costUsd: null, driver: 'cursor', reportedModel: 'cursor-claude-opus-5-5' }
+    const run = { chatId, turnId: 't1', botId: 'sage', ts: 6, inputTokens: 1, outputTokens: 1, costUsd: null, driver: 'cursor', reportedModel: 'cursor-claude-opus-5-5' }
     put(store, 'usageRuns', 'one', run)
     put(store, 'usageRuns', 'two', { ...run, driver: undefined })
     const unstamped = raw(store, 'usageRuns', 'two')
@@ -235,7 +236,7 @@ describe('migration 026, Cursor becomes Grok Build', () => {
     put(untouched, 'pins', `${chatId}::sage`, opus)
     put(untouched, 'sessions', `${chatId}::sage::cursor`, { sessionId: 'c', driver: 'cursor' })
     put(untouched, 'settings', 'house', { disabledModels: ['cursor-grok-4.6'] })
-    putEvent(untouched, chatId, 1, { type: 'turn_result', agentId: 'sage', turnId: 't1', usage, sessionId: 's', driver: 'cursor' })
+    putEvent(untouched, chatId, 1, { type: 'turn_result', botId: 'sage', turnId: 't1', usage, sessionId: 's', driver: 'cursor' })
     const once = migrate(untouched, filename)
     const first = dump(once)
     expect(first).not.toContain('"cursor"')
@@ -246,14 +247,14 @@ describe('migration 026, Cursor becomes Grok Build', () => {
 
   describe('the next turn of a chat that ran on Cursor', () => {
     const orchestrate = (store: Stored, seen: TurnInput[]) => new Orchestrator({
-      agents: () => [sage, smith], store, mcpServers: () => [], skills: () => [], ensureScratchDir: scratchFor, emit: () => undefined,
+      bots: () => [sage, smith], store, mcpServers: () => [], skills: () => [], ensureScratchDir: scratchFor, emit: () => undefined,
       resolveDriver: () => scripted((input, attempt) => [
-        { type: 'delta', messageId: `message-${attempt}`, text: `Answer ${attempt} on ${input.agent.driver}.` },
-        { type: 'result', text: `Answer ${attempt} on ${input.agent.driver}.`, sessionId: input.sessionId ?? `${input.agent.driver}-session-${attempt}` },
+        { type: 'delta', messageId: `message-${attempt}`, text: `Answer ${attempt} on ${input.bot.driver}.` },
+        { type: 'result', text: `Answer ${attempt} on ${input.bot.driver}.`, sessionId: input.sessionId ?? `${input.bot.driver}-session-${attempt}` },
       ], seen),
     })
     const told = (input: TurnInput | undefined) =>
-      input?.catchUp.flatMap((event) => event.type === 'user_message' || event.type === 'agent_message' ? [event.text] : [])
+      input?.catchUp.flatMap((event) => event.type === 'user_message' || event.type === 'bot_message' ? [event.text] : [])
     /** What `from` did becomes what Cursor did, the way the old Manor stored it. */
     const asCursor = (store: Stored, from: string) => {
       store.db.prepare(`UPDATE events SET payload = replace(payload, ?, '"driver":"cursor"')`).run(`"driver":"${from}"`)
@@ -275,7 +276,7 @@ describe('migration 026, Cursor becomes Grok Build', () => {
       const after = migrate(store, filename)
       const next = orchestrate(after, seen)
       await next.submitUserMessage(chatId, '@Sage go on')
-      expect(seen[2]).toMatchObject({ agent: { driver: 'grok' }, isFullCatchUp: true })
+      expect(seen[2]).toMatchObject({ bot: { driver: 'grok' }, isFullCatchUp: true })
       expect(seen[2]?.sessionId).toBeUndefined()
       expect(told(seen[2])).toEqual([
         '@Sage read the brief', 'Answer 1 on codex.', '@Sage and the second page', 'Answer 2 on codex.', '@Sage go on',

@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
 } from 'react'
-import { AGENT_SETTINGS_WIDTH, AGENTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, type RightPanelId } from './useRightPanel'
+import { BOT_SETTINGS_WIDTH, BOTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, type RightPanelId } from './useRightPanel'
 import { readStoredFlag, readStoredWidth, storeLocally, useColumnResize } from './resizableChrome'
 
 export const FILES_TREE_WIDTH = 240
@@ -87,8 +87,8 @@ export function rightPanelDefaultWidth(panel: RightPanelId) {
     // Conversations and memory notes read as one column of text.
     case 'side':
     case 'memory': return SIDE_DEFAULT_WIDTH
-    case 'agents': return AGENTS_PANEL_WIDTH
-    case 'agent': return AGENT_SETTINGS_WIDTH
+    case 'bots': return BOTS_PANEL_WIDTH
+    case 'bot': return BOT_SETTINGS_WIDTH
     // Code wants the room of a page: stacked lines with both gutters, split once it is wider.
     case 'diff': return DIFF_DEFAULT_WIDTH
     case 'runs':

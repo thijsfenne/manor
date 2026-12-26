@@ -1,4 +1,4 @@
-import { contextWindowFor, type AgentConfig, type AttachedMcpServer, type ContextEstimate, type ContextFigure } from '@manor/contracts'
+import { contextWindowFor, type BotConfig, type AttachedMcpServer, type ContextEstimate, type ContextFigure } from '@manor/contracts'
 
 /**
  * What the provider said about this turn's window, as the driver handed it over.
@@ -24,7 +24,7 @@ export interface ReportedContext {
  * because Antigravity may run another provider's models; an unmeasured family keeps the
  * plain four.
  */
-function charsPerToken(driver: AgentConfig['driver'], model: string | undefined): number {
+function charsPerToken(driver: BotConfig['driver'], model: string | undefined): number {
   const id = `${driver} ${model ?? ''}`
   if (/claude|opus|sonnet|haiku|fable/.test(id)) return 2.7
   if (/grok/.test(id)) return 3.7
@@ -70,7 +70,7 @@ function listedNameTokens(servers: readonly AttachedMcpServer[]): number {
  * turn with a 56-tool server attached measured the same to the token as one without.
  * A schema fetched mid-turn is conversation by then, so it counts as Messages.
  */
-function mcpTokens(driver: AgentConfig['driver'], servers: readonly AttachedMcpServer[]): number {
+function mcpTokens(driver: BotConfig['driver'], servers: readonly AttachedMcpServer[]): number {
   if (servers.length === 0) return 0
   if (driver === 'claude') {
     const inline = servers.filter(({ server }) => server.id === 'builtin_manor')
@@ -96,7 +96,7 @@ const measured = (tokens: number | undefined): ContextFigure =>
  * reaches a reader as a zero or as an estimate wearing a measurement's label.
  */
 export function estimateContext(input: {
-  driver: AgentConfig['driver']
+  driver: BotConfig['driver']
   character: string
   memory: string
   skillChars: number

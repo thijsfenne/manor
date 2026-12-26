@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
   await mountSmokeWebviews(window, browser.webviews)
   const bounds = { x: 100, y: 100, width: 900, height: 650 }
   try {
-    await browser.startPreview('smoke', 'agent')
+    await browser.startPreview('smoke', 'bot')
     await browser.newTab('smoke', url)
     const page = webContents.getAllWebContents().find((contents) => contents.getURL() === url)
     if (!page) throw new Error('No browser guest.')
@@ -38,7 +38,7 @@ app.whenReady().then(async () => {
     const click = async () => {
       await page.executeJavaScript("document.title=''")
       await browser.click('#right', 'smoke')
-      if (page.getTitle() !== 'clicked') throw new Error('Agent click missed its target.')
+      if (page.getTitle() !== 'clicked') throw new Error('Bot click missed its target.')
     }
     await checkViewport('1280x720')
     await click()
@@ -90,11 +90,11 @@ app.whenReady().then(async () => {
     await browser.configure('smoke', { zoomFactor: 1 })
     await browser.openDevTools('smoke'); await wait(150)
     page.closeDevTools(); await wait(250); await click()
-    await browser.stopPreview('agent')
+    await browser.stopPreview('bot')
     if (updates.at(-1)?.status !== 'stopped' || updates.at(-2)?.status !== 'frame') throw new Error('Final frame was not delivered before stop.')
     await browser.startPreview('smoke', 'manual', 'manual')
-    await browser.endAgentUse('smoke')
-    if (updates.at(-1)?.status !== 'frame') throw new Error('Agent completion stopped manual preview.')
+    await browser.endBotUse('smoke')
+    if (updates.at(-1)?.status !== 'frame') throw new Error('Bot completion stopped manual preview.')
     await browser.stopPreview('manual')
     await browser.configure('smoke', { viewport: { width: 390, height: 844 }, appearance: 'dark', zoomFactor: 1.25 })
     const beforeCrash = await viewport()
@@ -112,7 +112,7 @@ app.whenReady().then(async () => {
     let staleRejected = false
     try { browser.webviews.presented(token.id, token.token, token.revision) } catch { staleRejected = true }
     if (!staleRejected) throw new Error('Stale acknowledgement accepted.')
-    console.log(JSON.stringify({ sameGuest: true, popupLayering: true, sidebarFloat: true, responsive: true, agentClicks: true, passiveLiveMirror: true, finalFrame: true, manualOwnership: true, cleanup: true, fromPathProfile: true, crashRecovery: true }))
+    console.log(JSON.stringify({ sameGuest: true, popupLayering: true, sidebarFloat: true, responsive: true, botClicks: true, passiveLiveMirror: true, finalFrame: true, manualOwnership: true, cleanup: true, fromPathProfile: true, crashRecovery: true }))
   } finally {
     await browser.closeAll()
     window.destroy()

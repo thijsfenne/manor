@@ -13,21 +13,21 @@ import { recording, roster, scratchFor, seededChat } from './helpers.js'
 async function harness(options: { canvas: boolean; registry?: McpServerConfig[] }) {
   const registry = options.registry ?? []
   // Sage carries every saved connector, the way a persona attaches them.
-  const agents = roster.map((agent) => agent.id === 'sage' ? { ...agent, mcpServers: registry.map((server) => ({ serverId: server.id, disabledTools: [] })) } : agent)
-  const store = createMemoryStore({ agents })
+  const bots = roster.map((bot) => bot.id === 'sage' ? { ...bot, mcpServers: registry.map((server) => ({ serverId: server.id, disabledTools: [] })) } : bot)
+  const store = createMemoryStore({ bots })
   const { projectId, chatId } = await seededChat(store)
   const seen: TurnInput[] = []
-  const issued: { chatId: string; agentId: string; turnId: string }[] = []
+  const issued: { chatId: string; botId: string; turnId: string }[] = []
   const root = await mkdtemp(path.join(tmpdir(), 'manor-canvas-turns-'))
   const orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => registry,
     skills: () => [],
     structuredMemoryRoot: root,
     ...(options.canvas ? {
-      canvasMcp: (issuedChatId, agent, turnId) => {
-        issued.push({ chatId: issuedChatId, agentId: agent.id, turnId })
+      canvasMcp: (issuedChatId, bot, turnId) => {
+        issued.push({ chatId: issuedChatId, botId: bot.id, turnId })
         return canvasMcpAttachment('http://127.0.0.1:1/internal/canvas-tool', 'capability')
       },
     } : {}),
@@ -39,7 +39,7 @@ async function harness(options: { canvas: boolean; registry?: McpServerConfig[] 
   return { store, orchestrator, projectId, chatId, root, seen, issued, hasCanvas }
 }
 
-const routine: RoutineOrigin = { source: 'routine', routineId: 'routine_1', routineName: 'Morning brief', targetAgentId: 'sage', previousRunAt: null }
+const routine: RoutineOrigin = { source: 'routine', routineId: 'routine_1', routineName: 'Morning brief', targetBotId: 'sage', previousRunAt: null }
 
 describe('the canvas tools on a turn', () => {
   it('are offered in a direct message and to each persona in a Session, one capability per turn', async () => {
@@ -48,9 +48,9 @@ describe('the canvas tools on a turn', () => {
     await h.orchestrator.submitUserMessage(dm.id, 'Draw a card.')
     await h.orchestrator.submitUserMessage(h.chatId, '@Sage @Smith draw a card.')
 
-    expect(h.seen.map((input) => input.agent.id)).toEqual(['sage', 'sage', 'smith'])
+    expect(h.seen.map((input) => input.bot.id)).toEqual(['sage', 'sage', 'smith'])
     expect(h.seen.map((_, index) => h.hasCanvas(index))).toEqual([true, true, true])
-    expect(h.issued.map((entry) => [entry.chatId, entry.agentId])).toEqual([[dm.id, 'sage'], [h.chatId, 'sage'], [h.chatId, 'smith']])
+    expect(h.issued.map((entry) => [entry.chatId, entry.botId])).toEqual([[dm.id, 'sage'], [h.chatId, 'sage'], [h.chatId, 'smith']])
     expect(new Set(h.issued.map((entry) => entry.turnId)).size).toBe(3)
   })
 

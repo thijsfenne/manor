@@ -26,7 +26,7 @@ const store = createSqliteStore({ filename: database })
 const threads = new ProjectThreads({
   store,
   structuredRoot,
-  agentName: (id) => id,
+  botName: (id) => id,
   emit: () => undefined,
   broadcastDirectory: async () => undefined,
   wake: () => undefined,

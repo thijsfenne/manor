@@ -3,7 +3,7 @@
   "productName": "Manor",
   "private": true,
   "version": "0.5.0",
-  "description": "Manor personal multi-agent workspace",
+  "description": "Manor personal multi-bot workspace",
   "author": "Thijs Fenne",
   "main": "dist/main.js",
   "scripts": {
@@ -85,12 +85,12 @@
       "entitlements": "assets/entitlements.mac.plist",
       "entitlementsInherit": "assets/entitlements.mac.inherit.plist",
       "extendInfo": {
-        "NSRemindersUsageDescription": "Manor reads and adds your reminders when you or an agent use Reminders.",
-        "NSRemindersFullAccessUsageDescription": "Manor reads and adds your reminders when you or an agent use Reminders.",
-        "NSAppleEventsUsageDescription": "An agent in Manor wants to control another app for a task you gave it.",
-        "NSDocumentsFolderUsageDescription": "Manor reads the folders you link to a project, and agents work in them.",
-        "NSDesktopFolderUsageDescription": "Manor reads the folders you link to a project, and agents work in them.",
-        "NSDownloadsFolderUsageDescription": "Manor reads the folders you link to a project, and agents work in them.",
+        "NSRemindersUsageDescription": "Manor reads and adds your reminders when you or a bot use Reminders.",
+        "NSRemindersFullAccessUsageDescription": "Manor reads and adds your reminders when you or a bot use Reminders.",
+        "NSAppleEventsUsageDescription": "A bot in Manor wants to control another app for a task you gave it.",
+        "NSDocumentsFolderUsageDescription": "Manor reads the folders you link to a project, and bots work in them.",
+        "NSDesktopFolderUsageDescription": "Manor reads the folders you link to a project, and bots work in them.",
+        "NSDownloadsFolderUsageDescription": "Manor reads the folders you link to a project, and bots work in them.",
         "NSMicrophoneUsageDescription": "Manor listens while you dictate a message and turns your speech into text on this Mac."
       }
     },

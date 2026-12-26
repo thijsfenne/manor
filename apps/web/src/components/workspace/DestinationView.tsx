@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
-import { BROWSER_HOME_SESSION_ID, DEFAULT_HOUSE_SETTINGS, NOTE_AI_DEFAULTS, type AgentConfig, type WorkflowSuggestion, type Chat, type PageContextAttachment, type Project, type Routine } from '@manor/contracts'
+import { BROWSER_HOME_SESSION_ID, DEFAULT_HOUSE_SETTINGS, NOTE_AI_DEFAULTS, type BotConfig, type WorkflowSuggestion, type Chat, type PageContextAttachment, type Project, type Routine } from '@manor/contracts'
 import { composioBinding } from '../connectors/composioCatalogue'
 import { PluginsTabs, PluginsView } from '../plugins/PluginsView'
 import { ScheduledTabs } from '../routines/ScheduledTabs'
 import type { ChatDestination } from '../artifacts/AddToChatButton'
-import { agentTargets, newSessionTarget } from '../AddToChatDialog'
+import { botTargets, newSessionTarget } from '../AddToChatDialog'
 import type { ChatDoor } from '../SourceAddToChatDialog'
 import { retryableLazy } from '../RecoveryBoundary'
 import { BrowserSessionEmpty, BrowserSessionMenu } from '../BrowserSessionMenu'
@@ -44,7 +44,7 @@ export const isDestinationView = (view: WorkspaceView): view is DestinationViewI
   view !== 'chat' && view !== 'new-chat' && view !== 'empty-chat'
 
 /**
- * The stage when a rail door other than Agents or Sessions is open: Knowledge, the Browser
+ * The stage when a rail door other than Bots or Sessions is open: Knowledge, the Browser
  * place, Reminders, Mail, Artifacts, Design, Usage, Plugins and Scheduled tasks. Each is a page
  * of its own; the chat stage beside them stays with `Workspace`.
  */
@@ -124,8 +124,8 @@ export function DestinationView({
   onPickScheduledKind: (kind: ScheduleKind) => void
   onSelectRoutine: (routineId: string | null) => void
   onOpenChat: (chatId: string) => void
-  /** An agent's DM, or the stage addressed to that agent when there is none yet. */
-  onOpenDm: (agentId: string) => void
+  /** A bot's DM, or the stage addressed to that bot when there is none yet. */
+  onOpenDm: (botId: string) => void
   onStartChat: () => void
   onShowBrowserPanel: (chatId: string) => void
   onOpenConnectors: () => void
@@ -195,7 +195,7 @@ export function DestinationView({
       // Like Knowledge: tiles and lists in the workspace sidebar, the rest on the stage.
       <RemindersView
         reminders={workspace.reminders}
-        agents={workspace.agents}
+        bots={workspace.bots}
         chats={workspace.chats}
         chatDoor={chatDoor}
         status={status}
@@ -216,7 +216,7 @@ export function DestinationView({
       // Like Reminders: the threads in the workspace sidebar, the open one on the stage.
       <MailView
         mail={workspace.mail}
-        agents={workspace.agents}
+        bots={workspace.bots}
         projects={workspace.projects}
         chats={workspace.chats}
         chatDoor={chatDoor}
@@ -308,7 +308,7 @@ export function DestinationView({
         <PluginsView section={view}>
           {view === 'skills' ? (
             <SkillsView
-              agents={workspace.agents}
+              bots={workspace.bots}
               skills={workspace.skills}
               candidates={workspace.skillCandidates}
               notice={workspace.notice}
@@ -321,7 +321,7 @@ export function DestinationView({
             />
           ) : view === 'connectors' ? (
             <ConnectorsView
-              agents={workspace.agents}
+              bots={workspace.bots}
               registry={workspace.mcpServers}
               hostStatuses={workspace.mcpHostStatuses}
               mymind={workspace.artifacts.connection}
@@ -356,7 +356,7 @@ export function DestinationView({
           histories={workspace.routineHistories}
           projects={workspace.projects}
           chats={workspace.chats}
-          agents={workspace.agents}
+          bots={workspace.bots}
           notice={workspace.notice}
           requestEvents={manor.requestEvents}
           selectedId={routineDetail?.id ?? null}
@@ -488,11 +488,11 @@ function BrowserPlace({
 
 /**
  * Where Artifacts may hand sources, in the dialog's order: the chat on screen, a new
- * Session, every agent's DM, every live project thread, then the five Sessions and
+ * Session, every bot's DM, every live project thread, then the five Sessions and
  * groups spoken in most recently. No chat is offered twice.
  */
-export function artifactsDestinations({ agents, chats, projects, chatRows, open, staged, canStartChat, creating }: {
-  agents: readonly AgentConfig[]
+export function artifactsDestinations({ bots, chats, projects, chatRows, open, staged, canStartChat, creating }: {
+  bots: readonly BotConfig[]
   chats: readonly Chat[]
   projects: readonly Project[]
   chatRows: readonly ChatListRow[]
@@ -507,11 +507,11 @@ export function artifactsDestinations({ agents, chats, projects, chatRows, open,
     const chat = live.find((entry) => entry.id === project.threadChatId)
     return chat === undefined ? [] : [{ id: chat.id, kind: 'chat', label: project.name, owner: { project }, usedIds: usedIds(chat.id) }]
   })
-  const dms = agentTargets({ agents, chats, staged, creating })
+  const dms = botTargets({ bots, chats, staged, creating })
   // A DM's row carries the persona's current name, which beats the title frozen into
   // the chat when it was made; everything else is titled well enough by itself.
   const titleOf = (chat: Chat) => chatRows.find((row) => row.chat?.id === chat.id)?.title ?? withSessionTitle(chat).title
-  // The chat on screen keeps its mark: a DM its agent's face, a thread its project's icon.
+  // The chat on screen keeps its mark: a DM its bot's face, a thread its project's icon.
   const current = (chat: Chat): ChatDestination => {
     const same = [...dms, ...threads].find((target) => target.id === chat.id)
     return {
@@ -567,22 +567,22 @@ function ArtifactsPage({
   newChatProject: Project | undefined
   creating: boolean
   onOpenChat: (chatId: string) => void
-  onOpenDm: (agentId: string) => void
+  onOpenDm: (botId: string) => void
   onStartChat: () => void
 }) {
   const { workspace, status } = manor
   const openWebsite = useOpenWebsite()
   const destinations = useMemo(() => artifactsDestinations({
-    agents: workspace.agents, chats: workspace.chats, projects: workspace.projects, chatRows, open,
+    bots: workspace.bots, chats: workspace.chats, projects: workspace.projects, chatRows, open,
     staged: pageContextsByChat, canStartChat: newChatProject !== undefined, creating,
-  }), [workspace.agents, workspace.chats, workspace.projects, chatRows, open, pageContextsByChat, newChatProject, creating])
+  }), [workspace.bots, workspace.chats, workspace.projects, chatRows, open, pageContextsByChat, newChatProject, creating])
 
   const addToChat = (contexts: PageContextAttachment[], destination: ChatDestination) => {
     for (const context of contexts) onAddPageContext(destination.id, context)
     // Going there is the point: the sources are staged in a composer, and a composer
     // nobody is looking at is an attachment that vanished.
     if (destination.id === NEW_CHAT_DRAFT_KEY) onStartChat()
-    else if (destination.owner !== undefined && 'agent' in destination.owner) onOpenDm(destination.owner.agent.id)
+    else if (destination.owner !== undefined && 'bot' in destination.owner) onOpenDm(destination.owner.bot.id)
     else onOpenChat(destination.id)
   }
 

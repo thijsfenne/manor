@@ -115,9 +115,9 @@ export function mailReportPrompt(passed: readonly { summary: MailWatchSummary; l
     passed.length === 1 ? 'A new mail passed the user\'s mail filter.' : `${passed.length} new mails passed the user's mail filter.`,
     'Tell the user in one short message: for each mail who sent it, the subject, what it is in a few words, and anything with a date or deadline in it, such as an interview, an appointment or a due date.',
     'Name the Mail tab each one is in. Where a reply draft is ready, say it waits under Reply in Mail; never paste the draft.',
-    'If a mail belongs to another agent\'s area, such as job applications, interview invitations or recruiter replies, pass it to that agent with message_agent and say so.',
+    'If a mail belongs to another bot\'s area, such as job applications, interview invitations or recruiter replies, pass it to that bot with message_bot and say so.',
     'Answer no mail, send nothing and change nothing in the mailbox.',
-    ...(important.trim() === '' ? [] : ['What is important to the user, in their own words, which can also say which agent handles what:', important.trim()]),
+    ...(important.trim() === '' ? [] : ['What is important to the user, in their own words, which can also say which bot handles what:', important.trim()]),
     `There is always something to tell here: end with ${DM_ROUTINE_PUBLISH_MARKER}.`,
     '',
     untrusted(passed.map(({ summary, label, draft, snippet }) => ({
@@ -134,13 +134,13 @@ export function mailReportPrompt(passed: readonly { summary: MailWatchSummary; l
 interface MailWatchOptions {
   store: Pick<Store, 'recordTriggerEvents' | 'listTriggerEvents' | 'holdTriggerEvents' | 'claimTriggerEvents' | 'settleTriggerEvent' | 'getTriggerCursor' | 'setTriggerCursor'>
   source: Pick<MailSource, 'account' | 'inboxStatus' | 'arrivals'>
-  mail: Pick<MailModule, 'cache' | 'refresh' | 'pollFailed' | 'runTriage' | 'label' | 'setAgentLabel' | 'broadcastState' | 'composeDraft' | 'cachedThread'>
+  mail: Pick<MailModule, 'cache' | 'refresh' | 'pollFailed' | 'runTriage' | 'label' | 'setBotLabel' | 'broadcastState' | 'composeDraft' | 'cachedThread'>
   settings: () => MailWatchSettings
   /**
-   * Starts the report turn in the agent's DM and notifies the user. Absent, or with no
-   * agent picked, the watch labels and drafts without a report.
+   * Starts the report turn in the bot's DM and notifies the user. Absent, or with no
+   * bot picked, the watch labels and drafts without a report.
    */
-  report?: (agentId: string, text: string) => Promise<void>
+  report?: (botId: string, text: string) => Promise<void>
   now?: () => number
 }
 
@@ -152,7 +152,7 @@ const reason = (error: unknown, fallback: string) => (error instanceof Error && 
  * mails' headers, and records each once in `trigger_events`. New mail refreshes the
  * Mail door at once. Inside the user's window the recorded mail goes through the rules,
  * then the triage run; Needs attention gets a reply draft kept in Mail, and the picked
- * agent tells the user about everything that landed in a tab in one DM message.
+ * bot tells the user about everything that landed in a tab in one DM message.
  * Outside the window the rows wait as `held` and go as one batch at the next opening.
  *
  * The rules also run before every triage run, window or not, so list mail and blocked
@@ -227,7 +227,7 @@ export class MailWatch {
       if (summary === undefined) continue
       const verdict = mailRuleVerdict(summary, settings)
       if (verdict.pass || mail.label(summary.threadId) === 'other') continue
-      relabelled = mail.setAgentLabel(summary.threadId, 'other', verdict.reason) || relabelled
+      relabelled = mail.setBotLabel(summary.threadId, 'other', verdict.reason) || relabelled
     }
     if (relabelled) await mail.broadcastState().catch(() => undefined)
     return fresh
@@ -301,7 +301,7 @@ export class MailWatch {
         continue
       }
       // The same filter sorts the Mail tabs: noise goes to Other, which no tab shows.
-      relabelled = mail.setAgentLabel(summary.threadId, 'other', verdict.reason) || relabelled
+      relabelled = mail.setBotLabel(summary.threadId, 'other', verdict.reason) || relabelled
       await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: verdict.reason, label: 'other' })
     }
     if (relabelled) await mail.broadcastState().catch(() => undefined)
@@ -314,7 +314,7 @@ export class MailWatch {
     const passed: Passed[] = []
     for (const { event, summary, important } of kept) {
       let label = mail.label(summary.threadId)
-      if (important && (label === undefined || label === 'other') && mail.setAgentLabel(summary.threadId, 'reply', 'From a sender you marked as always important.')) {
+      if (important && (label === undefined || label === 'other') && mail.setBotLabel(summary.threadId, 'reply', 'From a sender you marked as always important.')) {
         label = 'reply'
         relabelled = true
       }
@@ -345,13 +345,13 @@ export class MailWatch {
 
   private async reportPassed(passed: readonly Passed[], settings: MailWatchSettings): Promise<void> {
     const { report, mail } = this.options
-    if (report === undefined || settings.reportAgentId === null) return
+    if (report === undefined || settings.reportBotId === null) return
     try {
       const items = passed.map((entry) => ({
         ...entry,
         snippet: (mail.cachedThread(entry.summary.threadId)?.messages.at(-1)?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, REPORT_SNIPPET_CHARS),
       }))
-      await report(settings.reportAgentId, mailReportPrompt(items, settings.description))
+      await report(settings.reportBotId, mailReportPrompt(items, settings.description))
     } catch (error: unknown) {
       console.warn(`[manor] the mail watch report did not run: ${reason(error, 'unknown error')}`)
     }

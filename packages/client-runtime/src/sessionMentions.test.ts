@@ -6,12 +6,12 @@ import { emptyWorkspace, reduce } from './workspaceState'
 const project: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project', threadChatId: 'thread' }
 const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
   id, projectId: project.id, kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
   settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null }, ...extra,
 })
 const handoff = (id: string, workChatId: string | null, extra: Partial<WorkHandoff> = {}): WorkHandoff => ({
   id, sourceChatId: 'thread', sourceTurnId: 't', workChatId, projectId: project.id, projectName: project.name,
-  title: id, leadAgentId: 'wren', leadAgentName: 'Wren', supportingAgentIds: [], supportingAgentNames: [],
+  title: id, leadBotId: 'wren', leadBotName: 'Wren', supportingBotIds: [], supportingBotNames: [],
   acceptedAt: 1, state: 'active', result: null, resultAt: null, version: 1, createdAt: 1, ...extra,
 })
 

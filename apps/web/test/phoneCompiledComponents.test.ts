@@ -12,7 +12,7 @@ const phone = path.resolve(import.meta.dirname, '../../mobile/src')
  * This test sits with the web tests because the phone package has no Babel of its own.
  */
 const HOT: Record<string, readonly string[]> = {
-  'app/(tabs)/(agents,sessions,knowledge,search)/chat/[id].tsx': ['ChatContent', 'ChatComposer', 'LiveTranscript', 'useTranscriptRows', 'TranscriptRow'],
+  'app/(tabs)/(bots,sessions,knowledge,search)/chat/[id].tsx': ['ChatContent', 'ChatComposer', 'LiveTranscript', 'useTranscriptRows', 'TranscriptRow'],
   'components/SubagentConversation.tsx': ['ChildConversation'],
   'components/Composer.tsx': ['Composer'],
   'components/ArrivalMotion.tsx': ['ArrivalRow'],
@@ -22,7 +22,7 @@ const HOT: Record<string, readonly string[]> = {
   'components/WorkResultBody.tsx': ['WorkResultBody'],
   'providers/WorkspaceProvider.tsx': ['WorkspaceProvider', 'WorkspaceDataBridge', 'useWorkspaceSelector', 'useWorkspaceListed'],
   'app/(tabs)/(sessions)/sessions.tsx': ['ProjectInbox'],
-  'app/(tabs)/(agents)/index.tsx': ['DirectList', 'HeadCard', 'ConversationRow'],
+  'app/(tabs)/(bots)/index.tsx': ['DirectList', 'HeadCard', 'ConversationRow'],
 }
 
 const changedFiles = hookScope('apps/mobile/package.json', 'apps/web/test/phoneCompiledComponents.test.ts')

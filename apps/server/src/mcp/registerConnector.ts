@@ -16,7 +16,7 @@ import { codexComputerMcpDraft } from './codexComputerRegistration.js'
  * MANOR_ICLOUD_CALDAV_PASSWORD in apps/server/.env; reminders need RemCTL (or
  * remindctl as the plain fallback) with its Reminders access; codex-computer needs the
  * ChatGPT app with Computer Use turned on for Codex once. Attaching is the access
- * decision, so nobody gets one unless named here or in the agent editor.
+ * decision, so nobody gets one unless named here or in the bot editor.
  */
 const DRAFTS = { calendar: calendarMcpDraft, reminders: remindersMcpDraft, 'codex-computer': codexComputerMcpDraft }
 
@@ -47,14 +47,14 @@ async function main(): Promise<void> {
   const names = at === -1 ? [] : (process.argv[at + 1] ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)
   const roster = await store.loadRoster()
   for (const name of names) {
-    const agent = roster.find((candidate) => candidate.name.toLowerCase() === name)
-    if (agent === undefined) {
+    const bot = roster.find((candidate) => candidate.name.toLowerCase() === name)
+    if (bot === undefined) {
       process.stdout.write(`  no persona named ${name}, skipped\n`)
       continue
     }
-    if (agent.mcpServers.some((attachment) => attachment.serverId === saved.id)) continue
-    await store.saveAgent({ ...agent, mcpServers: [...agent.mcpServers, { serverId: saved.id, disabledTools: [] }] })
-    process.stdout.write(`  attached to ${agent.name}\n`)
+    if (bot.mcpServers.some((attachment) => attachment.serverId === saved.id)) continue
+    await store.saveBot({ ...bot, mcpServers: [...bot.mcpServers, { serverId: saved.id, disabledTools: [] }] })
+    process.stdout.write(`  attached to ${bot.name}\n`)
   }
 }
 

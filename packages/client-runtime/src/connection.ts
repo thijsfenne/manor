@@ -4,6 +4,7 @@ import { hasUnlinkedMedia } from './unlinkedMedia'
 import {
   ServerMessageSchema,
   ThreadEventSchema,
+  WIRE_VERSION,
   applyDirectoryPatch,
   type ClientMessage,
   type DirectoryMessage,
@@ -13,7 +14,18 @@ import {
   type WorkHandoff,
 } from '@manor/contracts'
 
-export type ConnectionStatus = 'connecting' | 'live' | 'offline'
+/**
+ * `outdated` is a server newer than this client can read, `host_outdated` one that is older.
+ * Both are not live: nothing is sent or shown until one side is updated.
+ */
+export type ConnectionStatus = 'connecting' | 'live' | 'offline' | 'outdated' | 'host_outdated'
+
+/** The short word beside a header while the connection is not live. */
+export const connectionLabel = (status: Exclude<ConnectionStatus, 'live'>): string =>
+  status === 'connecting' ? 'Connecting…'
+    : status === 'outdated' ? 'Reload to update'
+      : status === 'host_outdated' ? 'Update Manor on your Mac'
+        : 'Offline'
 
 export interface ConnectionAuth {
   /** Read before every attempt. */
@@ -160,6 +172,7 @@ export const connectionBackoffMs = (attempt: number): number =>
 function socketUrl(url: string, token: string | null, since: string | undefined): string {
   const target = new URL(url)
   if (token !== null && token !== '') target.searchParams.set('token', token)
+  target.searchParams.set('wire', String(WIRE_VERSION))
   target.searchParams.set('directory', 'patch')
   if (since !== undefined) target.searchParams.set('since', since)
   return target.toString()
@@ -195,7 +208,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       json.type === 'delta' &&
       typeof json.chatId === 'string' &&
       typeof json.turnId === 'string' &&
-      typeof json.agentId === 'string' &&
+      typeof json.botId === 'string' &&
       typeof json.messageId === 'string' &&
       typeof json.text === 'string'
     ) {
@@ -203,7 +216,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
         type: 'delta',
         chatId: json.chatId,
         turnId: json.turnId,
-        agentId: json.agentId,
+        botId: json.botId,
         messageId: json.messageId,
         text: json.text,
       }
@@ -264,7 +277,7 @@ export function withMediaOrigin(message: ServerMessage, socketUrl: string): Serv
   if (message.type !== 'snapshot' && message.type !== 'older_events' && message.type !== 'event') return message
   const resolve = (event: ThreadEvent): ThreadEvent => {
     if (event.type === 'file_delivery') return { ...event, file: absolute(event.file) }
-    if (event.type !== 'user_message' && event.type !== 'agent_message') return event
+    if (event.type !== 'user_message' && event.type !== 'bot_message') return event
     const images = event.images?.some((image) => image.src !== undefined) === true ? event.images.map(absolute) : event.images
     const documents = event.type === 'user_message' && event.documents?.some((document) => document.src !== undefined) === true
       ? event.documents.map(absolute)
@@ -423,10 +436,13 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     shown = status
     options.onStatus(status)
   }
+  // A server that speaks another version of the contract. It stays that way across
+  // reconnects, until a socket brings a server this client can read.
+  const mismatched = () => shown === 'outdated' || shown === 'host_outdated'
   // Not live: connecting for a grace period, then offline until a socket opens. Once
   // offline, a retry does not flip back to connecting, so an outage reads steadily.
   const notLive = () => {
-    if (shown === 'offline' || offlineTimer !== undefined) return
+    if (shown === 'offline' || mismatched() || offlineTimer !== undefined) return
     show('connecting')
     offlineTimer = setTimeout(() => {
       offlineTimer = undefined
@@ -613,6 +629,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       heard()
       clearTimeout(offlineTimer)
       offlineTimer = undefined
+      if (mismatched()) return
       show('live')
       options.onOpen?.()
     }
@@ -629,11 +646,20 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         unanswered = null
       }
       heard()
+      if (parsed?.type === 'host_capabilities') {
+        const theirs = parsed.wire ?? 1
+        if (theirs !== WIRE_VERSION) show(theirs > WIRE_VERSION ? 'outdated' : 'host_outdated')
+        else if (mismatched()) {
+          show('live')
+          options.onOpen?.()
+        }
+      }
       if (parsed?.type === 'ack' && parsed.requestId.startsWith(PROBE_PREFIX)) {
         // This socket answered its probe, so it lives and the racer goes.
         if (race?.probe === parsed.requestId) dropRace()
         return
       }
+      if (mismatched()) return
       if (parsed?.type === 'directory_patch' && directory === undefined) {
         // A patch with no listing under it cannot be read. Only the sidebar is behind, so
         // the chat copies stay; the next socket brings the listing whole.
@@ -691,7 +717,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   const connection: WorkspaceConnection = {
     send(message) {
       const socket = activeSocket
-      if (socket === null || socket.readyState !== options.sockets.openState) return false
+      if (mismatched() || socket === null || socket.readyState !== options.sockets.openState) return false
       const payload = JSON.stringify(message)
       if (message.type === 'open_chat') {
         if (opening.get(message.chatId) === payload) return true

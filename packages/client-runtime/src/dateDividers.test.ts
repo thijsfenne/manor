@@ -11,12 +11,12 @@ const user = (key: string, ts: number): Row => ({
   kind: 'event', key, event: { id: key, ts, type: 'user_message', text: 'Hi', mentions: [] },
 })
 const reply = (key: string, startedAt: number, patch: Partial<TurnRow> = {}): TurnRow => ({
-  kind: 'turn', key, turnId: key, agentId: 'smith', asks: [], drafts: [], activities: [], timeline: [], segments: [],
+  kind: 'turn', key, turnId: key, botId: 'smith', asks: [], drafts: [], activities: [], timeline: [], segments: [],
   answer: [], tail: [{ kind: 'reply', key: `${key}:r`, text: 'Hello', images: [], quoteSources: [] }], startedAt, ...patch,
 })
 const relay = (key: string, ts: number, phase: 'sent' | 'received' = 'sent'): Row => ({
   kind: 'event', key, event: {
-    id: key, ts, type: 'agent_relay', agentId: 'smith', peerAgentId: 'post',
+    id: key, ts, type: 'bot_relay', botId: 'smith', peerBotId: 'post',
     pairChatId: 'pair_post', turnId: 't', relayId: key, phase,
   },
 })
@@ -37,7 +37,7 @@ describe('date dividers', () => {
     expect(dateDividers(rows, 'gaps', now)).toEqual(['Yesterday 21:00', undefined, undefined, undefined, undefined, 'Today 07:40'])
   })
 
-  it('gives an agent-to-agent line no time and measures the pause from the message before it', () => {
+  it('gives a bot-to-bot line no time and measures the pause from the message before it', () => {
     const rows = [user('u1', at(17, 10, 0)), relay('relay', at(17, 10, 30)), reply('t1', at(17, 11, 10))]
     expect(dateDividers(rows, 'gaps', now)).toEqual(['Today 10:00', undefined, 'Today 11:10'])
     const close = [user('u1', at(17, 10, 0)), relay('relay', at(17, 11, 30)), reply('t1', at(17, 10, 40))]
@@ -58,7 +58,7 @@ describe('date dividers', () => {
   it('times a running DM card and every pair chat turn, but not an empty task list', () => {
     const emptyPlan = reply('plan', at(17, 9, 0), { tail: [{ kind: 'todo', key: 'todo', todos: [] }] })
     const planning = reply('running', at(17, 11, 0), {
-      tail: [], live: { turnId: 'running', agentId: 'smith', messages: [], state: 'running', startedAt: at(17, 11, 0) },
+      tail: [], live: { turnId: 'running', botId: 'smith', messages: [], state: 'running', startedAt: at(17, 11, 0) },
       segments: [{ kind: 'todo', key: 'todo', todos: [{ text: 'Read the notes', status: 'in_progress' }] }],
     })
     expect(dateDividers([user('u1', at(17, 8, 0)), emptyPlan, planning], 'gaps', now)).toEqual(['Today 08:00', undefined, 'Today 11:00'])
@@ -70,7 +70,7 @@ describe('date dividers', () => {
 describe('bubbles that join the one above', () => {
   const t = at(17, 11, 0)
 
-  it('joins the same speaker again: the user anywhere, an agent in a DM', () => {
+  it('joins the same speaker again: the user anywhere, a bot in a DM', () => {
     expect(joinsBubbleAbove(user('u2', t), user('u1', t), undefined, false)).toBe(true)
     expect(joinsBubbleAbove(reply('t2', t), reply('t1', t), undefined, true)).toBe(true)
     expect(joinsBubbleAbove(reply('t2', t), reply('t1', t), undefined, false)).toBe(false)
@@ -80,7 +80,7 @@ describe('bubbles that join the one above', () => {
     expect(joinsBubbleAbove(reply('t2', t), reply('t1', t), 'Today 11:00', true)).toBe(false)
     expect(joinsBubbleAbove(reply('t1', t), user('u1', t), undefined, true)).toBe(false)
     expect(joinsBubbleAbove(user('u1', t), reply('t1', t), undefined, true)).toBe(false)
-    expect(joinsBubbleAbove(reply('t2', t, { agentId: 'sage' }), reply('t1', t), undefined, true)).toBe(false)
+    expect(joinsBubbleAbove(reply('t2', t, { botId: 'sage' }), reply('t1', t), undefined, true)).toBe(false)
     const reacted = reply('t1', t, { tail: [{ kind: 'reply', key: 't1:r', text: 'Hi', images: [], quoteSources: [], reaction: { emoji: '👍', at: t } }] })
     expect(joinsBubbleAbove(reply('t2', t), reacted, undefined, true)).toBe(false)
   })
@@ -120,10 +120,10 @@ describe('the time each reply bubble keeps', () => {
   it('stamps every beat of one DM turn with its own message, not the turn start', () => {
     const events = [
       { id: 'u', ts: at(17, 11, 0), type: 'user_message', text: 'Call the plumber?', mentions: [] },
-      { id: 'a1', ts: at(17, 11, 3), type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Let me see how.' },
-      { id: 'c1', ts: at(17, 11, 4), type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' },
-      { id: 'a2', ts: at(17, 11, 9), type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm2', text: 'Calling does not work here.' },
-      { id: 'r', ts: at(17, 11, 10), type: 'turn_result', agentId: 'smith', turnId: 't1' },
+      { id: 'a1', ts: at(17, 11, 3), type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Let me see how.' },
+      { id: 'c1', ts: at(17, 11, 4), type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' },
+      { id: 'a2', ts: at(17, 11, 9), type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm2', text: 'Calling does not work here.' },
+      { id: 'r', ts: at(17, 11, 10), type: 'turn_result', botId: 'smith', turnId: 't1' },
     ] as ThreadEvent[]
     const turn = rowsOf({ ...emptyThread, events, hasSnapshot: true }, 'dm').find((row): row is TurnRow => row.kind === 'turn')!
     const replies = turn.tail.flatMap((segment) => segment.kind === 'reply' ? [segment.startedAt] : [])

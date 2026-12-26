@@ -3,7 +3,7 @@
  * FIRST VIEWPORT: Back to the thread, then Needs you, Working and Settled with their counts.
  */
 import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import type { SessionOverview, ThreadUpdate } from '@manor/client-runtime/state'
 import { StyleSheet, View } from 'react-native'
 
@@ -15,12 +15,12 @@ import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
 
 /** A project thread's Sessions, the page `ThreadPager` slides in to the right of the thread. */
-export function ProjectSessionsPage({ threadId, projectName, overview, agents, updates, changeable, onBack, onOpen, onRevealProposal, onChangeAnswer }: {
+export function ProjectSessionsPage({ threadId, projectName, overview, bots, updates, changeable, onBack, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
   /** Names the page's project in its title, cut with an ellipsis when long. */
   projectName?: string
   overview: SessionOverview
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** The thread's small updates, newest first, and the answers among them the user may still replace. */
   updates: readonly ThreadUpdate[]
   changeable: ReadonlyMap<string, unknown>
@@ -43,7 +43,7 @@ export function ProjectSessionsPage({ threadId, projectName, overview, agents, u
       headerHeight={CHAT_HEADER_HEIGHT}
     >
       <SessionOverviewList
-        agents={agents}
+        bots={bots}
         changeable={changeable}
         onChangeAnswer={onChangeAnswer}
         onOpen={onOpen}

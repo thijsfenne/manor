@@ -19,14 +19,14 @@ async function harness() {
   const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
   const otherDm = await store.createChat({ kind: 'dm', memberIds: ['smith'] })
   const use = (tool: CanvasToolName, input: unknown, chat = dm.id, turnId = 'turn_1') =>
-    useCanvasTool(store, { chatId: chat, agentId: 'sage', turnId }, tool, input)
+    useCanvasTool(store, { chatId: chat, botId: 'sage', turnId }, tool, input)
   return { store, chatId: dm.id, otherChatId, otherDmId: otherDm.id, use }
 }
 
 const card = { title: ' Card ', width: 400, height: 300, html: '<div style="color: red"><p>Hello</p></div>' }
 type Written = { designId: string; frameId: string; outline: string; x: number; y: number }
 
-/** The layer ids in outline order, read the way an agent reads them. */
+/** The layer ids in outline order, read the way a bot reads them. */
 const idsOf = (outline: unknown) => String(outline).split('\n').map((line) => line.trim().split(' ')[0] ?? '')
 
 describe('the canvas tools', () => {
@@ -117,7 +117,7 @@ describe('the canvas tools', () => {
 
   it('reads a corrupt body as a plain error', async () => {
     const { store, chatId, use } = await harness()
-    const by = { turnId: 'turn_1', agentId: 'sage' }
+    const by = { turnId: 'turn_1', botId: 'sage' }
     const place = { chatId, folderId: null, title: 'Broken' }
     await store.saveCanvasDesign({ id: 'broken', frames: '[]', body: '{' }, by, place)
     await store.saveCanvasDesign({ id: 'cyclic', frames: '[]', body: JSON.stringify({ frames: [{ id: 'f', title: 'F', x: 0, y: 0, width: 1, height: 1, style: '', tree: { roots: ['a'], layers: {} } }] }) }, by, place)
@@ -126,7 +126,7 @@ describe('the canvas tools', () => {
   })
 })
 
-describe('which designs an agent reaches', () => {
+describe('which designs a bot reaches', () => {
   it('keeps a design in no folder with the chat it was made in', async () => {
     const { use, otherDmId } = await harness()
     const { designId, outline } = await use('write_frame', card) as Written
@@ -141,7 +141,7 @@ describe('which designs an agent reaches', () => {
     expect(await use('read_canvas', { designId })).toMatchObject({ title: 'Card', frames: [{ layers: 3 }] })
   })
 
-  it('opens every design in a folder to an agent in any chat, listed by folder', async () => {
+  it('opens every design in a folder to a bot in any chat, listed by folder', async () => {
     const { store, use, otherChatId } = await harness()
     const folder = await store.createCanvasFolder('Shared')
     const { designId, outline } = await use('write_frame', { ...card, folderId: folder.id }) as Written
@@ -168,10 +168,10 @@ describe('which designs an agent reaches', () => {
     const thread = await store.createChat({ kind: 'project', projectId: project.id, mode: 'single', title: 'Client' })
     await store.setProjectThread(project.id, thread.id)
     const folder = await store.canvasFolderOfProject(project.id)
-    const { designId } = await useCanvasTool(store, { chatId: thread.id, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
+    const { designId } = await useCanvasTool(store, { chatId: thread.id, botId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
     expect((await store.loadCanvasDesign(designId))?.folderId).toBe(folder?.id)
     // So a direct message reaches it.
-    expect(await useCanvasTool(store, { chatId, agentId: 'sage', turnId: 'turn_1' }, 'read_canvas', { designId })).toMatchObject({ designId })
+    expect(await useCanvasTool(store, { chatId, botId: 'sage', turnId: 'turn_1' }, 'read_canvas', { designId })).toMatchObject({ designId })
   })
 })
 
@@ -180,7 +180,7 @@ describe('the canvas announce', () => {
     const { store, chatId } = await harness()
     const changes: Parameters<CanvasAnnounce>[0][] = []
     const use = (tool: CanvasToolName, input: unknown, announce: CanvasAnnounce = (change) => changes.push(change)) =>
-      useCanvasTool(store, { chatId, agentId: 'sage', turnId: 'turn_1' }, tool, input, { announce })
+      useCanvasTool(store, { chatId, botId: 'sage', turnId: 'turn_1' }, tool, input, { announce })
     return { use, changes }
   }
 
@@ -228,7 +228,7 @@ describe('a design the user took back', () => {
   const refusal = (designId: string) => `The user took design ${designId} back to an earlier version. Read it with read_canvas before you change it.`
   const undone = 'The user took this design back to an earlier version.'
 
-  it('tells the agent in both reads', async () => {
+  it('tells the bot in both reads', async () => {
     const { use, designId } = await takenBack()
     expect(await use('read_canvas', {})).toEqual({ designs: [expect.objectContaining({ designId, title: 'Card', undone })], folders: [] })
     expect(await use('read_canvas', { designId })).toMatchObject({ designId, undone })
@@ -268,7 +268,7 @@ describe('a design the user took back', () => {
     const { store, chatId, designId } = await takenBack()
     const seen: unknown[] = []
     const announce: CanvasAnnounce = ({ designs }) => { seen.push(designs.map((design) => design.frames.length)) }
-    const context = { chatId, agentId: 'sage', turnId: 'turn_2' }
+    const context = { chatId, botId: 'sage', turnId: 'turn_2' }
     await useCanvasTool(store, context, 'read_canvas', { designId })
     await Promise.all([
       useCanvasTool(store, context, 'write_frame', { ...card, title: 'Third', designId }, { announce }),
@@ -287,7 +287,7 @@ describe('view_frame', () => {
     const { store, chatId } = await harness()
     const asked: CanvasFrame[] = []
     const changes: unknown[] = []
-    const use = (tool: CanvasToolName, input: unknown) => useCanvasTool(store, { chatId, agentId: 'sage', turnId: 'turn_1' }, tool, input, {
+    const use = (tool: CanvasToolName, input: unknown) => useCanvasTool(store, { chatId, botId: 'sage', turnId: 'turn_1' }, tool, input, {
       announce: (change) => changes.push(change),
       picture: async (frame) => { asked.push(frame); return { picture, scale: 0.5 } },
     })
@@ -307,7 +307,7 @@ describe('view_frame', () => {
     await expect(use('view_frame', { designId: 'unknown' })).rejects.toThrow('Design unknown is not in this conversation or in a folder.')
     await expect(use('view_frame', { designId: 'a', scale: 2 })).rejects.toThrow('view_frame received invalid fields')
     const { designId } = await use('write_frame', card) as Written
-    await expect(useCanvasTool(store, { chatId, agentId: 'sage', turnId: 'turn_1' }, 'view_frame', { designId }))
+    await expect(useCanvasTool(store, { chatId, botId: 'sage', turnId: 'turn_1' }, 'view_frame', { designId }))
       .rejects.toThrow('No Manor window is open to draw the picture. Work from the outline of read_canvas.')
   })
 
@@ -323,7 +323,7 @@ describe('view_frame', () => {
 
   it('lets an edit land while a window is still drawing', async () => {
     const { store, chatId } = await harness()
-    const context = { chatId, agentId: 'sage', turnId: 'turn_1' }
+    const context = { chatId, botId: 'sage', turnId: 'turn_1' }
     const { designId, frameId } = await useCanvasTool(store, context, 'write_frame', card) as Written
     const never = new Promise<never>(() => {})
     void useCanvasTool(store, context, 'view_frame', { designId }, { picture: () => never })
@@ -333,11 +333,11 @@ describe('view_frame', () => {
 
 describe('the canvas through the service', () => {
   async function serviceHarness(driver: Driver = createMockDriver({ deltaDelayMs: 0 })) {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const broadcast: ServerMessage[] = []
     const manor = new ManorService({
-      store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      store, bots: () => roster, setBots: () => {}, mcpServers: () => [], setMcpServers: () => {},
       resolveDriver: () => driver, ensureScratchDir: scratchFor,
       structuredMemoryRoot: mkdtempSync(path.join(os.tmpdir(), 'manor-canvas-memory-')),
       broadcast: (message) => broadcast.push(message),
@@ -363,10 +363,10 @@ describe('the canvas through the service', () => {
     const running = () => broadcast.find((message) => message.type === 'turn_state' && message.state === 'running')
     await until(() => queues.length === 1 && running() !== undefined, 'the turn to start')
     const turn = running()
-    const context = { chatId, agentId: 'sage', turnId: turn?.type === 'turn_state' ? turn.turnId : '' }
+    const context = { chatId, botId: 'sage', turnId: turn?.type === 'turn_state' ? turn.turnId : '' }
     const use = (tool: CanvasToolName, input: unknown, by = context) => manor.useCanvasTool(by, tool, input)
     const noted = async () => (await store.loadEvents(chatId)).flatMap((event) =>
-      event.type === 'canvas_design_change' ? [{ turnId: event.turnId, agentId: event.agentId, designId: event.designId }] : [])
+      event.type === 'canvas_design_change' ? [{ turnId: event.turnId, botId: event.botId, designId: event.designId }] : [])
 
     // A turn that is not running is not noted, and its call still succeeds.
     const old = await use('write_frame', card, { ...context, turnId: 'turn_over' }) as Written
@@ -377,7 +377,7 @@ describe('the canvas through the service', () => {
     const { designId, frameId } = await use('write_frame', card) as Written
     await use('write_frame', { ...card, title: 'Second', designId })
     await use('remove_frame', { designId, frameId })
-    expect(await noted()).toEqual([{ turnId: context.turnId, agentId: 'sage', designId }])
+    expect(await noted()).toEqual([{ turnId: context.turnId, botId: 'sage', designId }])
 
     queues[0]!.push({ type: 'message', messageId: 'answer', text: 'Done.' })
     queues[0]!.push({ type: 'result', text: 'Done.', sessionId: 'session-1' })
@@ -397,7 +397,7 @@ describe('the canvas through the service', () => {
 
   it('broadcasts the designs after a tool call and answers the list and a body', async () => {
     const { manor, chatId, broadcast, ask } = await serviceHarness()
-    const { designId, frameId } = await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
+    const { designId, frameId } = await manor.useCanvasTool({ chatId, botId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
     const designs = [{ id: designId, title: 'Card', revision: expect.any(Number), undo: false, redo: false, frames: [{ id: frameId, title: 'Card', x: 0, y: 0, width: 400, height: 300 }] }]
     expect(broadcast).toEqual([
       { type: 'canvas_designs', chatId, designs, first: true },
@@ -412,8 +412,8 @@ describe('the canvas through the service', () => {
 
   it('steps a design for every client and acks the asking socket', async () => {
     const { manor, chatId, broadcast, ask } = await serviceHarness()
-    const { designId } = await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
-    await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_2' }, 'write_frame', { ...card, designId })
+    const { designId } = await manor.useCanvasTool({ chatId, botId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
+    await manor.useCanvasTool({ chatId, botId: 'sage', turnId: 'turn_2' }, 'write_frame', { ...card, designId })
     broadcast.length = 0
     expect(await ask({ type: 'step_canvas_design', designId, direction: 'undo', requestId: 'r1' })).toEqual([{ type: 'ack', requestId: 'r1' }])
     expect(broadcast.map((message) => message.type)).toEqual(['canvas_designs', 'canvas_overview'])
@@ -424,7 +424,7 @@ describe('the canvas through the service', () => {
 
   it('moves a design and changes folders for every client, and refuses a project\'s folder as a notice', async () => {
     const { store, manor, chatId, broadcast, ask } = await serviceHarness()
-    const { designId } = await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
+    const { designId } = await manor.useCanvasTool({ chatId, botId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as Written
     broadcast.length = 0
     expect(await ask({ type: 'create_canvas_folder', name: 'Ideas', requestId: 'r1' })).toEqual([{ type: 'ack', requestId: 'r1' }])
     const [folder] = await store.listCanvasFolders()

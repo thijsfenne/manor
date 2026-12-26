@@ -61,7 +61,7 @@ const CanvasEditInputSchema = z.object({
 const CanvasFrameInputSchema = z.object({ designId: IdSchema, frameId: IdSchema.optional() }).strict()
 
 /** Which chat, persona and turn a call acts for; it comes from the capability, never the model. */
-export type CanvasToolContext = { chatId: string; agentId: string; turnId: string }
+export type CanvasToolContext = { chatId: string; botId: string; turnId: string }
 
 const ID_LETTERS = 'abcdefghijklmnopqrstuvwxyz'
 const ID_CHARACTERS = `${ID_LETTERS}0123456789`
@@ -77,7 +77,7 @@ function newCanvasId() {
 /**
  * Whether a turn in `chatId` reaches a design: one made in its own chat, or any design that
  * sits in a folder. A design in no folder stays with the chat it was made in, so one made
- * from the Design door without a folder reaches no agent. A null `chatId` is the user, who
+ * from the Design door without a folder reaches no bot. A null `chatId` is the user, who
  * reaches every design.
  */
 const reachable = (design: Pick<CanvasDesignRow, 'chatId' | 'folderId'>, chatId: string | null) =>
@@ -120,7 +120,7 @@ function placesOf(row: Pick<CanvasDesignRow, 'frames'>): CanvasFramePlace[] {
   }
 }
 
-/** The outline an agent reads ids from, with a note when it was cut. */
+/** The outline a bot reads ids from, with a note when it was cut. */
 function outlineOf(tree: CanvasLayerTree, root?: string) {
   const outline = outlineLayers(tree, root === undefined ? {} : { root })
   return {
@@ -214,16 +214,16 @@ export async function announceCanvasFolders(store: Store, announce: CanvasAnnoun
 
 /**
  * The author of a revision the user made by hand in the canvas editor. No persona has an
- * empty id, so a revision saved by an agent never reads as the user's.
+ * empty id, so a revision saved by a bot never reads as the user's.
  */
 export const HAND_EDIT_AUTHOR = ''
 
-/** A design the agent must read before it changes it: the user took it back, or edited it by hand since an agent's last write. */
-const guarded = (design: { redo: boolean; agentId: string }) => design.redo || design.agentId === HAND_EDIT_AUTHOR
+/** A design the bot must read before it changes it: the user took it back, or edited it by hand since a bot's last write. */
+const guarded = (design: { redo: boolean; botId: string }) => design.redo || design.botId === HAND_EDIT_AUTHOR
 
 /**
  * The guarded designs a chat's turn has since read with read_canvas and a designId. A write,
- * edit or removal of such a design waits for that read, so an agent never silently brings
+ * edit or removal of such a design waits for that read, so a bot never silently brings
  * back what was undone or writes over what the user changed. Another turn's read starts the
  * set anew, and a step or a hand edit forgets its design in every chat.
  */
@@ -239,7 +239,7 @@ function forgetReads(designId: string) {
   for (const held of turnReads.values()) held.designs.delete(designId)
 }
 
-function refuseUnread({ chatId, turnId }: CanvasToolContext, design: { id: string; redo: boolean; agentId: string }) {
+function refuseUnread({ chatId, turnId }: CanvasToolContext, design: { id: string; redo: boolean; botId: string }) {
   if (!guarded(design)) return
   const held = turnReads.get(chatId)
   if (held?.turnId === turnId && held.designs.has(design.id)) return
@@ -249,16 +249,16 @@ function refuseUnread({ chatId, turnId }: CanvasToolContext, design: { id: strin
 }
 
 const TAKEN_BACK = 'The user took this design back to an earlier version.'
-const HAND_EDITED = 'The user changed this design by hand since the last agent write.'
+const HAND_EDITED = 'The user changed this design by hand since the last bot write.'
 
 /** The notes a read carries about what the user did to a design. */
-const userNotes = (design: { redo: boolean; agentId: string }) => ({
+const userNotes = (design: { redo: boolean; botId: string }) => ({
   ...(design.redo ? { undone: TAKEN_BACK } : {}),
-  ...(design.agentId === HAND_EDIT_AUTHOR ? { edited: HAND_EDITED } : {}),
+  ...(design.botId === HAND_EDIT_AUTHOR ? { edited: HAND_EDITED } : {}),
 })
 
 /** Stores a design as its newest revision, checked against the design limits first. */
-async function saveDesign(store: Store, designId: string, design: CanvasDesignBody, by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }) {
+async function saveDesign(store: Store, designId: string, design: CanvasDesignBody, by: { turnId: string; botId: string }, place?: { chatId: string | null; folderId: string | null; title: string }) {
   const body = parseDesignBody(design)
   await store.saveCanvasDesign({ id: designId, frames: JSON.stringify(framePlaces(body)), body: JSON.stringify(body) }, by, place)
 }
@@ -279,7 +279,7 @@ async function knownFolder(store: Store, folderId: string) {
 }
 
 /**
- * Undo and Redo of a design. In the canvas order, so a step never lands between an agent's
+ * Undo and Redo of a design. In the canvas order, so a step never lands between a bot's
  * read and its save, and announced as a write is. False when nothing moved.
  */
 export async function stepCanvasDesign(store: Store, designId: string, direction: 'undo' | 'redo', announce?: CanvasAnnounce): Promise<boolean> {
@@ -301,7 +301,7 @@ const NEW_FRAME_STYLE = sanitizeStyle('background-color: white; color: black; fo
 /**
  * An empty design of one frame the user starts by hand, in a chat or, with a null `chatId`,
  * in none. It goes into `folderId` when that is given (null for none), else into the chat's
- * project folder. It is the user's revision from the start, so an agent reads it before it
+ * project folder. It is the user's revision from the start, so a bot reads it before it
  * changes it. `created` hears the id before the clients hear the lists.
  */
 export async function createHandDesign(store: Store, chatId: string | null, folderId: string | null | undefined, { announce, created }: { announce?: CanvasAnnounce; created?: (designId: string) => void } = {}) {
@@ -310,7 +310,7 @@ export async function createHandDesign(store: Store, chatId: string | null, fold
     const { title, width, height } = CANVAS_NEW_FRAME
     const folder = folderId === undefined ? await defaultFolder(store, chatId) : folderId === null ? null : await knownFolder(store, folderId)
     const frame = { id: newCanvasId(), title: 'Frame 1', x: 0, y: 0, width, height, style: NEW_FRAME_STYLE, tree: { roots: [], layers: {} } }
-    await saveDesign(store, designId, { frames: [frame] }, { turnId: `edit:${newEditId()}`, agentId: HAND_EDIT_AUTHOR }, { chatId, folderId: folder, title })
+    await saveDesign(store, designId, { frames: [frame] }, { turnId: `edit:${newEditId()}`, botId: HAND_EDIT_AUTHOR }, { chatId, folderId: folder, title })
     created?.(designId)
     // Never `first`: the user made it where they already look, so no window owes them a reveal.
     await announceChange(store, chatId, announce)
@@ -318,7 +318,7 @@ export async function createHandDesign(store: Store, chatId: string | null, fold
   })
 }
 
-/** The user removes a design, as `remove_frame` without a frame does for an agent. False when no live design had that id. */
+/** The user removes a design, as `remove_frame` without a frame does for a bot. False when no live design had that id. */
 export async function removeHandDesign(store: Store, designId: string, announce?: CanvasAnnounce): Promise<boolean> {
   return inCanvasOrder(async () => {
     const held = await store.loadCanvasDesign(designId)
@@ -369,9 +369,9 @@ const frameName = (title: string) => title.trim().slice(0, CANVAS_NEW_FRAME.titl
  * Stores a design the user edited by hand as a revision made by the user. Every save of one
  * editor opening carries the same `editId` and replaces the revision the one before made,
  * so a long editing stretch costs the design's history one revision, not one per drag.
- * Refused when the design no longer shows `baseRevision`, so a save never lands on an
- * agent's write the editor did not see. Every frame passes the same checks and allowlists
- * as an agent's HTML. `saved` hears the new revision before the clients hear the list.
+ * Refused when the design no longer shows `baseRevision`, so a save never lands on a
+ * bot's write the editor did not see. Every frame passes the same checks and allowlists
+ * as a bot's HTML. `saved` hears the new revision before the clients hear the list.
  */
 export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announce, saved }: { announce?: CanvasAnnounce; saved?: (revision: number) => void } = {}) {
   const { designId } = edit
@@ -389,7 +389,7 @@ export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announc
         style: sanitizeStyle(frame.style).style,
         tree: sanitizeTree(frame.tree).tree,
       }))
-      await saveDesign(store, designId, { ...parsed, frames }, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
+      await saveDesign(store, designId, { ...parsed, frames }, { turnId: `edit:${edit.editId}`, botId: HAND_EDIT_AUTHOR })
     } catch (error) {
       throw new Error(`The edited design was not saved: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -438,7 +438,7 @@ export async function useCanvasTool(store: Store, context: CanvasToolContext, to
   })
 }
 
-/** What a design reads as in a list an agent gets. */
+/** What a design reads as in a list a bot gets. */
 const listedDesign = (row: CanvasDesignRow, folders: ReadonlyMap<string, string>) => ({
   designId: row.id,
   title: row.title,
@@ -449,7 +449,7 @@ const listedDesign = (row: CanvasDesignRow, folders: ReadonlyMap<string, string>
 
 async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exclude<CanvasToolName, 'view_frame'>, input: unknown): Promise<{ result: unknown; changed?: { chatId: string | null; created: boolean } }> {
   const { chatId } = context
-  const by = { turnId: context.turnId, agentId: context.agentId }
+  const by = { turnId: context.turnId, botId: context.botId }
 
   if (tool === 'read_canvas') {
     const { folderId, designId, frameId, layerId } = fieldsOf(tool, CanvasReadInputSchema, input)
@@ -482,7 +482,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
         const frame = frameOf(design, frameId)
         return { designId, frameId, title: frame.title, x: frame.x, y: frame.y, width: frame.width, height: frame.height, ...notes, style: frame.style, ...outlineOf(frame.tree, layerId) }
       })()
-    // Noted only once the answer is built: a read that failed told the agent nothing.
+    // Noted only once the answer is built: a read that failed told the bot nothing.
     if (guarded(design)) noteRead(context, designId)
     return { result: read }
   }

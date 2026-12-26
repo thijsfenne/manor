@@ -6,7 +6,7 @@ if (origin.hostname !== '127.0.0.1' || port < 43180 || port > 43199 || port === 
   console.error(`Refusing ${origin.href}: only a desktop verify spike on 127.0.0.1:43180-43199, never 43182.`)
   process.exit(1)
 }
-const ws = new WebSocket(`ws://${origin.host}/ws`)
+const ws = new WebSocket(`ws://${origin.host}/ws?wire=2`)
 let failed = false
 const plan = {
   marlow: { shape: 'round', color: '#8B7EC8', pinned: true, railPinned: true },
@@ -26,16 +26,16 @@ ws.onmessage = (e) => {
   if (m.type === 'notice' && m.kind === 'error') { failed = true; console.error(m.text) }
   if (m.type !== 'roster' || sent) return
   sent = true
-  const base = m.agents.find((a) => a.id === 'sage')
-  for (const agent of m.agents) {
-    const p = plan[agent.id]
+  const base = m.bots.find((a) => a.id === 'sage')
+  for (const bot of m.bots) {
+    const p = plan[bot.id]
     if (!p) continue
-    const { allowedTools, shape, ...rest } = { ...agent, ...p }
-    ws.send(JSON.stringify({ type: 'save_agent', agent: { ...rest, avatarShape: shape, avatarFinish: 'flat' } }))
+    const { allowedTools, shape, ...rest } = { ...bot, ...p }
+    ws.send(JSON.stringify({ type: 'save_bot', bot: { ...rest, avatarShape: shape, avatarFinish: 'flat' } }))
   }
   for (const x of extra) {
     const { shape, ...rest } = x
-    ws.send(JSON.stringify({ type: 'save_agent', agent: {
+    ws.send(JSON.stringify({ type: 'save_bot', bot: {
       ...rest, character: `You are ${x.name}, the ${x.role.toLowerCase()}. ${x.description}`,
       driver: base.driver, effort: 'high', mcpServers: [], memoryScope: false, isCos: false, placement: 'chat',
       avatarShape: shape, avatarFinish: 'flat',

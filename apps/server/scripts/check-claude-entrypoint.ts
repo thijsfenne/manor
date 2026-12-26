@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { createClaudeDriver } from '../src/drivers/claudeDriver.js'
 
 /**
@@ -31,7 +31,7 @@ interface Observed {
   label: string | undefined
 }
 
-const agent: AgentConfig = {
+const bot: BotConfig = {
   id: 'probe', name: 'Probe', color: '#888888', driver: 'claude', model, effort: 'low',
   allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '', isCos: false,
   character: 'You are a terse assistant in a test harness. Follow the instruction exactly.',
@@ -45,7 +45,7 @@ try {
     else process.env.MANOR_CLAUDE_ENTRYPOINT = ''
     const observed: Observed = { tools: [], promptTokens: 0, label: undefined }
     const driver = createClaudeDriver({
-      agents: () => [agent],
+      bots: () => [bot],
       timeoutMs: 120_000,
       spawnFn: (command, args, options) => {
         observed.label = options.env?.CLAUDE_CODE_ENTRYPOINT
@@ -71,7 +71,7 @@ try {
       },
     })
     const handle = driver.startTurn({
-      agent, threadId: 'entrypoint-check', cwd: dir, repoPaths: [linked], isFullCatchUp: true, infrastructure: true,
+      bot, threadId: 'entrypoint-check', cwd: dir, repoPaths: [linked], isFullCatchUp: true, infrastructure: true,
       catchUp: [{ id: 'evt_000001', ts: Date.now(), type: 'user_message', text: 'Run the shell command `sleep 8` with the Bash tool, then reply with only the word ok.', mentions: [] }],
     })
     for await (const event of handle.events) if (event.type === 'error') throw new Error(event.message)

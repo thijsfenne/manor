@@ -26,7 +26,7 @@ afterEach(() => {
 
 function open(overrides: Partial<Props> = {}) {
   const props = {
-    chats: [], inbox: { unsettled: [], settled: [], archived: [], archiveKeepMs: 0 }, searchInbox: { unsettled: [], settled: [], archived: [], archiveKeepMs: 0 }, threadRows: [], runs: {}, agents: [],
+    chats: [], inbox: { unsettled: [], settled: [], archived: [], archiveKeepMs: 0 }, searchInbox: { unsettled: [], settled: [], archived: [], archiveKeepMs: 0 }, threadRows: [], runs: {}, bots: [],
     reminders: { available: false, snapshot: null }, connected: true,
     search: () => true,
     requestEvents: { subscribe: (receive: typeof listener) => { listener = receive; return () => {} } },

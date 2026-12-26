@@ -114,7 +114,7 @@ describe('thread eviction and client cache bounds', () => {
 
     state = selectChat(state, 'running')
     state = reduce(state, snapshot('running', [userEvent('e2', huge)], {
-      activeTurn: { turnId: 't1', agentId: 'smith', startedAt: 1, messages: [] },
+      activeTurn: { turnId: 't1', botId: 'smith', startedAt: 1, messages: [] },
     }))
 
     state = selectChat(state, 'other_big')
@@ -129,7 +129,7 @@ describe('thread eviction and client cache bounds', () => {
     expect(state.threads.open).toBeDefined()
 
     // Once the background running turn finishes, `other_big` is more recently visited so `running` is evicted.
-    state = reduce(state, { type: 'turn_state', chatId: 'running', turnId: 't1', agentId: 'smith', state: 'done' })
+    state = reduce(state, { type: 'turn_state', chatId: 'running', turnId: 't1', botId: 'smith', state: 'done' })
     expect(state.threads.running).toBeUndefined()
     expect(state.threads.other_big).toBeDefined()
     expect(state.threads.viewed).toBeDefined()
@@ -227,7 +227,7 @@ describe('thread eviction and client cache bounds', () => {
       const parentDone: ServerMessage = {
         type: 'turn_state',
         chatId: 'parent',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 't_parent',
         state: 'done',
       }
@@ -333,7 +333,7 @@ describe('thread eviction and client cache bounds', () => {
       type: 'delta',
       chatId: 'c1',
       turnId: 't1',
-      agentId: 'smith',
+      botId: 'smith',
       messageId: 'm1',
       text: 'hi',
       extra: 123,
@@ -342,7 +342,7 @@ describe('thread eviction and client cache bounds', () => {
       type: 'delta',
       chatId: 'c1',
       turnId: 't1',
-      agentId: 'smith',
+      botId: 'smith',
       messageId: 'm1',
       text: 'hi',
     })

@@ -34,7 +34,7 @@ it('only accepts visible text at a collapsed end caret', async () => {
   }
   const render = (prompt?: string, value = 'Write this') => act(async () => root.render(
     <PredictionContext.Provider value={request}>
-    <ComposerEditor prediction={prompt ? { chatId: 'room', turnId: prompt } : undefined} value={value} caret={value.length} agents={[]} skills={[]}
+    <ComposerEditor prediction={prompt ? { chatId: 'room', turnId: prompt } : undefined} value={value} caret={value.length} bots={[]} skills={[]}
       allowBrowser allowComputer allowWork placeholder="Message" autoFocus={false} dense={false}
       onChange={() => {}} onCommand={() => false} onPaste={() => {}} />
     </PredictionContext.Provider>,

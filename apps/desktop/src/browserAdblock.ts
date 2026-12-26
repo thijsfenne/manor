@@ -60,7 +60,7 @@ export interface BrowserAdblockOptions {
 }
 
 /**
- * Ads and trackers blocked in the shared browser profile, by default and for agents
+ * Ads and trackers blocked in the shared browser profile, by default and for bots
  * alike. Blocking is read-side: it cancels requests and hides elements, and grants
  * nothing. The page never waits on lists: until an engine exists, requests pass.
  */

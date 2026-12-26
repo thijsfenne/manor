@@ -47,7 +47,7 @@ export function readStyle(style: string) {
  * Sets and removes properties of a stored style; a null value removes one. A property that
  * is set moves to the end, the others keep their order. The result passes `sanitizeStyle`,
  * so a value that is not allowed ends up absent and `dropped` says why. A frame's own style
- * and a layer's go through here, whether an agent or the user typed the value.
+ * and a layer's go through here, whether a bot or the user typed the value.
  */
 export function patchStyle(style: string, patch: Readonly<Record<string, string | null>>) {
   const declarations = readStyle(style)
@@ -255,7 +255,7 @@ export type DrawnLayer = { style: Readonly<Record<string, string>>; name?: strin
 /**
  * A new tree with a drawn box, a `div`, as the last child of element `parent`, or as the last
  * root when `parent` is null, so it draws on top of what is there. Its attributes pass the
- * same allowlists as an agent's HTML. `id` is the new element and `text` its text layer,
+ * same allowlists as a bot's HTML. `id` is the new element and `text` its text layer,
  * null when it has none.
  */
 export function insertLayer(tree: CanvasLayerTree, parent: string | null, drawn: DrawnLayer, newId: () => string = newLayerId) {
@@ -313,7 +313,7 @@ function heightOf(tree: CanvasLayerTree, id: string): number {
  * takes the place of the first of them and keeps their order. With a box for each of them,
  * the group is positioned absolutely around the boxes, and each of them that is absolute
  * keeps its place on screen; without, the group has no position. `style` comes on top and
- * passes the same allowlists as an agent's HTML. `id` is the group; `dropped` says what was
+ * passes the same allowlists as a bot's HTML. `id` is the group; `dropped` says what was
  * left out.
  */
 export function groupLayers(
@@ -411,7 +411,7 @@ export function ungroupLayer(tree: CanvasLayerTree, id: string, offset?: { left:
 
 /**
  * A tree from outside the importer, such as a frame the user edited by hand, with every
- * attribute and style passed through the same allowlists as an agent's HTML. Run it on a
+ * attribute and style passed through the same allowlists as a bot's HTML. Run it on a
  * tree `parseLayerTree` accepted; `dropped` says what was left out.
  */
 export function sanitizeTree(tree: CanvasLayerTree) {

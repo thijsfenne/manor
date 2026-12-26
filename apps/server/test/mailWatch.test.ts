@@ -51,14 +51,14 @@ class TrapSend implements OutboundSendPort {
 async function setup(watch: Partial<MailWatchSettings> = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-mail-watch-'))
   dirs.push(dir)
-  const store = createSqliteStore({ filename: path.join(dir, 'manor.db'), seed: true, agents: [marlow] })
+  const store = createSqliteStore({ filename: path.join(dir, 'manor.db'), seed: true, bots: [marlow] })
   stores.push(store)
   let clock = THURSDAY_1300
   const source = new MailFixtureSource({ now: clock - 60 * MINUTE })
   const inner = createMockDriver({ deltaDelayMs: 0 })
   const turns: TurnInput[] = []
   const driver: Driver = { startTurn: (input) => { turns.push(input); return inner.startTurn(input) } }
-  const settings: MailWatchSettings = { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportAgentId: marlow.id, ...watch }
+  const settings: MailWatchSettings = { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportBotId: marlow.id, ...watch }
   const send = new TrapSend()
   let watcher: MailWatch | undefined
   const mail = new MailModule({
@@ -67,20 +67,20 @@ async function setup(watch: Partial<MailWatchSettings> = {}) {
     projectIds: async () => [],
     broadcast: () => undefined,
     now: () => clock,
-    runtime: { agents: () => [marlow], resolveDriver: () => driver, ensureScratchDir: async (id) => path.join(dir, id) },
+    runtime: { bots: () => [marlow], resolveDriver: () => driver, ensureScratchDir: async (id) => path.join(dir, id) },
     send,
     toolHost: await toolHost(),
     important: () => (settings.on ? settings.description : ''),
     screen: () => watcher?.screenForTriage() ?? Promise.resolve(),
   })
   await mail.refresh()
-  const reports: { agentId: string; text: string }[] = []
+  const reports: { botId: string; text: string }[] = []
   watcher = new MailWatch({
     store,
     source,
     mail,
     settings: () => settings,
-    report: async (agentId, text) => { reports.push({ agentId, text }) },
+    report: async (botId, text) => { reports.push({ botId, text }) },
     now: () => clock,
   })
   const deliver = (fields: { subject: string; from: string; text: string; newsletter?: boolean }) => {
@@ -321,7 +321,7 @@ describe('the work window', () => {
 })
 
 describe('a fixture run', () => {
-  it('drafts a reply kept in Mail and reports in the agent\'s DM, without ever touching the send port', async () => {
+  it('drafts a reply kept in Mail and reports in the bot\'s DM, without ever touching the send port', async () => {
     const { watcher, deliver, mail, reports, send, rows } = await setup()
     await watcher.tick()
     deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at seven?' })
@@ -329,7 +329,7 @@ describe('a fixture run', () => {
     expect((await rows())[0]).toMatchObject({ status: 'dispatched', label: 'reply' })
     expect(mail.cache?.draft('t-dinner-friday')?.length).toBeGreaterThan(0)
     expect(reports).toHaveLength(1)
-    expect(reports[0]).toMatchObject({ agentId: marlow.id })
+    expect(reports[0]).toMatchObject({ botId: marlow.id })
     expect(reports[0]!.text).toContain('Dinner Friday')
     expect(reports[0]!.text).toContain('"replyDraft": "ready"')
     expect(send.touched).toBe(false)
@@ -340,19 +340,19 @@ describe('update_mail_filter', () => {
   async function filterSetup() {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-mail-filter-'))
     dirs.push(dir)
-    const store = createSqliteStore({ filename: path.join(dir, 'manor.db'), seed: true, agents: [marlow] })
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.db'), seed: true, bots: [marlow] })
     stores.push(store)
-    let settings = await store.saveHouseSettings({ ...DEFAULT_HOUSE_SETTINGS, mailWatch: { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportAgentId: marlow.id } })
+    let settings = await store.saveHouseSettings({ ...DEFAULT_HOUSE_SETTINGS, mailWatch: { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportBotId: marlow.id } })
     const dm = await store.createChat({ kind: 'dm', memberIds: [marlow.id], title: marlow.name })
     const writer = new MailFilterWriter({
       store,
       settings: () => settings,
       saved: (next) => { settings = next },
-      agents: () => [marlow],
+      bots: () => [marlow],
       emit: () => undefined,
       isActiveTurn: () => true,
     })
-    const context = { chatId: dm.id, agentId: marlow.id, turnId: 'turn-1', canApprove: true, mayEditMailFilter: true as const }
+    const context = { chatId: dm.id, botId: marlow.id, turnId: 'turn-1', canApprove: true, mayEditMailFilter: true as const }
     return { store, writer, context, dm, current: () => settings }
   }
 
@@ -372,7 +372,7 @@ describe('update_mail_filter', () => {
 
   it('refuses a call that names any other setting, and every turn but the reporter\'s own', async () => {
     const { writer, context, current } = await filterSetup()
-    for (const extra of [{ on: false }, { blocked: ['bank.example'] }, { important: [] }, { days: [6, 7] }, { reportAgentId: null }]) {
+    for (const extra of [{ on: false }, { blocked: ['bank.example'] }, { important: [] }, { days: [6, 7] }, { reportBotId: null }]) {
       expect(MailFilterRequestSchema.safeParse({ action: 'mail_filter', description: 'Anything.', ...extra }).success).toBe(false)
     }
     expect(MailFilterRequestSchema.safeParse({ action: 'mail_filter', description: 'Anything.' }).success).toBe(true)
@@ -381,8 +381,8 @@ describe('update_mail_filter', () => {
     expect(capabilities.take(capabilities.issue({ ...context, mayEditMailFilter: undefined }), 'project').mayEditMailFilter).toBeUndefined()
     const { mayEditMailFilter: _off, ...unattended } = context
     await expect(writer.call(unattended, 'Anything.')).rejects.toThrow('Only a turn the user started')
-    await expect(writer.call({ ...context, agentId: 'someone-else' }, 'Anything.')).rejects.toThrow('another agent reports')
-    expect(current().mailWatch).toMatchObject({ on: true, description: MAIL_WATCH_DESCRIPTION_DEFAULT, blocked: [], reportAgentId: marlow.id })
+    await expect(writer.call({ ...context, botId: 'someone-else' }, 'Anything.')).rejects.toThrow('another bot reports')
+    expect(current().mailWatch).toMatchObject({ on: true, description: MAIL_WATCH_DESCRIPTION_DEFAULT, blocked: [], reportBotId: marlow.id })
   })
 
   it('drops a row whose summary cannot be read and still reports the mail beside it', async () => {

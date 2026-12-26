@@ -15,8 +15,8 @@ import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon } from '../src/componen
  * output is committed, so nothing at build or run time depends on this script.
  */
 const ICONS = {
-  agents: AiBotHeadLookingIcon,
-  'agents-selected': AiBotHeadLookingSolidIcon,
+  bots: AiBotHeadLookingIcon,
+  'bots-selected': AiBotHeadLookingSolidIcon,
   sessions: line.CellsIcon,
   'sessions-selected': solid.CellsIcon,
   knowledge: line.BookOpen01Icon,

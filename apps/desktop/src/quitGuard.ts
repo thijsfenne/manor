@@ -1,5 +1,5 @@
 /**
- * The question before a quit that would stop agents at work. Quitting the app stops
+ * The question before a quit that would stop bots at work. Quitting the app stops
  * the bundled server it started, and that server halts every running turn, so `main.ts`
  * holds the quit, asks that server how many chats are working, and asks the user only
  * when that number is above zero. A window on a server somebody else runs never gets
@@ -23,8 +23,8 @@ export async function readWorking(origin: string, fetchFn: typeof fetch = fetch)
 export function quitQuestion(working: number) {
   if (working <= 0) return null
   return {
-    message: 'Quit Manor while agents are working?',
-    detail: `Agents are still working in ${working === 1 ? '1 chat' : `${working} chats`}. Quitting stops them.`,
+    message: 'Quit Manor while bots are working?',
+    detail: `Bots are still working in ${working === 1 ? '1 chat' : `${working} chats`}. Quitting stops them.`,
     buttons: ['Quit', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

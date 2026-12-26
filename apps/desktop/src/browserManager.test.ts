@@ -133,7 +133,7 @@ vi.mock('./browserHost', () => ({
     snapshot() { return harness.snapshot() }
     selectPageContext() { return harness.selectPageContext() }
     cancelPageContextSelection() { return Promise.resolve() }
-    endAgentUse() { return Promise.resolve() }
+    endBotUse() { return Promise.resolve() }
     previewTarget() { return this.activeId === null ? undefined : { tabId: this.activeId, contents: { isDestroyed: () => false, capturePage: harness.capturePage } } }
     close() {
       this.closed = true
@@ -249,7 +249,7 @@ describe('BrowserManager lifecycle', () => {
     vi.useRealTimers()
   })
 
-  it('passes agent answers and tab state through the saved-password redaction', async () => {
+  it('passes bot answers and tab state through the saved-password redaction', async () => {
     harness.snapshot = () => Promise.resolve({ url: 'https://example.com/?p=hunter22', title: '', visibleText: 'hunter22', interactiveElements: [], console: [] })
     const passwords = { ...noPagePasswords, redact: <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('hunter22', '••')) as T }
     const manager = new BrowserManager({} as never, profile() as never, () => {}, undefined, undefined, undefined, undefined, undefined, passwords)
@@ -259,7 +259,7 @@ describe('BrowserManager lifecycle', () => {
   })
 
 
-  it('opens and navigates an agent tab without blocking human input', async () => {
+  it('opens and navigates a bot tab without blocking human input', async () => {
     const manager = new BrowserManager({} as never, profile() as never)
     await manager.newTab('chat_1', 'https://jobs.example.com/vacancy')
 
@@ -571,11 +571,11 @@ describe('BrowserManager DM tab memory', () => {
       save: () => {},
     }
     const manager = new BrowserManager({} as never, profile() as never, () => {}, undefined, memory)
-    await manager.endAgentUse('absent')
+    await manager.endBotUse('absent')
     expect(harness.hosts).toHaveLength(0)
     const reading = manager.snapshot('dm_1')
-    const assertion = expect(reading).rejects.toThrow('Browser agent use stopped.')
-    await manager.endAgentUse('dm_1')
+    const assertion = expect(reading).rejects.toThrow('Browser bot use stopped.')
+    await manager.endBotUse('dm_1')
     finishRestore()
     await assertion
     expect(snapshot).not.toHaveBeenCalled()
@@ -693,18 +693,18 @@ describe('BrowserManager DM tab memory', () => {
     vi.useRealTimers()
   })
 
-  it('waits while an agent uses a hidden settled browser, then keeps it for the settled clock so Show finds the page', async () => {
+  it('waits while a bot uses a hidden settled browser, then keeps it for the settled clock so Show finds the page', async () => {
     vi.useFakeTimers()
     const manager = new BrowserManager({} as never, profile() as never, () => {},
       undefined, undefined, undefined, undefined, { settledMs: 10 })
     manager.setSettledChats(['chat_1'])
-    manager.beginAgentUse('chat_1')
+    manager.beginBotUse('chat_1')
     await manager.show(bounds, 'chat_1')
     await manager.hide()
     await vi.advanceTimersByTimeAsync(2 * 60 * 60_000)
     expect(harness.hosts[0]?.closed).toBe(false)
 
-    await manager.endAgentUse('chat_1')
+    await manager.endBotUse('chat_1')
     await vi.advanceTimersByTimeAsync(0)
     expect(harness.hosts[0]?.closed).toBe(false)
     await vi.advanceTimersByTimeAsync(10)
@@ -712,15 +712,15 @@ describe('BrowserManager DM tab memory', () => {
     vi.useRealTimers()
   })
 
-  it('keeps a settled browser that is being opened while the agent ends', async () => {
+  it('keeps a settled browser that is being opened while the bot ends', async () => {
     vi.useFakeTimers()
     const manager = new BrowserManager({} as never, profile() as never, () => {},
       undefined, undefined, undefined, undefined, { settledMs: 10 })
     manager.setSettledChats(['chat_1'])
-    manager.beginAgentUse('chat_1')
+    manager.beginBotUse('chat_1')
     await manager.show(bounds, 'chat_1')
     await manager.hide()
-    const ending = manager.endAgentUse('chat_1')
+    const ending = manager.endBotUse('chat_1')
     const opening = manager.show(bounds, 'chat_1')
     await Promise.all([ending, opening])
     await vi.advanceTimersByTimeAsync(0)
@@ -729,21 +729,21 @@ describe('BrowserManager DM tab memory', () => {
     vi.useRealTimers()
   })
 
-  it('keeps an open or audible settled browser when the agent ends', async () => {
+  it('keeps an open or audible settled browser when the bot ends', async () => {
     vi.useFakeTimers()
     const manager = new BrowserManager({} as never, profile() as never, () => {},
       undefined, undefined, undefined, undefined, { settledMs: 10 })
     manager.setSettledChats(['chat_1'])
-    manager.beginAgentUse('chat_1')
+    manager.beginBotUse('chat_1')
     await manager.show(bounds, 'chat_1')
-    await manager.endAgentUse('chat_1')
+    await manager.endBotUse('chat_1')
     await vi.advanceTimersByTimeAsync(0)
     expect(harness.hosts[0]?.closed).toBe(false)
 
-    manager.beginAgentUse('chat_1')
+    manager.beginBotUse('chat_1')
     harness.hosts[0]!.audibleNow = true
     await manager.hide()
-    await manager.endAgentUse('chat_1')
+    await manager.endBotUse('chat_1')
     await vi.advanceTimersByTimeAsync(0)
     expect(harness.hosts[0]?.closed).toBe(false)
     vi.useRealTimers()
@@ -770,7 +770,7 @@ describe('BrowserManager DM tab memory', () => {
     vi.useFakeTimers()
     const manager = new BrowserManager({} as never, profile() as never, () => {},
       undefined, undefined, undefined, undefined, { liveTabCap: 0, sweepMs: 100, pressure: async () => 'normal' })
-    manager.beginAgentUse('browser:home')
+    manager.beginBotUse('browser:home')
     await manager.newTab('browser:home', 'https://a.example/')
     await manager.newTab('browser:home', 'https://b.example/')
     // An action already on its way is refused before it reaches the page.
@@ -781,9 +781,9 @@ describe('BrowserManager DM tab memory', () => {
     const snapshot = vi.fn(async () => ({}))
     harness.snapshot = snapshot
     const reading = manager.snapshot('browser:home')
-    const refused = expect(reading).rejects.toThrow('Browser agent use stopped.')
+    const refused = expect(reading).rejects.toThrow('Browser bot use stopped.')
     await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
-    await manager.interruptAgentInput('browser:home')
+    await manager.interruptBotInput('browser:home')
     finishSelection()
     await refused
     expect(snapshot).not.toHaveBeenCalled()
@@ -791,7 +791,7 @@ describe('BrowserManager DM tab memory', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(harness.hosts[0]?.discarded).toEqual([])
 
-    await manager.endAgentUse('browser:home')
+    await manager.endBotUse('browser:home')
     await vi.advanceTimersByTimeAsync(100)
     expect(harness.hosts[0]?.discarded).toEqual(['tab_1', 'tab_2'])
     expect(harness.hosts[0]?.closed).toBe(false)
@@ -979,7 +979,7 @@ describe('BrowserManager tab budget', () => {
   it('never unloads the visible tab, a pinned or audible tab, or tabs a running turn holds', async () => {
     const manager = new BrowserManager({} as never, profile() as never, () => {},
       undefined, undefined, undefined, undefined, { liveTabCap: 0, sweepMs: 100, pressure: async () => 'critical' })
-    manager.beginAgentUse('held')
+    manager.beginBotUse('held')
     await manager.newTab('held', 'https://held.example/')
     for (const url of ['https://pinned.example/', 'https://audible.example/', 'https://visible.example/']) await manager.newTab('home', url)
     const home = harness.hosts[1]!
@@ -990,7 +990,7 @@ describe('BrowserManager tab budget', () => {
     expect([live(0), live(1)]).toEqual([['tab_1'], ['tab_1', 'tab_2', 'tab_3']])
 
     home.tabs[1]!.audible = false
-    await manager.endAgentUse('held')
+    await manager.endBotUse('held')
     await vi.advanceTimersByTimeAsync(100)
     expect([live(0), live(1)]).toEqual([[], ['tab_1', 'tab_3']])
     await manager.closeAll()
@@ -1051,14 +1051,14 @@ describe('BrowserManager preview ownership', () => {
     await manager.closeAll()
   })
 
-  it('keeps a manual floating preview alive after agent completion and idle time', async () => {
+  it('keeps a manual floating preview alive after bot completion and idle time', async () => {
     vi.useFakeTimers()
     try {
       const updates = vi.fn()
       const manager = new BrowserManager({} as never, profile() as never, () => {}, undefined, undefined, updates)
       await manager.newTab('chat', 'https://example.com/')
       await manager.startPreview('chat', 'manual', 'manual')
-      await manager.endAgentUse('chat')
+      await manager.endBotUse('chat')
       await vi.advanceTimersByTimeAsync(50)
       expect(updates).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'stopped' }))
       expect(harness.hosts[0]!.closed).toBe(false)
@@ -1081,19 +1081,19 @@ describe('BrowserManager preview ownership', () => {
     expect(updates).not.toHaveBeenCalled()
     await manager.newTab('chat', 'https://example.com/next')
     await vi.waitFor(() => expect(updates).toHaveBeenCalledWith(expect.objectContaining({ status: 'frame', subscriptionId: 'second', tabId: 'tab_2' })))
-    await manager.endAgentUse('different-chat')
+    await manager.endBotUse('different-chat')
     expect(updates).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'stopped' }))
-    await manager.endAgentUse('chat')
+    await manager.endBotUse('chat')
     expect(updates.mock.calls.at(-2)?.[0]).toMatchObject({ status: 'frame', tabId: 'tab_2' })
     expect(updates).toHaveBeenLastCalledWith({ chatId: 'chat', subscriptionId: 'second', status: 'stopped' })
     await manager.closeAll()
   })
 
-  it('cleans up a subscription even if the agent ends before a tab exists', async () => {
+  it('cleans up a subscription even if the bot ends before a tab exists', async () => {
     const updates = vi.fn()
     const manager = new BrowserManager({} as never, profile() as never, () => {}, undefined, undefined, updates)
     await manager.startPreview('chat', 'early')
-    await manager.endAgentUse('chat')
+    await manager.endBotUse('chat')
     await manager.newTab('chat', 'https://example.com/')
     expect(harness.capturePage).not.toHaveBeenCalled()
     expect(updates).toHaveBeenLastCalledWith({ chatId: 'chat', subscriptionId: 'early', status: 'stopped' })

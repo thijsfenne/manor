@@ -39,7 +39,7 @@ interface SessionOptions {
   save: (draft: DesignDraft, baseRevision: number, editId: string) => Promise<number>
   /**
    * Steps the stored design back or forward, for an Undo or Redo before the user changed
-   * anything in this opening, so an agent's last write can still be taken back here.
+   * anything in this opening, so a bot's last write can still be taken back here.
    * Absent where no stored step is offered.
    */
   stepRevision?: { undo: boolean; redo: boolean; step: (direction: 'undo' | 'redo') => void }

@@ -12,7 +12,7 @@ describe('commit message writer', () => {
     })
 
     await expect(write('chat_1', 'diff --git a/x b/x')).resolves.toBe('Hide empty projects')
-    expect(seen[0]?.agent).toMatchObject({ driver: 'claude', model: 'claude-haiku-5-5', allowedTools: [], mcpServers: [], memoryScope: false })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'claude', model: 'claude-haiku-5-5', allowedTools: [], mcpServers: [], memoryScope: false })
     expect(seen[0]?.repoPaths).toEqual([])
   })
 
@@ -28,6 +28,6 @@ describe('commit message writer', () => {
     })
 
     await expect(write('chat_1', 'diff')).resolves.toBe('Add a thing')
-    expect(seen.map((input) => input.agent.model)).toEqual(['claude-haiku-5-5', 'gpt-6-luna'])
+    expect(seen.map((input) => input.bot.model)).toEqual(['claude-haiku-5-5', 'gpt-6-luna'])
   })
 })

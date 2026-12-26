@@ -72,7 +72,7 @@ export const RUNTIME_INPUTS = {
   // The SQL migrations.
   'apps/server/src/stores/sqliteDatabase.ts': { reads: '4638d431f3a9', inputs: [] },
   // Repository paths as sample data in scripted turns; it opens none of them.
-  'apps/server/src/drivers/mockDriver.ts': { reads: '94b9badbf7c1', inputs: [] },
+  'apps/server/src/drivers/mockDriver.ts': { reads: '651cdde6314b', inputs: [] },
   // Names the connector server a child process runs.
   'apps/server/src/mcp/browserAttachment.ts': { reads: '553087b6a74d', inputs: [/^apps\/server\/src\/mcp\/[^/]+Mcp\.ts$/] },
   // Build config of the web package: node_modules, which files the compiler takes, and what

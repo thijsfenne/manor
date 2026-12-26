@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,7 +22,7 @@ vi.mock('@/components/Attachments', () => ({ ImageViewer: () => null }))
 vi.mock('@/components/Blobatar', () => ({ Blobatar: () => null }))
 vi.mock('@/components/ThreadPager', async () => ({ PagerSwipe: (await import('react')).createContext(undefined) }))
 
-const NOBODY: AgentConfig[] = []
+const NOBODY: BotConfig[] = []
 
 let host: HTMLElement
 let root: Root
@@ -33,14 +33,14 @@ beforeEach(() => {
 })
 afterEach(() => root.unmount())
 
-const show = (text: string, more: { agents?: AgentConfig[]; links?: MarkdownLinks } = {}) =>
-  flushSync(() => root.render(<Markdown agents={NOBODY} text={text} {...more} />))
+const show = (text: string, more: { bots?: BotConfig[]; links?: MarkdownLinks } = {}) =>
+  flushSync(() => root.render(<Markdown bots={NOBODY} text={text} {...more} />))
 
 /** The same text drawn from nothing, which is what a streamed reply must look like. */
 function drawnAtOnce(text: string): string {
   const at = document.createElement('div')
   const once = createRoot(at)
-  flushSync(() => once.render(<Markdown agents={NOBODY} text={text} />))
+  flushSync(() => once.render(<Markdown bots={NOBODY} text={text} />))
   const tree = at.innerHTML
   once.unmount()
   return tree
@@ -86,7 +86,7 @@ describe('a streamed reply', () => {
     show(text)
     expect(host.querySelector('[data-pressable]')).toBeNull()
 
-    show(text, { agents: [{ id: 'iris', name: 'Iris', color: '#123456' } as AgentConfig] })
+    show(text, { bots: [{ id: 'iris', name: 'Iris', color: '#123456' } as BotConfig] })
     expect(host.innerHTML).toContain('#123456')
 
     const opened: string[] = []

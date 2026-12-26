@@ -156,7 +156,7 @@ export function ComposioAppCard({ app, state, canConnect, onConnect }: {
   )
 }
 
-/** Disconnecting is for every agent at once, so it is asked once before it happens. */
+/** Disconnecting is for every bot at once, so it is asked once before it happens. */
 export function DisconnectDialog({ name, slug, alias, pending, error, onConfirm, onClose }: {
   name: string
   slug: string
@@ -172,7 +172,7 @@ export function DisconnectDialog({ name, slug, alias, pending, error, onConfirm,
       <div className="flex items-center gap-3">
         <AppLogo slug={slug} name={name} size="title" />
         <p className="m-0 text-[14px] leading-relaxed text-muted">
-          Every agent loses access to {name} through {account}. Composio deletes the connection; you can connect it again from this page.
+          Every bot loses access to {name} through {account}. Composio deletes the connection; you can connect it again from this page.
         </p>
       </div>
       {error === null ? null : <p className="m-0 text-label text-danger" role="status">{error}</p>}

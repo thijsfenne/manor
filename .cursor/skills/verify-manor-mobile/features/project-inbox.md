@@ -10,7 +10,7 @@ The Sessions tab lists the user's Sessions. The user sees open project threads, 
 
 ## How to get to it (user POV)
 
-- Launch the app and choose the `Sessions` tab (`/sessions`). The app opens on Agents.
+- Launch the app and choose the `Sessions` tab (`/sessions`). The app opens on Bots.
 - Choose a row named `Open Mobiele inbox voor Manor`.
 - Scroll to the end, choose `Settled, <count>` beside `New session`, then `Open settled Session PWA navigatie afmaken`.
 
@@ -21,7 +21,7 @@ Preconditions:
 - Fixture is healthy at `ws://127.0.0.1:43182/ws`.
 - House menu is closed.
 
-- **Confirm Sessions.** Run `home`, then `tap --name "Sessions"`, since the app opens on Agents. The screen title is `Sessions` and a row `Open Mobiele inbox voor Manor` is present.
+- **Confirm Sessions.** Run `home`, then `tap --name "Sessions"`, since the app opens on Bots. The screen title is `Sessions` and a row `Open Mobiele inbox voor Manor` is present.
 - **No search field.** Sessions has no search field of its own; the bottom right holds only the `New session` button. Searching lives in the Search tab.
 - **Open thread.** Run `tap --name "Open Mobiele inbox voor Manor"`. The chat route shows a back control named `Back`.
 - **Settled.** The line `Settled, <count>` is the last item of the list and is absent at zero. It opens a sheet titled `Settled` with `<count> Sessions`. A row opens its Session once the sheet is gone; a swipe left unsettles it. Launch with `MANOR_MOBILE_VERIFY_DATA=quiet` for an empty Standalone list and three pages of settled Sessions, every third without a project. The fixture stores a settle.

@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, subagentChoices, type DriverName, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
+import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, subagentChoices, type DriverName, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type BotConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
@@ -13,7 +13,7 @@ import {
   HOUSE_STYLE_HEADING,
   HOUSE_STYLE_BLOCK,
   DM_HOUSE_STYLE_BLOCK,
-  WRONG_AGENT_RULE,
+  WRONG_BOT_RULE,
   DM_ROUTINE_OUTCOME_HEADING,
   composeCatchUp,
   catchUpStyle,
@@ -114,7 +114,7 @@ interface HarnessOptions {
   computerTargetReady?: OrchestratorOptions['computerTargetReady']
   guardMcp?: OrchestratorOptions['guardMcp']
   browserTabsNote?: OrchestratorOptions['browserTabsNote']
-  agents?: readonly AgentConfig[]
+  bots?: readonly BotConfig[]
   delegationCap?: number
   reviewHops?: number
   wakeCap?: number
@@ -127,11 +127,11 @@ interface HarnessOptions {
     skillIds: readonly string[],
     onSkillRead: (skillId: string) => void,
   ) => RevocableSkillMcp
-  artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  artifactMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   interactionMcp?: OrchestratorOptions['interactionMcp']
   skillCacheDir?: string
   scratchDir?: string
-  onSkillsUsed?: (skillIds: readonly string[], driver: AgentConfig['driver']) => void
+  onSkillsUsed?: (skillIds: readonly string[], driver: BotConfig['driver']) => void
   advanceChatSummary?: (chatId: string) => Promise<boolean>
   generateMemoryTrace?: GenerateMemoryTrace
   memoryRoots?: readonly string[]
@@ -200,13 +200,13 @@ async function asProject(store: Store, chatId: string) {
 }
 
 async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Harness> {
-  const agents = options.agents ?? roster
-  const store = createMemoryStore({ agents })
+  const bots = options.bots ?? roster
+  const store = createMemoryStore({ bots })
   const { chatId, projectId } = await seededChat(store)
   const sent: ServerMessage[] = []
   const scratchDir = options.scratchDir
   const orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => options.mcpServers ?? [],
     skills: () => options.skills ?? [],
@@ -257,7 +257,7 @@ async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Ha
 const speakers = (events: readonly { type: string }[]) =>
   events
     .filter((event) => event.type !== 'turn_result' && event.type !== 'reasoning')
-    .map((event) => [event.type, 'agentId' in event ? event.agentId : 'user'])
+    .map((event) => [event.type, 'botId' in event ? event.botId : 'user'])
 
 const types = (events: readonly { type: string }[]) => events.map((event) => event.type)
 
@@ -273,43 +273,43 @@ async function waitForRunning(sent: readonly ServerMessage[], chatId: string): P
 describe('Orchestrator', () => {
   it('enforces placement for typed mentions and keeps only a captured legacy team eligible', async () => {
     const seen: TurnInput[] = []
-    const agents: AgentConfig[] = [
+    const bots: BotConfig[] = [
       { ...sage, placement: 'chat' },
       { ...smith, id: 'wren', name: 'Wren', placement: 'session' },
       { ...smith, id: 'ellis', name: 'Ellis', placement: 'session' },
     ]
-    const h = await harness(scripted(() => [{ type: 'message', messageId: 'answer', text: 'Done.' }], seen), { agents })
+    const h = await harness(scripted(() => [{ type: 'message', messageId: 'answer', text: 'Done.' }], seen), { bots })
     await h.orchestrator.submitUserMessage(h.chatId, '@Sage cannot execute here')
     expect(seen).toHaveLength(0)
     await h.orchestrator.submitUserMessage(h.chatId, '@Wren can execute here')
-    expect(seen.map((turn) => turn.agent.id)).toEqual(['wren'])
+    expect(seen.map((turn) => turn.bot.id)).toEqual(['wren'])
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['wren'] })
     await h.orchestrator.submitUserMessage(dm.id, 'Old history is readable, but cannot execute.')
     expect(seen).toHaveLength(1)
     const load = h.store.getChat.bind(h.store)
     h.store.getChat = async (id) => {
       const room = await load(id)
-      return id === h.chatId && room !== undefined ? { ...room, legacySessionAgentIds: ['sage', 'wren'] } : room
+      return id === h.chatId && room !== undefined ? { ...room, legacySessionBotIds: ['sage', 'wren'] } : room
     }
     await h.orchestrator.submitUserMessage(h.chatId, '@Sage finish the existing assignment')
     await h.orchestrator.submitUserMessage(h.chatId, '@Ellis cannot join the captured team')
-    expect(seen.map((turn) => turn.agent.id)).toEqual(['wren', 'sage'])
-    expect(seen.at(-1)?.agent.character).not.toContain('@Ellis')
+    expect(seen.map((turn) => turn.bot.id)).toEqual(['wren', 'sage'])
+    expect(seen.at(-1)?.bot.character).not.toContain('@Ellis')
   })
 
   it('gives an un-mentioned message in a Session with no lead to the default Session persona, else the first it seats', async () => {
-    const answerer = async (agents: AgentConfig[], legacySessionAgentIds?: string[]) => {
+    const answerer = async (bots: BotConfig[], legacySessionBotIds?: string[]) => {
       const seen: TurnInput[] = []
-      const h = await harness(scripted(() => [{ type: 'message', messageId: 'answer', text: 'Done.' }], seen), { agents })
-      if (legacySessionAgentIds !== undefined) {
+      const h = await harness(scripted(() => [{ type: 'message', messageId: 'answer', text: 'Done.' }], seen), { bots })
+      if (legacySessionBotIds !== undefined) {
         const load = h.store.getChat.bind(h.store)
         h.store.getChat = async (id) => {
           const room = await load(id)
-          return id === h.chatId && room !== undefined ? { ...room, legacySessionAgentIds } : room
+          return id === h.chatId && room !== undefined ? { ...room, legacySessionBotIds } : room
         }
       }
       await h.orchestrator.submitUserMessage(h.chatId, 'Who takes this?')
-      return seen.map((turn) => turn.agent.id)
+      return seen.map((turn) => turn.bot.id)
     }
     const cos = { ...marlow, placement: 'chat' } as const
     const ellis = { ...smith, id: 'ellis', name: 'Ellis', placement: 'session' } as const
@@ -330,7 +330,7 @@ describe('Orchestrator', () => {
     let reads = 0
     store.loadEvents = async (id) => { reads += 1; return loaded(id) }
     const waiting = new Map()
-    await sweepUnterminatedTurns({ store, agents: roster, onRecoveryInputs: (id, events) => waiting.set(id, events) })
+    await sweepUnterminatedTurns({ store, bots: roster, onRecoveryInputs: (id, events) => waiting.set(id, events) })
     await orchestrator.recoverWaitingMessages(undefined, waiting)
     expect(reads).toBe(1)
     expect(waiting.get(chatId)).toEqual([started])
@@ -473,7 +473,7 @@ describe('Orchestrator', () => {
     const { orchestrator, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }), { builtInMcp })
     await orchestrator.submitUserMessage(chatId, '@Sage sign me in')
     await orchestrator.runExclusive(chatId, async () => {})
-    await orchestrator.submitUserMessage(chatId, 'Background work ended.', [], { source: 'background_wake', agentId: 'sage' })
+    await orchestrator.submitUserMessage(chatId, 'Background work ended.', [], { source: 'background_wake', botId: 'sage' })
     await orchestrator.runExclusive(chatId, async () => {})
     expect(builtInMcp.mock.calls.map((call) => [call[3], call[5]])).toEqual([[true, true], [true, false]])
   })
@@ -482,7 +482,7 @@ describe('Orchestrator', () => {
     const mayEdit: (boolean | undefined)[] = []
     const readOnly: (boolean | undefined)[] = []
     const { orchestrator, store } = await harness(createMockDriver({ deltaDelayMs: 0 }), {
-      interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) => {
+      interactionMcp: (_chatId, _bot, _turnId, allowAsk, permissions) => {
         mayEdit.push(permissions?.mayEditMailFilter)
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk })
       },
@@ -494,10 +494,10 @@ describe('Orchestrator', () => {
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     await orchestrator.submitUserMessage(dm.id, 'Invoices matter too.')
     await orchestrator.runExclusive(dm.id, async () => {})
-    await orchestrator.submitUserMessage(dm.id, 'Background work ended.', [], { source: 'background_wake', agentId: 'sage' })
+    await orchestrator.submitUserMessage(dm.id, 'Background work ended.', [], { source: 'background_wake', botId: 'sage' })
     await orchestrator.runExclusive(dm.id, async () => {})
     await orchestrator.submitUserMessage(dm.id, 'A new mail passed the filter.', [], {
-      source: 'routine', routineId: 'mail-watch', routineName: 'New mail', targetAgentId: 'sage', previousRunAt: null, readOnly: true,
+      source: 'routine', routineId: 'mail-watch', routineName: 'New mail', targetBotId: 'sage', previousRunAt: null, readOnly: true,
     })
     await orchestrator.runExclusive(dm.id, async () => {})
     expect(mayEdit.slice(0, 3)).toEqual([true, false, false])
@@ -558,12 +558,12 @@ describe('Orchestrator', () => {
     })
     const sessionProject = inProject ? projectId : (await store.createProject('Standalone Session')).id
     const room = await store.createChat({ kind: 'project', mode, projectId: sessionProject })
-    const agentId = mode === 'single' ? SINGLE_CHAT_VOICE.id : 'sage'
-    await store.setChatOverride(room.id, agentId, { driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', auto: false })
+    const botId = mode === 'single' ? SINGLE_CHAT_VOICE.id : 'sage'
+    await store.setChatOverride(room.id, botId, { driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', auto: false })
     const request = mode === 'single' ? 'Inspect the files.' : '@Sage Inspect the files.'
     const first = orchestrator.submitUserMessage(room.id, request)
     await until(() => gate.forChat(room.id).length === 1, 'the Session turn')
-    expect(gate.forChat(room.id)[0]?.input.agent.driver).toBe('codex')
+    expect(gate.forChat(room.id)[0]?.input.bot.driver).toBe('codex')
     const turnId = orchestrator.activeTurn(room.id)?.turnId
     const addition = orchestrator.submitUserMessage(room.id, 'Waar kijk je allemaal naar?')
     await until(() => steer.mock.calls.length === 1, 'native Session steering')
@@ -611,7 +611,7 @@ describe('Orchestrator', () => {
       : { steerAfter: { messageId: 'attempt_1:stream', textOffset: 'Before '.length } })
     if (steer?.type === 'user_message' && kind === 'dm') expect('steerAfter' in steer).toBe(false)
     if (delivery === 'restart') {
-      const partial = events.find((event) => event.type === 'agent_message' && event.text === 'Before ')
+      const partial = events.find((event) => event.type === 'bot_message' && event.text === 'Before ')
       if (kind === 'dm') expect(partial).toBeUndefined()
       else expect(partial).toMatchObject({ messageId: 'attempt_1:stream', interrupted: true })
     }
@@ -632,7 +632,7 @@ describe('Orchestrator', () => {
     const turnId = orchestrator.activeTurn(room.id)?.turnId
     gate.forChat(room.id)[0]?.say('I am inspecting the files.')
     await until(() => sent.some((message) => message.type === 'event' && message.chatId === room.id &&
-      message.event.type === 'agent_message'), 'the visible reply')
+      message.event.type === 'bot_message'), 'the visible reply')
     const addition = orchestrator.submitUserMessage(room.id, 'Also tell me what happens afterwards.')
     await until(() => steer.mock.calls.length === 1, 'the late addition to steer')
     expect(steer.mock.calls[0]?.[0]).toMatchObject({ steersTurnId: turnId })
@@ -818,7 +818,7 @@ describe('Orchestrator', () => {
     })
     const first = orchestrator.submitUserMessage(room.id, 'Inspect the files.')
     await until(() => gate.forChat(room.id).length === 1, 'the Grok Session turn')
-    expect(gate.forChat(room.id)[0]?.input.agent.driver).toBe('grok')
+    expect(gate.forChat(room.id)[0]?.input.bot.driver).toBe('grok')
     const turnId = orchestrator.activeTurn(room.id)?.turnId
     const addition = orchestrator.submitUserMessage(room.id, 'Waar kijk je allemaal naar?')
     await until(() => gate.forChat(room.id).length === 2, 'the Grok steering restart')
@@ -865,7 +865,7 @@ describe('Orchestrator', () => {
         expect(events).toContainEqual(expect.objectContaining({
           type: 'system_note', kind: 'info', hintFor: addition?.id, text: "Saved, but Sage may not have seen it. Resend if there's no reply.",
         }))
-        expect(events).toContainEqual(expect.objectContaining({ type: 'system_note', kind: 'aborted', agentId: 'sage' }))
+        expect(events).toContainEqual(expect.objectContaining({ type: 'system_note', kind: 'aborted', botId: 'sage' }))
       }
 
     }
@@ -903,7 +903,7 @@ describe('Orchestrator', () => {
 
     gate.forChat(dm.id)[1]?.finish()
     await Promise.all([first, steering])
-    expect((await store.loadEvents(dm.id)).filter((event) => event.type === 'agent_message')).toEqual([
+    expect((await store.loadEvents(dm.id)).filter((event) => event.type === 'bot_message')).toEqual([
       expect.objectContaining({ text: `${question} + Actually, include this too.` }),
     ])
   })
@@ -953,7 +953,7 @@ describe('Orchestrator', () => {
     expect(orchestrator.activeTurn(dm.id)?.turnId).toBe(turnId)
 
     gate.forChat(dm.id)[2]?.say('Answered all three.')
-    await until(() => sent.some((message) => message.type === 'event' && message.event.type === 'agent_message'), 'the reply')
+    await until(() => sent.some((message) => message.type === 'event' && message.event.type === 'bot_message'), 'the reply')
     sends.push(orchestrator.submitUserMessage(dm.id, 'dus we moeten daarop reageren'))
     await until(() => gate.forChat(dm.id).length === 4, 'the late addition to steer')
     expect(orchestrator.activeTurn(dm.id)?.turnId).toBe(turnId)
@@ -969,7 +969,7 @@ describe('Orchestrator', () => {
       ])
     expect(gate.forChat(dm.id)[3]?.input.catchUp.filter((event) => event.type === 'user_message').map((event) => event.text))
       .toEqual(['jawel', 'rentman?', 'die meld zich net ziek', 'dus we moeten daarop reageren'])
-    expect(events.filter((event) => event.type === 'agent_message' && event.turnId === turnId).map((event) => event.type === 'agent_message' && event.text))
+    expect(events.filter((event) => event.type === 'bot_message' && event.turnId === turnId).map((event) => event.type === 'bot_message' && event.text))
       .toEqual(['Answered all three.', 'jawel + rentman? + die meld zich net ziek + dus we moeten daarop reageren'])
   })
 
@@ -987,7 +987,7 @@ describe('Orchestrator', () => {
     const hold = new Promise<void>((resolve) => { release = resolve })
     const appendEvent = store.appendEvent.bind(store)
     store.appendEvent = async (...args) => {
-      if (args[1].type === 'agent_message' && !holding) {
+      if (args[1].type === 'bot_message' && !holding) {
         holding = true
         await hold
       }
@@ -1054,13 +1054,13 @@ describe('Orchestrator', () => {
     await until(() => sent.some((message) => message.type === 'event' &&
       message.event.type === 'user_message' && message.event.text === '@Smith Different request.'), 'the separate request to be saved')
     expect(gate.forChat(chatId)).toHaveLength(1)
-    expect(orchestrator.activeTurn(chatId)?.agentId).toBe('sage')
+    expect(orchestrator.activeTurn(chatId)?.botId).toBe('sage')
     gate.forChat(chatId)[0]?.finish()
     await until(() => gate.forChat(chatId).length === 2, 'Smith to start after Sage')
-    expect(gate.forChat(chatId)[1]?.input.agent.id).toBe('smith')
+    expect(gate.forChat(chatId)[1]?.input.bot.id).toBe('smith')
     gate.forChat(chatId)[1]?.finish()
     await Promise.all([first, other])
-    expect((await store.loadEvents(chatId)).filter((event) => event.type === 'agent_message').map((event) => event.agentId))
+    expect((await store.loadEvents(chatId)).filter((event) => event.type === 'bot_message').map((event) => event.botId))
       .toEqual(['sage', 'smith'])
   })
 
@@ -1142,7 +1142,7 @@ describe('Orchestrator', () => {
       ],
       [],
     ), {
-      agents: [remembering],
+      bots: [remembering],
       memoryRoots: ['/memory'],
       generateMemoryTrace,
     })
@@ -1182,7 +1182,7 @@ describe('Orchestrator', () => {
     const { orchestrator, store, chatId, sent } = await harness(scripted(
       () => [...reads, { type: 'result', text: 'Finished the long pass.' }],
       [],
-    ), { agents: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
+    ), { bots: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
     await until(() => sent.some((message) => message.type === 'event' && message.event.type === 'turn_result'
@@ -1206,7 +1206,7 @@ describe('Orchestrator', () => {
         { type: 'result', text: 'Answered, with a question back?' },
       ],
       [],
-    ), { agents: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
+    ), { bots: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
@@ -1241,7 +1241,7 @@ describe('Orchestrator', () => {
         { type: 'result', text: 'Finished.' },
       ],
       [],
-    ), { agents: [remembering], memoryRoots: ['/memory'], generateMemoryTrace, writeDailyLog })
+    ), { bots: [remembering], memoryRoots: ['/memory'], generateMemoryTrace, writeDailyLog })
 
     await orchestrator.submitUserMessage(chatId, '@Sage read the note')
     await until(() => writeDailyLog.mock.calls.length === 1, 'the daily-log writer')
@@ -1264,7 +1264,7 @@ describe('Orchestrator', () => {
     const generateMemoryTrace = vi.fn<GenerateMemoryTrace>()
     const { orchestrator, store, chatId } = await harness(
       scripted(() => [{ type: 'result', text: 'No memory needed.' }], []),
-      { agents: [remembering], memoryRoots: ['/memory'], generateMemoryTrace },
+      { bots: [remembering], memoryRoots: ['/memory'], generateMemoryTrace },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
@@ -1283,7 +1283,7 @@ describe('Orchestrator', () => {
     await writeFile(path.join(structuredMemoryRoot, 'no-project/MEMORY.md'), 'Nobody owns this index.', 'utf8')
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope: false }],
+      bots: [{ ...sage, memoryScope: false }],
       structuredMemoryRoot,
       memoryRoots: [structuredMemoryRoot],
     })
@@ -1294,8 +1294,8 @@ describe('Orchestrator', () => {
 
     expect(seen[0]?.repoPaths).toEqual(['/memory'])
     // Memory is off for her, and the room has no project index: nothing is injected.
-    expect(seen[0]?.agent.character).not.toContain('Nobody owns this index.')
-    expect(seen[0]?.agent.character).not.toContain('Route calendar questions.')
+    expect(seen[0]?.bot.character).not.toContain('Nobody owns this index.')
+    expect(seen[0]?.bot.character).not.toContain('Route calendar questions.')
   })
 
   it('injects and traces only the project index, leaving the root as a pointer', async () => {
@@ -1313,7 +1313,7 @@ describe('Orchestrator', () => {
       () => [{ type: 'result', text: 'Done.' }],
       seen,
     ), {
-      agents: [remembering],
+      bots: [remembering],
       structuredMemoryRoot,
       memoryRoots: [structuredMemoryRoot],
       generateMemoryTrace,
@@ -1322,9 +1322,9 @@ describe('Orchestrator', () => {
     await asProject(store, chatId)
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
-    expect(seen[0]?.agent.character).not.toContain('Route calendar questions.')
-    expect(seen[0]?.agent.character).toContain(path.join(structuredMemoryRoot, 'MEMORY.md'))
-    expect(seen[0]?.agent.character).toContain('Route Manor questions.')
+    expect(seen[0]?.bot.character).not.toContain('Route calendar questions.')
+    expect(seen[0]?.bot.character).toContain(path.join(structuredMemoryRoot, 'MEMORY.md'))
+    expect(seen[0]?.bot.character).toContain('Route Manor questions.')
     expect(generateMemoryTrace).toHaveBeenCalledWith({
       chatId,
       answer: 'Done.',
@@ -1352,15 +1352,15 @@ describe('Orchestrator', () => {
     const seen: TurnInput[] = []
     // The seeded room is named Manor and has no thread: a folder.
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope: true }],
+      bots: [{ ...sage, memoryScope: true }],
       structuredMemoryRoot,
       memoryRoots: [structuredMemoryRoot],
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
-    expect(seen[0]?.agent.character).toContain('Route calendar questions.')
-    expect(seen[0]?.agent.character).not.toContain('Route Manor questions.')
+    expect(seen[0]?.bot.character).toContain('Route calendar questions.')
+    expect(seen[0]?.bot.character).not.toContain('Route Manor questions.')
   })
 
   it('injects the root index in full once the room is set to knowledge work', async () => {
@@ -1374,7 +1374,7 @@ describe('Orchestrator', () => {
       () => [{ type: 'result', text: 'Done.' }],
       seen,
     ), {
-      agents: [remembering],
+      bots: [remembering],
       structuredMemoryRoot,
       memoryRoots: [structuredMemoryRoot],
     })
@@ -1384,8 +1384,8 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
     // The same fixture as the project-room test above, where the root stayed a pointer.
-    expect(seen[0]?.agent.character).toContain('Route calendar questions.')
-    expect(seen[0]?.agent.character).toContain('Route Manor questions.')
+    expect(seen[0]?.bot.character).toContain('Route calendar questions.')
+    expect(seen[0]?.bot.character).toContain('Route Manor questions.')
   })
 
   it.each([true, false])('retrieves from recent user messages and keeps evidence citable with personal memory %s', async (memoryScope) => {
@@ -1397,10 +1397,10 @@ describe('Orchestrator', () => {
     const seen: TurnInput[] = []
     const generateMemoryTrace = vi.fn<GenerateMemoryTrace>(async () => ({ status: 'none', derivation: 'model' }))
     const { orchestrator, store, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope }, smith], structuredMemoryRoot: root, memoryRoots: [root], generateMemoryTrace,
+      bots: [{ ...sage, memoryScope }, smith], structuredMemoryRoot: root, memoryRoots: [root], generateMemoryTrace,
     })
     await store.appendEvent(chatId, { type: 'user_message', text: 'ancient', mentions: [] })
-    for (let index = 0; index < 6; index++) await store.appendEvent(chatId, { type: 'agent_message', agentId: 'smith', turnId: `old-${index}`, text: 'poison' })
+    for (let index = 0; index < 6; index++) await store.appendEvent(chatId, { type: 'bot_message', botId: 'smith', turnId: `old-${index}`, text: 'poison' })
     await store.appendEvent(chatId, { type: 'user_message', text: 'cloud', mentions: [] })
     await asProject(store, chatId)
     await orchestrator.submitUserMessage(chatId, '@Sage continue')
@@ -1413,13 +1413,13 @@ describe('Orchestrator', () => {
     }))
     await writeFile(path.join(root, 'manor/cloud.md'), 'UPDATED PROJECT EVIDENCE')
     await orchestrator.submitUserMessage(chatId, '@Smith cloud')
-    expect(seen.at(-1)?.agent.id).toBe('smith')
+    expect(seen.at(-1)?.bot.id).toBe('smith')
     expect(handed(seen.at(-1))).toContain('UPDATED PROJECT EVIDENCE')
-    expect(seen.at(-1)?.agent.character).not.toContain(path.join(root, 'MEMORY.md'))
+    expect(seen.at(-1)?.bot.character).not.toContain(path.join(root, 'MEMORY.md'))
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     await orchestrator.submitUserMessage(dm.id, 'cloud')
-    expect(seen.at(-1)?.agent.character).not.toContain('EVIDENCE_cloud')
-    expect(seen.at(-1)?.agent.character.includes('Root routing')).toBe(memoryScope)
+    expect(seen.at(-1)?.bot.character).not.toContain('EVIDENCE_cloud')
+    expect(seen.at(-1)?.bot.character.includes('Root routing')).toBe(memoryScope)
   })
 
   it('shares one rank for personas on the same message, refreshes later messages, and leaves DMs unranked', async () => {
@@ -1434,7 +1434,7 @@ describe('Orchestrator', () => {
       .mockRejectedValueOnce(new Error('offline'))
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope: true }, { ...smith, memoryScope: false }],
+      bots: [{ ...sage, memoryScope: true }, { ...smith, memoryScope: false }],
       structuredMemoryRoot: root, rankStructuredMemory,
     })
     await asProject(store, chatId)
@@ -1446,14 +1446,14 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage ja')
     expect(rankStructuredMemory).toHaveBeenCalledTimes(2)
     expect(rankStructuredMemory.mock.calls[1]?.[0]).toBe('@Sage @Smith cloud\n@Sage ja')
-    expect(seen.at(-1)?.agent.character).not.toContain('CLOUD_EVIDENCE')
-    expect(seen.at(-1)?.agent.character).not.toContain('MAIL_EVIDENCE')
+    expect(seen.at(-1)?.bot.character).not.toContain('CLOUD_EVIDENCE')
+    expect(seen.at(-1)?.bot.character).not.toContain('MAIL_EVIDENCE')
     await orchestrator.submitUserMessage(chatId, '@Smith cloud')
     expect(rankStructuredMemory).toHaveBeenCalledTimes(3)
     // A refused ranking leaves the index empty-handed rather than handing the turn
     // whatever word overlap liked; the persona can still open the file itself.
-    expect(seen.at(-1)?.agent.character).not.toContain('CLOUD_EVIDENCE')
-    expect(seen.at(-1)?.agent.character).not.toContain('MAIL_EVIDENCE')
+    expect(seen.at(-1)?.bot.character).not.toContain('CLOUD_EVIDENCE')
+    expect(seen.at(-1)?.bot.character).not.toContain('MAIL_EVIDENCE')
     for (const id of ['sage', 'smith']) {
       const dm = await store.createChat({ kind: 'dm', memberIds: [id], title: id })
       await orchestrator.submitUserMessage(dm.id, 'cloud')
@@ -1473,7 +1473,7 @@ describe('Orchestrator', () => {
       .mockImplementation(async (request) => request.includes('cloud') ? [0.9, 0] : [0, 0.9])
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope: true }, { ...smith, memoryScope: true }],
+      bots: [{ ...sage, memoryScope: true }, { ...smith, memoryScope: true }],
       structuredMemoryRoot: root, rankStructuredMemory,
     })
     for (const text of ['cloud', 'first', 'second', 'third', 'fourth']) {
@@ -1482,7 +1482,7 @@ describe('Orchestrator', () => {
 
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith continue')
 
-    expect(seen.map((turn) => turn.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((turn) => turn.bot.id)).toEqual(['sage', 'smith'])
     expect(handed(seen[0])).toContain('CLOUD_EVIDENCE')
     expect(handed(seen[1])).toContain('CLOUD_EVIDENCE')
     expect(rankStructuredMemory).toHaveBeenCalledTimes(1)
@@ -1508,7 +1508,7 @@ describe('Orchestrator', () => {
       return [0.9]
     }
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], []), {
-      agents: [{ ...sage, driver: 'claude', memoryScope: true }], structuredMemoryRoot: root,
+      bots: [{ ...sage, driver: 'claude', memoryScope: true }], structuredMemoryRoot: root,
       selectAutoRuntime, rankStructuredMemory,
     })
     await orchestrator.submitUserMessage(chatId, '@Sage cloud')
@@ -1525,7 +1525,7 @@ describe('Orchestrator', () => {
     const rankStructuredMemory = vi.fn<NonNullable<OrchestratorOptions['rankStructuredMemory']>>()
       .mockResolvedValue([0.9, 0])
     const { orchestrator, store, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], []), {
-      agents: [{ ...sage, memoryScope: true }], structuredMemoryRoot: root, rankStructuredMemory,
+      bots: [{ ...sage, memoryScope: true }], structuredMemoryRoot: root, rankStructuredMemory,
     })
     await store.appendEvent(chatId, { type: 'user_message', text: 'later queued question', mentions: [], dispatchState: 'pending' })
     await orchestrator.submitUserMessage(chatId, '@Sage current question')
@@ -1543,7 +1543,7 @@ describe('Orchestrator', () => {
         { type: 'result', text: 'Could not read it.' },
       ],
       [],
-    ), { agents: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
+    ), { bots: [remembering], memoryRoots: ['/memory'], generateMemoryTrace })
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
@@ -1554,7 +1554,7 @@ describe('Orchestrator', () => {
   })
 
   it('injects standing notes for a Memory-on persona and traces them as a start read', async () => {
-    const memoryDir = mkdtempSync(path.join(os.tmpdir(), 'manor-agent-notes-'))
+    const memoryDir = mkdtempSync(path.join(os.tmpdir(), 'manor-bot-notes-'))
     const notesPath = path.join(memoryDir, 'memory/agents/sage.md')
     await mkdir(path.dirname(notesPath), { recursive: true })
     await writeFile(notesPath, 'Coach on career questions, do not answer them.\n', 'utf8')
@@ -1568,7 +1568,7 @@ describe('Orchestrator', () => {
       () => [{ type: 'result', text: 'Done.' }],
       seen,
     ), {
-      agents: [remembering],
+      bots: [remembering],
       memoryTarget: { dailyDir: path.join(memoryDir, 'memory/daily') },
       memoryRoots: [memoryDir],
       generateMemoryTrace,
@@ -1576,8 +1576,8 @@ describe('Orchestrator', () => {
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
-    expect(seen[0]?.agent.character).toContain('Coach on career questions, do not answer them.')
-    expect(seen[0]?.agent.character).toContain(notesPath)
+    expect(seen[0]?.bot.character).toContain('Coach on career questions, do not answer them.')
+    expect(seen[0]?.bot.character).toContain(notesPath)
     expect(generateMemoryTrace).toHaveBeenCalledWith({
       chatId,
       answer: 'Done.',
@@ -1595,11 +1595,11 @@ describe('Orchestrator', () => {
     const seen: TurnInput[] = []
     const named = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), { userName: () => ' Robin ' })
     await named.orchestrator.submitUserMessage(named.chatId, '@Sage answer now')
-    expect(seen[0]?.agent.character).toContain("[Manor] The user's name is Robin.")
+    expect(seen[0]?.bot.character).toContain("[Manor] The user's name is Robin.")
 
     const unnamed = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), { userName: () => undefined })
     await unnamed.orchestrator.submitUserMessage(unnamed.chatId, '@Sage answer now')
-    expect(seen[1]?.agent.character).not.toContain("The user's name is")
+    expect(seen[1]?.bot.character).not.toContain("The user's name is")
   })
 
   it('gives a Memory-on persona the standing files from the memory folder', async () => {
@@ -1607,15 +1607,15 @@ describe('Orchestrator', () => {
     await writeFile(path.join(folder, 'soul.md'), 'Lead with the answer.\n', 'utf8')
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: [{ ...sage, memoryScope: true }],
+      bots: [{ ...sage, memoryScope: true }],
       memoryTarget: { dailyDir: path.join(folder, 'memory/daily') },
       memoryRoots: [folder],
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
-    expect(seen[0]?.agent.character).toContain('Standing context from the memory folder')
-    expect(seen[0]?.agent.character).toContain('Lead with the answer.')
+    expect(seen[0]?.bot.character).toContain('Standing context from the memory folder')
+    expect(seen[0]?.bot.character).toContain('Lead with the answer.')
   })
 
   it('emits no trace or model call in a DM when Memory is off', async () => {
@@ -1646,9 +1646,9 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage answer now')
 
     expect(generateMemoryTrace).not.toHaveBeenCalled()
-    expect(seen[0]?.agent.character).not.toContain('MUST NOT REACH THE PROMPT')
-    expect(seen[0]?.agent.character).not.toContain('MUST NOT REACH NOTES')
-    expect(seen[0]?.agent.character).not.toContain('MUST NOT REACH STANDING')
+    expect(seen[0]?.bot.character).not.toContain('MUST NOT REACH THE PROMPT')
+    expect(seen[0]?.bot.character).not.toContain('MUST NOT REACH NOTES')
+    expect(seen[0]?.bot.character).not.toContain('MUST NOT REACH STANDING')
     expect((await store.loadEvents(chatId)).find((event) => event.type === 'turn_result')).not.toHaveProperty('memoryTrace')
     expect((await store.loadEvents(chatId)).find((event) => event.type === 'turn_result')).toMatchObject({
       contextEstimate: { memory: 0 },
@@ -1675,7 +1675,7 @@ describe('Orchestrator', () => {
       ],
       [],
     ), {
-      agents: [{ ...sage, memoryScope: true }],
+      bots: [{ ...sage, memoryScope: true }],
       memoryTarget: { dailyDir },
       writeDailyLog,
     })
@@ -1740,8 +1740,8 @@ describe('Orchestrator', () => {
       mentions: [],
     })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_old',
       text: 'The still-verbatim answer.',
     })
@@ -1756,7 +1756,7 @@ describe('Orchestrator', () => {
     })
     expect(seen[0]?.catchUp.map((event) => event.id)).not.toContain(first.id)
     expect(seen[0]?.catchUp.some(
-      (event) => event.type === 'agent_message' && event.text === 'The still-verbatim answer.',
+      (event) => event.type === 'bot_message' && event.text === 'The still-verbatim answer.',
     )).toBe(true)
     expect(seen[0]?.catchUp.at(-1)).toMatchObject({ type: 'user_message', text: '@Sage what changed?' })
   })
@@ -1772,14 +1772,14 @@ describe('Orchestrator', () => {
       mentions: ['sage'],
     })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_old',
       text: 'Old answer.',
     })
     const through = await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 'turn_old',
     })
     await store.setChatSummary(chatId, 'The oversized old turn was settled.', through.id)
@@ -1840,10 +1840,10 @@ describe('Orchestrator', () => {
     const window = contextWindowFor('mock', sage.model)
     const seeded = await store.appendEvent(chatId, { type: 'user_message', text: '@Sage read the repo', mentions: ['sage'] })
     await store.setSession(chatId, 'sage', 'bloated-session', { driver: 'mock', seededThroughEventId: seeded.id })
-    await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * SESSION_CONTEXT_FRACTION),
     })
@@ -1867,10 +1867,10 @@ describe('Orchestrator', () => {
     )
     const seeded = await store.appendEvent(chatId, { type: 'user_message', text: '@Sage read the repo', mentions: ['sage'] })
     await store.setSession(chatId, 'sage', 'kept-session', { driver: 'mock', seededThroughEventId: seeded.id })
-    await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 'turn_old',
       contextTokens: tokens,
       contextWindow: window,
@@ -1896,10 +1896,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -1929,10 +1929,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(reportedWindow * LIVE_COMPACT_CONTEXT_FRACTION),
       contextWindow: reportedWindow,
@@ -1962,10 +1962,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(thread.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Noted.' })
+    await store.appendEvent(thread.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Noted.' })
     const through = await store.appendEvent(thread.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * fraction),
       ...(reported === undefined ? {} : { contextWindow: reported }),
@@ -1998,10 +1998,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(session.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(session.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(session.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -2028,7 +2028,7 @@ describe('Orchestrator', () => {
     await store.setChatOverride(chat.id, SINGLE_CHAT_VOICE.id, { driver, model: driver === 'antigravity' ? 'antigravity:gemini-4-neon' : defaultModel(driver), effort: 'high', auto: false })
     const seeded = await store.appendEvent(chat.id, { type: 'user_message', text: 'read the repo', mentions: [] })
     await store.setSession(chat.id, SINGLE_CHAT_VOICE.id, 'live-session', { driver, seededThroughEventId: seeded.id })
-    await store.appendEvent(chat.id, { type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', driver, contextTokens: tokens, contextWindow: window })
+    await store.appendEvent(chat.id, { type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', driver, contextTokens: tokens, contextWindow: window })
 
     await orchestrator.submitUserMessage(chat.id, 'and now?')
 
@@ -2050,10 +2050,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * SESSION_CONTEXT_FRACTION),
     })
@@ -2075,10 +2075,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -2107,10 +2107,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -2157,10 +2157,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -2190,9 +2190,9 @@ describe('Orchestrator', () => {
     const window = contextWindowFor('claude', defaultModel('claude'))
     const seeded = await store.appendEvent(chat.id, { type: 'user_message', text: 'read the repo', mentions: [] })
     await store.setSession(chat.id, SINGLE_CHAT_VOICE.id, 'live-session', { driver: 'claude', seededThroughEventId: seeded.id })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
-      type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old',
+      type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
     const appendEvent = store.appendEvent.bind(store)
@@ -2233,9 +2233,9 @@ describe('Orchestrator', () => {
     await store.setSession(chat.id, SINGLE_CHAT_VOICE.id, 'live-session', {
       driver: 'claude', seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
-      type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old',
+      type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
 
@@ -2266,10 +2266,10 @@ describe('Orchestrator', () => {
     const window = contextWindowFor('mock', sage.model)
     const seeded = await store.appendEvent(chatId, { type: 'user_message', text: '@Sage read the repo', mentions: ['sage'] })
     await store.setSession(chatId, 'sage', 'bloated-session', { driver: 'mock', seededThroughEventId: seeded.id })
-    await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chatId, {
       type: 'turn_result',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * SESSION_CONTEXT_FRACTION),
     })
@@ -2298,10 +2298,10 @@ describe('Orchestrator', () => {
       driver: 'claude',
       seededThroughEventId: seeded.id,
     })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', text: 'Read it.' })
     await store.appendEvent(chat.id, {
       type: 'turn_result',
-      agentId: SINGLE_CHAT_VOICE.id,
+      botId: SINGLE_CHAT_VOICE.id,
       turnId: 'turn_old',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
@@ -2338,8 +2338,8 @@ describe('Orchestrator', () => {
         return handle({
           type: 'result',
           text: 'Continued.',
-          sessionId: input.sessionId ?? `fresh-${input.agent.driver}`,
-          contextTokens: input.agent.driver === 'claude' ? window : 100,
+          sessionId: input.sessionId ?? `fresh-${input.bot.driver}`,
+          contextTokens: input.bot.driver === 'claude' ? window : 100,
         })
       },
       compactSession() {
@@ -2351,7 +2351,7 @@ describe('Orchestrator', () => {
     const seeded = await store.appendEvent(chat.id, { type: 'user_message', text: 'read it', mentions: [] })
     await store.setSession(chat.id, SINGLE_CHAT_VOICE.id, 'claude-held', { driver: 'claude', seededThroughEventId: seeded.id })
     await store.appendEvent(chat.id, {
-      type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', driver: 'claude',
+      type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', driver: 'claude',
       contextTokens: Math.ceil(window * LIVE_COMPACT_CONTEXT_FRACTION),
     })
     await orchestrator.submitUserMessage(chat.id, 'Continue on Claude')
@@ -2375,12 +2375,12 @@ describe('Orchestrator', () => {
 
   it('gives an ordinary persona the same turn-scoped Artifacts tools through the runtime seam', async () => {
     const seen: TurnInput[] = []
-    const issued: Array<{ chatId: string; agentId: string; turnId: string }> = []
+    const issued: Array<{ chatId: string; botId: string; turnId: string }> = []
     const { orchestrator, chatId } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
       {
-        artifactMcp: (issuedChatId, agent, turnId) => {
-          issued.push({ chatId: issuedChatId, agentId: agent.id, turnId })
+        artifactMcp: (issuedChatId, bot, turnId) => {
+          issued.push({ chatId: issuedChatId, botId: bot.id, turnId })
           return artifactMcpAttachment(
             'http://127.0.0.1:8787/internal/artifact-tool',
             'turn-capability',
@@ -2391,7 +2391,7 @@ describe('Orchestrator', () => {
 
     await orchestrator.submitUserMessage(chatId, '@Sage look in Artifacts for inspiration')
 
-    expect(issued).toMatchObject([{ chatId, agentId: 'sage' }])
+    expect(issued).toMatchObject([{ chatId, botId: 'sage' }])
     expect(issued[0]?.turnId).toMatch(/^turn_/)
     expect(seen[0]?.mcpServers?.map(({ server }) => server.name)).toContain('artifacts')
   })
@@ -2405,10 +2405,10 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith what first?')
 
     const events = await store.loadEvents(chatId)
-    expect(events.map((event) => [event.type, 'agentId' in event ? event.agentId : 'user'])).toEqual([
+    expect(events.map((event) => [event.type, 'botId' in event ? event.botId : 'user'])).toEqual([
       ['user_message', 'user'],
       ['reasoning', 'sage'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'sage'],
       ['turn_result', 'sage'],
       ['reasoning', 'smith'],
       ['tool_use', 'smith'],
@@ -2417,14 +2417,14 @@ describe('Orchestrator', () => {
       // real CLI run. Only personas that hold tools reach it.
       ['tool_use', 'smith'],
       ['tool_result', 'smith'],
-      ['agent_message', 'smith'],
+      ['bot_message', 'smith'],
       ['turn_result', 'smith'],
     ])
 
     // Smith's catch-up carries Sage's reply, so the second persona answers into the first.
     const smithTurn = seen[1]
-    expect(smithTurn?.agent.id).toBe('smith')
-    expect(smithTurn?.catchUp.some((event) => event.type === 'agent_message' && event.agentId === 'sage')).toBe(true)
+    expect(smithTurn?.bot.id).toBe('smith')
+    expect(smithTurn?.catchUp.some((event) => event.type === 'bot_message' && event.botId === 'sage')).toBe(true)
 
     // Both personas started without a session, so both got the whole chat.
     expect(seen.map((input) => input.isFullCatchUp)).toEqual([true, true])
@@ -2433,7 +2433,7 @@ describe('Orchestrator', () => {
     expect(await sessionIdIn(store, chatId, 'smith')).toBe(`mock-${chatId}-smith`)
 
     const states = sent.filter((message) => message.type === 'turn_state')
-    expect(states.map((message) => [message.agentId, message.state])).toEqual([
+    expect(states.map((message) => [message.botId, message.state])).toEqual([
       ['sage', 'running'],
       ['sage', 'done'],
       ['smith', 'running'],
@@ -2441,7 +2441,7 @@ describe('Orchestrator', () => {
     ])
     // Every chat-scoped message names its chat; the client filters on it.
     expect(sent.every((message) => 'chatId' in message && message.chatId === chatId)).toBe(true)
-    expect(sent.some((message) => message.type === 'delta' && message.agentId === 'sage')).toBe(true)
+    expect(sent.some((message) => message.type === 'delta' && message.botId === 'sage')).toBe(true)
   })
 
   it('persists provider message boundaries around tool work in their original order', async () => {
@@ -2471,13 +2471,13 @@ describe('Orchestrator', () => {
     const events = await store.loadEvents(chatId)
     expect(types(events)).toEqual([
       'user_message',
-      'agent_message',
+      'bot_message',
       'tool_use',
       'tool_result',
-      'agent_message',
+      'bot_message',
       'turn_result',
     ])
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => event.text)).toEqual([
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => event.text)).toEqual([
       'I will check.',
       'Read it.',
     ])
@@ -2502,7 +2502,7 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage do it')
     const events = await store.loadEvents(chatId)
     expect(events.find((event) => event.type === 'todo_update')).toMatchObject({
-      agentId: 'sage',
+      botId: 'sage',
       todos: [
         { text: 'Inspect', status: 'completed' },
         { text: 'Fix', status: 'in_progress' },
@@ -2544,7 +2544,7 @@ describe('Orchestrator', () => {
       'user_message',
       'user_input_request',
       'user_input_response',
-      'agent_message',
+      'bot_message',
       'turn_result',
     ])
   })
@@ -2557,15 +2557,15 @@ describe('Orchestrator', () => {
     const turnId = await waitForRunning(sent, chatId)
     const file = { id: 'file_1', name: 'report.pdf', mime: 'application/pdf', size: 4 }
 
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'smith', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
+    await expect(orchestrator.recordFileDelivery({ chatId, botId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
+    await expect(orchestrator.recordFileDelivery({ chatId, botId: 'smith', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
     forChat(chatId)[0]?.finish()
     await running
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
+    await expect(orchestrator.recordFileDelivery({ chatId, botId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
 
     const events = await store.loadEvents(chatId)
     expect(events.filter((event) => event.type === 'file_delivery')).toEqual([
-      expect.objectContaining({ agentId: 'sage', turnId, file }),
+      expect.objectContaining({ botId: 'sage', turnId, file }),
     ])
     expect(Buffer.from((await store.loadDocument(chatId, 'file_1'))!).toString()).toBe('%PDF')
   })
@@ -2586,7 +2586,7 @@ describe('Orchestrator', () => {
     const file = { id: 'file_1', name: 'report.pdf', mime: 'application/pdf', size: 4 }
 
     queues[0]!.push({ type: 'tool_use', toolCallId: 'deliver-1', tool: 'deliver_file', detail: 'report.pdf' })
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
+    await expect(orchestrator.recordFileDelivery({ chatId, botId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
     queues[0]!.push({ type: 'result', text: '', sessionId: 'session-1' })
     queues[0]!.close()
     await running
@@ -2595,7 +2595,7 @@ describe('Orchestrator', () => {
     expect((await store.loadEvents(chatId)).some((event) => event.type === 'system_note')).toBe(false)
   })
 
-  it('persists generated images as an image-only agent message', async () => {
+  it('persists generated images as an image-only bot message', async () => {
     const image = { name: 'diagram.png', dataUrl: 'data:image/png;base64,aW1hZ2U=' }
     const { orchestrator, store, chatId } = await harness(
       scripted(
@@ -2610,7 +2610,7 @@ describe('Orchestrator', () => {
 
     await orchestrator.submitUserMessage(chatId, '@Sage make a diagram')
 
-    const replies = (await store.loadEvents(chatId)).filter((event) => event.type === 'agent_message')
+    const replies = (await store.loadEvents(chatId)).filter((event) => event.type === 'bot_message')
     expect(replies).toHaveLength(2)
     expect(replies[1]).toMatchObject({ text: '', images: [image] })
   })
@@ -2648,7 +2648,7 @@ describe('Orchestrator', () => {
     expect(document?.text).toContain('[Page 1]\nThe client wants a new onboarding flow')
     expect(JSON.stringify(message)).not.toContain(upload.data)
     expect(await store.loadDocument(chatId, document!.id)).toEqual(pdf)
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
     for (const input of seen) expect(input.catchUp[0]).toMatchObject({ type: 'user_message', documents: [{ id: document!.id }] })
 
     await store.deleteChat(chatId)
@@ -2696,15 +2696,15 @@ describe('Orchestrator', () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
     const source = await store.appendEvent(chatId, {
-      type: 'agent_message', turnId: 'turn_source', agentId: 'smith', text: 'Before. @Argus inspect this. After.',
+      type: 'bot_message', turnId: 'turn_source', botId: 'smith', text: 'Before. @Argus inspect this. After.',
     })
-    const quote = { eventId: source.id, text: '@Argus inspect this.', agentId: 'smith' }
+    const quote = { eventId: source.id, text: '@Argus inspect this.', botId: 'smith' }
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith explain [Quote #1]', [], undefined, [], [], undefined,
-      [{ kind: 'message', ...quote, agentId: 'argus' }])
+      [{ kind: 'message', ...quote, botId: 'argus' }])
     const message = (await store.loadEvents(chatId)).find((event) => event.type === 'user_message')
     const quotes = [{ kind: 'message', ...quote }]
     expect(message).toMatchObject({ quotes, mentions: ['sage', 'smith'] })
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
     for (const input of seen) expect(input.catchUp).toContainEqual(expect.objectContaining({ type: 'user_message', quotes }))
   })
 
@@ -2720,8 +2720,8 @@ describe('Orchestrator', () => {
 
   it.each([true, false])('stores two quotes of different sources in their reading order with personal memory %s', async (memoryScope) => {
     const seen: TurnInput[] = []
-    const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { agents: [{ ...sage, memoryScope }, smith] })
-    const source = await store.appendEvent(chatId, { type: 'agent_message', turnId: 'turn_source', agentId: 'smith', text: 'Keep it.' })
+    const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { bots: [{ ...sage, memoryScope }, smith] })
+    const source = await store.appendEvent(chatId, { type: 'bot_message', turnId: 'turn_source', botId: 'smith', text: 'Keep it.' })
     const quotes = [
       { kind: 'message' as const, eventId: source.id, text: 'Keep it.' },
       { kind: 'note' as const, path: 'inbox/untitled.md', text: 'Drop it.' },
@@ -2730,7 +2730,7 @@ describe('Orchestrator', () => {
     const message = (await store.loadEvents(chatId)).find((event) => event.type === 'user_message')
     expect(message).toMatchObject({
       text: '@Sage is [Quote #1] better than [Quote #2]?',
-      quotes: [{ kind: 'message', eventId: source.id, text: 'Keep it.', agentId: 'smith' }, quotes[1]],
+      quotes: [{ kind: 'message', eventId: source.id, text: 'Keep it.', botId: 'smith' }, quotes[1]],
     })
     expect(seen[0]?.catchUp).toContainEqual(expect.objectContaining({ type: 'user_message', text: '@Sage is [Quote #1] better than [Quote #2]?', quotes: expect.any(Array) }))
   })
@@ -2742,8 +2742,8 @@ describe('Orchestrator', () => {
     await store.setProjectThread(projectId, thread.id)
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: thread.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Export button', task: 'Add an export button.', authorAgentId: sage.id,
-      leadAgentId: sage.id, leadAgentName: sage.name, supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Export button', task: 'Add an export button.', authorBotId: sage.id,
+      leadBotId: sage.id, leadBotName: sage.name, supportingBotIds: [], supportingBotNames: [],
     })
     const session = (await store.materializeWorkHandoff(handoff.id)).workChatId!
     await store.acceptWorkHandoff(session)
@@ -2782,7 +2782,7 @@ describe('Orchestrator', () => {
     const source = (await store.loadEvents(dm.id)).find((event) => event.type === 'user_message')!
     const quotes = [{ kind: 'message' as const, eventId: source.id, text: 'First question.' }]
     const steering = orchestrator.submitUserMessage(dm.id, 'Explain that part.', [], undefined, [], [], undefined,
-      [{ ...quotes[0]!, agentId: 'smith' }])
+      [{ ...quotes[0]!, botId: 'smith' }])
     await until(() => gate.forChat(dm.id).length === 2, 'the quoted steering attempt')
     expect(gate.forChat(dm.id)[1]?.input.catchUp).toContainEqual(expect.objectContaining({ type: 'user_message', quotes }))
     const stored = (await store.loadEvents(dm.id)).find((event) => event.type === 'user_message' && event.text === 'Explain that part.')
@@ -2795,7 +2795,7 @@ describe('Orchestrator', () => {
     const seen: TurnInput[] = []
     const replyTo = {
       turnId: 'turn_source',
-      agentId: 'smith',
+      botId: 'smith',
       text: 'Keep the wire small.',
     }
     const { orchestrator, store, chatId } = await harness(
@@ -2870,7 +2870,7 @@ describe('Orchestrator', () => {
     expect(paths).toHaveLength(2)
     expect(await readFile(paths[0]!, 'utf8')).toBe('marked')
     expect(await readFile(paths[1]!, 'utf8')).toBe('original')
-    const prompt = composeCatchUp({ events: input.catchUp, agents: [], isFullCatchUp: true, imagePaths: paths })
+    const prompt = composeCatchUp({ events: input.catchUp, bots: [], isFullCatchUp: true, imagePaths: paths })
     expect(prompt).toContain("[Image #1 carries the user's marks: numbered pins and outlined areas drawn on the picture. Image #2 is the same picture without marks.")
     expect(prompt).toContain('1 (x 62%, y 18%): too little contrast')
     expect(prompt).toContain('2 (x 90%, y 58%): make it the primary action')
@@ -2908,7 +2908,7 @@ describe('Orchestrator', () => {
     expect(await readFile(paths[3]!, 'utf8')).toBe('marked 3')
     expect(await readFile(paths[11]!, 'utf8')).toBe('original 3')
     // Claude Code and Grok read the pictures from the paths their prompt lists.
-    const prompt = composeCatchUp({ events: input.catchUp, agents: [], isFullCatchUp: true, imagePaths: paths })
+    const prompt = composeCatchUp({ events: input.catchUp, bots: [], isFullCatchUp: true, imagePaths: paths })
     for (const each of paths) expect(prompt).toContain(each)
     expect(prompt).toContain('[16 attached images supplied separately: Image #1')
     expect(prompt).toContain("[Image #4 carries the user's marks: numbered pins and outlined areas drawn on the picture. It has 2 freehand lines drawn on it; see the picture for where. Image #12 is the same picture without marks.")
@@ -2919,7 +2919,7 @@ describe('Orchestrator', () => {
     expect(codex.input.filter((item) => item.type === 'localImage').map((item) => item.path)).toEqual(paths)
   })
 
-  it('advances the per-agent cursor and accumulates usage across turns', async () => {
+  it('advances the per-bot cursor and accumulates usage across turns', async () => {
     const seen: TurnInput[] = []
     const { store, orchestrator, chatId, sent } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
@@ -2939,7 +2939,7 @@ describe('Orchestrator', () => {
       breakdown: { freshInputTokens: 36, cacheWrite5mTokens: 12, cacheWrite1hTokens: 0, cacheReadTokens: 192, apiPricedInputEquivalent: 70 },
     }
     expect(await store.loadChatUsage(chatId)).toEqual({ sage: summed })
-    expect(sent.filter((message) => message.type === 'usage').at(-1)).toEqual({ type: 'usage', chatId, perAgent: { sage: summed } })
+    expect(sent.filter((message) => message.type === 'usage').at(-1)).toEqual({ type: 'usage', chatId, perBot: { sage: summed } })
   })
 
   // Turn ids outlive the process that hands them out: they are written into the
@@ -2952,7 +2952,7 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage before the restart')
 
     const restarted = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -2970,15 +2970,15 @@ describe('Orchestrator', () => {
   it('rebuilds cumulative usage from the stored transcript', async () => {
     const { orchestrator, store, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }))
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_0',
       text: 'earlier',
       usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.001 },
     })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'later',
       usage: { inputTokens: 50, outputTokens: 10, costUsd: 0.0005 },
@@ -2998,8 +2998,8 @@ describe('Orchestrator', () => {
     }
     for (const turnId of ['turn_0', 'turn_1']) {
       await store.appendEvent(chatId, {
-        type: 'agent_message',
-        agentId: 'sage',
+        type: 'bot_message',
+        botId: 'sage',
         turnId,
         text: turnId,
         usage: { inputTokens: 1115, outputTokens: 5, breakdown },
@@ -3023,8 +3023,8 @@ describe('Orchestrator', () => {
   it('drops the breakdown entirely when one of the turns did not report one', async () => {
     const { orchestrator, store, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }))
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_0',
       text: 'with',
       usage: {
@@ -3040,8 +3040,8 @@ describe('Orchestrator', () => {
       },
     })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'without',
       usage: { inputTokens: 40, outputTokens: 5 },
@@ -3068,7 +3068,7 @@ describe('Orchestrator', () => {
     expect(events.at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'info',
-      text: 'Nobody was addressed and no default agent is set, so this message stays in the chat as context.',
+      text: 'Nobody was addressed and no default bot is set, so this message stays in the chat as context.',
     })
     // No turn ran, so nothing about a turn was announced.
     expect(sent.some((message) => message.type === 'turn_state')).toBe(false)
@@ -3076,12 +3076,12 @@ describe('Orchestrator', () => {
 
   it('runs two chats at once while keeping turns inside one chat sequential', async () => {
     const { driver, gates, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId: first, projectId } = await seededChat(store)
     const second = (await store.createChat({ projectId, title: 'Second' })).id
     const sent: ServerMessage[] = []
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => driver,
@@ -3095,7 +3095,7 @@ describe('Orchestrator', () => {
     // Both chats are mid-turn at the same time: one chat's open turn does not
     // hold the other one up.
     await until(() => forChat(first).length === 1 && forChat(second).length === 1, 'both chats to start a turn')
-    expect(gates.map((gate) => gate.input.agent.id)).toEqual(['sage', 'sage'])
+    expect(gates.map((gate) => gate.input.bot.id)).toEqual(['sage', 'sage'])
 
     forChat(second)[0]?.finish()
     await runSecond
@@ -3105,18 +3105,18 @@ describe('Orchestrator', () => {
 
     forChat(first)[0]?.finish()
     await until(() => forChat(first).length === 2, "the first chat's second persona to start")
-    expect(forChat(first)[1]?.input.agent.id).toBe('smith')
+    expect(forChat(first)[1]?.input.bot.id).toBe('smith')
     forChat(first)[1]?.finish()
     await runFirst
 
     expect(types(await store.loadEvents(first))).toEqual([
       'user_message',
-      'agent_message',
+      'bot_message',
       'turn_result',
-      'agent_message',
+      'bot_message',
       'turn_result',
     ])
-    expect(types(await store.loadEvents(second))).toEqual(['user_message', 'agent_message', 'turn_result'])
+    expect(types(await store.loadEvents(second))).toEqual(['user_message', 'bot_message', 'turn_result'])
     // Usage and sessions stay per chat.
     expect(await store.loadChatUsage(second)).toEqual({ sage: { inputTokens: 10, outputTokens: 4 } })
     expect(await sessionIdIn(store, second, 'sage')).toBe(`session-${second}-sage`)
@@ -3140,7 +3140,7 @@ describe('Orchestrator', () => {
 
   it('hands an isolated chat the remapped paths and a current chat the shared ones', async () => {
     const seen: TurnInput[] = []
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId: current, projectId } = await seededChat(store)
     const isolated = (await store.createChat({ projectId, title: 'Isolated' })).id
     await store.updateProject(projectId, 'Manor', ['/repos/manor'])
@@ -3153,7 +3153,7 @@ describe('Orchestrator', () => {
       },
     ])
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => recording(createMockDriver({ deltaDelayMs: 0 }), seen),
@@ -3180,14 +3180,14 @@ describe('Orchestrator', () => {
     try {
       execFileSync('git', ['init', '-q'], { cwd: root })
       const { driver, forChat } = gated()
-      const store = createMemoryStore({ agents: roster })
+      const store = createMemoryStore({ bots: roster })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', [root])
       await store.replaceChatWorktrees(chatId, [{
         sourcePath: root, worktreePath: root, branch: 'main', createdAt: 1,
       }])
       const orchestrator = new Orchestrator({
-        agents: () => roster,
+        bots: () => roster,
         store,
         mcpServers: () => [],
         resolveDriver: () => driver,
@@ -3227,12 +3227,12 @@ describe('Orchestrator', () => {
           return { events: queue, stop: () => queue.close() }
         },
       }
-      const store = createMemoryStore({ agents: roster })
+      const store = createMemoryStore({ bots: roster })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', [root])
       await store.replaceChatWorktrees(chatId, [{ sourcePath: root, worktreePath: root, branch: 'main', createdAt: 1 }])
       const orchestrator = new Orchestrator({
-        agents: () => roster,
+        bots: () => roster,
         store,
         mcpServers: () => [],
         resolveDriver: () => driver,
@@ -3268,12 +3268,12 @@ describe('Orchestrator', () => {
           return { events: queue, stop: () => queue.close() }
         },
       }
-      const store = createMemoryStore({ agents: roster })
+      const store = createMemoryStore({ bots: roster })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', [root])
       await store.replaceChatWorktrees(chatId, [{ sourcePath: root, worktreePath: root, branch: 'main', createdAt: 1 }])
       const orchestrator = new Orchestrator({
-        agents: () => roster,
+        bots: () => roster,
         store,
         mcpServers: () => [],
         resolveDriver: () => driver,
@@ -3347,12 +3347,12 @@ describe('Orchestrator', () => {
           return { events: queue, stop: () => queue.close() }
         },
       }
-      const agents = [...roster, { ...sage, id: 'argus', name: 'Argus' }]
-      const store = createMemoryStore({ agents })
+      const bots = [...roster, { ...sage, id: 'argus', name: 'Argus' }]
+      const store = createMemoryStore({ bots })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', roots)
       const orchestrator = new Orchestrator({
-        agents: () => agents,
+        bots: () => bots,
         store,
         mcpServers: () => [],
         resolveDriver: () => driver,
@@ -3363,7 +3363,7 @@ describe('Orchestrator', () => {
       await orchestrator.submitUserMessage(chatId, `@${speaker} work in the folder`)
 
       const result = (await store.loadEvents(chatId)).find((event) => event.type === 'turn_result')
-      expect(result?.agentId).toBe(speaker.toLowerCase())
+      expect(result?.botId).toBe(speaker.toLowerCase())
       const changedCode = result?.type === 'turn_result' &&
         (result.fileChangesFailed === true || (result.fileChangeUnmeasured ?? []).some((changed) => !isProse(changed)))
       expect(changedCode).toBe(gated)
@@ -3400,11 +3400,11 @@ describe('Orchestrator', () => {
           return { events: queue, stop: () => queue.close() }
         },
       }
-      const store = createMemoryStore({ agents: roster })
+      const store = createMemoryStore({ bots: roster })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', [root])
       const orchestrator = new Orchestrator({
-        agents: () => roster,
+        bots: () => roster,
         store,
         mcpServers: () => [],
         resolveDriver: () => driver,
@@ -3457,11 +3457,11 @@ describe('Orchestrator', () => {
           return { events: queue, stop: () => queue.close() }
         },
       }
-      const store = createMemoryStore({ agents: roster })
+      const store = createMemoryStore({ bots: roster })
       const { chatId, projectId } = await seededChat(store)
       await store.updateProject(projectId, 'Manor', [root])
       const orchestrator = new Orchestrator({
-        agents: () => roster, store, mcpServers: () => [], resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined,
+        bots: () => roster, store, mcpServers: () => [], resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => undefined,
       })
 
       await orchestrator.submitUserMessage(chatId, '@Sage change your file and run the verify script')
@@ -3479,12 +3479,12 @@ describe('Orchestrator', () => {
 
   it('runs chats at once when their project shares linked folders', async () => {
     const { driver, gates, forChat } = gated()
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId: first, projectId } = await seededChat(store)
     const second = (await store.createChat({ projectId, title: 'Second' })).id
     await store.updateProject(projectId, 'Manor', ['/repos/manor'])
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => driver,
@@ -3502,8 +3502,8 @@ describe('Orchestrator', () => {
     forChat(second)[0]?.finish()
     await Promise.all([runFirst, runSecond])
 
-    expect(types(await store.loadEvents(first))).toEqual(['user_message', 'agent_message', 'turn_result'])
-    expect(types(await store.loadEvents(second))).toEqual(['user_message', 'agent_message', 'turn_result'])
+    expect(types(await store.loadEvents(first))).toEqual(['user_message', 'bot_message', 'turn_result'])
+    expect(types(await store.loadEvents(second))).toEqual(['user_message', 'bot_message', 'turn_result'])
   })
 
   it('clears a dead session and retries once with the full chat', async () => {
@@ -3526,8 +3526,8 @@ describe('Orchestrator', () => {
     // A persona mid-conversation: it has spoken before and holds a session id.
     await store.appendEvent(chatId, { type: 'user_message', text: 'earlier', mentions: ['sage'] })
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_0',
       text: 'earlier reply',
     })
@@ -3544,8 +3544,8 @@ describe('Orchestrator', () => {
 
     const events = await store.loadEvents(chatId)
     expect(await sessionIdIn(store, chatId, 'sage')).toBe('fresh-session')
-    expect(events.filter((event) => event.type === 'agent_message').at(-1)).toMatchObject({
-      type: 'agent_message',
+    expect(events.filter((event) => event.type === 'bot_message').at(-1)).toMatchObject({
+      type: 'bot_message',
       text: 'recovered',
     })
     expect(events.some((event) => event.type === 'system_note')).toBe(false)
@@ -3558,7 +3558,7 @@ describe('Orchestrator', () => {
       scripted(() => [{ type: 'error', message: 'the CLI reported a failed turn (error_during_execution)' }], seen),
     )
 
-    await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'turn_0', text: 'earlier' })
+    await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'turn_0', text: 'earlier' })
     await store.setSession(chatId, 'sage', 'live-session', { driver: 'mock' })
 
     await orchestrator.submitUserMessage(chatId, '@Sage hello?')
@@ -3573,7 +3573,7 @@ describe('Orchestrator', () => {
       scripted(() => [{ type: 'error', message: `${RESUME_FAILURE_PREFIX}still gone` }], seen),
     )
 
-    await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 'turn_0', text: 'earlier' })
+    await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 'turn_0', text: 'earlier' })
     await store.setSession(chatId, 'sage', 'stale-session', { driver: 'mock' })
 
     await orchestrator.submitUserMessage(chatId, '@Sage hello?')
@@ -3582,7 +3582,7 @@ describe('Orchestrator', () => {
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'error',
-      agentId: 'sage',
+      botId: 'sage',
     })
     expect(sent.filter((message) => message.type === 'turn_state').at(-1)).toMatchObject({ state: 'error' })
   })
@@ -3593,15 +3593,15 @@ describe('Orchestrator', () => {
       if (input.sessionId !== undefined && expired.has(input.sessionId)) {
         return [{ type: 'error', message: `${RESUME_FAILURE_PREFIX}no conversation found` }]
       }
-      const text = `Answer ${attempt} on ${input.agent.driver}.`
+      const text = `Answer ${attempt} on ${input.bot.driver}.`
       return [
         { type: 'delta', messageId: `message-${attempt}`, text },
-        { type: 'result', text, sessionId: input.sessionId ?? `${input.agent.driver}-session-${attempt}` },
+        { type: 'result', text, sessionId: input.sessionId ?? `${input.bot.driver}-session-${attempt}` },
       ]
     }, seen)
     /** What a provider was told, in the words the user and the persona used. */
     const told = (input: TurnInput | undefined) => input?.catchUp.flatMap((event) =>
-      event.type === 'user_message' || event.type === 'agent_message' ? [event.text] : [])
+      event.type === 'user_message' || event.type === 'bot_message' ? [event.text] : [])
     const sessionsOf = async (store: Store, chatId: string) =>
       (await store.getSessions(chatId, 'sage')).map(({ driver, sessionId }) => [driver, sessionId])
 
@@ -3617,7 +3617,7 @@ describe('Orchestrator', () => {
       await orchestrator.submitUserMessage(chatId, '@Sage back on Claude')
 
       // A first visit to each provider starts its own session from the whole thread.
-      expect(seen.slice(0, 2).map((input) => [input.agent.driver, input.sessionId, input.isFullCatchUp]))
+      expect(seen.slice(0, 2).map((input) => [input.bot.driver, input.sessionId, input.isFullCatchUp]))
         .toEqual([['claude', undefined, true], ['codex', undefined, true]])
       expect(told(seen[1])).toEqual(['@Sage read the brief', 'Answer 1 on claude.', '@Sage one turn on Codex'])
       // Back on Claude, the session that read the brief resumes, and hears only what
@@ -3739,11 +3739,11 @@ describe('Orchestrator', () => {
   it('ends a turn that dies on an internal failure, and stops its process', async () => {
     const stops: string[] = []
     const { driver } = endless(stops)
-    const store = appendFailsOn(createMemoryStore({ agents: roster }), (draft) => draft.type === 'agent_message')
+    const store = appendFailsOn(createMemoryStore({ bots: roster }), (draft) => draft.type === 'bot_message')
     const { chatId } = await seededChat(store)
     const sent: ServerMessage[] = []
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => driver,
@@ -3760,7 +3760,7 @@ describe('Orchestrator', () => {
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'error',
-      agentId: 'sage',
+      botId: 'sage',
       text: "Sage's turn ended on an internal failure: the store lost the connection",
     })
     // The stream was never going to end by itself; without the stop the CLI would
@@ -3773,11 +3773,11 @@ describe('Orchestrator', () => {
     // The case the retry exists for. Before it, one failed append 35 tools into a
     // 40-tool turn ended the turn and killed the CLI child; the store was fine again
     // 50 ms later.
-    const failing = appendFailsTimes(createMemoryStore({ agents: roster }), 2)
+    const failing = appendFailsTimes(createMemoryStore({ bots: roster }), 2)
     const { chatId } = await seededChat(failing.store)
     const sent: ServerMessage[] = []
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store: failing.store,
       mcpServers: () => [],
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -3792,7 +3792,7 @@ describe('Orchestrator', () => {
     expect(types(await failing.store.loadEvents(chatId))).toEqual([
       'user_message',
       'reasoning',
-      'agent_message',
+      'bot_message',
       'turn_result',
     ])
     expect(sent.filter((message) => message.type === 'turn_state').map((message) => message.state)).toEqual([
@@ -3809,11 +3809,11 @@ describe('Orchestrator', () => {
     // were complete, so the turn stops rather than streaming on past the loss.
     const stops: string[] = []
     const { driver } = endless(stops)
-    const store = appendFailsOn(createMemoryStore({ agents: roster }), (draft) => draft.type === 'agent_message')
+    const store = appendFailsOn(createMemoryStore({ bots: roster }), (draft) => draft.type === 'bot_message')
     const { chatId } = await seededChat(store)
     const sent: ServerMessage[] = []
     const orchestrator = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       resolveDriver: () => driver,
@@ -3852,10 +3852,10 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage go')
 
     const events = await store.loadEvents(chatId)
-    expect(types(events)).toEqual(['user_message', 'agent_message', 'system_note', 'turn_result'])
+    expect(types(events)).toEqual(['user_message', 'bot_message', 'system_note', 'turn_result'])
     expect(events.find((event) => event.type === 'system_note')).toMatchObject({
       kind: 'info',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: expect.any(String),
       trace: true,
       text: 'Problem mid-turn, carried on: a tool crashed',
@@ -3875,7 +3875,7 @@ describe('Orchestrator', () => {
     const announced = sent.find((message) => message.type === 'turn_state' && message.state === 'running')
     const active = orchestrator.activeTurn(chatId)
     expect(orchestrator.activeChatIds()).toEqual([chatId])
-    expect(active?.agentId).toBe('sage')
+    expect(active?.botId).toBe('sage')
     expect(active?.turnId).toBe(announced?.type === 'turn_state' ? announced.turnId : '')
     // The same clock in both places: a reconnect must not restart the timer.
     expect(active?.startedAt).toBe(announced?.type === 'turn_state' ? announced.startedAt : undefined)
@@ -3995,9 +3995,9 @@ describe('Orchestrator', () => {
     await running
 
     const events = await store.loadEvents(chatId)
-    expect(events.filter((event) => event.type === 'agent_message')).toEqual([
+    expect(events.filter((event) => event.type === 'bot_message')).toEqual([
       expect.objectContaining({
-        type: 'agent_message',
+        type: 'bot_message',
         messageId: 'attempt_1:message-1',
         text: 'half an answer',
         interrupted: true,
@@ -4011,7 +4011,7 @@ describe('Orchestrator', () => {
     const pids: number[] = []
     const cli = `process.on('SIGTERM', () => {}); process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' }) + '\\n'); setInterval(() => {}, 1000)`
     const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
-    const { orchestrator, store, chatId, sent } = await harness(createClaudeDriver({ agents: () => roster, command: 'fake', spawnFn: () => {
+    const { orchestrator, store, chatId, sent } = await harness(createClaudeDriver({ bots: () => roster, command: 'fake', spawnFn: () => {
       const child = spawn(process.execPath, ['-e', cli], { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
       pids.push(child.pid!)
       return child
@@ -4049,11 +4049,11 @@ describe('Orchestrator', () => {
 
     expect(types(await store.loadEvents(chatId))).toEqual([
       'user_message',
-      'agent_message',
+      'bot_message',
       'system_note',
     ])
     expect((await store.loadEvents(chatId))[1]).toMatchObject({
-      type: 'agent_message',
+      type: 'bot_message',
       text: 'I got as far as this',
       interrupted: true,
     })
@@ -4075,13 +4075,13 @@ describe('Orchestrator', () => {
     })
   })
 
-  it('lets a former DM-only agent be mentioned in a group, alone or with others, and keeps its own DM', async () => {
+  it('lets a former DM-only bot be mentioned in a group, alone or with others, and keeps its own DM', async () => {
     const watcher = { ...sage, id: 'watcher', name: 'Watcher', placement: 'chat' as const }
     const chatSage = { ...sage, placement: 'chat' as const }
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { agents: [chatSage, watcher] },
+      { bots: [chatSage, watcher] },
     )
 
     const group = await store.createChat({ kind: 'group', memberIds: [chatSage.id, watcher.id], title: 'House' })
@@ -4089,39 +4089,39 @@ describe('Orchestrator', () => {
     await until(() => seen.length === 1, 'the mentioned turn')
     await orchestrator.submitUserMessage(group.id, '@Watcher @Sage both look')
     await until(() => seen.length === 3, 'both mentioned turns')
-    expect(seen.map((input) => input.agent.id)).toEqual(['watcher', 'watcher', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['watcher', 'watcher', 'sage'])
 
     const dm = await store.createChat({ kind: 'dm', memberIds: [watcher.id], title: watcher.name })
     await orchestrator.submitUserMessage(dm.id, 'Inspect this')
     await until(() => seen.length === 4, 'the DM turn')
-    expect(seen.at(-1)?.agent.id).toBe('watcher')
+    expect(seen.at(-1)?.bot.id).toBe('watcher')
   })
 
-  it('treats a DM mention as a reference: one turn for the DM agent, told who was tagged', async () => {
+  it('treats a DM mention as a reference: one turn for the DM bot, told who was tagged', async () => {
     const chatSmith = { ...smith, placement: 'chat' as const, mentionAllowlist: ['sage'] }
     const chatSage = { ...sage, placement: 'chat' as const }
     const wren = { ...sage, id: 'wren', name: 'Wren', description: 'Session lead.', placement: 'session' as const }
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { agents: [chatSmith, chatSage, wren] },
+      { bots: [chatSmith, chatSage, wren] },
     )
     const dm = await store.createChat({ kind: 'dm', memberIds: [chatSmith.id], title: chatSmith.name })
     const chatsBefore = (await store.listChats()).length
 
     await orchestrator.submitUserMessage(dm.id, 'Ask @Sage what @Wren and @Smith think')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     expect((await store.listChats()).length).toBe(chatsBefore)
     const events = await store.loadEvents(dm.id)
     expect(events.find((event) => event.type === 'user_message')).toMatchObject({ mentions: [] })
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => event.agentId)).toEqual(['smith'])
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => event.botId)).toEqual(['smith'])
 
     const input = seen[0]!
-    const prompt = composeCatchUp({ events: input.catchUp, agents: [chatSmith, chatSage, wren], isFullCatchUp: input.isFullCatchUp, ...catchUpStyle(input) })
-    expect(prompt).toContain('[Manor] The user tagged another agent in this message as a reference only.')
+    const prompt = composeCatchUp({ events: input.catchUp, bots: [chatSmith, chatSage, wren], isFullCatchUp: input.isFullCatchUp, ...catchUpStyle(input) })
+    expect(prompt).toContain('[Manor] The user tagged another bot in this message as a reference only.')
     expect(prompt).toContain('- Sage: Generalist thinker.')
-    // A Session persona and the DM agent itself are no references.
+    // A Session persona and the DM bot itself are no references.
     expect(prompt).not.toContain('- Wren')
     expect(prompt).not.toContain('- Smith')
   })
@@ -4140,21 +4140,21 @@ describe('Orchestrator, turn-scoped skills', () => {
     'offers attached skills for implicit activation and counts a successful read on %s',
     async (driverName) => {
       const seen: TurnInput[] = []
-      const used: Array<{ skillIds: readonly string[]; driver: AgentConfig['driver'] }> = []
+      const used: Array<{ skillIds: readonly string[]; driver: BotConfig['driver'] }> = []
       const cache = path.join(mkdtempSync(path.join(os.tmpdir(), 'manor-auto-skill-')), 'not-a-directory')
       await writeFile(cache, 'The automatic catalog must not touch this path.')
       let readSkill: ((skillId: string) => void) | undefined
       let revoked = 0
-      const skilled = roster.map((agent) => agent.id === 'sage'
-        ? { ...agent, driver: driverName, skillIds: ['brainstorm'] }
-        : agent)
+      const skilled = roster.map((bot) => bot.id === 'sage'
+        ? { ...bot, driver: driverName, skillIds: ['brainstorm'] }
+        : bot)
       const { orchestrator, store, chatId } = await harness(
         scripted(() => {
           readSkill?.('brainstorm')
           return [{ type: 'result', text: 'Done.', sessionId: 'session' }]
         }, seen),
         {
-          agents: skilled,
+          bots: skilled,
           skills: [brainstormSkill],
           skillCacheDir: cache,
           skillMcp: (skillIds, onSkillRead) => {
@@ -4171,9 +4171,9 @@ describe('Orchestrator, turn-scoped skills', () => {
 
       await orchestrator.submitUserMessage(chatId, '@Sage shape this feature')
 
-      expect(seen[0]?.agent.character).toContain(brainstormSkill.description)
-      expect(seen[0]?.agent.character).toContain('mcp__skills__read_skill')
-      expect(seen[0]?.agent.character).not.toContain(brainstormSkill.instructions)
+      expect(seen[0]?.bot.character).toContain(brainstormSkill.description)
+      expect(seen[0]?.bot.character).toContain('mcp__skills__read_skill')
+      expect(seen[0]?.bot.character).not.toContain(brainstormSkill.instructions)
       expect(seen[0]?.mcpServers?.map(({ server }) => server.name)).toContain('skills')
       expect(used).toEqual([{ skillIds: ['brainstorm'], driver: driverName }])
       expect(revoked).toBe(1)
@@ -4185,43 +4185,43 @@ describe('Orchestrator, turn-scoped skills', () => {
     'refreshes new, removed and reattached skills between turns on %s',
     async (driver) => {
       const seen: TurnInput[] = []
-      const agents = [{ ...sage, driver, skillIds: ['brainstorm'] }, smith]
+      const bots = [{ ...sage, driver, skillIds: ['brainstorm'] }, smith]
       const skills = [brainstormSkill]
       const { orchestrator, chatId } = await harness(
         scripted(() => [{ type: 'result', text: 'Done.', sessionId: 'existing' }], seen),
-        { agents, skills },
+        { bots, skills },
       )
       await orchestrator.submitUserMessage(chatId, '@Sage answer')
-      expect(seen.at(-1)?.agent.character).toContain('$brainstorm')
+      expect(seen.at(-1)?.bot.character).toContain('$brainstorm')
       skills.push({ ...brainstormSkill, id: 'new-skill', name: 'New skill', description: 'Newly created capability.' })
-      agents[0] = { ...sage, driver, skillIds: ['new-skill'] }
+      bots[0] = { ...sage, driver, skillIds: ['new-skill'] }
       await orchestrator.submitUserMessage(chatId, '@Sage answer again')
-      expect(seen.at(-1)?.agent.character).toContain('$new-skill')
-      expect(seen.at(-1)?.agent.character).not.toContain('$brainstorm')
-      agents[0] = { ...sage, driver, skillIds: [] }
+      expect(seen.at(-1)?.bot.character).toContain('$new-skill')
+      expect(seen.at(-1)?.bot.character).not.toContain('$brainstorm')
+      bots[0] = { ...sage, driver, skillIds: [] }
       await orchestrator.submitUserMessage(chatId, '@Sage answer again')
-      expect(seen.at(-1)?.agent.character).not.toContain('[Manor] Skills available to you:')
-      agents[0] = { ...sage, driver, skillIds: ['brainstorm', 'new-skill'] }
+      expect(seen.at(-1)?.bot.character).not.toContain('[Manor] Skills available to you:')
+      bots[0] = { ...sage, driver, skillIds: ['brainstorm', 'new-skill'] }
       await orchestrator.submitUserMessage(chatId, '@Sage answer again')
-      expect(seen.at(-1)?.agent.character).toContain('$brainstorm')
-      expect(seen.at(-1)?.agent.character).toContain('$new-skill')
+      expect(seen.at(-1)?.bot.character).toContain('$brainstorm')
+      expect(seen.at(-1)?.bot.character).toContain('$new-skill')
       await orchestrator.submitUserMessage(chatId, '@Smith answer')
-      expect(seen.at(-1)?.agent.character).not.toContain('$new-skill')
+      expect(seen.at(-1)?.bot.character).not.toContain('$new-skill')
     },
   )
 
   it('does not count an implicit activation whose SKILL.md read fails', async () => {
     const used: string[] = []
     let revoked = 0
-    const skilled = roster.map((agent) => agent.id === 'sage'
-      ? { ...agent, driver: 'claude' as const, skillIds: ['brainstorm'] }
-      : agent)
+    const skilled = roster.map((bot) => bot.id === 'sage'
+      ? { ...bot, driver: 'claude' as const, skillIds: ['brainstorm'] }
+      : bot)
     const { orchestrator, store, chatId } = await harness(
       scripted(() => [
         { type: 'result', text: 'Could not load it.', sessionId: 'session' },
       ], []),
       {
-        agents: skilled,
+        bots: skilled,
         skills: [brainstormSkill],
         skillMcp: () => ({
           attachment: skillMcpAttachment(
@@ -4242,9 +4242,9 @@ describe('Orchestrator, turn-scoped skills', () => {
 
   it('injects a selected attached skill and persists the selection on the user message', async () => {
     const seen: TurnInput[] = []
-    const skilled = roster.map((agent) => agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent)
+    const skilled = roster.map((bot) => bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot)
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: skilled,
+      bots: skilled,
       skills: [brainstormSkill],
     })
 
@@ -4259,67 +4259,67 @@ describe('Orchestrator, turn-scoped skills', () => {
 
   it('keeps the prompt the same whether or not a turn selects an attached skill', async () => {
     const seen: TurnInput[] = []
-    const skilled = roster.map((agent) => agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent)
+    const skilled = roster.map((bot) => bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot)
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: skilled,
+      bots: skilled,
       skills: [brainstormSkill],
     })
     await orchestrator.submitUserMessage(chatId, '@Sage shape this feature')
     await orchestrator.submitUserMessage(chatId, '@Sage $brainstorm shape this feature')
     await orchestrator.submitUserMessage(chatId, '@Sage shape this feature')
-    expect(new Set(seen.map((input) => input.agent.character)).size).toBe(1)
+    expect(new Set(seen.map((input) => input.bot.character)).size).toBe(1)
     expect(seen.map((input) => input.volatileBlocks?.some((block) => block.key === 'selected-skills') ?? false)).toEqual([false, true, false])
   })
 
-  it('applies a manually typed skill only when every addressed agent holds it', async () => {
+  it('applies a manually typed skill only when every addressed bot holds it', async () => {
     const seen: TurnInput[] = []
-    const mixed = roster.map((agent) => agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent)
+    const mixed = roster.map((bot) => bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot)
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: mixed,
+      bots: mixed,
       skills: [brainstormSkill],
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith $brainstorm compare this')
 
-    expect(handed(seen.find((turn) => turn.agent.id === 'sage'))).not.toContain(brainstormSkill.instructions)
-    expect(handed(seen.find((turn) => turn.agent.id === 'smith'))).not.toContain(brainstormSkill.instructions)
+    expect(handed(seen.find((turn) => turn.bot.id === 'sage'))).not.toContain(brainstormSkill.instructions)
+    expect(handed(seen.find((turn) => turn.bot.id === 'smith'))).not.toContain(brainstormSkill.instructions)
   })
 
   it('does not carry an originating skill into a summoned turn', async () => {
     const seen: TurnInput[] = []
-    const skilled = roster.map((agent) => ({
-      ...agent,
+    const skilled = roster.map((bot) => ({
+      ...bot,
       skillIds: ['brainstorm'],
-      ...(agent.id === 'smith' ? { mentionAllowlist: ['sage'] } : {}),
+      ...(bot.id === 'smith' ? { mentionAllowlist: ['sage'] } : {}),
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage take this' : 'Sage answered',
+        text: input.bot.id === 'smith' ? '@Sage take this' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: skilled, skills: [brainstormSkill] },
+      { bots: skilled, skills: [brainstormSkill] },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith $brainstorm explore this')
 
-    expect(seen.map((turn) => turn.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((turn) => turn.bot.id)).toEqual(['smith', 'sage'])
     expect(handed(seen[0])).toContain(brainstormSkill.instructions)
     expect(handed(seen[1])).not.toContain(brainstormSkill.instructions)
   })
 
   it('counts a selected skill once on the provider that actually starts, including across a retry', async () => {
     const seen: TurnInput[] = []
-    const used: Array<{ skillIds: readonly string[]; driver: AgentConfig['driver'] }> = []
-    const skilled = roster.map((agent) => agent.id === 'sage'
-      ? { ...agent, driver: 'codex' as const, skillIds: ['brainstorm'] }
-      : agent)
+    const used: Array<{ skillIds: readonly string[]; driver: BotConfig['driver'] }> = []
+    const skilled = roster.map((bot) => bot.id === 'sage'
+      ? { ...bot, driver: 'codex' as const, skillIds: ['brainstorm'] }
+      : bot)
     const { orchestrator, store, chatId } = await harness(
       scripted((_input, attempt) => attempt === 1
         ? [{ type: 'error', message: `${RESUME_FAILURE_PREFIX}session file is gone` }]
         : [{ type: 'result', text: 'Recovered.', sessionId: 'fresh-session' }], seen),
       {
-        agents: skilled,
+        bots: skilled,
         skills: [brainstormSkill],
         onSkillsUsed: (skillIds, driver) => used.push({ skillIds, driver }),
       },
@@ -4334,9 +4334,9 @@ describe('Orchestrator, turn-scoped skills', () => {
 
   it('does not count mock runs as real skill usage', async () => {
     const used: string[] = []
-    const skilled = roster.map((agent) => agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent)
+    const skilled = roster.map((bot) => bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot)
     const { orchestrator, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }), {
-      agents: skilled,
+      bots: skilled,
       skills: [brainstormSkill],
       onSkillsUsed: (skillIds) => used.push(...skillIds),
     })
@@ -4348,13 +4348,13 @@ describe('Orchestrator, turn-scoped skills', () => {
 
   it('does not count a provider failure that produced no activity', async () => {
     const used: string[] = []
-    const skilled = roster.map((agent) => agent.id === 'sage'
-      ? { ...agent, driver: 'grok' as const, skillIds: ['brainstorm'] }
-      : agent)
+    const skilled = roster.map((bot) => bot.id === 'sage'
+      ? { ...bot, driver: 'grok' as const, skillIds: ['brainstorm'] }
+      : bot)
     const { orchestrator, chatId } = await harness(
-      scripted(() => [{ type: 'error', message: 'could not start agent' }], []),
+      scripted(() => [{ type: 'error', message: 'could not start bot' }], []),
       {
-        agents: skilled,
+        bots: skilled,
         skills: [brainstormSkill],
         onSkillsUsed: (skillIds) => used.push(...skillIds),
       },
@@ -4371,16 +4371,16 @@ describe('Orchestrator, prompt apply order', () => {
     const seen: TurnInput[] = []
     const folder = mkdtempSync(path.join(os.tmpdir(), 'manor-style-'))
     await writeFile(path.join(folder, 'CLAUDE.md'), 'Project memory marker.', 'utf8')
-    const skilled = roster.map((agent) => (agent.id === 'sage' ? { ...agent, skillIds: ['brainstorm'] } : agent))
+    const skilled = roster.map((bot) => (bot.id === 'sage' ? { ...bot, skillIds: ['brainstorm'] } : bot))
     const { orchestrator, store, chatId, projectId } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { agents: skilled, skills: [brainstormSkill] },
+      { bots: skilled, skills: [brainstormSkill] },
     )
     await store.updateProject(projectId, 'Manor', [folder])
 
     await orchestrator.submitUserMessage(chatId, '@Sage $brainstorm shape this')
 
-    const character = seen[0]?.agent.character ?? ''
+    const character = seen[0]?.bot.character ?? ''
     const memoryAt = character.indexOf('Project memory marker.')
     const styleAt = character.lastIndexOf(HOUSE_STYLE_HEADING)
     expect(memoryAt).toBeGreaterThan(-1)
@@ -4393,15 +4393,15 @@ describe('Orchestrator, prompt apply order', () => {
     expect(character.endsWith(HOUSE_STYLE_BLOCK)).toBe(true)
   })
 
-  it('gives a DM turn the chat wrong-agent rule, the DM house style and the DM pin', async () => {
+  it('gives a DM turn the chat wrong-bot rule, the DM house style and the DM pin', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
 
     await orchestrator.submitUserMessage(dm.id, 'Question')
 
-    const character = seen[0]?.agent.character ?? ''
-    expect(character).toContain(WRONG_AGENT_RULE)
+    const character = seen[0]?.bot.character ?? ''
+    expect(character).toContain(WRONG_BOT_RULE)
     expect(character.endsWith(DM_HOUSE_STYLE_BLOCK)).toBe(true)
     expect(seen[0]?.dm).toBe(true)
   })
@@ -4414,7 +4414,7 @@ describe('Orchestrator, prompt apply order', () => {
     const routine = await store.saveRoutine({
       projectId,
       chatId: null,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Morning brief',
       prompt: 'Sweep',
       cron: '0 7 * * *',
@@ -4433,7 +4433,7 @@ describe('Orchestrator, prompt apply order', () => {
 
     await orchestrator.submitUserMessage(run.id, '@Sage check')
 
-    const character = seen[0]?.agent.character ?? ''
+    const character = seen[0]?.bot.character ?? ''
     const routineAt = character.indexOf(ROUTINE_OUTCOME_HEADING)
     const styleAt = character.lastIndexOf(HOUSE_STYLE_HEADING)
     expect(routineAt).toBeGreaterThan(-1)
@@ -4462,7 +4462,7 @@ describe('Orchestrator, MCP connection context', () => {
     const { orchestrator, store, chatId } = await harness(scripted(() => [
       { type: 'result', text: 'Done.', contextTokens: 30_000 },
     ], seen), {
-      agents: [
+      bots: [
         { ...sage, driver: 'claude', character: 'PRIVATE PERSONA CONTEXT', mcpServers: [{ serverId: gmail.id, disabledTools: [] }] },
         smith,
       ],
@@ -4471,9 +4471,9 @@ describe('Orchestrator, MCP connection context', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith check this')
     const results = (await store.loadEvents(chatId)).filter((event) => event.type === 'turn_result')
     expect(results).toHaveLength(2)
-    expect(results[0]).toMatchObject({ agentId: 'sage', contextTokens: 30_000, // Two listed names, not the 1200 chars of schemas a deferring driver never loads.
+    expect(results[0]).toMatchObject({ botId: 'sage', contextTokens: 30_000, // Two listed names, not the 1200 chars of schemas a deferring driver never loads.
       contextEstimate: { mcpCatalog: 17 } })
-    expect(results[1]).toMatchObject({ agentId: 'smith', contextEstimate: { mcpCatalog: 0 } })
+    expect(results[1]).toMatchObject({ botId: 'smith', contextEstimate: { mcpCatalog: 0 } })
     for (const event of results) {
       expect(ThreadEventSchema.safeParse(event).success).toBe(true)
       // Counts stay counts and figures stay {source, tokens}: nothing in the estimate
@@ -4495,7 +4495,7 @@ describe('Orchestrator, MCP connection context', () => {
     const instructionsFor = async (reportedModel: string | undefined) => {
       const { orchestrator, store, chatId } = await harness(scripted(() => [
         { type: 'result', text: 'Done.', ...(reportedModel === undefined ? {} : { reportedModel }) },
-      ], []), { agents: [{ ...sage, driver: 'antigravity', model: undefined, character: 'x'.repeat(27_000) }] })
+      ], []), { bots: [{ ...sage, driver: 'antigravity', model: undefined, character: 'x'.repeat(27_000) }] })
       await orchestrator.submitUserMessage(chatId, '@Sage check this')
       const result = (await store.loadEvents(chatId)).find((event) => event.type === 'turn_result')
       return result?.type === 'turn_result' ? result.contextEstimate?.instructions ?? 0 : 0
@@ -4506,28 +4506,28 @@ describe('Orchestrator, MCP connection context', () => {
 
   it('hands an attached connection to the driver and names it in the persona prompt', async () => {
     const seen: TurnInput[] = []
-    const connected = roster.map((agent) =>
-      agent.id === 'sage'
-        ? { ...agent, mcpServers: [{ serverId: gmail.id, disabledTools: [] }] }
-        : agent,
+    const connected = roster.map((bot) =>
+      bot.id === 'sage'
+        ? { ...bot, mcpServers: [{ serverId: gmail.id, disabledTools: [] }] }
+        : bot,
     )
     const { orchestrator, chatId } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { agents: connected, mcpServers: [gmail] },
+      { bots: connected, mcpServers: [gmail] },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Sage check my mail')
 
     expect(seen[0]?.mcpServers?.map(({ server }) => server.id)).toEqual(['gmail'])
-    expect(seen[0]?.agent.character).toContain('- gmail — Read and draft email. (tools: mcp__gmail__get_profile, mcp__gmail__list_messages)')
-    expect(seen[0]?.agent.character).toContain('Do not answer the lookup from memory')
+    expect(seen[0]?.bot.character).toContain('- gmail — Read and draft email. (tools: mcp__gmail__get_profile, mcp__gmail__list_messages)')
+    expect(seen[0]?.bot.character).toContain('Do not answer the lookup from memory')
   })
 })
 
 describe('Orchestrator, allowlisted specialist summons', () => {
   /** Smith may summon Sage: the Smith→Argus review shape, on the test roster. */
-  const summonRoster = roster.map((agent) =>
-    agent.id === 'smith' ? { ...agent, mentionAllowlist: ['sage'] } : agent,
+  const summonRoster = roster.map((bot) =>
+    bot.id === 'smith' ? { ...bot, mentionAllowlist: ['sage'] } : bot,
   )
 
   it('runs the allowlisted persona a specialist mentions, as a delegated turn', async () => {
@@ -4535,23 +4535,23 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage review this change' : 'Sage answered',
+        text: input.bot.id === 'smith' ? '@Sage review this change' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith build it')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'smith'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'smith'],
+      ['bot_message', 'sage'],
     ])
     // The summoned turn sees Smith's request through the ordinary catch-up.
     expect(
-      seen[1]?.catchUp.some((event) => event.type === 'agent_message' && event.text.includes('@Sage review')),
+      seen[1]?.catchUp.some((event) => event.type === 'bot_message' && event.text.includes('@Sage review')),
     ).toBe(true)
   })
 
@@ -4560,49 +4560,49 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     const { orchestrator, store, chatId } = await harness(
       scripted(() => [{ type: 'result', text: '@Sage and @Smith should both see this', sessionId: 's' }], seen),
       // Sage holds no allowlist, so her mentions stay inert exactly as before.
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Sage your thoughts')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
-    expect((await store.loadEvents(chatId)).filter((event) => event.type === 'agent_message')).toHaveLength(1)
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
+    expect((await store.loadEvents(chatId)).filter((event) => event.type === 'bot_message')).toHaveLength(1)
   })
 
   it('summons only the listed names out of a reply that mentions more', async () => {
     const seen: TurnInput[] = []
     // Smith's allowlist names Sage and nobody else; Marlow exists and is mentioned.
-    const partial = cosRoster.map((agent) =>
-      agent.id === 'smith' ? { ...agent, mentionAllowlist: ['sage'] } : agent,
+    const partial = cosRoster.map((bot) =>
+      bot.id === 'smith' ? { ...bot, mentionAllowlist: ['sage'] } : bot,
     )
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage and @Marlow, thoughts?' : `${input.agent.name} answered`,
+        text: input.bot.id === 'smith' ? '@Sage and @Marlow, thoughts?' : `${input.bot.name} answered`,
         sessionId: 's',
       }], seen),
-      { agents: partial },
+      { bots: partial },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith your call')
 
     // Sage is summoned, the unlisted Marlow mention stays silent by design.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
   })
 
   it('lets a summoned persona run review, fix, recheck, last fix, then stops', async () => {
     const seen: TurnInput[] = []
     const turns: Record<string, number> = { smith: 0, sage: 0 }
-    const mutual = roster.map((agent) => ({
-      ...agent,
-      mentionAllowlist: [agent.id === 'smith' ? 'sage' : 'smith'],
+    const mutual = roster.map((bot) => ({
+      ...bot,
+      mentionAllowlist: [bot.id === 'smith' ? 'sage' : 'smith'],
     }))
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => {
-        const n = (turns[input.agent.id] ?? 0) + 1
-        turns[input.agent.id] = n
+        const n = (turns[input.bot.id] ?? 0) + 1
+        turns[input.bot.id] = n
         const text =
-          input.agent.id === 'smith'
+          input.bot.id === 'smith'
             ? n === 1
               ? '@Sage take a look'
               : n === 2
@@ -4615,17 +4615,17 @@ describe('Orchestrator, allowlisted specialist summons', () => {
                 : '@Smith again'
         return [{ type: 'result', text, sessionId: 's' }]
       }, seen),
-      { agents: mutual },
+      { bots: mutual },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // Review, fix, recheck, last fix. The leftover @Sage after that dies on the hop cap.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage', 'smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage', 'smith', 'sage', 'smith'])
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'info',
-      agentId: 'smith',
+      botId: 'smith',
       text: 'Smith stopped after 3 review rounds. Reply to continue.',
     })
   })
@@ -4633,28 +4633,28 @@ describe('Orchestrator, allowlisted specialist summons', () => {
   it('does not re-summon someone already in the errand who is not on the review edge', async () => {
     const seen: TurnInput[] = []
     const smithTurns = { n: 0 }
-    const generous = cosRoster.map((agent) => ({
-      ...agent,
+    const generous = cosRoster.map((bot) => ({
+      ...bot,
       mentionAllowlist:
-        agent.id === 'smith' ? ['sage'] : agent.id === 'sage' ? ['smith', 'marlow'] : [],
+        bot.id === 'smith' ? ['sage'] : bot.id === 'sage' ? ['smith', 'marlow'] : [],
     }))
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => {
-        if (input.agent.id === 'smith') smithTurns.n += 1
+        if (input.bot.id === 'smith') smithTurns.n += 1
         return [{
           type: 'result',
           text:
-            input.agent.id === 'smith'
+            input.bot.id === 'smith'
               ? smithTurns.n === 1
                 ? '@Sage review this'
                 : 'working on it'
-              : input.agent.id === 'sage'
+              : input.bot.id === 'sage'
                 ? '@Marlow and @Smith both of you'
-                : `${input.agent.name} answered`,
+                : `${input.bot.name} answered`,
           sessionId: 's',
         }]
       }, seen),
-      { agents: generous },
+      { bots: generous },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith @Marlow both of you')
@@ -4662,133 +4662,133 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     // Marlow was addressed by the user, so Sage@Marlow has no edge and stays silent.
     // Sage@Smith is the review callback and runs. Smith's second turn does not
     // mention Sage, so the loop does not continue and hide the silent drop.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'marlow', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'marlow', 'sage', 'smith'])
     expect((await store.loadEvents(chatId)).some((event) => event.type === 'system_note')).toBe(false)
   })
 
   it('keeps review hops off the first-summon budget', async () => {
     const seen: TurnInput[] = []
-    const mutual = roster.map((agent) => ({
-      ...agent,
-      mentionAllowlist: [agent.id === 'smith' ? 'sage' : 'smith'],
+    const mutual = roster.map((bot) => ({
+      ...bot,
+      mentionAllowlist: [bot.id === 'smith' ? 'sage' : 'smith'],
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage take a look' : '@Smith findings',
+        text: input.bot.id === 'smith' ? '@Sage take a look' : '@Smith findings',
         sessionId: 's',
       }], seen),
-      { agents: mutual, delegationCap: 1, reviewHops: 1 },
+      { bots: mutual, delegationCap: 1, reviewHops: 1 },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // The one first-summon slot bought Sage; the callback still runs on the review budget.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage', 'smith'])
   })
 
   it('puts the review last when a persona returns to the same errand', async () => {
     const seen: TurnInput[] = []
-    const mutual = roster.map((agent) => ({
-      ...agent,
-      mentionAllowlist: [agent.id === 'smith' ? 'sage' : 'smith'],
+    const mutual = roster.map((bot) => ({
+      ...bot,
+      mentionAllowlist: [bot.id === 'smith' ? 'sage' : 'smith'],
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage review this' : '@Smith fix this point',
+        text: input.bot.id === 'smith' ? '@Sage review this' : '@Smith fix this point',
         sessionId: 's',
       }], seen),
-      { agents: mutual, reviewHops: 1 },
+      { bots: mutual, reviewHops: 1 },
     )
     await orchestrator.submitUserMessage(chatId, '@Smith build this')
-    expect(seen[2]?.catchUp.filter((event) => event.type === 'user_message' || event.type === 'agent_message').at(-1))
-      .toMatchObject({ type: 'agent_message', agentId: 'sage', text: '@Smith fix this point' })
+    expect(seen[2]?.catchUp.filter((event) => event.type === 'user_message' || event.type === 'bot_message').at(-1))
+      .toMatchObject({ type: 'bot_message', botId: 'sage', text: '@Smith fix this point' })
     expect(seen[2]?.catchUp.some((event) => event.type === 'user_message' && event.text === '@Smith build this')).toBe(false)
   })
 
   it('stops the review loop at one hop when that is the cap', async () => {
     const seen: TurnInput[] = []
-    const mutual = roster.map((agent) => ({
-      ...agent,
-      mentionAllowlist: [agent.id === 'smith' ? 'sage' : 'smith'],
+    const mutual = roster.map((bot) => ({
+      ...bot,
+      mentionAllowlist: [bot.id === 'smith' ? 'sage' : 'smith'],
     }))
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage take a look' : '@Smith findings',
+        text: input.bot.id === 'smith' ? '@Sage take a look' : '@Smith findings',
         sessionId: 's',
       }], seen),
-      { agents: mutual, reviewHops: 1 },
+      { bots: mutual, reviewHops: 1 },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // Callback spends the only hop; Smith's second @Sage is the skipped review.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage', 'smith'])
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'info',
-      agentId: 'smith',
+      botId: 'smith',
       text: 'Smith stopped after 1 review round. Reply to continue.',
     })
   })
 
   it('runs the cheap path when the reviewer never writes the @ back', async () => {
     const seen: TurnInput[] = []
-    const mutual = roster.map((agent) => ({
-      ...agent,
-      mentionAllowlist: [agent.id === 'smith' ? 'sage' : 'smith'],
+    const mutual = roster.map((bot) => ({
+      ...bot,
+      mentionAllowlist: [bot.id === 'smith' ? 'sage' : 'smith'],
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage take a look' : 'looks fine',
+        text: input.bot.id === 'smith' ? '@Sage take a look' : 'looks fine',
         sessionId: 's',
       }], seen),
-      { agents: mutual },
+      { bots: mutual },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
   })
 
   it('lets a chief of staff hand-off run the same three-round review loop', async () => {
     const seen: TurnInput[] = []
     const turns: Record<string, number> = { marlow: 0, smith: 0, sage: 0 }
-    const household = cosRoster.map((agent) => ({
-      ...agent,
+    const household = cosRoster.map((bot) => ({
+      ...bot,
       mentionAllowlist:
-        agent.isCos ? ['smith'] : agent.id === 'smith' ? ['sage'] : agent.id === 'sage' ? ['smith'] : [],
+        bot.isCos ? ['smith'] : bot.id === 'smith' ? ['sage'] : bot.id === 'sage' ? ['smith'] : [],
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => {
-        const n = (turns[input.agent.id] ?? 0) + 1
-        turns[input.agent.id] = n
+        const n = (turns[input.bot.id] ?? 0) + 1
+        turns[input.bot.id] = n
         const text =
-          input.agent.id === 'marlow'
+          input.bot.id === 'marlow'
             ? '@Smith build this'
-            : input.agent.id === 'smith'
+            : input.bot.id === 'smith'
               ? n === 1
                 ? '@Sage review this'
                 : '@Sage look again'
               : '@Smith findings'
         return [{ type: 'result', text, sessionId: 's' }]
       }, seen),
-      { agents: household },
+      { bots: household },
     )
 
     await orchestrator.submitUserMessage(chatId, 'please take this one')
 
     // CoS → builder → reviewer → builder → reviewer → builder. The last @Sage is the hop cap.
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'smith', 'sage', 'smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'smith', 'sage', 'smith', 'sage', 'smith'])
   })
 
   it('does not start a fresh summon once the review loop has begun', async () => {
     const seen: TurnInput[] = []
     const turns: Record<string, number> = { marlow: 0, smith: 0, sage: 0 }
-    const wren: AgentConfig = {
+    const wren: BotConfig = {
       ...smith,
       id: 'wren',
       name: 'Wren',
@@ -4797,25 +4797,25 @@ describe('Orchestrator, allowlisted specialist summons', () => {
       character: 'You are Wren.',
       mentionAllowlist: [],
     }
-    const household = [...cosRoster, wren].map((agent) => ({
-      ...agent,
+    const household = [...cosRoster, wren].map((bot) => ({
+      ...bot,
       mentionAllowlist:
-        agent.id === 'marlow'
+        bot.id === 'marlow'
           ? ['smith']
-          : agent.id === 'smith'
+          : bot.id === 'smith'
             ? ['sage', 'wren']
-            : agent.id === 'sage'
+            : bot.id === 'sage'
               ? ['smith', 'wren']
               : [],
     }))
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => {
-        const n = (turns[input.agent.id] ?? 0) + 1
-        turns[input.agent.id] = n
+        const n = (turns[input.bot.id] ?? 0) + 1
+        turns[input.bot.id] = n
         const text =
-          input.agent.id === 'marlow'
+          input.bot.id === 'marlow'
             ? '@Smith build this'
-            : input.agent.id === 'smith'
+            : input.bot.id === 'smith'
               ? n === 1
                 ? '@Sage review this'
                 : '@Sage look again @Wren too'
@@ -4824,14 +4824,14 @@ describe('Orchestrator, allowlisted specialist summons', () => {
                 : '@Wren check this @Smith still issues'
         return [{ type: 'result', text, sessionId: 's' }]
       }, seen),
-      { agents: household },
+      { bots: household },
     )
 
     await orchestrator.submitUserMessage(chatId, 'please take this one')
 
     // Hop one locks smith↔sage. Wren in later replies stays silent, even
     // with a leftover first-summon slot and Wren on both allowlists.
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'smith', 'sage', 'smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'smith', 'sage', 'smith', 'sage', 'smith'])
     const notes = (await store.loadEvents(chatId)).filter((event) => event.type === 'system_note')
     expect(notes.some((note) => note.type === 'system_note' && note.text.includes('Wren'))).toBe(false)
   })
@@ -4839,7 +4839,7 @@ describe('Orchestrator, allowlisted specialist summons', () => {
   it('drops a sibling first-summon still queued when the review loop starts', async () => {
     const seen: TurnInput[] = []
     const smithTurns = { n: 0 }
-    const wren: AgentConfig = {
+    const wren: BotConfig = {
       ...smith,
       id: 'wren',
       name: 'Wren',
@@ -4848,72 +4848,72 @@ describe('Orchestrator, allowlisted specialist summons', () => {
       character: 'You are Wren.',
       mentionAllowlist: [],
     }
-    const household = [...cosRoster, wren].map((agent) => ({
-      ...agent,
+    const household = [...cosRoster, wren].map((bot) => ({
+      ...bot,
       mentionAllowlist:
-        agent.id === 'smith' ? ['sage', 'wren'] : agent.id === 'sage' ? ['smith'] : [],
+        bot.id === 'smith' ? ['sage', 'wren'] : bot.id === 'sage' ? ['smith'] : [],
     }))
     const { orchestrator, chatId } = await harness(
       scripted((input) => {
-        if (input.agent.id === 'smith') smithTurns.n += 1
+        if (input.bot.id === 'smith') smithTurns.n += 1
         return [{
           type: 'result',
           text:
-            input.agent.id === 'smith'
+            input.bot.id === 'smith'
               ? smithTurns.n === 1
                 ? '@Sage @Wren both of you'
                 : 'working on it'
-              : input.agent.id === 'sage'
+              : input.bot.id === 'sage'
                 ? '@Smith findings'
                 : 'Wren should not have run',
           sessionId: 's',
         }]
       }, seen),
-      { agents: household },
+      { bots: household },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // Wren was queued next to Sage. Sage's callback locks the pair and must
     // cancel that pending turn, or Wren walks into the review loop.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage', 'smith'])
   })
 
   it('lets a locked pair still bring in Argus, who walks only the edge back to his summoner', async () => {
     const seen: TurnInput[] = []
     const turns: Record<string, number> = {}
-    const roster: AgentConfig[] = [
+    const roster: BotConfig[] = [
       { ...smith, mentionAllowlist: ['wren', 'argus'] },
       { ...smith, id: 'wren', name: 'Wren', character: 'You are Wren.', mentionAllowlist: ['smith', 'argus'] },
       { ...smith, id: 'argus', name: 'Argus', character: 'You are Argus.', mentionAllowlist: ['smith', 'wren'] },
     ]
     const { orchestrator, chatId } = await harness(
       scripted((input) => {
-        const n = (turns[input.agent.id] ?? 0) + 1
-        turns[input.agent.id] = n
+        const n = (turns[input.bot.id] ?? 0) + 1
+        turns[input.bot.id] = n
         const text =
-          input.agent.id === 'smith'
+          input.bot.id === 'smith'
             ? n === 1 ? '@Wren build it' : n === 2 ? '@Argus review it' : 'committing'
-            : input.agent.id === 'wren'
+            : input.bot.id === 'wren'
               ? '@Smith built it'
               : '@Wren @Smith clean'
         return [{ type: 'result', text, sessionId: 's' }]
       }, seen),
-      { agents: roster },
+      { bots: roster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // Wren's callback locks smith↔wren; Smith may still hand the work to Argus, and
     // Argus's reply reaches Smith but not Wren, whom he has no edge with.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'wren', 'smith', 'argus', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'wren', 'smith', 'argus', 'smith'])
     expect(seen.map((input) => input.review)).toEqual([undefined, undefined, undefined, true, undefined])
   })
 
   it('keeps Argus off a persona he summoned before the pair locked', async () => {
     const seen: TurnInput[] = []
     const turns: Record<string, number> = {}
-    const roster: AgentConfig[] = [
+    const roster: BotConfig[] = [
       { ...smith, mentionAllowlist: ['wren', 'argus'] },
       { ...smith, id: 'wren', name: 'Wren', character: 'You are Wren.', mentionAllowlist: ['smith'] },
       { ...smith, id: 'argus', name: 'Argus', character: 'You are Argus.', mentionAllowlist: ['smith', 'sage'] },
@@ -4921,38 +4921,38 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     ]
     const { orchestrator, chatId } = await harness(
       scripted((input) => {
-        const n = (turns[input.agent.id] ?? 0) + 1
-        turns[input.agent.id] = n
+        const n = (turns[input.bot.id] ?? 0) + 1
+        turns[input.bot.id] = n
         const text =
-          input.agent.id === 'smith'
+          input.bot.id === 'smith'
             ? n === 1 ? '@Argus @Wren both of you' : n === 2 ? '@Argus look again' : 'committing'
-            : input.agent.id === 'wren'
+            : input.bot.id === 'wren'
               ? '@Smith built it'
-              : input.agent.id === 'argus'
+              : input.bot.id === 'argus'
                 ? n === 1 ? '@Sage second opinion' : '@Sage @Smith clean'
                 : 'Sage should not have run'
         return [{ type: 'result', text, sessionId: 's' }]
       }, seen),
-      { agents: roster },
+      { bots: roster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
     // Wren's callback locks smith↔wren and drops Sage's queued turn; Smith's recall of
     // Argus is allowed, but Argus's older edge to Sage must not reopen through him.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'argus', 'wren', 'smith', 'argus', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'argus', 'wren', 'smith', 'argus', 'smith'])
   })
 
   it('a lone persona with a stale allowlist still only answers once', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(
       scripted(() => [{ type: 'result', text: '@Smith @Ghost should both be inert', sessionId: 's' }], seen),
-      { agents: [{ ...smith, mentionAllowlist: ['smith', 'ghost'] }] },
+      { bots: [{ ...smith, mentionAllowlist: ['smith', 'ghost'] }] },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith go')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     expect((await store.loadEvents(chatId)).some((event) => event.type === 'system_note')).toBe(false)
   })
 
@@ -4961,15 +4961,15 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage what do you think' : 'Sage answered',
+        text: input.bot.id === 'smith' ? '@Sage what do you think' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith both of you')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
   })
 
   it('spends the shared delegation budget and says who it skipped', async () => {
@@ -4977,19 +4977,19 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage over to you' : 'Sage answered',
+        text: input.bot.id === 'smith' ? '@Sage over to you' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: summonRoster, delegationCap: 0 },
+      { bots: summonRoster, delegationCap: 0 },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith your call')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({
       type: 'system_note',
       kind: 'info',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: expect.any(String),
       trace: true,
       text: 'Sage was not asked: delegated turn limit (0) reached',
@@ -4998,53 +4998,53 @@ describe('Orchestrator, allowlisted specialist summons', () => {
 
   it('summons in mention order up to the cap and says who it skipped', async () => {
     const seen: TurnInput[] = []
-    const generous = cosRoster.map((agent) =>
-      agent.id === 'smith' ? { ...agent, mentionAllowlist: ['sage', 'marlow'] } : agent,
+    const generous = cosRoster.map((bot) =>
+      bot.id === 'smith' ? { ...bot, mentionAllowlist: ['sage', 'marlow'] } : bot,
     )
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Sage @Marlow both of you' : `${input.agent.name} answered`,
+        text: input.bot.id === 'smith' ? '@Sage @Marlow both of you' : `${input.bot.name} answered`,
         sessionId: 's',
       }], seen),
-      { agents: generous, delegationCap: 1 },
+      { bots: generous, delegationCap: 1 },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith your call')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
     const note = (await store.loadEvents(chatId)).find((event) => event.type === 'system_note')
-    expect(note).toMatchObject({ type: 'system_note', kind: 'info', agentId: 'smith', trace: true })
+    expect(note).toMatchObject({ type: 'system_note', kind: 'info', botId: 'smith', trace: true })
     expect(note?.type === 'system_note' ? note.text : '').toBe('Marlow was not asked: delegated turn limit (1) reached')
   })
 
   it('ignores a persona mentioning itself, even from its own allowlist', async () => {
     const seen: TurnInput[] = []
-    const selfish = roster.map((agent) =>
-      agent.id === 'smith' ? { ...agent, mentionAllowlist: ['smith', 'sage'] } : agent,
+    const selfish = roster.map((bot) =>
+      bot.id === 'smith' ? { ...bot, mentionAllowlist: ['smith', 'sage'] } : bot,
     )
     const { orchestrator, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.id === 'smith' ? '@Smith @Sage on it' : 'Sage answered',
+        text: input.bot.id === 'smith' ? '@Smith @Sage on it' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: selfish },
+      { bots: selfish },
     )
 
     await orchestrator.submitUserMessage(chatId, 'unaddressed @Smith')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'sage'])
   })
 
   it('cancels the summoned turns that have not started when one is stopped', async () => {
-    const generous = cosRoster.map((agent) =>
-      agent.id === 'smith' ? { ...agent, mentionAllowlist: ['sage', 'marlow'] } : agent,
+    const generous = cosRoster.map((bot) =>
+      bot.id === 'smith' ? { ...bot, mentionAllowlist: ['sage', 'marlow'] } : bot,
     )
     const { driver, gates } = gated((input) =>
-      input.agent.id === 'smith' ? '@Sage @Marlow both of you' : `${input.agent.name} answered`,
+      input.bot.id === 'smith' ? '@Sage @Marlow both of you' : `${input.bot.name} answered`,
     )
-    const { orchestrator, store, chatId, sent } = await harness(driver, { agents: generous })
+    const { orchestrator, store, chatId, sent } = await harness(driver, { bots: generous })
 
     const running = orchestrator.submitUserMessage(chatId, '@Smith go')
     await until(() => gates.length === 1, "Smith's turn to start")
@@ -5057,18 +5057,18 @@ describe('Orchestrator, allowlisted specialist summons', () => {
 
     // Marlow's errand died with Sage's: an errand nobody is waiting for is not
     // worth a turn of the weekly cap.
-    expect(gates.map((gate) => gate.input.agent.id)).toEqual(['smith', 'sage'])
+    expect(gates.map((gate) => gate.input.bot.id)).toEqual(['smith', 'sage'])
     const notes = (await store.loadEvents(chatId)).filter((event) => event.type === 'system_note')
     expect(notes.map((note) => (note.type === 'system_note' ? [note.kind, note.text] : []))).toEqual([
       ['aborted', "Sage's turn was stopped."],
       ['info', 'Marlow did not run because this turn was stopped.'],
     ])
-    expect(notes.at(-1)).toMatchObject({ agentId: 'sage', turnId: notes[0]?.type === 'system_note' ? notes[0].turnId : '', trace: true })
+    expect(notes.at(-1)).toMatchObject({ botId: 'sage', turnId: notes[0]?.type === 'system_note' ? notes[0].turnId : '', trace: true })
   })
 
   it('cancels the personas the user mentioned when the first of them is stopped', async () => {
-    const { driver, gates } = gated((input) => `${input.agent.name} answered`)
-    const { orchestrator, store, chatId, sent } = await harness(driver, { agents: cosRoster })
+    const { driver, gates } = gated((input) => `${input.bot.name} answered`)
+    const { orchestrator, store, chatId, sent } = await harness(driver, { bots: cosRoster })
 
     const running = orchestrator.submitUserMessage(chatId, '@Sage @Marlow go')
     await until(() => gates.length === 1, "Sage's turn to start")
@@ -5076,7 +5076,7 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     orchestrator.stop(turnId?.type === 'turn_state' ? turnId.turnId : '')
     await running
 
-    expect(gates.map((gate) => gate.input.agent.id)).toEqual(['sage'])
+    expect(gates.map((gate) => gate.input.bot.id)).toEqual(['sage'])
     const notes = (await store.loadEvents(chatId)).filter((event) => event.type === 'system_note')
     expect(notes.map((note) => (note.type === 'system_note' ? note.text : ''))).toEqual([
       "Sage's turn was stopped.",
@@ -5088,16 +5088,16 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(
       recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { agents: summonRoster },
+      { bots: summonRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith @Sage prompts please')
 
-    const smithPrompt = seen.find((input) => input.agent.id === 'smith')?.agent.character ?? ''
+    const smithPrompt = seen.find((input) => input.bot.id === 'smith')?.bot.character ?? ''
     expect(smithPrompt).toContain('@Sage — Generalist thinker.')
     expect(smithPrompt).toContain('you may bring in')
     // Sage's own block is untouched: no allowlist, no @ and no summon rule.
-    const sagePrompt = seen.find((input) => input.agent.id === 'sage')?.agent.character ?? ''
+    const sagePrompt = seen.find((input) => input.bot.id === 'sage')?.bot.character ?? ''
     expect(sagePrompt).not.toContain('@Smith')
     expect(sagePrompt).toContain('does nothing, silently')
   })
@@ -5105,18 +5105,18 @@ describe('Orchestrator, allowlisted specialist summons', () => {
 
 describe('Orchestrator, goal Sessions', () => {
   /** Everyone may summon everyone: the household as the user configured it for Sessions. */
-  const house = cosRoster.map((agent) => ({
-    ...agent,
-    mentionAllowlist: cosRoster.filter((other) => other.id !== agent.id).map((other) => other.id),
+  const house = cosRoster.map((bot) => ({
+    ...bot,
+    mentionAllowlist: cosRoster.filter((other) => other.id !== bot.id).map((other) => other.id),
   }))
 
   /** An accepted Multiple Session, the way Accept leaves it; `lead` owns its goal. */
-  async function acceptedSession(store: Store, projectId: string, lead: AgentConfig): Promise<string> {
+  async function acceptedSession(store: Store, projectId: string, lead: BotConfig): Promise<string> {
     const source = await store.createChat({ kind: 'dm', memberIds: [lead.id], title: lead.name })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorAgentId: lead.id,
-      leadAgentId: lead.id, leadAgentName: lead.name, supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorBotId: lead.id,
+      leadBotId: lead.id, leadBotName: lead.name, supportingBotIds: [], supportingBotNames: [],
     })
     const target = (await store.materializeWorkHandoff(handoff.id)).workChatId
     if (target === null) throw new Error('the handoff should materialise a Session')
@@ -5141,14 +5141,14 @@ describe('Orchestrator, goal Sessions', () => {
     const goalGrants: [string, boolean][] = []
     const { orchestrator, store, projectId, sent } = await harness(
       scripted((input) => {
-        turns[input.agent.id] = (turns[input.agent.id] ?? 0) + 1
-        if (input.agent.id === 'marlow' && turns.marlow === 2) return reached('Verified: the regression test passes.')
+        turns[input.bot.id] = (turns[input.bot.id] ?? 0) + 1
+        if (input.bot.id === 'marlow' && turns.marlow === 2) return reached('Verified: the regression test passes.')
         return says(script[step++] ?? 'Out of script.')
       }, seen),
       {
-        agents: house,
-        interactionMcp: (_chatId, agent, _turnId, allowAsk, permissions) => {
-          goalGrants.push([agent.id, permissions?.allowGoal === true])
+        bots: house,
+        interactionMcp: (_chatId, bot, _turnId, allowAsk, permissions) => {
+          goalGrants.push([bot.id, permissions?.allowGoal === true])
           return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true })
         },
       },
@@ -5158,7 +5158,7 @@ describe('Orchestrator, goal Sessions', () => {
     await orchestrator.submitUserMessage(chatId, 'Fix the bug.')
 
     // Nine delegated turns and seven review rounds, far past the caps of five and three.
-    expect(seen.map((input) => input.agent.id)).toEqual(
+    expect(seen.map((input) => input.bot.id)).toEqual(
       ['marlow', 'smith', 'sage', 'smith', 'sage', 'smith', 'sage', 'smith', 'sage', 'marlow'],
     )
     const events = await store.loadEvents(chatId)
@@ -5171,14 +5171,14 @@ describe('Orchestrator, goal Sessions', () => {
     expect(goalGrants.filter(([, granted]) => granted).map(([id]) => id)).toEqual(['marlow', 'marlow'])
     expect(seen[0]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools).toContain('goal_reached')
     expect(seen[1]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools).not.toContain('goal_reached')
-    expect(seen[0]?.agent.character).toContain("You own this Session's goal")
-    expect(seen[0]?.agent.character).toContain(SESSION_PLAN_RULE)
-    expect(seen[0]?.agent.character).not.toContain('Three rounds along that pair')
-    expect(seen[1]?.agent.character).toContain('This Session works toward a goal owned by Marlow.')
-    expect(seen[1]?.agent.character).not.toContain('three-hop review-pair limit still apply')
+    expect(seen[0]?.bot.character).toContain("You own this Session's goal")
+    expect(seen[0]?.bot.character).toContain(SESSION_PLAN_RULE)
+    expect(seen[0]?.bot.character).not.toContain('Three rounds along that pair')
+    expect(seen[1]?.bot.character).toContain('This Session works toward a goal owned by Marlow.')
+    expect(seen[1]?.bot.character).not.toContain('three-hop review-pair limit still apply')
     // The returning reviewer sees the fix it asked for as the last thing, not the kickoff again.
-    expect(seen[4]?.catchUp.filter((event) => event.type === 'user_message' || event.type === 'agent_message').at(-1))
-      .toMatchObject({ type: 'agent_message', agentId: 'smith', text: '@Sage recheck' })
+    expect(seen[4]?.catchUp.filter((event) => event.type === 'user_message' || event.type === 'bot_message').at(-1))
+      .toMatchObject({ type: 'bot_message', botId: 'smith', text: '@Sage recheck' })
   })
 
   it('keeps claims in the Session and publishes its report without a DM model turn', async () => {
@@ -5187,8 +5187,8 @@ describe('Orchestrator, goal Sessions', () => {
       { claim: 'The regression test passes.', level: 'ran', ref: 'pnpm test orchestrator: 1 passed' },
       { claim: 'Nothing else reads the old flag.', level: 'stated' },
     ] as const
-    let ownerTurn: { chatId: string; agentId: string; turnId: string } | undefined
-    let record: ((context: { chatId: string; agentId: string; turnId: string }) => ReturnType<Orchestrator['recordGoalClaims']>) | undefined
+    let ownerTurn: { chatId: string; botId: string; turnId: string } | undefined
+    let record: ((context: { chatId: string; botId: string; turnId: string }) => ReturnType<Orchestrator['recordGoalClaims']>) | undefined
     const recorded: ReturnType<Orchestrator['recordGoalClaims']>[] = []
     const { orchestrator, store, projectId } = await harness(
       scripted(() => {
@@ -5197,9 +5197,9 @@ describe('Orchestrator, goal Sessions', () => {
         return reached('Done, see the claims.')
       }, seen),
       {
-        agents: house,
-        interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => {
-          ownerTurn = { chatId, agentId: agent.id, turnId }
+        bots: house,
+        interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => {
+          ownerTurn = { chatId, botId: bot.id, turnId }
           return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true })
         },
       },
@@ -5234,14 +5234,14 @@ describe('Orchestrator, goal Sessions', () => {
   it('hands an empty handoff back to the lead, nudges it once, then stops the chain unreached', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(
-      scripted((input) => says(input.agent.id === 'smith' ? 'I looked at it.' : 'I will check this later.'), seen),
-      { agents: house },
+      scripted((input) => says(input.bot.id === 'smith' ? 'I looked at it.' : 'I will check this later.'), seen),
+      { bots: house },
     )
     const chatId = await acceptedSession(store, projectId, marlow)
 
     await orchestrator.submitUserMessage(chatId, '@Smith take a look')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'marlow', 'marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith', 'marlow', 'marlow'])
     expect(seen[1]?.catchUp.some((event) => event.type === 'system_note' && event.text === GOAL_CONTINUE_NUDGE)).toBe(false)
     expect(seen[2]?.catchUp.at(-1)).toMatchObject({ type: 'system_note', text: GOAL_CONTINUE_NUDGE })
     const events = await store.loadEvents(chatId)
@@ -5251,15 +5251,15 @@ describe('Orchestrator, goal Sessions', () => {
   it('holds the chain on a question to the user and resumes after their answer', async () => {
     const counts: Record<string, number> = {}
     const { driver, gates } = gated((input) => {
-      counts[input.agent.id] = (counts[input.agent.id] ?? 0) + 1
-      return input.agent.id === 'smith' && counts.smith === 1 ? '@Sage check the fix' : `${input.agent.name} is done.`
+      counts[input.bot.id] = (counts[input.bot.id] ?? 0) + 1
+      return input.bot.id === 'smith' && counts.smith === 1 ? '@Sage check the fix' : `${input.bot.name} is done.`
     })
-    const { orchestrator, store, projectId, sent } = await harness(driver, { agents: house })
+    const { orchestrator, store, projectId, sent } = await harness(driver, { bots: house })
     const chatId = await acceptedSession(store, projectId, smith)
 
     const running = orchestrator.submitUserMessage(chatId, '@Smith fix the bug.')
     await until(() => gates.length === 1, "the owner's turn to start")
-    expect(gates[0]?.input.agent.id).toBe('smith')
+    expect(gates[0]?.input.bot.id).toBe('smith')
     const turnId = await waitForRunning(sent, chatId)
     await orchestrator.recordUserInputRequest(chatId, 'smith', turnId, 'scope', [
       { id: 'scope', question: 'Which bug?', options: [{ label: 'Login' }, { label: 'Search' }] },
@@ -5270,10 +5270,10 @@ describe('Orchestrator, goal Sessions', () => {
     await orchestrator.recordUserInputResponse(chatId, 'smith', turnId, 'scope', { scope: 'Login' })
     gates[0]?.finish()
     await until(() => gates.length === 2, 'the summoned reviewer')
-    expect(gates[1]?.input.agent.id).toBe('sage')
+    expect(gates[1]?.input.bot.id).toBe('sage')
     gates[1]?.finish()
     await until(() => gates.length === 3, 'the owner to get the turn back')
-    expect(gates[2]?.input.agent.id).toBe('smith')
+    expect(gates[2]?.input.bot.id).toBe('smith')
     gates[2]?.finish()
     await until(() => gates.length === 4, "the owner's nudge")
     gates[3]?.finish()
@@ -5286,14 +5286,14 @@ describe('Orchestrator, goal Sessions', () => {
   it('ends the chain on a failed turn, dropping the turns still queued', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(
-      scripted((input) => (input.agent.id === 'smith' ? [{ type: 'error', message: 'provider fell over' }] : reached('Verified.')), seen),
-      { agents: house },
+      scripted((input) => (input.bot.id === 'smith' ? [{ type: 'error', message: 'provider fell over' }] : reached('Verified.')), seen),
+      { bots: house },
     )
     const chatId = await acceptedSession(store, projectId, marlow)
 
     await orchestrator.submitUserMessage(chatId, '@Smith @Sage both of you')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     const stopped = notes(await store.loadEvents(chatId))
     expect(stopped.slice(-2)).toEqual(['Sage did not run because this turn failed.', 'Smith stopped before finishing. Reply to continue.'])
     expect(stopped.join('\n')).not.toContain('marked the goal reached')
@@ -5337,7 +5337,7 @@ describe('Orchestrator, goal Sessions', () => {
         }
       },
     }
-    const { orchestrator, store, projectId, sent } = await harness(driver, { agents: house })
+    const { orchestrator, store, projectId, sent } = await harness(driver, { bots: house })
     const chatId = await acceptedSession(store, projectId, marlow)
 
     const running = orchestrator.submitUserMessage(chatId, 'Fix the bug.')
@@ -5350,19 +5350,19 @@ describe('Orchestrator, goal Sessions', () => {
     expect(seen).toHaveLength(steering === 'restart' ? 3 : goalTurn + 1)
     const events = await store.loadEvents(chatId)
     const said = events.flatMap((event) =>
-      event.type === 'agent_message' || event.type === 'system_note' ? [event.text] : [])
+      event.type === 'bot_message' || event.type === 'system_note' ? [event.text] : [])
     expect(said).toEqual([
       ...(on === 'the nudge' ? ['Starting.'] : []),
       'The new criterion is not done yet.',
       'Both criteria verified.',
       'Marlow marked the goal reached.',
     ])
-    expect(seen.every((input) => input.agent.id === 'marlow')).toBe(true)
+    expect(seen.every((input) => input.bot.id === 'marlow')).toBe(true)
   })
 
   it('cancels every later turn on Stop, the ones the user addressed and the lead return included', async () => {
-    const { driver, gates } = gated((input) => (input.agent.id === 'smith' ? '@Marlow over to you' : `${input.agent.name} answered`))
-    const { orchestrator, store, projectId, sent } = await harness(driver, { agents: house })
+    const { driver, gates } = gated((input) => (input.bot.id === 'smith' ? '@Marlow over to you' : `${input.bot.name} answered`))
+    const { orchestrator, store, projectId, sent } = await harness(driver, { bots: house })
     const chatId = await acceptedSession(store, projectId, marlow)
 
     const running = orchestrator.submitUserMessage(chatId, '@Smith @Sage both of you')
@@ -5371,7 +5371,7 @@ describe('Orchestrator, goal Sessions', () => {
     await running
     await new Promise((resolve) => setTimeout(resolve, 20))
 
-    expect(gates.map((gate) => gate.input.agent.id)).toEqual(['smith'])
+    expect(gates.map((gate) => gate.input.bot.id)).toEqual(['smith'])
     expect(notes(await store.loadEvents(chatId))).toEqual([
       "Smith's turn was stopped.",
       'Sage did not run because this turn was stopped.',
@@ -5379,8 +5379,8 @@ describe('Orchestrator, goal Sessions', () => {
   })
 
   it('hands the chain over to a message the user queued while it ran', async () => {
-    const { driver, gates } = gated((input) => (input.agent.id === 'smith' ? '@Marlow over to you' : `${input.agent.name} checked.`))
-    const { orchestrator, store, projectId, sent } = await harness(driver, { agents: house })
+    const { driver, gates } = gated((input) => (input.bot.id === 'smith' ? '@Marlow over to you' : `${input.bot.name} checked.`))
+    const { orchestrator, store, projectId, sent } = await harness(driver, { bots: house })
     const chatId = await acceptedSession(store, projectId, marlow)
 
     const first = orchestrator.submitUserMessage(chatId, '@Smith build it')
@@ -5393,21 +5393,21 @@ describe('Orchestrator, goal Sessions', () => {
     await first
     await until(() => gates.length === 2, 'the queued message to start')
     // Smith's handoff to Marlow yielded to the user; the new chain still returns to the lead.
-    expect(gates[1]?.input.agent.id).toBe('sage')
+    expect(gates[1]?.input.bot.id).toBe('sage')
     gates[1]?.finish()
     await until(() => gates.length === 3, 'the lead to get the turn back')
-    expect(gates[2]?.input.agent.id).toBe('marlow')
-    orchestrator.stop(await waitForRunning(sent.filter((message) => message.type !== 'turn_state' || message.agentId === 'marlow'), chatId))
+    expect(gates[2]?.input.bot.id).toBe('marlow')
+    orchestrator.stop(await waitForRunning(sent.filter((message) => message.type !== 'turn_state' || message.botId === 'marlow'), chatId))
     await second
   })
 
   it('answers follow-ups as an ordinary room once the lead marks the goal reached', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(
-      scripted((input) => (seen.length === 1 ? reached('Verified.') : says(`${input.agent.name} wrote it.`)), seen),
+      scripted((input) => (seen.length === 1 ? reached('Verified.') : says(`${input.bot.name} wrote it.`)), seen),
       {
-        agents: house,
-        interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) =>
+        bots: house,
+        interactionMcp: (_chatId, _bot, _turnId, allowAsk, permissions) =>
           interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true }),
       },
     )
@@ -5418,9 +5418,9 @@ describe('Orchestrator, goal Sessions', () => {
     await orchestrator.submitUserMessage(chatId, '@Smith write a prompt for this')
     await orchestrator.submitUserMessage(chatId, '@Marlow anything else?')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'smith', 'marlow'])
-    expect(seen[1]?.agent.character).toContain('three-hop review-pair limit still apply')
-    expect(seen[2]?.agent.character).not.toContain("You own this Session's goal")
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'smith', 'marlow'])
+    expect(seen[1]?.bot.character).toContain('three-hop review-pair limit still apply')
+    expect(seen[2]?.bot.character).not.toContain("You own this Session's goal")
     expect(seen[0]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools).toContain('goal_reached')
     expect(seen[2]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools).not.toContain('goal_reached')
     expect(notes(await store.loadEvents(chatId))).toEqual(['Marlow marked the goal reached.'])
@@ -5429,8 +5429,8 @@ describe('Orchestrator, goal Sessions', () => {
   it('keeps the goal open when the reached note cannot be stored, so the next message resumes the chain', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(
-      scripted((input) => (input.agent.id === 'marlow' ? reached('Verified.') : says('Done.')), seen),
-      { agents: house },
+      scripted((input) => (input.bot.id === 'marlow' ? reached('Verified.') : says('Done.')), seen),
+      { bots: house },
     )
     const chatId = await acceptedSession(store, projectId, marlow)
     const refused = vi.spyOn(store, 'reachWorkGoal').mockRejectedValue(new Error('write refused'))
@@ -5441,7 +5441,7 @@ describe('Orchestrator, goal Sessions', () => {
 
     refused.mockRestore()
     await orchestrator.submitUserMessage(chatId, 'Try again.')
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'marlow'])
     expect((await store.workHandoffForTarget(chatId))?.goalReachedAt).toEqual(expect.any(Number))
     expect(notes(await store.loadEvents(chatId)).at(-1)).toBe('Marlow marked the goal reached.')
   })
@@ -5450,7 +5450,7 @@ describe('Orchestrator, goal Sessions', () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(
       scripted(() => says('Done.'), seen),
-      { agents: house },
+      { bots: house },
     )
     const chatId = await acceptedSession(store, projectId, marlow)
     const handoff = await store.workHandoffForTarget(chatId)
@@ -5461,22 +5461,22 @@ describe('Orchestrator, goal Sessions', () => {
 
     await orchestrator.submitUserMessage(chatId, '@Smith one more thing')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
-    expect(seen[0]?.agent.character).toContain('three-hop review-pair limit still apply')
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
+    expect(seen[0]?.bot.character).toContain('three-hop review-pair limit still apply')
   })
 
   it('refuses goal_reached on changed files until Argus passes the current diff', async () => {
-    const argus: AgentConfig = { ...sage, id: 'argus', name: 'Argus' }
-    const reviewed = [...cosRoster, argus].map((agent, _index, all) => ({
-      ...agent,
-      mentionAllowlist: all.filter((other) => other.id !== agent.id).map((other) => other.id),
+    const argus: BotConfig = { ...sage, id: 'argus', name: 'Argus' }
+    const reviewed = [...cosRoster, argus].map((bot, _index, all) => ({
+      ...bot,
+      mentionAllowlist: all.filter((other) => other.id !== bot.id).map((other) => other.id),
     }))
     const seen: TurnInput[] = []
     const turns: Record<string, number> = {}
     const { orchestrator, store, projectId } = await harness(
       scripted((input) => {
-        turns[input.agent.id] = (turns[input.agent.id] ?? 0) + 1
-        if (input.agent.id === 'argus') {
+        turns[input.bot.id] = (turns[input.bot.id] ?? 0) + 1
+        if (input.bot.id === 'argus') {
           return [
             { type: 'tool_use', toolCallId: 'review', tool: 'mcp__manor__review_passed' },
             { type: 'tool_result', toolCallId: 'review', outcome: 'success' },
@@ -5486,8 +5486,8 @@ describe('Orchestrator, goal Sessions', () => {
         return reached(turns.marlow === 1 ? 'Done. @Argus please review.' : 'Verified and reviewed.')
       }, seen),
       {
-        agents: reviewed,
-        interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) =>
+        bots: reviewed,
+        interactionMcp: (_chatId, _bot, _turnId, allowAsk, permissions) =>
           interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
             allowAsk, allowGoal: permissions?.allowGoal === true, allowReview: permissions?.allowReview === true,
           }),
@@ -5496,20 +5496,20 @@ describe('Orchestrator, goal Sessions', () => {
     const chatId = await acceptedSession(store, projectId, marlow)
     // An earlier turn of this Session changed a file (committed or not, the snapshot records it).
     await store.appendEvent(chatId, {
-      type: 'turn_result', agentId: 'smith', turnId: 'turn_edit',
+      type: 'turn_result', botId: 'smith', turnId: 'turn_edit',
       fileChanges: [{ path: '/repo/src/a.ts', status: 'edited', added: 1, removed: 0, edits: [] }],
     })
 
     await orchestrator.submitUserMessage(chatId, 'Finish it.')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'argus', 'marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'argus', 'marlow'])
     const tools = (index: number) => seen[index]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools
     expect(tools(0)).not.toContain('review_passed')
     expect(seen.map((input) => input.review)).toEqual([undefined, true, undefined])
     expect(tools(1)).toEqual(expect.arrayContaining(['review_passed']))
     expect(tools(1)).not.toContain('goal_reached')
-    expect(seen[0]?.agent.character).toContain('Manor refuses goal_reached until then')
-    expect(seen[1]?.agent.character).toContain('call review_passed in that turn')
+    expect(seen[0]?.bot.character).toContain('Manor refuses goal_reached until then')
+    expect(seen[1]?.bot.character).toContain('call review_passed in that turn')
     expect(notes(await store.loadEvents(chatId))).toEqual([
       "The goal is not marked reached: this Session changed code and Argus's latest review has not passed the current diff. " +
         'Process any open findings, then summon @Argus to review again; only a review they end with review_passed unlocks it. Do not commit before that.',
@@ -5519,21 +5519,21 @@ describe('Orchestrator, goal Sessions', () => {
   })
 
   it('reopens a reached goal when code changes after its result, so Argus and the lead can republish it', async () => {
-    const argus: AgentConfig = { ...sage, id: 'argus', name: 'Argus' }
-    const reviewed = [...cosRoster, argus].map((agent, _index, all) => ({
-      ...agent,
-      mentionAllowlist: all.filter((other) => other.id !== agent.id).map((other) => other.id),
+    const argus: BotConfig = { ...sage, id: 'argus', name: 'Argus' }
+    const reviewed = [...cosRoster, argus].map((bot, _index, all) => ({
+      ...bot,
+      mentionAllowlist: all.filter((other) => other.id !== bot.id).map((other) => other.id),
     }))
     const seen: TurnInput[] = []
     const lines = ['@Argus please review.', 'Added the empty case. @Argus please review.']
-    let ownerTurn: { chatId: string; agentId: string; turnId: string } | undefined
-    let record: ((context: { chatId: string; agentId: string; turnId: string }, report: { result: string }) => unknown) | undefined
+    let ownerTurn: { chatId: string; botId: string; turnId: string } | undefined
+    let record: ((context: { chatId: string; botId: string; turnId: string }, report: { result: string }) => unknown) | undefined
     // Like a real CLI, a persona can only call the Manor tools its turn was given.
     const granted = (input: TurnInput, tool: string) =>
       input.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools?.includes(tool) === true
     const { orchestrator, store, projectId } = await harness(
       scripted(async (input) => {
-        if (input.agent.id === 'argus') {
+        if (input.bot.id === 'argus') {
           return granted(input, 'review_passed')
             ? [
                 { type: 'tool_use', toolCallId: 'review', tool: 'mcp__manor__review_passed' },
@@ -5542,17 +5542,17 @@ describe('Orchestrator, goal Sessions', () => {
               ]
             : says('No findings, but I cannot pass it here.')
         }
-        const reviews = seen.filter((turn) => turn.agent.id === 'argus').length
-        if (granted(input, 'goal_reached') && reviews > 0 && seen.at(-2)?.agent.id === 'argus') {
+        const reviews = seen.filter((turn) => turn.bot.id === 'argus').length
+        if (granted(input, 'goal_reached') && reviews > 0 && seen.at(-2)?.bot.id === 'argus') {
           await record?.(ownerTurn!, { result: `Fixed, ${reviews === 1 ? 'first' : 'second'} result.` })
           return reached('Reviewed and done.')
         }
         return says(lines.shift() ?? 'Nothing more.')
       }, seen),
       {
-        agents: reviewed,
-        interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => {
-          if (agent.id === 'marlow') ownerTurn = { chatId, agentId: agent.id, turnId }
+        bots: reviewed,
+        interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => {
+          if (bot.id === 'marlow') ownerTurn = { chatId, botId: bot.id, turnId }
           return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
             allowAsk, allowGoal: permissions?.allowGoal === true, allowReview: permissions?.allowReview === true,
           })
@@ -5561,11 +5561,11 @@ describe('Orchestrator, goal Sessions', () => {
     )
     record = (context, report) => orchestrator.recordGoalClaims(context, [], report)
     const module = new WorkModule({
-      store, agents: () => reviewed, orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
+      store, bots: () => reviewed, orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
     })
     const chatId = await acceptedSession(store, projectId, marlow)
     const edit = (turnId: string) => store.appendEvent(chatId, {
-      type: 'turn_result', agentId: 'marlow', turnId,
+      type: 'turn_result', botId: 'marlow', turnId,
       fileChanges: [{ path: '/repo/src/a.ts', status: 'edited', added: 1, removed: 0, edits: [] }],
     })
     await edit('turn_fix')
@@ -5583,7 +5583,7 @@ describe('Orchestrator, goal Sessions', () => {
       'Changed after it was ready. Marlow is preparing a new version.',
       'Marlow marked the goal reached.',
     ])
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'argus', 'marlow', 'marlow', 'argus', 'marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'argus', 'marlow', 'marlow', 'argus', 'marlow'])
     const source = await store.loadEvents(first.sourceChatId)
     expect(source).toContainEqual(expect.objectContaining({
       type: 'system_note', workHandoffPhase: 'reopened', workHandoffVersion: first.version + 1, workChangedAfterReady: true,
@@ -5601,20 +5601,20 @@ describe('Orchestrator, chief of staff routing', () => {
   it('routes an un-mentioned message to the chief of staff, as one ordinary turn', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId, sent } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, 'thinking out loud, nobody in particular')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'marlow'],
+      ['bot_message', 'marlow'],
     ])
     // The message reaches it through the normal catch-up, not a special channel.
     expect(seen[0]?.catchUp.some((event) => event.type === 'user_message')).toBe(true)
     expect(sent.filter((message) => message.type === 'turn_state').at(-1)).toMatchObject({
-      agentId: 'marlow',
+      botId: 'marlow',
       state: 'done',
     })
   })
@@ -5622,26 +5622,26 @@ describe('Orchestrator, chief of staff routing', () => {
   it('routes an un-mentioned follow-up to the persona that just answered', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage what do you make of this?')
     await orchestrator.submitUserMessage(chatId, 'and the counterargument?')
 
     // The reply continues the exchange with Sage instead of restarting with Marlow.
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'sage'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'sage'],
       ['user_message', 'user'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'sage'],
     ])
   })
 
   it('routes a group reply to the targeted persona even after somebody else spoke', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
     const group = await store.createChat({ kind: 'group', memberIds: ['sage', 'smith'], title: 'Pair' })
 
@@ -5652,44 +5652,44 @@ describe('Orchestrator, chief of staff routing', () => {
       undefined,
       [],
       [],
-      { turnId: 'turn_smith', agentId: 'smith', text: 'The targeted answer.' },
+      { turnId: 'turn_smith', botId: 'smith', text: 'The targeted answer.' },
     )
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
   })
 
   it('falls back to the chief of staff when two personas answered last', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith both of you, please')
     await orchestrator.submitUserMessage(chatId, 'thanks — who is right?')
 
     // "you" is ambiguous after two answers, so the follow-up is Marlow's to route.
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith', 'marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith', 'marlow'])
   })
 
   it('leaves the chief of staff out of an explicitly mentioned message', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, '@Sage just you')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'sage'],
     ])
   })
 
   it('gives chief of staff and specialist the same household block, without the @ syntax', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: cosRoster,
+      bots: cosRoster,
     })
 
     await orchestrator.submitUserMessage(chatId, 'who handles this?')
@@ -5697,7 +5697,7 @@ describe('Orchestrator, chief of staff routing', () => {
 
     // The chief of staff knows the household but, with no allowlist, holds no
     // summon authority: no roster block and no working @ anywhere in the prompt.
-    const cosPrompt = seen[0]?.agent.character ?? ''
+    const cosPrompt = seen[0]?.bot.character ?? ''
     expect(cosPrompt.startsWith('You are Marlow.')).toBe(true)
     expect(cosPrompt).toContain(HOUSEHOLD_HEADING)
     expect(cosPrompt).toContain('Sage — Generalist thinker.')
@@ -5708,7 +5708,7 @@ describe('Orchestrator, chief of staff routing', () => {
     // Never itself, and never as a peer: the household block hosts the others.
     expect(cosPrompt).not.toContain('Marlow —')
 
-    const sagePrompt = seen[1]?.agent.character ?? ''
+    const sagePrompt = seen[1]?.bot.character ?? ''
     expect(sagePrompt.startsWith('You are Sage.')).toBe(true)
     expect(sagePrompt).toContain(HOUSEHOLD_HEADING)
     expect(sagePrompt).toContain('Smith — Engineer.')
@@ -5721,66 +5721,66 @@ describe('Orchestrator, chief of staff routing', () => {
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.isCos ? '@Sage this is yours' : 'Sage answered',
+        text: input.bot.isCos ? '@Sage this is yours' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: cosRoster },
+      { bots: cosRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, 'please hand this one off')
 
     // Free chief-of-staff delegation went out on 2026-08-13: without an
     // allowlist its mention is as inert as anyone's, and silently so.
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'marlow'],
+      ['bot_message', 'marlow'],
     ])
     expect((await store.loadEvents(chatId)).some((event) => event.type === 'system_note')).toBe(false)
   })
 
   it('summons through the chief of staff allowlist like anyone else', async () => {
     const seen: TurnInput[] = []
-    const summoning = cosRoster.map((agent) =>
-      agent.isCos ? { ...agent, mentionAllowlist: ['sage'] } : agent,
+    const summoning = cosRoster.map((bot) =>
+      bot.isCos ? { ...bot, mentionAllowlist: ['sage'] } : bot,
     )
     const { orchestrator, store, chatId } = await harness(
       scripted((input) => [{
         type: 'result',
-        text: input.agent.isCos ? '@Sage please take this' : 'Sage answered',
+        text: input.bot.isCos ? '@Sage please take this' : 'Sage answered',
         sessionId: 's',
       }], seen),
-      { agents: summoning },
+      { bots: summoning },
     )
 
     await orchestrator.submitUserMessage(chatId, 'please hand this one off')
 
-    expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'sage'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['marlow', 'sage'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'marlow'],
-      ['agent_message', 'sage'],
+      ['bot_message', 'marlow'],
+      ['bot_message', 'sage'],
     ])
     // The summoned turn sees the request through the ordinary catch-up.
     expect(
-      seen[1]?.catchUp.some((event) => event.type === 'agent_message' && event.text.includes('@Sage please take')),
+      seen[1]?.catchUp.some((event) => event.type === 'bot_message' && event.text.includes('@Sage please take')),
     ).toBe(true)
   })
 
   it('never acts on mentions in a specialist reply', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(
-      scripted((input) => [{ type: 'result', text: `@Sage take this over, ${input.agent.name} out`, sessionId: 's' }], seen),
-      { agents: cosRoster },
+      scripted((input) => [{ type: 'result', text: `@Sage take this over, ${input.bot.name} out`, sessionId: 's' }], seen),
+      { bots: cosRoster },
     )
 
     await orchestrator.submitUserMessage(chatId, '@Smith your call')
 
     // One hop is one hop, and the ignored mention is silent: no note about it.
-    expect(seen.map((input) => input.agent.id)).toEqual(['smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['smith'])
     expect(speakers(await store.loadEvents(chatId))).toEqual([
       ['user_message', 'user'],
-      ['agent_message', 'smith'],
+      ['bot_message', 'smith'],
     ])
   })
 
@@ -5810,7 +5810,7 @@ describe('Orchestrator, chat overrides', () => {
     expect(select.mock.calls[0]?.[1]).not.toContain('later queued question')
   })
 
-  it('leaves a DM to its agent: Auto neither selects nor pins there', async () => {
+  it('leaves a DM to its bot: Auto neither selects nor pins there', async () => {
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>()
       .mockResolvedValue({ runtime: { driver: 'claude', model: 'claude-fable-5-2', effort: 'high' }, category: 'hardest', confidence: 0.9 })
     const seen: TurnInput[] = []
@@ -5832,7 +5832,7 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-6-luna', auto: true })
     await orchestrator.submitUserMessage(chatId, '@Sage design the backend')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-6-luna' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-6-luna' })
     expect((await orchestrator.overrides(chatId)).sage).toMatchObject({ driver: 'codex', model: 'gpt-6-luna', autoResolved: true })
     expect(JSON.parse(vi.mocked(console.info).mock.calls[0]![1])).toMatchObject({ outcome: 'fallback', reason: 'model_off' })
   })
@@ -5847,23 +5847,23 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage design the backend')
     expect(select).toHaveBeenCalledOnce()
     expect(select.mock.calls[0]?.[1]).toContain('design the backend')
-    expect(seen[0]?.agent).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2', effort: 'high' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2', effort: 'high' })
     expect((await orchestrator.overrides(chatId)).sage).toEqual({
       auto: true, autoResolved: true, driver: 'claude', model: 'claude-fable-5-2', effort: 'high',
     })
     expect(seen[0]?.speed).toBeUndefined()
     expect(console.info).toHaveBeenCalledOnce()
     expect(JSON.parse(vi.mocked(console.info).mock.calls[0]![1])).toEqual({
-      chatId, agentId: 'sage', turnId: expect.any(String), outcome: 'selected',
+      chatId, botId: 'sage', turnId: expect.any(String), outcome: 'selected',
       category: 'hardest', confidence: 0.9, elapsedMs: expect.any(Number),
     })
-    expect(sent.some((message) => message.type === 'chat_overrides' && message.perAgent.sage?.autoResolved)).toBe(true)
-    const restarted = new Orchestrator({ agents: () => roster, store, mcpServers: () => [],
+    expect(sent.some((message) => message.type === 'chat_overrides' && message.perBot.sage?.autoResolved)).toBe(true)
+    const restarted = new Orchestrator({ bots: () => roster, store, mcpServers: () => [],
       resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => {}, selectAutoRuntime: select })
     await restarted.submitUserMessage(chatId, '@Sage now just format a date')
     expect(select).toHaveBeenCalledOnce()
     expect(console.info).toHaveBeenCalledOnce()
-    expect(seen.at(-1)?.agent).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
+    expect(seen.at(-1)?.bot).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
     const other = await store.createChat({ projectId })
     await restarted.setOverride(other.id, 'sage', { driver: 'codex', auto: true })
     await restarted.submitUserMessage(other.id, '@Sage a fresh task')
@@ -5882,7 +5882,7 @@ describe('Orchestrator, chat overrides', () => {
     const chat = await store.createChat({ projectId, mode: 'single' })
     await orchestrator.submitUserMessage(chat.id, 'fix the failing test')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' })
     expect((await orchestrator.overrides(chat.id)).__single__).toEqual({
       driver: 'codex', model: 'gpt-5.6-sol', effort: 'high', auto: true, autoResolved: true,
     })
@@ -5893,12 +5893,12 @@ describe('Orchestrator, chat overrides', () => {
       .mockResolvedValue({ runtime: { driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' }, category: 'hardest', confidence: 0.9 })
     const seen: TurnInput[] = []
     const { orchestrator, store } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { selectAutoRuntime: select, agents: liveRoster })
+      { selectAutoRuntime: select, bots: liveRoster })
     const session = await store.createChat({ kind: 'browser' })
     await orchestrator.setOverride(session.id, '__single__', { auto: true })
     await orchestrator.submitUserMessage(session.id, 'what is on this page?')
     expect(select).not.toHaveBeenCalled()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
     expect((await orchestrator.overrides(session.id)).__single__).toEqual({ auto: true })
   })
 
@@ -5911,11 +5911,11 @@ describe('Orchestrator, chat overrides', () => {
       .mockResolvedValue({ reason: 'low_confidence', confidence: 0.51 })
     const seen: TurnInput[] = []
     const { orchestrator, store, projectId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { selectAutoRuntime: select, agents: house })
+      { selectAutoRuntime: select, bots: house })
     const chat = await store.createChat({ projectId, mode: 'single' })
     await orchestrator.submitUserMessage(chat.id, 'add luna to the picker')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'grok', model: 'grok-4.6', effort: 'high' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'grok', model: 'grok-4.6', effort: 'high' })
     expect((await orchestrator.overrides(chat.id)).__single__).toEqual({
       driver: 'grok', model: 'grok-4.6', effort: 'high', auto: true, autoResolved: true,
     })
@@ -5926,10 +5926,10 @@ describe('Orchestrator, chat overrides', () => {
       .mockResolvedValue({ runtime: { driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' }, category: 'bug-fix-performance', confidence: 0.9 })
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { selectAutoRuntime: select, agents: liveRoster })
+      { selectAutoRuntime: select, bots: liveRoster })
     await orchestrator.submitUserMessage(chatId, '@Sage fix the failing test')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'high' })
     // Written out, so the switch the user never touched still reads as on afterwards.
     expect((await orchestrator.overrides(chatId)).sage).toEqual({
       driver: 'codex', model: 'gpt-5.6-sol', effort: 'high', auto: true, autoResolved: true,
@@ -5940,15 +5940,15 @@ describe('Orchestrator, chat overrides', () => {
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>()
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { selectAutoRuntime: select, agents: liveRoster })
+      { selectAutoRuntime: select, bots: liveRoster })
     await orchestrator.setOverride(chatId, 'sage', { auto: false })
     // The one field it carries is false, which the empty-pin delete must not read as nothing.
     expect((await orchestrator.overrides(chatId)).sage).toEqual({ auto: false })
     await orchestrator.submitUserMessage(chatId, '@Sage fix the failing test')
     expect(select).not.toHaveBeenCalled()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'claude', model: 'claude-fable-5-2' })
     expect((await orchestrator.overrides(chatId)).sage).toEqual({ auto: false })
-    const restarted = new Orchestrator({ agents: () => liveRoster, store, mcpServers: () => [],
+    const restarted = new Orchestrator({ bots: () => liveRoster, store, mcpServers: () => [],
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor, emit: () => {}, selectAutoRuntime: select })
     await restarted.submitUserMessage(chatId, '@Sage and again')
     expect(select).not.toHaveBeenCalled()
@@ -5958,21 +5958,21 @@ describe('Orchestrator, chat overrides', () => {
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>()
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
-      { selectAutoRuntime: select, agents: liveRoster })
+      { selectAutoRuntime: select, bots: liveRoster })
     // The shape every pin had before `auto` could be stored: a pick, and no Auto key.
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     await orchestrator.submitUserMessage(chatId, '@Sage fix the failing test')
     expect(select).not.toHaveBeenCalled()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     expect((await orchestrator.overrides(chatId)).sage).toEqual({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
   })
 
   it.each([
     ['a host with no selector', undefined, liveRoster],
     ['a persona configured as mock', vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>(), roster],
-  ] as const)('leaves %s alone instead of stamping every first turn', async (_name, select, agents) => {
+  ] as const)('leaves %s alone instead of stamping every first turn', async (_name, select, bots) => {
     const { orchestrator, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }),
-      { ...(select === undefined ? {} : { selectAutoRuntime: select }), agents })
+      { ...(select === undefined ? {} : { selectAutoRuntime: select }), bots })
     await orchestrator.submitUserMessage(chatId, '@Sage fix the failing test')
     if (select !== undefined) expect(select).not.toHaveBeenCalled()
     expect((await orchestrator.overrides(chatId)).sage).toBeUndefined()
@@ -5990,15 +5990,15 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     resolve({ runtime: { driver: 'claude', model: 'claude-fable-5-2', effort: 'high' }, category: 'hardest', confidence: 0.9 })
     await turn
-    expect(seen[0]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     expect((await orchestrator.overrides(chatId)).sage).toMatchObject({ autoResolved: true })
     expect((await orchestrator.overrides(chatId)).sage?.auto).toBeUndefined()
     expect(console.info).toHaveBeenCalledWith('[auto-runtime]', expect.stringContaining('"reason":"manual_override"'))
     await expect(orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium', auto: true }))
-      .rejects.toThrow(/before this agent’s first turn/)
+      .rejects.toThrow(/before this bot’s first turn/)
     await orchestrator.submitUserMessage(chatId, '@Sage continue')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen.at(-1)?.agent.model).toBe('gpt-5.6-sol')
+    expect(seen.at(-1)?.bot.model).toBe('gpt-5.6-sol')
   })
 
   it('pins the current configuration on failure and does not choose again on the next turn', async () => {
@@ -6009,11 +6009,11 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage hello there')
     await orchestrator.submitUserMessage(chatId, '@Sage continue')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'grok', model: 'grok-4.5', effort: 'high' })
+    expect(seen[0]?.bot).toMatchObject({ driver: 'grok', model: 'grok-4.5', effort: 'high' })
     expect((await orchestrator.overrides(chatId)).sage).toMatchObject({ model: 'grok-4.5', effort: 'high', autoResolved: true })
     expect(console.info).toHaveBeenCalledOnce()
     expect(JSON.parse(vi.mocked(console.info).mock.calls[0]![1])).toEqual({
-      chatId, agentId: 'sage', turnId: expect.any(String), outcome: 'fallback',
+      chatId, botId: 'sage', turnId: expect.any(String), outcome: 'fallback',
       reason: 'selector_error', elapsedMs: expect.any(Number),
     })
   })
@@ -6030,7 +6030,7 @@ describe('Orchestrator, chat overrides', () => {
     expect((await orchestrator.overrides(chatId)).sage).toMatchObject({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium', autoResolved: true })
     expect(console.info).toHaveBeenCalledOnce()
     expect(JSON.parse(vi.mocked(console.info).mock.calls[0]![1])).toEqual({
-      chatId, agentId: 'sage', turnId: expect.any(String), outcome: 'fallback',
+      chatId, botId: 'sage', turnId: expect.any(String), outcome: 'fallback',
       ...result, elapsedMs: expect.any(Number),
     })
   })
@@ -6041,10 +6041,10 @@ describe('Orchestrator, chat overrides', () => {
     const { orchestrator, store, chatId } = await harness(driver, { selectAutoRuntime: select })
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     await orchestrator.submitUserMessage(chatId, '@Sage start manually')
-    const restarted = new Orchestrator({ agents: () => roster, store, mcpServers: () => [],
+    const restarted = new Orchestrator({ bots: () => roster, store, mcpServers: () => [],
       resolveDriver: () => driver, ensureScratchDir: scratchFor, emit: () => {}, selectAutoRuntime: select })
     for (const runtime of [orchestrator, restarted]) {
-      await expect(runtime.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this agent’s first turn/)
+      await expect(runtime.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this bot’s first turn/)
       expect((await runtime.overrides(chatId)).sage).toEqual({ driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     }
     expect(select).not.toHaveBeenCalled()
@@ -6060,12 +6060,12 @@ describe('Orchestrator, chat overrides', () => {
     const turn = orchestrator.submitUserMessage(chatId, '@Sage start manually')
     const turnId = await waitForRunning(sent, chatId)
     await until(() => gate.gates.length === 1, 'the manual driver to start')
-    await expect(orchestrator.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this agent’s first turn/)
+    await expect(orchestrator.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this bot’s first turn/)
     orchestrator.stop(turnId)
     await turn
-    const restarted = new Orchestrator({ agents: () => roster, store, mcpServers: () => [],
+    const restarted = new Orchestrator({ bots: () => roster, store, mcpServers: () => [],
       resolveDriver: () => gate.driver, ensureScratchDir: scratchFor, emit: () => {} })
-    await expect(restarted.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this agent’s first turn/)
+    await expect(restarted.setOverride(chatId, 'sage', { auto: true })).rejects.toThrow(/before this bot’s first turn/)
     expect((await restarted.overrides(chatId)).sage).toBeUndefined()
   })
 
@@ -6087,7 +6087,7 @@ describe('Orchestrator, chat overrides', () => {
     expect(console.info).toHaveBeenCalledWith('[auto-runtime]', expect.stringContaining('"reason":"stopped"'))
     await orchestrator.submitUserMessage(chatId, '@Sage try again')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent.model).toBe('gpt-5.6-sol')
+    expect(seen[0]?.bot.model).toBe('gpt-5.6-sol')
   })
 
   it('selects independently for several personas and keeps both pins on subsequent turns', async () => {
@@ -6099,14 +6099,14 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', auto: true })
     await orchestrator.setOverride(chatId, 'smith', { driver: 'claude', auto: true })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith assess this')
-    expect(select.mock.calls.map(([agent]) => agent.id)).toEqual(['sage', 'smith'])
+    expect(select.mock.calls.map(([bot]) => bot.id)).toEqual(['sage', 'smith'])
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith continue')
     expect(select).toHaveBeenCalledTimes(2)
     expect(await orchestrator.overrides(chatId)).toMatchObject({
       sage: { driver: 'claude', model: 'claude-fable-5-2', autoResolved: true },
       smith: { driver: 'codex', model: 'gpt-6.1-sol', speed: 'fast', autoResolved: true },
     })
-    const smithTurns = seen.filter((input) => input.agent.id === 'smith')
+    const smithTurns = seen.filter((input) => input.bot.id === 'smith')
     expect(smithTurns).toHaveLength(2)
     expect(smithTurns.every((input) => input.speed === 'fast')).toBe(true)
   })
@@ -6114,7 +6114,7 @@ describe('Orchestrator, chat overrides', () => {
   it('hands a fast pin to the driver without adding it to the roster persona', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: [{ ...sage, driver: 'codex', model: 'gpt-6.1-sol' }],
+      bots: [{ ...sage, driver: 'codex', model: 'gpt-6.1-sol' }],
     })
 
     await orchestrator.setOverride(chatId, 'sage', { speed: 'fast' })
@@ -6129,31 +6129,31 @@ describe('Orchestrator, chat overrides', () => {
     const fast = { ...sage, driver: 'codex' as const, model: 'gpt-6.1-sol', speed: 'fast' as const }
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: [fast, smith],
+      bots: [fast, smith],
     })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith hello')
-    expect(seen.find((turn) => turn.agent.id === sage.id)?.speed).toBe('fast')
-    expect(seen.find((turn) => turn.agent.id === smith.id)?.speed).toBeUndefined()
+    expect(seen.find((turn) => turn.bot.id === sage.id)?.speed).toBe('fast')
+    expect(seen.find((turn) => turn.bot.id === smith.id)?.speed).toBeUndefined()
     await orchestrator.setOverride(chatId, sage.id, { speed: 'standard' })
     await orchestrator.submitUserMessage(chatId, '@Sage continue')
     expect(seen.at(-1)?.speed).toBeUndefined()
     await orchestrator.setOverride(chatId, sage.id, { speed: 'fast' })
     await orchestrator.submitUserMessage(chatId, '@Sage quick again')
     expect(seen.at(-1)?.speed).toBe('fast')
-    expect((await store.loadRoster()).find((agent) => agent.id === sage.id)?.speed).toBe('fast')
+    expect((await store.loadRoster()).find((bot) => bot.id === sage.id)?.speed).toBe('fast')
   })
 
   it.each(['fast', 'standard'] as const)('snapshots the %s default when Auto falls back, so a later roster edit does not change the pin', async (speed) => {
     const original = speed === 'fast' ? 'fast' : undefined
-    const agents: AgentConfig[] = [{ ...sage, driver: 'codex', model: 'gpt-6.1-sol', speed: original }]
+    const bots: BotConfig[] = [{ ...sage, driver: 'codex', model: 'gpt-6.1-sol', speed: original }]
     const seen: TurnInput[] = []
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>().mockResolvedValue({ reason: 'timeout' })
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents, selectAutoRuntime: select,
+      bots, selectAutoRuntime: select,
     })
     await orchestrator.submitUserMessage(chatId, '@Sage hello')
     expect((await orchestrator.overrides(chatId)).sage?.speed).toBe(original)
-    agents[0] = { ...agents[0]!, speed: original === 'fast' ? undefined : 'fast' }
+    bots[0] = { ...bots[0]!, speed: original === 'fast' ? undefined : 'fast' }
     await orchestrator.submitUserMessage(chatId, '@Sage continue')
     expect(seen).toHaveLength(2)
     expect(seen.every((turn) => turn.speed === original)).toBe(true)
@@ -6167,21 +6167,21 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.setOverride(chatId, 'sage', { model: 'claude-sonnet-5', effort: 'low' })
     await orchestrator.submitUserMessage(chatId, '@Sage quick one')
 
-    expect(seen[0]?.agent.model).toBe('claude-sonnet-5')
-    expect(seen[0]?.agent.effort).toBe('low')
+    expect(seen[0]?.bot.model).toBe('claude-sonnet-5')
+    expect(seen[0]?.bot.effort).toBe('low')
     // The pin is chat state, not roster state.
-    expect(roster.find((agent) => agent.id === 'sage')?.effort).toBe('high')
+    expect(roster.find((bot) => bot.id === 'sage')?.effort).toBe('high')
     expect(await orchestrator.overrides(chatId)).toEqual({ sage: { model: 'claude-sonnet-5', effort: 'low' } })
   })
 
-  it('half a pin overrides only that half, and only for the pinned agent', async () => {
+  it('half a pin overrides only that half, and only for the pinned bot', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
     await orchestrator.setOverride(chatId, 'sage', { effort: 'max' })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith both')
 
-    expect(seen.map((input) => [input.agent.id, input.agent.effort, input.agent.model])).toEqual([
+    expect(seen.map((input) => [input.bot.id, input.bot.effort, input.bot.model])).toEqual([
       ['sage', 'max', undefined],
       ['smith', 'high', undefined],
     ])
@@ -6206,7 +6206,7 @@ describe('Orchestrator, chat overrides', () => {
     await orchestrator.setOverride(chatId, 'sage', { model: 'claude-sonnet-5', effort: 'low' })
 
     const restarted = new Orchestrator({
-      agents: () => roster,
+      bots: () => roster,
       store,
       mcpServers: () => [],
       skills: () => [],
@@ -6217,8 +6217,8 @@ describe('Orchestrator, chat overrides', () => {
 
     expect(await restarted.overrides(chatId)).toEqual({ sage: { model: 'claude-sonnet-5', effort: 'low' } })
     await restarted.submitUserMessage(chatId, '@Sage still pinned?')
-    expect(seen[0]?.agent.model).toBe('claude-sonnet-5')
-    expect(seen[0]?.agent.effort).toBe('low')
+    expect(seen[0]?.bot.model).toBe('claude-sonnet-5')
+    expect(seen[0]?.bot.effort).toBe('low')
   })
 
   it('a deleted chat takes its pins with it, so a reused id starts clean', async () => {
@@ -6254,7 +6254,7 @@ describe('Orchestrator, chat overrides', () => {
 
     await orchestrator.setOverride(chatId, 'sage', { effort: 'low' })
     await orchestrator.setOverride(chatId, 'smith', { effort: 'max' })
-    await store.deleteAgent('sage')
+    await store.deleteBot('sage')
 
     expect(await store.loadChatOverrides(chatId)).toEqual({ smith: { effort: 'max' } })
   })
@@ -6270,14 +6270,14 @@ describe('Orchestrator, chat overrides', () => {
 })
 
 describe('Orchestrator, reasoning and edits in the transcript', () => {
-  it('writes reasoning as its own durable row attributed to the agent', async () => {
+  it('writes reasoning as its own durable row attributed to the bot', async () => {
     const { orchestrator, store, chatId } = await harness(createMockDriver({ deltaDelayMs: 0 }))
 
     await orchestrator.submitUserMessage(chatId, '@Sage what first?')
 
     const reasoning = (await store.loadEvents(chatId)).filter((event) => event.type === 'reasoning')
     expect(reasoning).toHaveLength(1)
-    expect(reasoning[0]).toMatchObject({ agentId: 'sage', type: 'reasoning' })
+    expect(reasoning[0]).toMatchObject({ botId: 'sage', type: 'reasoning' })
     expect(reasoning[0]).toHaveProperty('turnId')
     expect((reasoning[0] as { text: string }).text.length).toBeGreaterThan(0)
   })
@@ -6288,7 +6288,7 @@ describe('Orchestrator, reasoning and edits in the transcript', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage what first?')
 
     const types = (await store.loadEvents(chatId)).map((event) => event.type)
-    expect(types.indexOf('reasoning')).toBeLessThan(types.indexOf('agent_message'))
+    expect(types.indexOf('reasoning')).toBeLessThan(types.indexOf('bot_message'))
   })
 
   it('carries a tool call edits through to the transcript, so a diff survives reload', async () => {
@@ -6399,7 +6399,7 @@ describe('a turn that used tools and said nothing', () => {
     const { orchestrator, store } = await harness(
       scripted(() => [{ type: 'result', text: 'Draft prepared.', sessionId: 'session-1' }], seen),
       {
-        interactionMcp: (_chatId, _agent, _turnId, allowAsk) => {
+        interactionMcp: (_chatId, _bot, _turnId, allowAsk) => {
           allowAskValues.push(allowAsk)
           return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'routine-capability', { allowAsk })
         },
@@ -6411,7 +6411,7 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-mail',
       routineName: 'Mail catch-up',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
 
@@ -6440,7 +6440,7 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-mail',
       routineName: 'Mail catch-up',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
@@ -6450,7 +6450,7 @@ describe('a turn that used tools and said nothing', () => {
       type: 'user_message',
       source: 'routine',
     })
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: "Mail catch-up didn't finish.",
     })
     expect(events.some((event) =>
@@ -6459,7 +6459,7 @@ describe('a turn that used tools and said nothing', () => {
     expect(events.filter((event) => event.type === 'turn_result')).toEqual([
       expect.objectContaining({ routineOutcome: 'publish' }),
     ])
-    expect(seen[0]?.agent.character).toContain(DM_ROUTINE_OUTCOME_HEADING)
+    expect(seen[0]?.bot.character).toContain(DM_ROUTINE_OUTCOME_HEADING)
     expect(seen[0]?.contextBlock).toContain(DM_ROUTINE_OUTCOME_HEADING)
   })
 
@@ -6487,7 +6487,7 @@ describe('a turn that used tools and said nothing', () => {
 
     await orchestrator.submitUserMessage(dm.id, 'Check Slack.', [], {
       source: 'routine', routineId: 'routine-slack', routineName: 'Slack triage',
-      targetAgentId: 'sage', previousRunAt: null,
+      targetBotId: 'sage', previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
@@ -6502,7 +6502,7 @@ describe('a turn that used tools and said nothing', () => {
     })
     expect(seen[1]?.catchUp[0]).not.toMatchObject({ text: REPORT_BACK_NUDGE })
     expect(events.filter((event) => event.type === 'tool_use')).toHaveLength(1)
-    expect(events.filter((event) => event.type === 'agent_message')).toEqual(
+    expect(events.filter((event) => event.type === 'bot_message')).toEqual(
       outcome === 'publish' ? [expect.objectContaining({ text: 'Een nieuwe mention vraagt om antwoord.' })]
         : outcome === 'error' ? [expect.objectContaining({ text: "Slack triage didn't finish." })]
         : [],
@@ -6534,12 +6534,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.some((event) => event.type === 'agent_message')).toBe(false)
+    expect(events.some((event) => event.type === 'bot_message')).toBe(false)
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'quiet' })
     expect(sent.some((message) => message.type === 'delta')).toBe(false)
     expect(sent.find((message) => message.type === 'turn_state' && message.state === 'done')).toMatchObject({
@@ -6561,12 +6561,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Nieuwe DM van Sam vraagt om antwoord.',
     })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
@@ -6588,12 +6588,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-mail',
       routineName: 'Mail catch-up',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Gmail-resultaat te groot, 13:12 tot 16:00 niet gecontroleerd.',
     })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish', routineIncomplete: true })
@@ -6613,7 +6613,7 @@ describe('a turn that used tools and said nothing', () => {
     await orchestrator.submitUserMessage(dm.id, 'nog iets?')
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Ja, Thijmen mailde terug.',
     })
     expect(events.some((event) => 'text' in event && event.text.includes('MANOR_ROUTINE_OUTCOME'))).toBe(false)
@@ -6628,11 +6628,11 @@ describe('a turn that used tools and said nothing', () => {
     )
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     await store.appendEvent(dm.id, { type: 'user_message', text: 'Private context from earlier.', mentions: [] })
-    await store.appendEvent(dm.id, { type: 'turn_result', agentId: 'sage', turnId: 'turn_old' })
+    await store.appendEvent(dm.id, { type: 'turn_result', botId: 'sage', turnId: 'turn_old' })
     await store.setSession(dm.id, 'sage', 'conversation-session', { driver: 'mock' })
 
     await orchestrator.submitUserMessage(dm.id, 'Check mail.', [], {
-      source: 'routine', routineId: 'routine-mail', routineName: 'Mail catch-up', targetAgentId: 'sage', previousRunAt: null,
+      source: 'routine', routineId: 'routine-mail', routineName: 'Mail catch-up', targetBotId: 'sage', previousRunAt: null,
     })
 
     expect(seen[0]?.sessionId).toBeUndefined()
@@ -6663,16 +6663,16 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'I found something unusual.',
     })
     expect(seen).toHaveLength(resumable ? 2 : 1)
-    expect(events.filter((event) => event.type === 'agent_message')).toHaveLength(1)
+    expect(events.filter((event) => event.type === 'bot_message')).toHaveLength(1)
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
   })
 
@@ -6690,12 +6690,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Nieuwe mention vraagt om antwoord.',
     })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
@@ -6711,11 +6711,11 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
 
-    expect((await store.loadEvents(dm.id)).find((event) => event.type === 'agent_message')).toMatchObject({
+    expect((await store.loadEvents(dm.id)).find((event) => event.type === 'bot_message')).toMatchObject({
       text: "Slack triage didn't finish.",
     })
     expect((await store.loadEvents(dm.id)).some((event) =>
@@ -6739,12 +6739,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Slack could not be checked.',
     })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
@@ -6765,12 +6765,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: 'Nothing needs attention.',
     })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
@@ -6793,12 +6793,12 @@ describe('a turn that used tools and said nothing', () => {
       source: 'routine',
       routineId: 'routine-slack',
       routineName: 'Slack triage',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
     })
     const events = await store.loadEvents(dm.id)
 
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({
       text: '',
       images: [image],
     })
@@ -6833,7 +6833,7 @@ describe('a turn that used tools and said nothing', () => {
     expect(seen[1]?.catchUp.map((event) => event.type)).toEqual(['system_note'])
     expect(seen[1]?.catchUp[0]).toMatchObject({ text: REPORT_BACK_NUDGE })
 
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => event.text)).toEqual([
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => event.text)).toEqual([
       'Added the fallback.',
     ])
     // Recovered, so nothing about the prod is left in the thread.
@@ -6916,7 +6916,7 @@ describe('a turn that used tools and said nothing', () => {
     expect(seen).toHaveLength(2)
     // And once it reports, no complaint: the thread ends on the answer.
     expect(events.some((event) => event.type === 'system_note' && event.text.includes('reporting back'))).toBe(false)
-    expect(events.filter((event) => event.type === 'agent_message').at(-1)).toMatchObject({
+    expect(events.filter((event) => event.type === 'bot_message').at(-1)).toMatchObject({
       text: 'Scanned 91 boards, nothing new.',
     })
   })
@@ -6967,7 +6967,7 @@ describe('a turn that used tools and said nothing', () => {
     const events = await store.loadEvents(chatId)
 
     expect(seen).toHaveLength(1)
-    expect(events.filter((event) => event.type === 'agent_message')).toEqual([
+    expect(events.filter((event) => event.type === 'bot_message')).toEqual([
       expect.objectContaining({ text: 'Checked Slack; nothing needs attention.' }),
     ])
     expect(events.some((event) => event.type === 'system_note')).toBe(false)
@@ -7022,9 +7022,9 @@ describe('explicit browser targeting', () => {
       { type: 'message', messageId: 'answer', text: 'Done.' }, { type: 'result', text: 'Done.', sessionId: 'session-browser' },
     ], seen), { builtInMcp, browserTargetContext: target })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith inspect @browser')
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
     for (const input of seen) {
-      expect(input.agent.memoryScope).toBe(false)
+      expect(input.bot.memoryScope).toBe(false)
       expect(input.contextBlock).toContain(context)
       expect(input.mcpServers?.some((item) => item.server.name === 'browser')).toBe(true)
     }
@@ -7086,7 +7086,7 @@ describe('explicit browser targeting', () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId, store } = await harness(scripted(() => [], seen), {
       builtInMcp,
-      browserTargetContext: (id, agent) => browserTargetContext(new BrowserBroker(), id, agent),
+      browserTargetContext: (id, bot) => browserTargetContext(new BrowserBroker(), id, bot),
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect @browser')
     expect(seen).toEqual([])
@@ -7110,7 +7110,7 @@ describe('explicit browser targeting', () => {
 
 describe('Single review prompt composition', () => {
   const models = [{ model: 'gpt-6.1-sol', label: 'Sol', provider: 'codex', efforts: ['high'] }]
-  const interaction: NonNullable<HarnessOptions['interactionMcp']> = (_chat, _agent, _turn, allowAsk, permissions) =>
+  const interaction: NonNullable<HarnessOptions['interactionMcp']> = (_chat, _bot, _turn, allowAsk, permissions) =>
     interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'test-capability', {
       allowAsk,
       ...(permissions?.allowSubagents ? { subagents: { models, maxConcurrent: 3, lead: 'claude' } } : {}),
@@ -7132,8 +7132,8 @@ describe('Single review prompt composition', () => {
     const source = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Review the change', task: 'Inspect the change.', authorAgentId: 'sage',
-      leadAgentId: 'smith', leadAgentName: 'Smith', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Review the change', task: 'Inspect the change.', authorBotId: 'sage',
+      leadBotId: 'smith', leadBotName: 'Smith', supportingBotIds: [], supportingBotNames: [],
     })
     const work = await store.materializeWorkHandoff(handoff.id, runtime)
     if (work.workChatId === null) throw new Error('Missing Single Work')
@@ -7143,9 +7143,9 @@ describe('Single review prompt composition', () => {
     expect(seen).toHaveLength(2)
     for (const input of seen) {
       expect(input.singleSession).toBe(true)
-      expect(input.agent.character).toContain(singleSubagentRule(routingFor(runtime.driver)))
-      expect(input.agent.character).not.toContain('Manor refuses goal_reached until a review subagent')
-      expect(input.agent.character).not.toContain('do a handful of tool calls yourself')
+      expect(input.bot.character).toContain(singleSubagentRule(routingFor(runtime.driver)))
+      expect(input.bot.character).not.toContain('Manor refuses goal_reached until a review subagent')
+      expect(input.bot.character).not.toContain('do a handful of tool calls yourself')
       expect(input.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
         .toContain('delegate_task')
     }
@@ -7156,38 +7156,38 @@ describe('Single review prompt composition', () => {
     let policy = DEFAULT_SUBAGENT_POLICY
     const modelRules = vi.fn(() => Promise.resolve({ ui: { description: 'Front-end work.', driver: 'claude' as const, model: 'claude-opus-5-5', effort: 'high' as const } }))
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: roster.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : agent),
+      bots: roster.map((bot) => bot.id === 'sage' ? { ...bot, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : bot),
       interactionMcp: interaction,
       subagentPolicy: () => policy,
       modelRules,
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
-    expect(seen[0]?.agent.character).toContain('in this order: gpt-6.2-sol at high')
-    expect(seen[0]?.agent.character).toContain('Use claude-sonnet-5-6 at high for light work')
+    expect(seen[0]?.bot.character).toContain('in this order: gpt-6.2-sol at high')
+    expect(seen[0]?.bot.character).toContain('Use claude-sonnet-5-6 at high for light work')
     policy = {
       ...DEFAULT_SUBAGENT_POLICY,
       models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => !model.startsWith('claude-sonnet-')),
       reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'claude-opus-5-5', effort: 'high' }],
     }
     await orchestrator.submitUserMessage(chatId, '@Sage inspect it again.')
-    expect(seen[1]?.agent.character).toContain(subagentRule(routingFor('claude', policy)))
-    expect(seen[1]?.agent.character).not.toContain('claude-sonnet-')
+    expect(seen[1]?.bot.character).toContain(subagentRule(routingFor('claude', policy)))
+    expect(seen[1]?.bot.character).not.toContain('claude-sonnet-')
     // The model rules pick Auto and Session cards. A persona turn without start_work never reads them.
-    expect(seen[1]?.agent.character).not.toContain('Front-end work.')
+    expect(seen[1]?.bot.character).not.toContain('Front-end work.')
     expect(modelRules).not.toHaveBeenCalled()
   })
 
   it('names the work models of the provider a pinned chat runs on, not of the persona', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
-      agents: roster.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : agent),
+      bots: roster.map((bot) => bot.id === 'sage' ? { ...bot, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : bot),
       interactionMcp: interaction,
     })
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
-    expect(seen[0]?.agent.driver).toBe('codex')
-    expect(seen[0]?.agent.character).toContain(subagentRule(routingFor('codex')))
-    expect(seen[0]?.agent.character).not.toContain('runs on your own provider, Claude')
+    expect(seen[0]?.bot.driver).toBe('codex')
+    expect(seen[0]?.bot.character).toContain(subagentRule(routingFor('codex')))
+    expect(seen[0]?.bot.character).not.toContain('runs on your own provider, Claude')
   })
 
   it('leaves Multiple guidance unchanged and withholds the Single rule on empty Settings', async () => {
@@ -7196,19 +7196,19 @@ describe('Single review prompt composition', () => {
       interactionMcp: interaction,
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
-    expect(seen[0]?.agent.character).toContain(SUBAGENT_RULE)
-    expect(seen[0]?.agent.character).not.toContain('Review always in Single Sessions')
+    expect(seen[0]?.bot.character).toContain(SUBAGENT_RULE)
+    expect(seen[0]?.bot.character).not.toContain('Review always in Single Sessions')
 
     const bare: TurnInput[] = []
     const empty = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), bare), {
-      interactionMcp: (_chat, _agent, _turn, allowAsk) =>
+      interactionMcp: (_chat, _bot, _turn, allowAsk) =>
         interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'test-capability', {
           allowAsk, subagents: { models: [], maxConcurrent: 3, lead: 'claude' },
         }),
     })
     const single = await empty.store.createChat({ projectId: empty.projectId, mode: 'single' })
     await empty.orchestrator.submitUserMessage(single.id, 'Inspect the change.')
-    expect(bare[0]?.agent.character).not.toContain('Review only significant code changes in Single Sessions')
+    expect(bare[0]?.bot.character).not.toContain('Review only significant code changes in Single Sessions')
     expect(bare[0]?.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
       .toContain('task_result')
   })
@@ -7230,8 +7230,8 @@ describe('Orchestrator, Single goal Sessions', () => {
     const source = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorAgentId: 'sage',
-      leadAgentId: 'smith', leadAgentName: 'Smith', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorBotId: 'sage',
+      leadBotId: 'smith', leadBotName: 'Smith', supportingBotIds: [], supportingBotNames: [],
     })
     const work = await store.materializeWorkHandoff(handoff.id, { driver: 'claude', model: 'claude-opus-5', effort: 'high' })
     if (work.workChatId === null) throw new Error('Missing Single Work')
@@ -7241,10 +7241,10 @@ describe('Orchestrator, Single goal Sessions', () => {
 
   async function singleHarness(script: (input: TurnInput) => RuntimeEvent[] | Promise<RuntimeEvent[]>, allowed = models) {
     const seen: TurnInput[] = []
-    let turn: { chatId: string; agentId: string; turnId: string } | undefined
+    let turn: { chatId: string; botId: string; turnId: string } | undefined
     const built = await harness(scripted((input) => script(input), seen), {
-      interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => {
-        turn = { chatId, agentId: agent.id, turnId }
+      interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => {
+        turn = { chatId, botId: bot.id, turnId }
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
           allowAsk, allowGoal: permissions?.allowGoal === true,
           ...(permissions?.allowSubagents ? { subagents: { models: allowed, maxConcurrent: 3, lead: 'claude' } } : {}),
@@ -7255,12 +7255,12 @@ describe('Orchestrator, Single goal Sessions', () => {
   }
 
   /** A successful test run in the live turn, as a CLI's shell call lands before its next tool call. */
-  const checkRan = async (store: Store, turn: { chatId: string; agentId: string; turnId: string }) => {
-    await store.appendEvent(turn.chatId, { type: 'tool_use', agentId: turn.agentId, turnId: turn.turnId, toolCallId: 'check', tool: 'Shell', command: 'pnpm test' })
-    await store.appendEvent(turn.chatId, { type: 'tool_result', agentId: turn.agentId, turnId: turn.turnId, toolCallId: 'check', outcome: 'success' })
+  const checkRan = async (store: Store, turn: { chatId: string; botId: string; turnId: string }) => {
+    await store.appendEvent(turn.chatId, { type: 'tool_use', botId: turn.botId, turnId: turn.turnId, toolCallId: 'check', tool: 'Shell', command: 'pnpm test' })
+    await store.appendEvent(turn.chatId, { type: 'tool_result', botId: turn.botId, turnId: turn.turnId, toolCallId: 'check', outcome: 'success' })
   }
   const codeChange = (store: Store, chatId: string) => store.appendEvent(chatId, {
-    type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
+    type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
     fileChanges: [{ path: '/repo/src/a.ts', status: 'edited', added: 1, removed: 0, edits: [] }],
   })
   it('holds goal_reached and publishes the result card in the briefing chat, screenshots included', async () => {
@@ -7276,10 +7276,10 @@ describe('Orchestrator, Single goal Sessions', () => {
     await h.orchestrator.submitUserMessage(chatId, 'Fix the bug.')
 
     expect(await Promise.all(recorded)).toEqual([{ note: expect.stringContaining('result card') }])
-    expect(h.seen[0]?.agent.id).toBe(SINGLE_CHAT_VOICE.id)
-    expect(h.seen[0]?.agent.character).toContain('[Manor] Goal of this Session:')
-    expect(h.seen[0]?.agent.character).toContain(SESSION_PLAN_RULE)
-    expect(h.seen[0]?.agent.character).toContain('review set to true')
+    expect(h.seen[0]?.bot.id).toBe(SINGLE_CHAT_VOICE.id)
+    expect(h.seen[0]?.bot.character).toContain('[Manor] Goal of this Session:')
+    expect(h.seen[0]?.bot.character).toContain(SESSION_PLAN_RULE)
+    expect(h.seen[0]?.bot.character).toContain('review set to true')
     const handoff = (await h.store.workHandoffForTarget(chatId))!
     expect(handoff.goalReachedAt).toEqual(expect.any(Number))
     expect(handoff.goalReport).toMatchObject({ result: 'The bug is fixed.', evidence: [{ name: 'after.png', width: 1, height: 1 }] })
@@ -7323,7 +7323,7 @@ describe('Orchestrator, Single goal Sessions', () => {
     })
     const { chatId } = await acceptedSingle(h.store, h.projectId)
     await h.store.appendEvent(chatId, {
-      type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
+      type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
       fileChanges: [{ path: file, status: 'edited', added: 1, removed: 0, edits: [] }],
     })
 
@@ -7349,7 +7349,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       await utimes(file, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
       await h.store.updateProject(h.projectId, 'Shop', [root])
       await h.store.appendEvent(chatId, {
-        type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
+        type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
         fileChanges: [{ path: file, status: 'edited', added: 1, removed: 0, edits: [] }],
       })
       return root
@@ -7397,7 +7397,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       await rename(path.join(root, 'Card.tsx'), file)
       await writeFile(path.join(root, '.cursor/skills/verify-shop/SKILL.md'), '---\nname: verify-shop\nvisible-only: apps/mobile\n---\n')
       await h.store.appendEvent(chatId, {
-        type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_phone',
+        type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_phone',
         fileChanges: [{ path: file, status: 'edited', added: 1, removed: 0, edits: [] }],
       })
 
@@ -7435,13 +7435,13 @@ describe('Orchestrator, Single goal Sessions', () => {
     })
 
     /** A turn that asks the offer and gets `text` back from the user. */
-    const answerOffer = (h: { orchestrator: Orchestrator; turn: () => { chatId: string; agentId: string; turnId: string } }, text: string) => async () => {
+    const answerOffer = (h: { orchestrator: Orchestrator; turn: () => { chatId: string; botId: string; turnId: string } }, text: string) => async () => {
       const turn = h.turn()
       const requestId = `ask_${text}`
-      await h.orchestrator.recordUserInputRequest(turn.chatId, turn.agentId, turn.turnId, requestId, [{
+      await h.orchestrator.recordUserInputRequest(turn.chatId, turn.botId, turn.turnId, requestId, [{
         id: VERIFY_OFFER_ID, question: VERIFY_OFFER_QUESTION, options: VERIFY_OFFER_OPTIONS.map((label) => ({ label })),
       }])
-      await h.orchestrator.recordUserInputResponse(turn.chatId, turn.agentId, turn.turnId, requestId, { [VERIFY_OFFER_ID]: text })
+      await h.orchestrator.recordUserInputResponse(turn.chatId, turn.botId, turn.turnId, requestId, { [VERIFY_OFFER_ID]: text })
       return [{ type: 'result', text: 'Carrying on.', sessionId: 's' }] satisfies RuntimeEvent[]
     }
 
@@ -7510,8 +7510,8 @@ describe('Orchestrator, Single goal Sessions', () => {
       return reached('Done.')
     })
     const { chatId } = await acceptedSingle(h.store, h.projectId)
-    await h.store.appendEvent(chatId, { type: 'tool_use', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_lost', toolCallId: 'edit', tool: 'Edit' })
-    await h.store.appendEvent(chatId, { type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_lost', fileChangesFailed: true })
+    await h.store.appendEvent(chatId, { type: 'tool_use', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_lost', toolCallId: 'edit', tool: 'Edit' })
+    await h.store.appendEvent(chatId, { type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_lost', fileChangesFailed: true })
 
     await h.orchestrator.submitUserMessage(chatId, 'Fix the bug.')
 
@@ -7531,7 +7531,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       const turn = h.turn()
       const child = await h.store.createChat({ projectId: h.projectId, mode: 'single' })
       await h.store.appendEvent(turn.chatId, {
-        type: 'tool_use', agentId: turn.agentId, turnId: turn.turnId, toolCallId: 'child', tool: 'mcp__manor__delegate_task', subagent: { childChatId: child.id },
+        type: 'tool_use', botId: turn.botId, turnId: turn.turnId, toolCallId: 'child', tool: 'mcp__manor__delegate_task', subagent: { childChatId: child.id },
       })
       await checkRan(h.store, { ...turn, chatId: child.id })
       answers.push(await h.orchestrator.recordGoalClaims(turn, [{ claim: 'Fixed.', level: 'stated' }], { result: 'Fixed.' }))
@@ -7539,7 +7539,7 @@ describe('Orchestrator, Single goal Sessions', () => {
     })
     const { chatId } = await acceptedSingle(h.store, h.projectId)
     await h.store.appendEvent(chatId, {
-      type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
+      type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_edit',
       fileChanges: [{ path: file, status: 'edited', added: 1, removed: 0, edits: [] }],
     })
 
@@ -7559,7 +7559,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       await new Promise((resolve) => setTimeout(resolve, 5))
       await writeFile(file, 'export const a = 2\n')
       await h.store.appendEvent(h.turn().chatId, {
-        type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_late',
+        type: 'turn_result', botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_late',
         fileChanges: [{ path: file, status: 'edited', added: 1, removed: 1, edits: [] }],
       })
       return reached('Done.')
@@ -7601,8 +7601,8 @@ describe('Orchestrator, Single goal Sessions', () => {
 
     await h.orchestrator.submitUserMessage(chatId, 'Fix the bug.')
 
-    expect(h.seen[0]?.agent.character).toContain('[Manor] Goal of this Session:')
-    expect(h.seen[0]?.agent.character).not.toContain('review set to true')
+    expect(h.seen[0]?.bot.character).toContain('[Manor] Goal of this Session:')
+    expect(h.seen[0]?.bot.character).not.toContain('review set to true')
     expect((await h.store.workHandoffForTarget(chatId))?.goalReachedAt).toEqual(expect.any(Number))
   })
 
@@ -7642,7 +7642,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       await h.orchestrator.submitUserMessage(chatId, 'Fix it.')
       await h.orchestrator.submitUserMessage(chatId, 'Report it.')
       const module = new WorkModule({
-        store: h.store, agents: () => roster, orchestrator: h.orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
+        store: h.store, bots: () => roster, orchestrator: h.orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
       })
 
       // Request changes reaches the Single voice unaddressed, and the result comes back.
@@ -7710,13 +7710,13 @@ describe('Orchestrator, Single goal Sessions', () => {
       })
       await h.store.updateProject(h.projectId, 'Manor', [root])
       const module = new WorkModule({
-        store: h.store, agents: () => roster, orchestrator: h.orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
+        store: h.store, bots: () => roster, orchestrator: h.orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined,
       })
       const source = await h.store.createChat({ kind: 'dm', memberIds: ['sage'] })
       const { handoff } = await h.store.reserveWorkHandoff({
         sourceChatId: source.id, sourceTurnId: 'proposal', projectId: h.projectId, projectName: 'Manor',
-        title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorAgentId: 'sage',
-        leadAgentId: 'smith', leadAgentName: 'Smith', supportingAgentIds: [], supportingAgentNames: [],
+        title: 'Fix the bug', task: 'Fix the bug. Done when the regression test passes.', authorBotId: 'sage',
+        leadBotId: 'smith', leadBotName: 'Smith', supportingBotIds: [], supportingBotNames: [],
       })
       const chatId = await module.accept(handoff.id, { mode: 'single', runtime: { driver: 'claude', model: 'claude-opus-5', effort: 'high' } })
       expect((await h.store.workHandoffForTarget(chatId))?.startBranches).toEqual([{ path: await realpath(root), branch: 'main' }])
@@ -7773,7 +7773,7 @@ describe('Orchestrator, Single goal Sessions', () => {
         const last = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
         if (last?.type === 'user_message' && last.text === 'Report it.') {
           const turn = h.turn()
-          await h.store.appendEvent(turn.chatId, { type: 'tool_use', agentId: turn.agentId, turnId: turn.turnId, toolCallId: 'rm', tool: 'Shell', command: `rm ${path.join(worktree, 'app.js')}` })
+          await h.store.appendEvent(turn.chatId, { type: 'tool_use', botId: turn.botId, turnId: turn.turnId, toolCallId: 'rm', tool: 'Shell', command: `rm ${path.join(worktree, 'app.js')}` })
           await rm(path.join(worktree, 'app.js'), { force: true })
           await checkRan(h.store, turn)
           await h.orchestrator.recordGoalClaims(h.turn(), [{ claim: 'Fixed.', level: 'ran', ref: 'pnpm test' }], { result: 'Fixed.' })
@@ -7811,9 +7811,9 @@ describe('Orchestrator, Single goal Sessions', () => {
     const chat = await h.store.createChat({ projectId: h.projectId, mode: 'single' })
     await h.orchestrator.submitUserMessage(chat.id, 'Fix the bug.')
     expect(granted(h.seen[0]!, 'goal_reached')).toBe(false)
-    expect(h.seen[0]?.agent.character).not.toContain('[Manor] Goal of this Session:')
-    // Its tasks card is read the same way, so the agent is asked to tick it the same way.
-    expect(h.seen[0]?.agent.character).toContain(SESSION_PLAN_RULE)
+    expect(h.seen[0]?.bot.character).not.toContain('[Manor] Goal of this Session:')
+    // Its tasks card is read the same way, so the bot is asked to tick it the same way.
+    expect(h.seen[0]?.bot.character).toContain(SESSION_PLAN_RULE)
     // An insight mid-work revises the card through the same tool, never a second plan.
     expect(SESSION_PLAN_RULE).toContain('call the tool again with the full revised list')
     expect(SESSION_PLAN_RULE).toContain('keep completed steps completed')
@@ -7823,7 +7823,7 @@ describe('Orchestrator, Single goal Sessions', () => {
   it('bounds a Single edit continuation when the second turn also omits its result', async () => {
     const h = await singleHarness(() => {
       const turn = h.turn()
-      void h.store.appendEvent(turn.chatId, { type: 'turn_result', agentId: turn.agentId, turnId: turn.turnId,
+      void h.store.appendEvent(turn.chatId, { type: 'turn_result', botId: turn.botId, turnId: turn.turnId,
         fileChanges: [{ path: '/repo/a.ts', status: 'edited', added: 1, removed: 0, edits: [] }] })
       return [{ type: 'result', text: 'Edited, still no result.', sessionId: 's' }]
     })
@@ -7839,12 +7839,12 @@ describe('Orchestrator, Single goal Sessions', () => {
   it('does not start a Single edit continuation from a background wake', async () => {
     const h = await singleHarness(() => {
       const turn = h.turn()
-      void h.store.appendEvent(turn.chatId, { type: 'turn_result', agentId: turn.agentId, turnId: turn.turnId,
+      void h.store.appendEvent(turn.chatId, { type: 'turn_result', botId: turn.botId, turnId: turn.turnId,
         fileChanges: [{ path: '/repo/a.ts', status: 'edited', added: 1, removed: 0, edits: [] }] })
       return [{ type: 'result', text: 'Background work finished.', sessionId: 's' }]
     })
     const { chatId } = await acceptedSingle(h.store, h.projectId)
-    await h.orchestrator.submitUserMessage(chatId, 'Background work ended.', [], { source: 'background_wake', agentId: SINGLE_CHAT_VOICE.id })
+    await h.orchestrator.submitUserMessage(chatId, 'Background work ended.', [], { source: 'background_wake', botId: SINGLE_CHAT_VOICE.id })
     expect(h.seen).toHaveLength(1)
     expect((await h.store.workHandoffForTarget(chatId))?.goalReachedAt).toBeUndefined()
   })
@@ -7868,7 +7868,7 @@ describe('Orchestrator, Single goal Sessions', () => {
           // The goal is reached, yet the tool and its rule stay, so the prompt prefix
           // holds; the broker refuses the call instead.
           expect(granted(input, 'goal_reached')).toBe(true)
-          expect(input.agent.character).toContain('[Manor] Goal of this Session:')
+          expect(input.bot.character).toContain('[Manor] Goal of this Session:')
           lateClaims.push(h.orchestrator.recordGoalClaims(h.turn(), [{ claim: 'Committed.', level: 'stated' }], { result: 'Committed.' }))
           git('commit', '-qam', 'Follow up')
           return [{ type: 'result', text: 'Committed.', sessionId: 's' }]
@@ -7891,7 +7891,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       })
       await h.store.updateProject(h.projectId, 'Manor', [root])
       const { chatId } = await acceptedSingle(h.store, h.projectId)
-      const module = new WorkModule({ store: h.store, agents: () => roster, orchestrator: h.orchestrator,
+      const module = new WorkModule({ store: h.store, bots: () => roster, orchestrator: h.orchestrator,
         broadcast: () => undefined, broadcastDirectory: async () => undefined })
       // Each Confirm that commits starts one commit turn; the test waits for its end, never races it.
       const commitTurns = vi.spyOn(h.orchestrator, 'runStoredUserMessage')
@@ -7943,8 +7943,8 @@ describe('explicit computer targeting', () => {
     description: '', writes: true, effectPolicy: 'confirm_writes', tools: ['list_apps', 'click'],
     readOnlyTools: ['list_apps'], schemaChars: 0,
   } as McpServerConfig
-  const connected = roster.map((agent) => ({
-    ...agent, mcpServers: [{ serverId: computer.id, disabledTools: [] }],
+  const connected = roster.map((bot) => ({
+    ...bot, mcpServers: [{ serverId: computer.id, disabledTools: [] }],
   }))
 
   it('gives a Single session every available registered connector', async () => {
@@ -7980,7 +7980,7 @@ describe('explicit computer targeting', () => {
     })
     const chat = await store.createChat({ projectId, mode: 'single' })
     await orchestrator.submitUserMessage(chat.id, 'Use @computer')
-    expect(seen[0]?.agent.id).toBe(SINGLE_CHAT_VOICE.id)
+    expect(seen[0]?.bot.id).toBe(SINGLE_CHAT_VOICE.id)
     expect(seen[0]?.contextBlock).toContain('Explicit computer target: @computer')
     expect(seen[0]?.mcpServers?.some((item) => item.server.name === 'computer' && item.server.command === '/guarded/proxy')).toBe(true)
     expect(ready).toHaveBeenCalledTimes(1)
@@ -8010,11 +8010,11 @@ describe('explicit computer targeting', () => {
     const { orchestrator, chatId } = await harness(scripted(() => [
       { type: 'message', messageId: 'answer', text: 'Done.' }, { type: 'result', text: 'Done.' },
     ], seen), {
-      agents: connected, mcpServers: [computer], computerTargetReady: ready,
+      bots: connected, mcpServers: [computer], computerTargetReady: ready,
       guardMcp: (attached) => attached.map((item) => ({ ...item, server: { ...item.server, command: '/guarded/proxy' } })),
     })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith use @computer')
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
     for (const input of seen) {
       expect(input.contextBlock).toContain('Explicit computer target: @computer')
       expect(input.contextBlock).toContain('mcp__computer__*')
@@ -8028,15 +8028,15 @@ describe('explicit computer targeting', () => {
 
   it('does not pass the computer target to a summoned reviewer or a side chat', async () => {
     const seen: TurnInput[] = []
-    const agents = [
+    const bots = [
       { ...sage, mentionAllowlist: ['smith'], mcpServers: [{ serverId: computer.id, disabledTools: [] }] },
       smith,
     ]
     const { orchestrator, chatId, store } = await harness(scripted((input) => [
-      { type: 'result', text: input.agent.id === 'sage' ? '@Smith review this' : 'Reviewed.' },
-    ], seen), { agents, mcpServers: [computer], computerTargetReady: vi.fn() })
+      { type: 'result', text: input.bot.id === 'sage' ? '@Smith review this' : 'Reviewed.' },
+    ], seen), { bots, mcpServers: [computer], computerTargetReady: vi.fn() })
     await orchestrator.submitUserMessage(chatId, '@Sage use @computer')
-    expect(seen.map((input) => input.agent.id)).toEqual(['sage', 'smith'])
+    expect(seen.map((input) => input.bot.id)).toEqual(['sage', 'smith'])
     expect(seen[0]?.contextBlock).toContain('Explicit computer target: @computer')
     expect(seen[1]?.contextBlock).toBeUndefined()
 
@@ -8050,8 +8050,8 @@ describe('explicit computer targeting', () => {
 
   it('refuses a detached connector or missing desktop before starting a provider', async () => {
     for (const options of [
-      { agents: roster, mcpServers: [computer], computerTargetReady: vi.fn() },
-      { agents: connected, mcpServers: [computer], computerTargetReady: vi.fn(() => { throw new Error('Desktop closed.') }) },
+      { bots: roster, mcpServers: [computer], computerTargetReady: vi.fn() },
+      { bots: connected, mcpServers: [computer], computerTargetReady: vi.fn(() => { throw new Error('Desktop closed.') }) },
     ]) {
       const seen: TurnInput[] = []
       const { orchestrator, chatId, store } = await harness(scripted(() => [], seen), options)
@@ -8068,7 +8068,7 @@ describe('explicit computer targeting', () => {
     const ready = vi.fn()
     const { orchestrator, chatId, store } = await harness(scripted(() => [
       { type: 'message', messageId: 'answer', text: 'Done.' }, { type: 'result', text: 'Done.' },
-    ], seen), { agents: connected, mcpServers: [computer], computerTargetReady: ready })
+    ], seen), { bots: connected, mcpServers: [computer], computerTargetReady: ready })
     const saved = await store.appendEvent(chatId, {
       type: 'user_message', text: '@Sage use @computer', mentions: ['sage'], dispatchState: 'pending',
     })
@@ -8104,7 +8104,7 @@ describe('explicit computer targeting', () => {
     const gate = gated()
     const steer = vi.fn(async () => 'accepted' as const)
     const { orchestrator, store } = await harness({ startTurn(input) { return { ...gate.driver.startTurn(input), steer } } }, {
-      agents: connected, mcpServers: [computer], computerTargetReady: vi.fn(),
+      bots: connected, mcpServers: [computer], computerTargetReady: vi.fn(),
     })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const first = orchestrator.submitUserMessage(dm.id, 'Question')
@@ -8128,7 +8128,7 @@ describe('a one-time routine turn', () => {
       source: 'routine',
       routineId: 'routine-gp',
       routineName: 'GP call',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
       dueAt: 1_000,
       literal: 'Bel de huisarts over de uitslag.',
@@ -8137,9 +8137,9 @@ describe('a one-time routine turn', () => {
 
     expect(seen).toHaveLength(0)
     const events = await store.loadEvents(dm.id)
-    expect(events.map((event) => event.type)).toEqual(['user_message', 'agent_message', 'turn_result'])
+    expect(events.map((event) => event.type)).toEqual(['user_message', 'bot_message', 'turn_result'])
     expect(events[0]).toMatchObject({ source: 'routine', routineDueAt: 1_000 })
-    expect(events[1]).toMatchObject({ agentId: 'sage', text: 'Bel de huisarts over de uitslag.' })
+    expect(events[1]).toMatchObject({ botId: 'sage', text: 'Bel de huisarts over de uitslag.' })
     expect(events[2]).toMatchObject({ routineOutcome: 'publish' })
     expect(sent.filter((message) => message.type === 'turn_state' && message.state === 'done')).toEqual([
       expect.objectContaining({ routineOutcome: 'publish', notice: 'alert' }),
@@ -8155,7 +8155,7 @@ describe('a one-time routine turn', () => {
       source: 'routine',
       routineId: 'routine-reply',
       routineName: 'Reply check',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
       dueAt: Date.now() - 60_000,
       expiry: { at: Date.now() - 1, note: '"Reply check" did not run.' },
@@ -8182,15 +8182,15 @@ describe('a one-time routine turn', () => {
       source: 'routine',
       routineId: 'routine-reply',
       routineName: 'Reply check',
-      targetAgentId: 'sage',
+      targetBotId: 'sage',
       previousRunAt: null,
       dueAt: Date.now() - 3 * 60 * 60 * 1000,
     })
 
     const events = await store.loadEvents(dm.id)
-    expect(events.find((event) => event.type === 'agent_message')).toMatchObject({ text: 'Geen antwoord van de verhuurder.' })
+    expect(events.find((event) => event.type === 'bot_message')).toMatchObject({ text: 'Geen antwoord van de verhuurder.' })
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({ routineOutcome: 'publish' })
-    const composed = composeCatchUp({ events: seen[0]?.catchUp ?? [], agents: roster, isFullCatchUp: true })
+    const composed = composeCatchUp({ events: seen[0]?.catchUp ?? [], bots: roster, isFullCatchUp: true })
     expect(composed).toContain('one-time task')
     expect(composed).toContain('running late')
     expect(composed).toContain('grants no permission to send messages')
@@ -8203,7 +8203,7 @@ const plainHarness = harness
 describe('Orchestrator, background wakes', () => {
   // A working child stays on its lead's provider, so these personas run on the one their children use.
   const harness: typeof plainHarness = (driver, options = {}) =>
-    plainHarness(driver, { ...options, agents: (options.agents ?? roster).map((agent) => agent.driver === 'mock' ? { ...agent, driver: 'codex' as const, model: 'gpt-6.1-sol' } : agent) })
+    plainHarness(driver, { ...options, bots: (options.bots ?? roster).map((bot) => bot.driver === 'mock' ? { ...bot, driver: 'codex' as const, model: 'gpt-6.1-sol' } : bot) })
 
   /** Every turn, persona or child, runs until the test ends it. */
   function held() {
@@ -8219,18 +8219,18 @@ describe('Orchestrator, background wakes', () => {
     const end = (index: number, text: string, before: RuntimeEvent[] = []) => {
       const turn = turns[index]!
       for (const event of before) turn.queue.push(event)
-      turn.queue.push({ type: 'result', text, usage: { inputTokens: 10, outputTokens: 4 }, sessionId: `s-${turn.input.threadId}-${turn.input.agent.id}` })
+      turn.queue.push({ type: 'result', text, usage: { inputTokens: 10, outputTokens: 4 }, sessionId: `s-${turn.input.threadId}-${turn.input.bot.id}` })
       turn.queue.close()
     }
-    const of = (agentId: string) => turns.filter((turn) => turn.input.agent.id === agentId)
+    const of = (botId: string) => turns.filter((turn) => turn.input.bot.id === botId)
     return { driver, turns, end, of }
   }
 
   /** Delegates from the persona's running turn in `chatId`, without waiting. */
-  async function delegateFrom(orchestrator: Orchestrator, chatId: string, agentId: string, task: string): Promise<string> {
+  async function delegateFrom(orchestrator: Orchestrator, chatId: string, botId: string, task: string): Promise<string> {
     const turnId = orchestrator.activeTurn(chatId)?.turnId
     if (turnId === undefined) throw new Error('no running turn to delegate from')
-    const report = await orchestrator.subagents.delegate({ chatId, agentId, turnId }, { task, model: 'gpt-6.1-sol', effort: 'high', wait: false })
+    const report = await orchestrator.subagents.delegate({ chatId, botId, turnId }, { task, model: 'gpt-6.1-sol', effort: 'high', wait: false })
     return report.taskId
   }
 
@@ -8257,7 +8257,7 @@ describe('Orchestrator, background wakes', () => {
     // The CLI answered and holds its result until the work ends.
     turns[0]!.queue.push({ type: 'message', messageId: 'started', text: 'Building.' })
     turns[0]!.queue.push({ type: 'background_wait', agents: 0, commands: 1 })
-    await eventually(async () => (await store.loadEvents(dm.id)).some((event) => event.type === 'agent_message'), 'the answer')
+    await eventually(async () => (await store.loadEvents(dm.id)).some((event) => event.type === 'bot_message'), 'the answer')
     await settle()
 
     const addition = orchestrator.submitUserMessage(dm.id, 'Also run the tests.')
@@ -8285,7 +8285,7 @@ describe('Orchestrator, background wakes', () => {
     const first = orchestrator.submitUserMessage(dm.id, 'Build it in the background.')
     await until(() => turns.length === 1, "Sage's turn")
     turns[0]!.queue.push({ type: 'message', messageId: 'started', text: 'Building.' })
-    await eventually(async () => (await store.loadEvents(dm.id)).some((event) => event.type === 'agent_message'), 'the answer')
+    await eventually(async () => (await store.loadEvents(dm.id)).some((event) => event.type === 'bot_message'), 'the answer')
 
     const append = store.appendEvent.bind(store)
     let release = () => {}
@@ -8320,7 +8320,7 @@ describe('Orchestrator, background wakes', () => {
     await Promise.all([first, addition])
   })
 
-  it('holds a DM agent\'s own status for the snapshot until she writes on, and keeps its line out of the chat', async () => {
+  it('holds a DM bot\'s own status for the snapshot until she writes on, and keeps its line out of the chat', async () => {
     const { driver, turns, end } = held()
     const { orchestrator, store } = await harness(driver)
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
@@ -8332,7 +8332,7 @@ describe('Orchestrator, background wakes', () => {
     await until(() => orchestrator.activeTurn(dm.id)?.status === undefined, 'the status going')
     end(0, 'The morning flight is cheaper.')
     await turn
-    const said = (await store.loadEvents(dm.id)).flatMap((event) => (event.type === 'agent_message' ? [event.text] : []))
+    const said = (await store.loadEvents(dm.id)).flatMap((event) => (event.type === 'bot_message' ? [event.text] : []))
     expect(said[0]).toBe("I'll compare the two.")
     expect(said.join('\n')).not.toContain('[status]')
   })
@@ -8341,20 +8341,20 @@ describe('Orchestrator, background wakes', () => {
     const grants: [string, boolean][] = []
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], seen), {
-      agents: roster.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'grok', model: 'grok-4.5', effort: 'high' } : agent),
-      interactionMcp: (_chatId, agent, _turnId, allowAsk, permissions) => {
-        grants.push([agent.driver, permissions?.allowSubagents === true])
+      bots: roster.map((bot) => bot.id === 'sage' ? { ...bot, driver: 'grok', model: 'grok-4.5', effort: 'high' } : bot),
+      interactionMcp: (_chatId, bot, _turnId, allowAsk, permissions) => {
+        grants.push([bot.driver, permissions?.allowSubagents === true])
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk })
       },
     })
     await orchestrator.submitUserMessage(chatId, '@Sage hello there')
     expect(grants).toEqual([['grok', true]])
-    expect(seen[0]?.agent.character).toContain(subagentRule(routingFor('grok')))
+    expect(seen[0]?.bot.character).toContain(subagentRule(routingFor('grok')))
 
     const bare: TurnInput[] = []
     const plain = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], bare))
     await plain.orchestrator.submitUserMessage(plain.chatId, '@Sage hello there')
-    expect(bare[0]?.agent.character).not.toContain('[Manor] Subagents:')
+    expect(bare[0]?.bot.character).not.toContain('[Manor] Subagents:')
   })
 
   it('wakes the persona whose child ended after its turn, with the answer in a wake row', async () => {
@@ -8379,9 +8379,9 @@ describe('Orchestrator, background wakes', () => {
     })
     expect(row?.type === 'user_message' ? row.text : '').toContain('There are 4 files.')
     end(turns.indexOf(wake), 'The child counted 4 files.')
-    await eventually(async () => (await store.loadEvents(chatId)).filter((event) => event.type === 'agent_message').length === 2, 'the wake reply')
+    await eventually(async () => (await store.loadEvents(chatId)).filter((event) => event.type === 'bot_message').length === 2, 'the wake reply')
     const events = await store.loadEvents(chatId)
-    expect(events.filter((event) => event.type === 'agent_message').map((event) => event.type === 'agent_message' && event.text))
+    expect(events.filter((event) => event.type === 'bot_message').map((event) => event.type === 'bot_message' && event.text))
       .toEqual(['Started it in the background.', 'The child counted 4 files.'])
     expect(wakeRows(events)).toHaveLength(1)
   })
@@ -8396,7 +8396,7 @@ describe('Orchestrator, background wakes', () => {
     await delegateFrom(orchestrator, chatId, 'smith', 'Check the build.')
     await until(() => turns.length === 3, 'both children')
     end(1, 'Logs are clean.')
-    await expect(orchestrator.subagents.result({ chatId, agentId: 'smith', turnId: orchestrator.activeTurn(chatId)!.turnId }, read))
+    await expect(orchestrator.subagents.result({ chatId, botId: 'smith', turnId: orchestrator.activeTurn(chatId)!.turnId }, read))
       .resolves.toMatchObject({ status: 'done', result: 'Logs are clean.' })
     end(2, 'The build is red.')
     await until(() => orchestrator.subagents.unreadFor(chatId, 'smith').length === 1, 'the unread build result')
@@ -8420,7 +8420,7 @@ describe('Orchestrator, background wakes', () => {
     await until(() => h.turns.length === 1 + tasks.length, 'the children')
     h.end(0, 'Reviews started.')
     await running
-    return (task: string) => h.turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id &&
+    return (task: string) => h.turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id &&
       turn.input.catchUp[0]?.type === 'user_message' && turn.input.catchUp[0].text === task)
   }
   const fail = (h: ReturnType<typeof held>, index: number) => {
@@ -8603,7 +8603,7 @@ describe('Orchestrator, background wakes', () => {
     await until(() => of('sage').length === 1, "Sage's turn")
     const status = orchestrator.submitUserMessage(chatId, '@Smith what did it find? Check @browser too.')
     await settle()
-    end(turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id), 'There are 4 files.')
+    end(turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id), 'There are 4 files.')
     await until(() => orchestrator.subagents.unreadFor(chatId, 'smith').length === 1, 'the unread result')
     end(turns.indexOf(of('sage')[0]!), 'Thought about it.')
     await sageTurn
@@ -8629,7 +8629,7 @@ describe('Orchestrator, background wakes', () => {
     const { driver, turns, end, of } = held()
     // At the cap nothing waits for siblings: the second child's end stops the third.
     const { orchestrator, store, chatId } = await harness(driver, { wakeCap: 1 })
-    const child = (title: string) => turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id && turn.input.catchUp[0]?.type === 'user_message' && turn.input.catchUp[0].text === title)
+    const child = (title: string) => turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id && turn.input.catchUp[0]?.type === 'user_message' && turn.input.catchUp[0].text === title)
 
     const first = orchestrator.submitUserMessage(chatId, '@Smith go')
     await until(() => turns.length === 1, "Smith's turn")
@@ -8641,7 +8641,7 @@ describe('Orchestrator, background wakes', () => {
     await delegateFrom(orchestrator, chatId, 'smith', 'Second.')
     await delegateFrom(orchestrator, chatId, 'smith', 'Third.')
     end(turns.indexOf(of('smith')[1]!), 'Started two more.')
-    await eventually(async () => (await store.loadEvents(chatId)).some((event) => event.type === 'agent_message' && event.text === 'Started two more.'), 'the first wake to end')
+    await eventually(async () => (await store.loadEvents(chatId)).some((event) => event.type === 'bot_message' && event.text === 'Started two more.'), 'the first wake to end')
     end(child('Second.'), 'Second is done.')
 
     await until(() => turns[child('Third.')]!.stop.mock.calls.length > 0, 'the cap to stop the third child')
@@ -8660,7 +8660,7 @@ describe('Orchestrator, background wakes', () => {
   it('releases a held result once another persona takes the last allowed wake, so the cap stops its sibling', async () => {
     const h = held()
     const { orchestrator, chatId } = await harness(h.driver, { wakeCap: 1 })
-    const child = (task: string) => h.turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id &&
+    const child = (task: string) => h.turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id &&
       turn.input.catchUp[0]?.type === 'user_message' && turn.input.catchUp[0].text === task)
     const both = orchestrator.submitUserMessage(chatId, '@Smith @Sage start reviews')
     await until(() => h.of('smith').length === 1, "Smith's turn")
@@ -8695,7 +8695,7 @@ describe('Orchestrator, background wakes', () => {
     // One child is back while Sage's turn holds the queue, so its wake waits behind it.
     const sageTurn = orchestrator.submitUserMessage(chatId, '@Sage think')
     await until(() => of('sage').length === 1, "Sage's turn")
-    end(turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id), 'There are 4 files.')
+    end(turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id), 'There are 4 files.')
     await until(() => orchestrator.subagents.unreadFor(chatId, 'smith').length === 1, 'the unread result')
     orchestrator.stop(orchestrator.activeTurn(chatId)!.turnId)
     await sageTurn
@@ -8764,8 +8764,8 @@ describe('Orchestrator, background wakes', () => {
 
   it('acts on no mention a wake writes outside a goal Session', async () => {
     const { driver, turns, end, of } = held()
-    const agents = [sage, { ...smith, mentionAllowlist: ['sage'] }]
-    const { orchestrator, store, chatId } = await harness(driver, { agents })
+    const bots = [sage, { ...smith, mentionAllowlist: ['sage'] }]
+    const { orchestrator, store, chatId } = await harness(driver, { bots })
 
     const first = orchestrator.submitUserMessage(chatId, '@Smith go')
     await until(() => turns.length === 1, "Smith's turn")
@@ -8783,14 +8783,14 @@ describe('Orchestrator, background wakes', () => {
 
   it('in a goal Session, waits instead of nudging while the lead’s child runs, and stops leftovers at goal_reached', async () => {
     const { driver, turns, end, of } = held()
-    const house = cosRoster.map((agent) => ({ ...agent, mentionAllowlist: cosRoster.filter((other) => other.id !== agent.id).map((other) => other.id) }))
+    const house = cosRoster.map((bot) => ({ ...bot, mentionAllowlist: cosRoster.filter((other) => other.id !== bot.id).map((other) => other.id) }))
     // No wait for siblings: the lead wakes for the cause while the report still runs.
-    const { orchestrator, store, projectId } = await harness(driver, { agents: house, wakeCap: 0, wakeHoldMs: 0 })
+    const { orchestrator, store, projectId } = await harness(driver, { bots: house, wakeCap: 0, wakeHoldMs: 0 })
     const source = await store.createChat({ kind: 'dm', memberIds: ['marlow'], title: 'Marlow' })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Fix the bug', task: 'Fix the bug.', authorAgentId: 'marlow',
-      leadAgentId: 'marlow', leadAgentName: 'Marlow', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Fix the bug', task: 'Fix the bug.', authorBotId: 'marlow',
+      leadBotId: 'marlow', leadBotName: 'Marlow', supportingBotIds: [], supportingBotNames: [],
     })
     const chatId = (await store.materializeWorkHandoff(handoff.id)).workChatId!
     await store.acceptWorkHandoff(chatId)
@@ -8804,7 +8804,7 @@ describe('Orchestrator, background wakes', () => {
     expect(of('marlow')).toHaveLength(1)
     expect(noteTexts(await store.loadEvents(chatId))).toEqual([])
 
-    end(turns.findIndex((turn) => turn.input.agent.id === SUBAGENT_VOICE.id), 'The cause is a stale cache.')
+    end(turns.findIndex((turn) => turn.input.bot.id === SUBAGENT_VOICE.id), 'The cause is a stale cache.')
     // The wake cap is zero here, and a goal Session does not count wakes.
     await until(() => of('marlow').length === 2, "the lead's wake")
     end(turns.indexOf(of('marlow')[1]!), 'Fixed and verified.', [
@@ -8817,13 +8817,13 @@ describe('Orchestrator, background wakes', () => {
 
   it('in a goal Session, a failed turn stops the background work, and what came back waits for the user', async () => {
     const { driver, turns, end, of } = held()
-    const house = cosRoster.map((agent) => ({ ...agent, mentionAllowlist: cosRoster.filter((other) => other.id !== agent.id).map((other) => other.id) }))
-    const { orchestrator, store, projectId } = await harness(driver, { agents: house })
+    const house = cosRoster.map((bot) => ({ ...bot, mentionAllowlist: cosRoster.filter((other) => other.id !== bot.id).map((other) => other.id) }))
+    const { orchestrator, store, projectId } = await harness(driver, { bots: house })
     const source = await store.createChat({ kind: 'dm', memberIds: ['marlow'], title: 'Marlow' })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Fix the bug', task: 'Fix the bug.', authorAgentId: 'marlow',
-      leadAgentId: 'marlow', leadAgentName: 'Marlow', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Fix the bug', task: 'Fix the bug.', authorBotId: 'marlow',
+      leadBotId: 'marlow', leadBotName: 'Marlow', supportingBotIds: [], supportingBotNames: [],
     })
     const chatId = (await store.materializeWorkHandoff(handoff.id)).workChatId!
     await store.acceptWorkHandoff(chatId)
@@ -8860,30 +8860,30 @@ describe('Orchestrator, live sessions', () => {
   function liveDriver() {
     const turns: { input: TurnInput; queue: AsyncQueue<RuntimeEvent>; stop: ReturnType<typeof vi.fn> }[] = []
     const sessions = new Map<string, LiveSessionInfo>()
-    const closed: { threadId: string; agentId: string | undefined }[] = []
+    const closed: { threadId: string; botId: string | undefined }[] = []
     let sink: (event: LiveSessionEvent) => void = () => {}
-    const key = (threadId: string, agentId: string) => `${threadId}/${agentId}`
+    const key = (threadId: string, botId: string) => `${threadId}/${botId}`
     const driver: Driver = {
       startTurn(input) {
-        if (input.live === true) sessions.delete(key(input.threadId, input.agent.id))
+        if (input.live === true) sessions.delete(key(input.threadId, input.bot.id))
         const queue = new AsyncQueue<RuntimeEvent>()
         const stop = vi.fn(() => queue.close())
         turns.push({ input, queue, stop })
         return { events: queue, stop }
       },
-      liveSession: (threadId, agentId) => sessions.get(key(threadId, agentId)),
-      closeLiveSession(threadId, agentId) {
-        closed.push({ threadId, agentId })
+      liveSession: (threadId, botId) => sessions.get(key(threadId, botId)),
+      closeLiveSession(threadId, botId) {
+        closed.push({ threadId, botId })
         const titles: string[] = []
         for (const [name, info] of [...sessions]) {
-          if (!name.startsWith(`${threadId}/`) || (agentId !== undefined && name !== key(threadId, agentId))) continue
+          if (!name.startsWith(`${threadId}/`) || (botId !== undefined && name !== key(threadId, botId))) continue
           titles.push(...info.running.map((item) => item.title))
           sessions.delete(name)
         }
         return titles
       },
     }
-    const of = (agentId: string) => turns.filter((turn) => turn.input.agent.id === agentId)
+    const of = (botId: string) => turns.filter((turn) => turn.input.bot.id === botId)
     const end = (turn: (typeof turns)[number], text: string, before: RuntimeEvent[] = []) => {
       for (const event of before) turn.queue.push(event)
       turn.queue.push({ type: 'result', text, usage: { inputTokens: 10, outputTokens: 4 }, sessionId: 'live-session' })
@@ -8891,7 +8891,7 @@ describe('Orchestrator, live sessions', () => {
     }
     /** Ends a turn while `running` still runs: the session outlives it. */
     const park = (turn: (typeof turns)[number], text: string, running: LiveSessionItem[], provider: 'claude' | 'codex' = 'claude') => {
-      sessions.set(key(turn.input.threadId, turn.input.agent.id), {
+      sessions.set(key(turn.input.threadId, turn.input.bot.id), {
         driver: provider, sessionId: 'live-session', model: defaultModel(provider), effort: 'high', running, wakeHeld: false,
       })
       if (provider === 'claude') {
@@ -8907,18 +8907,18 @@ describe('Orchestrator, live sessions', () => {
       ])
     }
     /** `ended` finished; a Claude session's CLI then holds a run of its own, a Codex one never does. */
-    const wake = (threadId: string, agentId: string, ended: Extract<LiveSessionEvent, { type: 'wake' }>['ended'], held = true) => {
-      const info = sessions.get(key(threadId, agentId))
+    const wake = (threadId: string, botId: string, ended: Extract<LiveSessionEvent, { type: 'wake' }>['ended'], held = true) => {
+      const info = sessions.get(key(threadId, botId))
       if (info !== undefined && held) info.wakeHeld = true
       for (const item of ended) {
-        sink({ type: 'row', threadId, agentId, event: { type: 'tool_result', toolCallId: item.toolCallId, outcome: item.state === 'done' ? 'success' : 'stopped' } })
+        sink({ type: 'row', threadId, botId, event: { type: 'tool_result', toolCallId: item.toolCallId, outcome: item.state === 'done' ? 'success' : 'stopped' } })
       }
-      sink({ type: 'wake', threadId, agentId, ended })
+      sink({ type: 'wake', threadId, botId, ended })
     }
     return {
       driver, turns, of, end, park, wake, closed,
       liveSessions: {
-        info: (chatId: string, agentId: string) => sessions.get(key(chatId, agentId)),
+        info: (chatId: string, botId: string) => sessions.get(key(chatId, botId)),
         busyWork: () => new Map([...sessions].flatMap(([name, info]) => info.running.length === 0 ? [] : [[name.split('/')[0]!, info.running] as const])),
         close: driver.closeLiveSession!,
       },
@@ -8944,7 +8944,7 @@ describe('Orchestrator, live sessions', () => {
     live.wake(chatId, 'smith', [{ toolCallId: 'bg-count', title: 'Count the files', state: 'done' }])
     await until(() => live.of('smith').length === 2, 'the wake turn')
     const wake = live.of('smith')[1]!
-    expect(wake.input).toMatchObject({ wakeRun: true, live: true, sessionId: 'live-session', agent: { driver: 'claude' } })
+    expect(wake.input).toMatchObject({ wakeRun: true, live: true, sessionId: 'live-session', bot: { driver: 'claude' } })
     expect(wake.input.catchUp.at(-1)).toMatchObject({
       type: 'user_message', source: 'background_wake',
       wakeItems: [{ toolCallId: 'bg-count', title: 'Count the files', state: 'done', driver: 'claude', model: defaultModel('claude') }],
@@ -8952,7 +8952,7 @@ describe('Orchestrator, live sessions', () => {
     const row = wake.input.catchUp.at(-1)
     expect(row?.type === 'user_message' ? row.text : '').toContain('“Count the files” finished.')
     const settledRow = (await store.loadEvents(chatId)).find((event) => event.type === 'tool_result' && event.toolCallId === 'bg-count')
-    expect(settledRow).toMatchObject({ outcome: 'success', agentId: 'smith', turnId: launchTurn?.type === 'tool_use' ? launchTurn.turnId : 'missing' })
+    expect(settledRow).toMatchObject({ outcome: 'success', botId: 'smith', turnId: launchTurn?.type === 'tool_use' ? launchTurn.turnId : 'missing' })
     live.end(wake, 'It counted 4 files.')
     await settle()
   })
@@ -8977,13 +8977,13 @@ describe('Orchestrator, live sessions', () => {
   it('keeps listing a background shell after its persona left the roster', async () => {
     const live = liveDriver()
     const house = [...roster]
-    const { orchestrator, chatId } = await harness(live.driver, { liveSessions: live.liveSessions, agents: house })
+    const { orchestrator, chatId } = await harness(live.driver, { liveSessions: live.liveSessions, bots: house })
     live.connect(orchestrator)
     const first = orchestrator.submitUserMessage(chatId, '@Smith build in the background')
     await until(() => live.turns.length === 1, "Smith's turn")
     live.park(live.turns[0]!, 'Building.', [{ toolCallId: 'shell-build', title: 'npm run build', kind: 'command' }], 'codex')
     await first
-    house.splice(house.findIndex((agent) => agent.id === 'smith'), 1)
+    house.splice(house.findIndex((bot) => bot.id === 'smith'), 1)
     expect(orchestrator.backgroundChatIds([chatId])).toEqual([chatId])
   })
 
@@ -9011,7 +9011,7 @@ describe('Orchestrator, live sessions', () => {
     await until(() => live.of('smith').length === 2, 'the wake turn')
     const wake = live.of('smith')[1]!
     expect(wake.input.wakeRun).toBeUndefined()
-    expect(wake.input).toMatchObject({ live: true, sessionId: 'live-session', agent: { driver: 'codex' } })
+    expect(wake.input).toMatchObject({ live: true, sessionId: 'live-session', bot: { driver: 'codex' } })
     const row = wake.input.catchUp.at(-1)
     expect(row).toMatchObject({ type: 'user_message', source: 'background_wake', wakeItems: [
       { toolCallId: 'shell-build', state: 'done', driver: 'codex' },
@@ -9069,7 +9069,7 @@ describe('Orchestrator, live sessions', () => {
       const next = orchestrator.submitUserMessage(chatId, '@Smith and?')
       await until(() => live.of(voice).length === 2, 'the next turn')
       expect(live.of(voice)[1]!.input).toMatchObject({
-        sessionId: 'live-session', agent: { driver: 'claude', model: defaultModel('claude'), effort: 'high' },
+        sessionId: 'live-session', bot: { driver: 'claude', model: defaultModel('claude'), effort: 'high' },
       })
       live.end(live.of(voice)[1]!, 'Still counting.')
       await next
@@ -9093,20 +9093,20 @@ describe('Orchestrator, live sessions', () => {
     live.park(live.turns[0]!, 'Counting.', counting)
     live.wake(chatId, 'smith', [])
     await settle()
-    expect(live.closed.at(-1)).toEqual({ threadId: chatId, agentId: 'smith' })
+    expect(live.closed.at(-1)).toEqual({ threadId: chatId, botId: 'smith' })
     expect(live.of('smith')).toHaveLength(1)
   })
 
   it('in a goal Session, counts a lead whose live session still runs as waiting rather than ending empty', async () => {
     const live = liveDriver()
-    const house = cosRoster.map((agent) => ({ ...agent, mentionAllowlist: cosRoster.filter((other) => other.id !== agent.id).map((other) => other.id) }))
-    const { orchestrator, store, projectId } = await harness(live.driver, { agents: house, liveSessions: live.liveSessions })
+    const house = cosRoster.map((bot) => ({ ...bot, mentionAllowlist: cosRoster.filter((other) => other.id !== bot.id).map((other) => other.id) }))
+    const { orchestrator, store, projectId } = await harness(live.driver, { bots: house, liveSessions: live.liveSessions })
     live.connect(orchestrator)
     const source = await store.createChat({ kind: 'dm', memberIds: ['marlow'], title: 'Marlow' })
     const { handoff } = await store.reserveWorkHandoff({
       sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
-      title: 'Fix the bug', task: 'Fix the bug.', authorAgentId: 'marlow',
-      leadAgentId: 'marlow', leadAgentName: 'Marlow', supportingAgentIds: [], supportingAgentNames: [],
+      title: 'Fix the bug', task: 'Fix the bug.', authorBotId: 'marlow',
+      leadBotId: 'marlow', leadBotName: 'Marlow', supportingBotIds: [], supportingBotNames: [],
     })
     const chatId = (await store.materializeWorkHandoff(handoff.id)).workChatId!
     await store.acceptWorkHandoff(chatId)
@@ -9134,10 +9134,10 @@ describe('questions that outlive a provider attempt', () => {
     const broker = new InteractionBroker({
       request: async (context, requestId, asked) => {
         requests.push(requestId)
-        return orchestrator.recordUserInputRequest(context.chatId, context.agentId, context.turnId, requestId, asked)
+        return orchestrator.recordUserInputRequest(context.chatId, context.botId, context.turnId, requestId, asked)
       },
       response: (context, requestId, answers) =>
-        orchestrator.recordUserInputResponse(context.chatId, context.agentId, context.turnId, requestId, answers),
+        orchestrator.recordUserInputResponse(context.chatId, context.botId, context.turnId, requestId, answers),
     })
     const driver: Driver = steer === undefined
       ? gate.driver
@@ -9147,7 +9147,7 @@ describe('questions that outlive a provider attempt', () => {
     const running = orchestrator.submitUserMessage(built.chatId, '@Sage choose')
     await until(() => gate.forChat(built.chatId).length === 1, 'the question turn to start')
     const turnId = await waitForRunning(built.sent, built.chatId)
-    return { ...built, gate, broker, requests, running, context: { chatId: built.chatId, agentId: 'sage', turnId } }
+    return { ...built, gate, broker, requests, running, context: { chatId: built.chatId, botId: 'sage', turnId } }
   }
 
   /** Six minutes on the fake clock: past the old 300 s transport death, nothing may fire. */
@@ -9182,7 +9182,7 @@ describe('questions that outlive a provider attempt', () => {
     await running
 
     expect(types(await store.loadEvents(chatId))).toEqual([
-      'user_message', 'user_input_request', 'agent_message', 'user_input_response', 'agent_message', 'turn_result',
+      'user_message', 'user_input_request', 'bot_message', 'user_input_response', 'bot_message', 'turn_result',
     ])
   })
 
@@ -9190,8 +9190,8 @@ describe('questions that outlive a provider attempt', () => {
   it('tells the Manor tools which provider the turn really runs on', async () => {
     const drivers: string[] = []
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], []), {
-      interactionMcp: (_chatId, agent, _turnId, allowAsk, permissions) => {
-        drivers.push(permissions?.driver ?? agent.driver)
+      interactionMcp: (_chatId, bot, _turnId, allowAsk, permissions) => {
+        drivers.push(permissions?.driver ?? bot.driver)
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk })
       },
     })

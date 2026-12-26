@@ -30,7 +30,7 @@ const render = (
           hasSnapshot: true,
           refreshing: props.refreshing ?? false,
           liveTurns: props.running
-            ? [{ turnId: 'turn_1', agentId: SIDE_CHAT_SPEAKER.id, messages: [], state: 'running', startedAt: 1 }]
+            ? [{ turnId: 'turn_1', botId: SIDE_CHAT_SPEAKER.id, messages: [], state: 'running', startedAt: 1 }]
             : [],
         }
   // The panel reads its own live thread, as it does in the app.
@@ -38,7 +38,7 @@ const render = (
   return renderToStaticMarkup(
     <LiveWorkspaceProvider live={live}>
       <SideChatPanel
-        agents={[SIDE_CHAT_SPEAKER]}
+        bots={[SIDE_CHAT_SPEAKER]}
         runtime={props.runtime === undefined ? { ...SIDE_CHAT_DEFAULTS } : props.runtime}
         onRuntimeChange={() => {}}
         parentChatId="chat_1"

@@ -17,7 +17,7 @@ describe('responsive workspace layout', () => {
     expect(rightPanelOverlays(800, 44, 372)).toBe(false)
   })
 
-  test('uses the actual panel width instead of an agents-only breakpoint', () => {
+  test('uses the actual panel width instead of a bots-only breakpoint', () => {
     expect(rightPanelOverlays(1_024, 288 + 44, 432)).toBe(true)
     expect(rightPanelOverlays(1_280, 288 + 44, 432)).toBe(false)
   })
@@ -29,7 +29,7 @@ describe('responsive workspace layout', () => {
   test('folds the pinned sidebar only when that alone lets the panels dock', () => {
     // 960 wide, the sidebar at 288 and the rail with its gutter at 50: a 622 stage.
     const stage = 960 - 50 - 288
-    // Agent settings: 428 + 375 floats beside the sidebar and docks without it.
+    // Bot settings: 428 + 375 floats beside the sidebar and docks without it.
     expect(sidebarFoldsForPanels(panelDockWidth([428]), stage, 288)).toBe(true)
     // A panel that docks beside the sidebar leaves it alone.
     expect(sidebarFoldsForPanels(panelDockWidth([428]), 1_000, 288)).toBe(false)

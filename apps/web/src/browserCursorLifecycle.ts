@@ -3,13 +3,13 @@ import { BROWSER_HOME_SESSION_ID, type DesktopBrowserBridge, type ServerMessage 
 const SETTLED_MEMORY = 500
 
 /**
- * Which browser sessions an agent turn is using, and which pending tool actions may
+ * Which browser sessions a bot turn is using, and which pending tool actions may
  * still run. Holding and cancelling are separate: a session stays held while any of
  * its turns runs, and an action is cancelled as soon as its own turn stops.
  */
 export class BrowserCursorLifecycle {
-  /** Actions without a turn id (the server's own context reads) keep the per-agent owner. */
-  private readonly owners = new Map<string, { agentId: string }>()
+  /** Actions without a turn id (the server's own context reads) keep the per-bot owner. */
+  private readonly owners = new Map<string, { botId: string }>()
   /** Running turns per broker session. Several Browser-session chats share the home tabs. */
   private readonly held = new Map<string, Set<string>>()
   /** Recently settled turns, so a late snapshot, reconnect list or tool cannot revive one. */
@@ -27,7 +27,7 @@ export class BrowserCursorLifecycle {
   ) {}
 
   /** Marks a tool action as started; the returned check says whether it may still run. */
-  begin(chatId: string, agentId: string, turnId?: string): () => boolean {
+  begin(chatId: string, botId: string, turnId?: string): () => boolean {
     if (turnId !== undefined) {
       if (this.settled.has(turnId)) return () => false
       this.hold(chatId, turnId)
@@ -39,7 +39,7 @@ export class BrowserCursorLifecycle {
       return check
     }
     const previous = this.owners.get(chatId)
-    const owner = previous?.agentId === agentId ? previous : { agentId }
+    const owner = previous?.botId === botId ? previous : { botId }
     this.owners.set(chatId, owner)
     return () => this.owners.get(chatId) === owner
   }
@@ -52,7 +52,7 @@ export class BrowserCursorLifecycle {
         if (session !== message.chatId) this.hold(session, message.turnId)
         return
       }
-      this.settle(message.chatId, message.turnId, message.agentId)
+      this.settle(message.chatId, message.turnId, message.botId)
     }
     // Reconnect: `running` is never repeated, so the server lists what is still going.
     if (message.type === 'browser_session_turns') {
@@ -78,7 +78,7 @@ export class BrowserCursorLifecycle {
     const heldHere = this.held.delete(chatId)
     if (!this.owners.delete(chatId) && !heldHere) return
     this.onEnd(chatId)
-    void this.browser()?.endAgentUse?.(chatId).catch(() => {
+    void this.browser()?.endBotUse?.(chatId).catch(() => {
       // Closing the desktop can destroy the native host before cleanup arrives.
     })
   }
@@ -92,11 +92,11 @@ export class BrowserCursorLifecycle {
   private hold(session: string, turnId: string): void {
     const turns = this.held.get(session) ?? new Set<string>()
     this.held.set(session, turns.add(turnId))
-    void this.browser()?.beginAgentUse?.(session).catch(() => {})
+    void this.browser()?.beginBotUse?.(session).catch(() => {})
   }
 
   /** Turn ids are unique, so the release does not depend on knowing the chat's kind yet. */
-  private settle(chatId: string, turnId: string, agentId: string): void {
+  private settle(chatId: string, turnId: string, botId: string): void {
     this.settled.add(turnId)
     // Insertion order makes the first entry the oldest; a few hundred cover any race.
     const [oldest] = this.settled
@@ -108,9 +108,9 @@ export class BrowserCursorLifecycle {
     const running = this.inFlight.get(turnId)
     this.inFlight.delete(turnId)
     if (running !== undefined && this.held.has(running.session)) {
-      void this.browser()?.interruptAgentInput?.(running.session).catch(() => {})
+      void this.browser()?.interruptBotInput?.(running.session).catch(() => {})
     }
     const session = this.sessionOf(chatId)
-    if (!this.held.has(session) && this.owners.get(session)?.agentId === agentId) this.end(session)
+    if (!this.held.has(session) && this.owners.get(session)?.botId === botId) this.end(session)
   }
 }

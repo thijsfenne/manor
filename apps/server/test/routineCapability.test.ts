@@ -5,7 +5,7 @@ import {
   RoutineCapabilities,
 } from '../src/routineCapability.js'
 
-const context = { chatId: 'dm_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'dm_1', botId: 'sage', turnId: 'turn_1' }
 
 describe('RoutineCapabilities', () => {
   it('stays usable until its turn closes', () => {

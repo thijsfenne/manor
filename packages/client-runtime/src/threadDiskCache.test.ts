@@ -26,14 +26,14 @@ function threadOf(count: number, textLength = 40): CacheableThread {
 
 const LINK = 'http://127.0.0.1:43199/media/abc/secret'
 
-/** A user's picture and document, a picture a tool read, one the agent sent and a delivered file, each with its signed link. */
+/** A user's picture and document, a picture a tool read, one the bot sent and a delivered file, each with its signed link. */
 const withMedia: CacheableThread = {
   events: [
     { id: 'evt-0', ts: 1, type: 'user_message', text: 'Before', mentions: [] },
     { id: 'evt-1', ts: 2, type: 'user_message', text: 'Look at this', mentions: [], images: [{ name: 'photo.png', src: LINK, width: 640, height: 480 }], documents: [{ id: 'd1', name: 'plan.pdf', mime: 'application/pdf', size: 4, extraction: { status: 'complete' }, text: 'The plan', src: LINK }] },
-    { id: 'evt-2', ts: 3, type: 'tool_use', agentId: 'a1', turnId: 't1', tool: 'Read', targets: ['/tmp/shot.png'], images: [{ target: '/tmp/shot.png', src: LINK }] },
-    { id: 'evt-3', ts: 4, type: 'agent_message', agentId: 'a1', turnId: 't1', text: 'Done', images: [{ name: 'after.png', src: LINK }] },
-    { id: 'evt-4', ts: 5, type: 'file_delivery', agentId: 'a1', turnId: 't1', file: { id: 'f1', name: 'report.pdf', mime: 'application/pdf', size: 9, src: LINK } },
+    { id: 'evt-2', ts: 3, type: 'tool_use', botId: 'a1', turnId: 't1', tool: 'Read', targets: ['/tmp/shot.png'], images: [{ target: '/tmp/shot.png', src: LINK }] },
+    { id: 'evt-3', ts: 4, type: 'bot_message', botId: 'a1', turnId: 't1', text: 'Done', images: [{ name: 'after.png', src: LINK }] },
+    { id: 'evt-4', ts: 5, type: 'file_delivery', botId: 'a1', turnId: 't1', file: { id: 'f1', name: 'report.pdf', mime: 'application/pdf', size: 9, src: LINK } },
   ],
   usage: {},
   overrides: {},

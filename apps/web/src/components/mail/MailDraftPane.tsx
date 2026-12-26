@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
-import { MAIL_DRAFT_BODY_MAX, MAIL_FORWARD_ATTACHMENTS_MAX_KB, MAIL_INSTRUCTION_MAX, MAIL_RECIPIENTS_MAX, mailForwardSubject, mailNewRecipients, type AgentConfig, type MailThread } from '@manor/contracts'
+import { MAIL_DRAFT_BODY_MAX, MAIL_FORWARD_ATTACHMENTS_MAX_KB, MAIL_INSTRUCTION_MAX, MAIL_RECIPIENTS_MAX, mailForwardSubject, mailNewRecipients, type BotConfig, type MailThread } from '@manor/contracts'
 import { NO_CHAT_COMMANDS } from '@manor/client-runtime/chat-commands'
 import type { MailDraft } from '@manor/client-runtime/mail'
 import { mailAttachmentSize } from '../../mail'
@@ -19,8 +19,8 @@ export interface MailDraftsState {
 
 export interface MailDraftPaneProps {
   thread: MailThread
-  /** The default agent, who writes the draft. */
-  agent: AgentConfig | null
+  /** The default bot, who writes the draft. */
+  bot: BotConfig | null
   /** The reply or forward as the Mail view keeps it, which `onChange` updates. */
   reply: MailReply
   drafts: MailDraftsState
@@ -33,7 +33,7 @@ export interface MailDraftPaneProps {
 }
 
 const NOT_IN_THREAD = 'Not in this thread'
-const NO_AGENTS: AgentConfig[] = []
+const NO_BOTS: BotConfig[] = []
 const noChatCommands = () => NO_CHAT_COMMANDS
 
 const FIELD_ROW = 'flex min-w-0 items-baseline gap-3 border-b border-line py-2'
@@ -94,11 +94,11 @@ function RecipientField({ label, value, fresh, onChange, onEscape }: {
  * reply lives on when the pane unmounts, so it comes back as it was. Only Send makes
  * anything leave.
  *
- * A forward uses the same pane without the agent: the text starts as the quoted newest
+ * A forward uses the same pane without the bot: the text starts as the quoted newest
  * message, and no draft is asked for, since a draft turn writes a reply over it. The
  * message's attachments are listed under the Subject and go along unless removed there.
  */
-export function MailDraftPane({ thread, agent, reply, drafts, onChange, onClose, onStart, onStop, onSend }: MailDraftPaneProps) {
+export function MailDraftPane({ thread, bot, reply, drafts, onChange, onClose, onStart, onStop, onSend }: MailDraftPaneProps) {
   const { to, cc } = reply
   const forward = reply.forward !== undefined
   const files = reply.forward?.files ?? []
@@ -200,20 +200,20 @@ export function MailDraftPane({ thread, agent, reply, drafts, onChange, onClose,
           <Button variant="primary" size="small" disabled={!canSend} onClick={send}>{sending ? 'Sending…' : 'Send'}</Button>
         </div>
       </div>
-      {/* A forward has no agent to ask: the draft turn writes replies and would overwrite the quote. */}
+      {/* A forward has no bot to ask: the draft turn writes replies and would overwrite the quote. */}
       {forward ? null : <div className="flex min-w-0 flex-none flex-col px-5 pt-3 pb-4">
         <Composer
-          agents={NO_AGENTS}
+          bots={NO_BOTS}
           commandContext={noChatCommands}
-          // A request to the agent about this one draft: nobody else to address, nothing to attach or run.
-          allowAgentMentions={false}
+          // A request to the bot about this one draft: nobody else to address, nothing to attach or run.
+          allowBotMentions={false}
           allowWorkDestination={false}
           allowBrowserMentions={false}
           allowComputerMentions={false}
           allowAttachments={false}
           allowSkills={false}
           compact
-          placeholder={agent === null ? 'Ask for a change' : `Ask ${agent.name} to change it`}
+          placeholder={bot === null ? 'Ask for a change' : `Ask ${bot.name} to change it`}
           draftKey={`mail:${thread.threadId}`}
           onSend={(text) => revise(text)}
           canSend={!streaming && !sending}

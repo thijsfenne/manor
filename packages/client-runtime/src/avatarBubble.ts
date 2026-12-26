@@ -64,11 +64,11 @@ interface Face {
  * Undefined keeps the plain bubble: a portrait has no single colour to wear, and an
  * accent that is not a hex gives the face no hue of ours to match.
  */
-export function dmBubbleTints(agent: Face, shared: boolean): { own: BubbleTint; other: BubbleTint } | undefined {
-  if (agent.avatar !== undefined && agent.avatar !== '') return undefined
-  const hue = accentHue(agent.color)
+export function dmBubbleTints(bot: Face, shared: boolean): { own: BubbleTint; other: BubbleTint } | undefined {
+  if (bot.avatar !== undefined && bot.avatar !== '') return undefined
+  const hue = accentHue(bot.color)
   if (hue === undefined) return undefined
-  const { head } = ramp(hue, true, agent.avatarTone ?? DEFAULT_BLOB_TONE)
+  const { head } = ramp(hue, true, bot.avatarTone ?? DEFAULT_BLOB_TONE)
   if (head === undefined) return undefined
   const h = (head.h + 360) % 360
   return {

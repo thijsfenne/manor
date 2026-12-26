@@ -5,7 +5,7 @@ function cut(value: string, max: number) {
 }
 
 /**
- * The layers as indented text lines, for an agent to find the ids it edits. From the roots
+ * The layers as indented text lines, for a bot to find the ids it edits. From the roots
  * long values are shortened; from `root` text and style show in full, so a part can be read
  * exactly. Stops before passing `maxChars`, after at least one line; `shown` below `layers`
  * means the text was cut.

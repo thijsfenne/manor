@@ -41,7 +41,7 @@ export class EffectBroker {
       (request.effect === 'trusted_write' || request.effect === 'confirm_write')
     ) {
       throw new EffectApprovalDeniedError(
-        `${request.connector.name}.${request.tool} was blocked before it ran: agent-to-agent consultations are read-only.`,
+        `${request.connector.name}.${request.tool} was blocked before it ran: bot-to-bot consultations are read-only.`,
       )
     }
     if (request.effect !== 'confirm_write') return
@@ -91,12 +91,12 @@ export class EffectBroker {
       }
       usage.approvals += 1
       return this.interactions.request({
-        chatId: request.chatId, agentId: request.agentId, turnId: request.turnId,
+        chatId: request.chatId, botId: request.botId, turnId: request.turnId,
       }, [{
         id: APPROVAL_ID,
         header: request.connector.name,
         question: previewQuestion ?? (request.desktopLease === true
-          ? 'Let this agent use your Mac for the rest of this turn? Press Escape to stop it.'
+          ? 'Let this bot use your Mac for the rest of this turn? Press Escape to stop it.'
           : `${action} may change external state. Allow this call?`),
         optionsOnly: true,
         ...(choices?.desktopOnly === true ? { desktopOnly: true } : {}),

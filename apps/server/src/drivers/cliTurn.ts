@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import type { AgentConfig, RuntimeEvent, TurnInput } from '@manor/contracts'
+import type { BotConfig, RuntimeEvent, TurnInput } from '@manor/contracts'
 import type { AsyncQueue } from '../asyncQueue.js'
 import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { cliShutdownStarted } from './childTermination.js'
@@ -30,11 +30,11 @@ export const spawnDetached: SpawnFn = (command, args, options) =>
   spawn(command, [...args], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
 
 /** The turn's prompt on stdin: the catch-up, with the resent persona block when there is one. */
-export function turnCatchUp(input: TurnInput, agents: () => readonly AgentConfig[], contextBlock: string | undefined): string {
+export function turnCatchUp(input: TurnInput, bots: () => readonly BotConfig[], contextBlock: string | undefined): string {
   return composeCatchUp({
     events: input.catchUp,
     ...(input.catchUpSummary === undefined ? {} : { summary: input.catchUpSummary }),
-    agents: agents(),
+    bots: bots(),
     isFullCatchUp: input.isFullCatchUp,
     ...catchUpStyle(input),
     repoPaths: input.repoPaths,

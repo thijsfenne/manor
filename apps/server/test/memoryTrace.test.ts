@@ -207,7 +207,7 @@ describe('createMemoryTraceGenerator', () => {
       repoPaths: [],
       isFullCatchUp: true,
       infrastructure: true,
-      agent: {
+      bot: {
         driver: 'claude',
         model: 'haiku',
         effort: 'low',
@@ -249,7 +249,7 @@ describe('createMemoryTraceGenerator', () => {
       derivation: 'model',
       items: [{ text: 'Kept the heart-first constraint.', sourcePath }],
     })
-    expect(seen.map((input) => input.agent.driver)).toEqual(['claude', 'codex'])
+    expect(seen.map((input) => input.bot.driver)).toEqual(['claude', 'codex'])
     expect(errors).toHaveLength(1)
   })
 

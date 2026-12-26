@@ -33,7 +33,7 @@ function setup(options: { host?: boolean; fullAccess?: boolean; ack?: boolean | 
   const armIds: number[] = []
   const stopTokens: string[] = []
   const lease: DesktopLease<string> = new DesktopLease<string>({
-    nameOf: (agentId) => (agentId === 'sage' ? 'Sage' : agentId),
+    nameOf: (botId) => (botId === 'sage' ? 'Sage' : botId),
     onArmed: (_host, value, arm) => {
       armed.push(value)
       const armId = arm?.armId
@@ -49,8 +49,8 @@ function setup(options: { host?: boolean; fullAccess?: boolean; ack?: boolean | 
   const review = vi.fn(async () => true)
   const broker = new EffectBroker({ request: ask }, review, options.fullAccess ?? false)
   const capabilities = new EffectCapabilities(lease)
-  const token = (turnId: string, agentId = 'smith', server: McpServerConfig = computer) =>
-    capabilities.issue({ chatId: 'chat_1', agentId, turnId, canApprove: true }, server)
+  const token = (turnId: string, botId = 'smith', server: McpServerConfig = computer) =>
+    capabilities.issue({ chatId: 'chat_1', botId, turnId, canApprove: true }, server)
   const call = (capability: string, tool: string, arguments_: unknown = { pid: 42 }) =>
     capabilities.authorize(capability, { tool, arguments: arguments_ }, broker)
   return { lease, ask, review, armed, armIds, stopTokens, token, call }

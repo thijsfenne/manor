@@ -10,7 +10,7 @@ import {
   type PreviewLine,
 } from '@manor/client-runtime/file-preview'
 import { isUnlinked } from '@manor/client-runtime/unlinked-media'
-import { FileThumb } from './agents/FileThumb'
+import { FileThumb } from './bots/FileThumb'
 
 /**
  * Small on purpose: a larger preview outweighs the reply it follows. A turn's cards sit in

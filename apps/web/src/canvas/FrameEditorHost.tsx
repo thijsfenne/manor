@@ -42,7 +42,7 @@ type Opened = { revision: number } & DesignDraft
  * One design open for editing, from whichever list it was opened. It opens once the body of
  * the listed revision is here, so a design made a moment ago opens as soon as it is listed.
  * In the panel the editor goes full screen and back on the same session, so every edit and
- * Undo step stays. An agent's change under a session the user has not touched is loaded at
+ * Undo step stays. A bot's change under a session the user has not touched is loaded at
  * once; under one the user edited, Load latest offers it.
  */
 export function DesignEditorHost({ designId, design, held, onSave, onRename, requestEvents, onClose, panel }: DesignEditorHostProps) {

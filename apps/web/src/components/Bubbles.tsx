@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DISCLOSURE } from '../motion'
 import { AlertCircleIcon, ArrowDown01Icon, Clock01Icon, MinusSignIcon, PencilEdit02Icon, RefreshIcon, TaskDone01Icon, Tick02Icon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { ROUTINE_LATE_AFTER_MS, eventImageSource, imageRefSpans, numberedMarks, originalImageIndexes, projectFileWriteDetail, projectFileWriteLabel, type EventImage, type NumberedMark, type ProjectFileWrite } from '@manor/contracts'
-import type { AgentConfig, AvatarFinish, EventDocument, FileAttachment, InlineQuote, MessageQuote, MessageReply, NoteQuote, PageContextAttachment, SessionMention, SkillConfig, WakeItem } from '@manor/contracts'
+import type { BotConfig, AvatarFinish, EventDocument, FileAttachment, InlineQuote, MessageQuote, MessageReply, NoteQuote, PageContextAttachment, SessionMention, SkillConfig, WakeItem } from '@manor/contracts'
 import { wakeLines } from '../turnLabels'
 import { fileWriteGroups, type MessageQuoteSource, type PendingDocument } from '@manor/client-runtime/state'
 import { describeBytes, utf8Size } from '@manor/client-runtime/attachments'
@@ -21,7 +21,7 @@ import { ReplyContextChip } from './ReplyContextChip'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
 import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { NoteQuoteContextChip, QuoteBlock } from './QuoteContextChip'
-import { useAgentMentions, useMessageChips } from './mentionMarkdown'
+import { useBotMentions, useMessageChips } from './mentionMarkdown'
 import { AnnotateImageContext } from './annotateImage'
 import { ImageNumberBadge, MarkCountBadge } from './MentionText'
 import { ZoomableImage, type GalleryImage } from './ui/ZoomableImage'
@@ -31,7 +31,7 @@ import { useRequest, type RequestEvents } from '../useRequest'
 import { usePacedText } from '../pacedText'
 import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
 
-const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
+const FileViewer = retryableLazy(() => import('./bots/FileViewer').then((module) => module.FileViewer))
 
 /**
  * One turn, signed once, and what that turn is doing.
@@ -100,7 +100,7 @@ export function TurnHeader({
 }
 
 /**
- * A DM bubble's padding, either side. Both cap at 80% of the column; the agent's cap
+ * A DM bubble's padding, either side. Both cap at 80% of the column; the bot's cap
  * sits on her wrapper.
  */
 export const DM_BUBBLE = 'px-3.5 pt-2 pb-[10px]'
@@ -148,7 +148,7 @@ const NO_SESSIONS: readonly SessionMention[] = []
  */
 export function UserBubble({
   text,
-  agents,
+  bots,
   skills,
   images = [],
   files = [],
@@ -171,7 +171,7 @@ export function UserBubble({
 }: {
   text: string
   /** The roster the mentions are resolved against; an unknown handle stays prose. */
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   skills: readonly SkillConfig[]
   images?: EventImage[]
   /** Text files sent with the message. Named and sized, never quoted back at the user. */
@@ -204,13 +204,13 @@ export function UserBubble({
   tint?: BubbleTint
   /** A DM reads as a chat: the wider, rounder bubble its replies share. */
   dm?: boolean
-  /** The agent's reaction badge on the bubble's bottom right edge, in a DM. */
+  /** The bot's reaction badge on the bubble's bottom right edge, in a DM. */
   badge?: ReactNode
   /** In a DM two people write in: who wrote this, small under the last bubble of their run. */
   sender?: string
 }) {
   const hasFiles = files.length > 0 || documents.length > 0
-  const author = quote === undefined ? undefined : quoteAuthorName(quote, agents, quoteAuthors)
+  const author = quote === undefined ? undefined : quoteAuthorName(quote, bots, quoteAuthors)
   // A marked picture's original rides along for the persona; the user already sees it under the marks.
   const originals = originalImageIndexes(images)
   // One marked picture is read large; beside others it is a thumbnail like them, its badge counting the marks.
@@ -247,7 +247,7 @@ export function UserBubble({
               marks={single ? undefined : image.annotation}
             />
           ))}
-          {/* A message of pictures only wears the agent's reaction on them. */}
+          {/* A message of pictures only wears the bot's reaction on them. */}
           {hasBubble ? null : badge}
         </div>
       ) : null}
@@ -282,7 +282,7 @@ export function UserBubble({
         )}
         {replyTo === undefined ? null : (
           <div className={`${hasFiles || pageContexts.length > 0 || text ? 'mb-2' : ''} flex justify-end${chipClass}`} {...chipRow}>
-            <ReplyContextChip agents={agents} reply={replyTo} />
+            <ReplyContextChip bots={bots} reply={replyTo} />
           </div>
         )}
         {hasFiles ? (
@@ -303,7 +303,7 @@ export function UserBubble({
             {...(sourceEventId === undefined ? {} : { 'data-quote-event-id': sourceEventId, tabIndex: -1 })}
           >
             <ClampedMessage clamp={wordCount(text) > CLAMP_WORDS}>
-              <MessageMarkdown text={text} agents={agents} skills={skills} images={gallery} quotes={quotes} quoteAuthors={quoteAuthors} {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })} sessions={sessions} {...(onOpenSession === undefined ? {} : { onOpenSession })} />
+              <MessageMarkdown text={text} bots={bots} skills={skills} images={gallery} quotes={quotes} quoteAuthors={quoteAuthors} {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })} sessions={sessions} {...(onOpenSession === undefined ? {} : { onOpenSession })} />
             </ClampedMessage>
           </div>
         ) : null}
@@ -366,8 +366,8 @@ export function KickoffAttachments({ images, files }: { images: readonly EventIm
  * still carry the composer's own `• ` bullet, written before sends were normalised,
  * so it is read as the list it was meant to be rather than as a bullet inside one.
  */
-function MessageMarkdown({ text, agents, skills, images, quotes, quoteAuthors, onOpenQuoteSource, sessions, onOpenSession }: { text: string; agents: readonly AgentConfig[]; skills: readonly SkillConfig[]; images: readonly GalleryImage[]; quotes: readonly InlineQuote[]; quoteAuthors: boolean; onOpenQuoteSource?: (eventId: string) => void; sessions: readonly SessionMention[]; onOpenSession?: (chatId: string) => void }) {
-  const { markdown, plugins, components } = useMessageChips(normalizeComposerLists(text), agents, skills, images, { quotes, showAuthor: quoteAuthors, ...(onOpenQuoteSource === undefined ? {} : { onOpenSource: onOpenQuoteSource }) }, { sessions, ...(onOpenSession === undefined ? {} : { onOpen: onOpenSession }) })
+function MessageMarkdown({ text, bots, skills, images, quotes, quoteAuthors, onOpenQuoteSource, sessions, onOpenSession }: { text: string; bots: readonly BotConfig[]; skills: readonly SkillConfig[]; images: readonly GalleryImage[]; quotes: readonly InlineQuote[]; quoteAuthors: boolean; onOpenQuoteSource?: (eventId: string) => void; sessions: readonly SessionMention[]; onOpenSession?: (chatId: string) => void }) {
+  const { markdown, plugins, components } = useMessageChips(normalizeComposerLists(text), bots, skills, images, { quotes, showAuthor: quoteAuthors, ...(onOpenQuoteSource === undefined ? {} : { onOpenSource: onOpenQuoteSource }) }, { sessions, ...(onOpenSession === undefined ? {} : { onOpen: onOpenSession }) })
   return <Markdown text={markdown} plugins={plugins} components={components} sources={false} />
 }
 
@@ -502,7 +502,7 @@ const FALLBACK_IMAGE_SIZE = { width: 320, height: 240 }
 /**
  * One picture in the thread. With a `gallery` it is one of the pictures the user sent:
  * a fixed 60px square, cropped to fill it, whose viewer steps through its siblings.
- * Without one it is an agent's picture, sized to its own pixels within the column,
+ * Without one it is a bot's picture, sized to its own pixels within the column,
  * and a press asks `onOpen` for the file viewer.
  */
 function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, number, marks, compact = false, wide = false, onOpen }: { image: EventImage; frame?: string; fit?: string; gallery?: { images: readonly GalleryImage[]; index: number }; number?: number; marks?: EventImage['annotation'] | undefined; compact?: boolean; wide?: boolean; onOpen?: () => void }) {
@@ -572,7 +572,7 @@ function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, num
 }
 
 /**
- * Opens an agent's picture in the composer's mark-up editor, so the user can point at
+ * Opens a bot's picture in the composer's mark-up editor, so the user can point at
  * what to change and send it back. Shows on hover, the way a picture's other actions do.
  */
 function AnnotateButton({ image, annotate }: { image: EventImage; annotate: (image: EventImage) => Promise<void> }) {
@@ -594,11 +594,11 @@ function AnnotateButton({ image, annotate }: { image: EventImage; annotate: (ima
   )
 }
 
-interface AgentBubbleProps {
+interface BotBubbleProps {
   color: string
   text: string
   /** The roster its own mentions are drawn against, the same one the sent bubble uses. */
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   images?: EventImage[]
   /** Set only while the text is still growing. See `Markdown`'s own note on it. */
   live?: boolean
@@ -606,7 +606,7 @@ interface AgentBubbleProps {
   bubble?: boolean
   /** Durable messages inside this visual answer; adjacent Work beats may be joined. */
   quoteSources?: readonly MessageQuoteSource[]
-  quoteAgentId?: string
+  quoteBotId?: string
   /** A reaction badge on the bubble's bottom left edge, in a DM; a short reply widens to hold it. */
   badge?: ReactNode
   /** False when the gap after the bubble already holds the hanging badge. */
@@ -617,8 +617,8 @@ interface AgentBubbleProps {
  * One beat inside a signed turn group. Identity and actions live on the group; a DM
  * adds the incoming-message cloud while Work leaves the answer on the page.
  */
-function AgentBubbleView({ color, text, agents, images = [], live = false, bubble = false, quoteSources, quoteAgentId, badge, badgeRoom = true }: AgentBubbleProps) {
-  const { plugins, components } = useAgentMentions(agents)
+function BotBubbleView({ color, text, bots, images = [], live = false, bubble = false, quoteSources, quoteBotId, badge, badgeRoom = true }: BotBubbleProps) {
+  const { plugins, components } = useBotMentions(bots)
   const shown = usePacedText(text, live)
   const annotate = useContext(AnnotateImageContext)
   // The file viewer over this message's pictures only, opened at the one pressed.
@@ -664,7 +664,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
             <div
               key={source.eventId}
               data-quote-event-id={source.eventId}
-              data-quote-agent-id={quoteAgentId}
+              data-quote-bot-id={quoteBotId}
               className={index === 0 ? 'outline-none focus-visible:ring-2 focus-visible:ring-control' : 'mt-2 outline-none focus-visible:ring-2 focus-visible:ring-control'}
               tabIndex={-1}
             >
@@ -686,7 +686,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
  * empty image list, so this needs no comparator: `transcriptState.ts` hands out one
  * shared `NO_IMAGES` and the rest are strings and the roster.
  */
-export const AgentBubble = memo(AgentBubbleView)
+export const BotBubble = memo(BotBubbleView)
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
 const LATE_DUE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -784,8 +784,8 @@ export function ProjectFileWriteCard({ write, projectName }: { write: ProjectFil
 
 /**
  * What a reply wrote to memory through the memory tool, as one footnote under it:
- * "Saved 1 line to notes.md" for a project thread, "Saved 1 line to its notes" for an
- * agent. It opens to the lines themselves, each with its own Undo.
+ * "Saved 1 line to notes.md" for a project thread, "Saved 1 line to its notes" for a
+ * bot. It opens to the lines themselves, each with its own Undo.
  */
 export function FileWriteFootnote({ writes }: { writes: readonly ProjectFileWrite[] }) {
   const [open, setOpen] = useState(false)

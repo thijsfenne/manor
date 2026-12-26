@@ -60,7 +60,7 @@ function fixture() {
 
 /** A turn that changed these files, the record `sessionChangedFiles` reads. */
 const changed = (root: string, ...names: string[]): ThreadEvent => ({
-  id: 'evt_1', ts: 1, type: 'turn_result', agentId: 'wren', turnId: 'turn_1',
+  id: 'evt_1', ts: 1, type: 'turn_result', botId: 'wren', turnId: 'turn_1',
   fileChanges: names.map((name) => ({ path: path.join(root, name), status: 'edited', added: 1, removed: 1, edits: [] })),
   fileChangeRoots: [root],
 })
@@ -70,7 +70,7 @@ function harness(root: string, events: ThreadEvent[], completion?: WorkCompletio
   const project = ProjectSchema.parse({ id: 'project_1', name: 'Manor', repoPaths: [root] })
   const handoff = completion === undefined ? undefined : WorkHandoffSchema.parse({
     id: 'handoff_1', sourceChatId: 'dm_1', sourceTurnId: 'turn_0', workChatId: 'chat_1', projectId: 'project_1', projectName: 'Manor',
-    title: 'Ship it', leadAgentId: 'wren', leadAgentName: 'Wren', supportingAgentIds: [], supportingAgentNames: [], state: 'active',
+    title: 'Ship it', leadBotId: 'wren', leadBotName: 'Wren', supportingBotIds: [], supportingBotNames: [], state: 'active',
     result: null, resultAt: null, version: 3, createdAt: 1, acceptedAt: 1, goalReachedAt: 2,
     goalReport: { result: 'Done.' }, goalChangedFiles: completion.repos.flatMap((repo) => repo.files.map((file) => path.join(root, file))),
     goalCompletion: completion,

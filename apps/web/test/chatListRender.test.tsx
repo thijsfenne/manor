@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,8 +12,8 @@ vi.mock('../src/components/Modal', async (original) => ({
   Modal: ({ title, children }: { title: string; children: ReactNode }) => <div role="dialog">{title}{children}</div>,
 }))
 
-const agent = (id: string, name: string, color: string): AgentConfig =>
-  ({ id, name, color, allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string, color: string): BotConfig =>
+  ({ id, name, color, allowedTools: [] }) as unknown as BotConfig
 
 const chat = (chat: Partial<Chat> & Pick<Chat, 'id' | 'lastMessageAt'>): Chat => ({
   projectId: null,
@@ -27,14 +27,14 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id' | 'lastMessageAt'>): Chat =>
   title: chat.id,
   createdAt: chat.lastMessageAt,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...chat,
   archivedAt: chat.archivedAt ?? null,
 })
 
 const render = (
-  agents: AgentConfig[],
+  bots: BotConfig[],
   chats: Chat[],
   activity: WorkspaceState['activity'] = {},
   selection: Partial<Pick<WorkspaceState, 'openChatId' | 'pendingChatId'>> = {},
@@ -42,7 +42,7 @@ const render = (
 ) => {
   const workspace: WorkspaceState = {
     ...emptyWorkspace,
-    agents,
+    bots,
     hasRoster: true,
     hasDirectory: true,
     chats,
@@ -52,15 +52,15 @@ const render = (
   return renderToStaticMarkup(
     <ChatListView
       rows={chatList(workspace)}
-      agents={agents}
+      bots={bots}
       hasDirectory
       showChatSelection
-      draftAgentId={null}
+      draftBotId={null}
       armed={armed}
       onArm={() => {}}
       onOpenChat={() => {}}
       onOpenDm={() => {}}
-      onEditAgent={() => {}}
+      onEditBot={() => {}}
       onEditGroup={() => {}}
       onDeleteChat={() => {}}
       onSetPins={() => {}}
@@ -75,24 +75,24 @@ const faces = (html: string) => html.match(/data-avatar="blobatar"/g)?.length ??
 describe('the chat list on screen', () => {
   it('keeps standing pair threads out of the sidebar', () => {
     const html = render(
-      [agent('jeeves', 'Jeeves', '#8b5cf6'), agent('smith', 'Smith', '#c77dbb')],
+      [bot('jeeves', 'Jeeves', '#8b5cf6'), bot('smith', 'Smith', '#c77dbb')],
       [chat({
         id: 'pair',
         kind: 'pair',
         memberIds: ['jeeves', 'smith'],
-        agentIds: ['jeeves', 'smith'],
+        botIds: ['jeeves', 'smith'],
         lastMessageAt: 10,
         lastMessagePreview: 'pong',
       })],
     )
 
-    expect(html).not.toContain('Between agents')
+    expect(html).not.toContain('Between bots')
     expect(html).not.toContain('View only')
     expect(html).not.toContain('pong')
   })
 
   it('draws a household of one', () => {
-    const html = render([agent('jeeves', 'Jeeves', '#8b5cf6')], [])
+    const html = render([bot('jeeves', 'Jeeves', '#8b5cf6')], [])
 
     expect(html).toContain('Jeeves')
     // A persona with no picture still has a face. What colour it comes out is
@@ -108,11 +108,11 @@ describe('the chat list on screen', () => {
   // The same marks the Work inbox uses: an unread answer is the green Done dot in
   // the time's place, and a quiet row shows its age.
   it('trades the time for the Done dot once there is news', () => {
-    const agents = [agent('iris', 'Iris', '#8b5cf6')]
+    const bots = [bot('iris', 'Iris', '#8b5cf6')]
     const chats = [chat({ id: 'dm', kind: 'dm', memberIds: ['iris'], lastMessageAt: Date.now() - 120_000 })]
 
-    const quiet = render(agents, chats)
-    const loud = render(agents, chats, { dm: { unread: true, runningTurns: [], runStartedAt: null, sawStart: false, awaitingInput: [], answeredInput: [] } })
+    const quiet = render(bots, chats)
+    const loud = render(bots, chats, { dm: { unread: true, runningTurns: [], runStartedAt: null, sawStart: false, awaitingInput: [], answeredInput: [] } })
 
     expect(quiet).toContain('2m')
     expect(quiet).not.toContain('bg-ok')
@@ -121,20 +121,20 @@ describe('the chat list on screen', () => {
     expect(loud).not.toContain('2m')
   })
 
-  // "Working" while an agent stands still waiting on an answer was the row lying
+  // "Working" while a bot stands still waiting on an answer was the row lying
   // about who it was waiting for. Warn, not busy: this one is a claim on the user.
   it('says a chat is waiting rather than working once a question is open there', () => {
-    const agents = [agent('iris', 'Iris', '#8b5cf6')]
+    const bots = [bot('iris', 'Iris', '#8b5cf6')]
     const chats = [chat({ id: 'dm', kind: 'dm', memberIds: ['iris'], lastMessageAt: Date.now() })]
 
-    const working = render(agents, chats, {
+    const working = render(bots, chats, {
       dm: { unread: false, runningTurns: ['turn_1'], runStartedAt: 1, sawStart: true, awaitingInput: [], answeredInput: [] },
     })
-    const waiting = render(agents, chats, {
+    const waiting = render(bots, chats, {
       dm: { unread: false, runningTurns: ['turn_1'], runStartedAt: 1, sawStart: true, awaitingInput: ['req_1'], answeredInput: [] },
     })
 
-    const settled = render(agents, chats)
+    const settled = render(bots, chats)
 
     // Running is her own face playing the working loop, with no spinner beside it; it settles with the turn.
     expect(working).toContain('mo-always')
@@ -150,19 +150,19 @@ describe('the chat list on screen', () => {
   })
 
   it('keeps the time and the Done dot on a row whose face is working', () => {
-    const agents = [agent('iris', 'Iris', '#8b5cf6')]
+    const bots = [bot('iris', 'Iris', '#8b5cf6')]
     const chats = [chat({ id: 'dm', kind: 'dm', memberIds: ['iris'], lastMessageAt: Date.now() - 120_000 })]
     const turn = { runningTurns: ['turn_1'], runStartedAt: 1, sawStart: true, awaitingInput: [], answeredInput: [] }
 
-    expect(render(agents, chats, { dm: { unread: false, ...turn } })).toContain('2m')
-    expect(render(agents, chats, { dm: { unread: true, ...turn } })).toContain('aria-label="Done"')
+    expect(render(bots, chats, { dm: { unread: false, ...turn } })).toContain('2m')
+    expect(render(bots, chats, { dm: { unread: true, ...turn } })).toContain('aria-label="Done"')
   })
 
   // A group has no one face to move, so its row still says it is working the way the Work inbox does.
   it('keeps the spinner on a running group, whose row has no single face', () => {
-    const agents = [agent('iris', 'Iris', '#8b5cf6'), agent('sage', 'Sage', '#22c55e')]
+    const bots = [bot('iris', 'Iris', '#8b5cf6'), bot('sage', 'Sage', '#22c55e')]
     const chats = [chat({ id: 'room', kind: 'group', memberIds: ['iris', 'sage'], lastMessageAt: Date.now() })]
-    const working = render(agents, chats, {
+    const working = render(bots, chats, {
       room: { unread: false, runningTurns: ['turn_1'], runStartedAt: 1, sawStart: true, awaitingInput: [], answeredInput: [] },
     })
 
@@ -173,14 +173,14 @@ describe('the chat list on screen', () => {
   // The stage says what it is fetching; a list that said it too would put a word
   // where the time goes and take it away again a moment later.
   it('lights the clicked row at once, and says nothing about the fetch behind it', () => {
-    const agents = [agent('iris', 'Iris', '#8b5cf6'), agent('sage', 'Sage', '#22c55e')]
+    const bots = [bot('iris', 'Iris', '#8b5cf6'), bot('sage', 'Sage', '#22c55e')]
     const chats = [
       chat({ id: 'dm_iris', kind: 'dm', memberIds: ['iris'], lastMessageAt: Date.now() - 120_000 }),
       chat({ id: 'dm_sage', kind: 'dm', memberIds: ['sage'], lastMessageAt: Date.now() - 180_000 }),
     ]
 
     // Iris is still the transcript on screen, Sage is the row just clicked.
-    const html = render(agents, chats, {}, { openChatId: 'dm_iris', pendingChatId: 'dm_sage' })
+    const html = render(bots, chats, {}, { openChatId: 'dm_iris', pendingChatId: 'dm_sage' })
 
     expect(html).not.toContain('opening')
     expect(html).toContain('3m')
@@ -193,8 +193,8 @@ describe('the chat list on screen', () => {
   // A pinned persona is not one row among the others: her face sits above the list,
   // centred, and her name is gone from the rows below it.
   it('lifts a pinned chief of staff out of the list and centres her above it', () => {
-    const chief = { ...agent('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true, role: 'Chief of staff' }
-    const html = render([chief, agent('sage', 'Sage', '#22c55e')], [])
+    const chief = { ...bot('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true, role: 'Chief of staff' }
+    const html = render([chief, bot('sage', 'Sage', '#22c55e')], [])
 
     expect(html.indexOf('Jeeves')).toBeLessThan(html.indexOf('Sage'))
     expect(html).toContain('flex-col items-center')
@@ -209,7 +209,7 @@ describe('the chat list on screen', () => {
   })
 
   it('shows the chief working on her own face, with no spinner on her card', () => {
-    const chief = { ...agent('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true }
+    const chief = { ...bot('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true }
     const chats = [chat({ id: 'dm_jeeves', kind: 'dm', memberIds: ['jeeves'], lastMessageAt: Date.now() })]
     const working = render([chief], chats, {
       dm_jeeves: { unread: false, runningTurns: ['turn_1'], runStartedAt: 1, sawStart: true, awaitingInput: [], answeredInput: [] },
@@ -227,7 +227,7 @@ describe('the chat list on screen', () => {
   // Her place above the list is a layout, not a smaller set of acts: the delete a
   // row offers has to survive being lifted out of that list.
   it('asks before deleting the chief’s own thread, and keeps her card while it asks', () => {
-    const chief = { ...agent('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true }
+    const chief = { ...bot('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true }
     const html = render(
       [chief],
       [chat({ id: 'dm_jeeves', kind: 'dm', memberIds: ['jeeves'], lastMessageAt: Date.now() })],
@@ -242,14 +242,14 @@ describe('the chat list on screen', () => {
   })
 
   it('lifts only pinned personas, at most two and chief first', () => {
-    const unpinnedChief = render([{ ...agent('jeeves', 'Jeeves', '#8b5cf6'), isCos: true }], [])
+    const unpinnedChief = render([{ ...bot('jeeves', 'Jeeves', '#8b5cf6'), isCos: true }], [])
     expect(unpinnedChief).not.toContain('mx-auto my-2 size-40')
 
     const html = render(
       [
-        { ...agent('nova', 'Nova', '#22c55e'), pinned: true },
-        { ...agent('sage', 'Sage', '#f59e0b'), pinned: true },
-        { ...agent('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true },
+        { ...bot('nova', 'Nova', '#22c55e'), pinned: true },
+        { ...bot('sage', 'Sage', '#f59e0b'), pinned: true },
+        { ...bot('jeeves', 'Jeeves', '#8b5cf6'), isCos: true, pinned: true },
       ],
       [],
     )
@@ -261,22 +261,22 @@ describe('the chat list on screen', () => {
   })
 
   it('wears a persona’s role beside her name', () => {
-    const html = render([{ ...agent('smith', 'Smith', '#f59e0b'), role: 'Engineer' }], [])
+    const html = render([{ ...bot('smith', 'Smith', '#f59e0b'), role: 'Engineer' }], [])
 
     expect(html).toContain('Engineer')
     expect(html.indexOf('Smith')).toBeLessThan(html.indexOf('Engineer'))
     // A persona with no role stated keeps a bare name rather than a badge saying
     // which runtime she happens to run on.
-    expect(render([agent('iris', 'Iris', '#8b5cf6')], [])).not.toContain('rounded-md')
+    expect(render([bot('iris', 'Iris', '#8b5cf6')], [])).not.toContain('rounded-md')
   })
 
   it('draws a household of several, with a group stacking its own members', () => {
-    const agents = [
-      agent('jeeves', 'Jeeves', '#8b5cf6'),
-      agent('sage', 'Sage', '#22c55e'),
-      agent('smith', 'Smith', '#f59e0b'),
+    const bots = [
+      bot('jeeves', 'Jeeves', '#8b5cf6'),
+      bot('sage', 'Sage', '#22c55e'),
+      bot('smith', 'Smith', '#f59e0b'),
     ]
-    const html = render(agents, [
+    const html = render(bots, [
       chat({
         id: 'grp',
         kind: 'group',
@@ -293,7 +293,7 @@ describe('the chat list on screen', () => {
     expect(html).toContain('>Group<')
     // Three personas plus the two faces the group stacks.
     expect(faces(html)).toBe(5)
-    expect(html).toContain('data-agent-layout="cluster"')
+    expect(html).toContain('data-bot-layout="cluster"')
     expect(html).toContain('width:48px;height:48px')
     expect(html).toContain('width:34px;height:34px')
     // The group is the only row with an age, and it is the one on top.
@@ -303,16 +303,16 @@ describe('the chat list on screen', () => {
 })
 
 describe('the group dialog', () => {
-  const agents = [
-    agent('sage', 'Sage', '#22c55e'),
-    agent('smith', 'Smith', '#f59e0b'),
+  const bots = [
+    bot('sage', 'Sage', '#22c55e'),
+    bot('smith', 'Smith', '#f59e0b'),
   ]
 
   it('offers deletion while editing, but never while creating', () => {
     const edit = renderToStaticMarkup(
       <GroupDialogContent
         mode="edit"
-        agents={agents}
+        bots={bots}
         members={['sage', 'smith']}
         title="Release crew"
         onSubmit={() => true}
@@ -323,7 +323,7 @@ describe('the group dialog', () => {
     const create = renderToStaticMarkup(
       <GroupDialogContent
         mode="create"
-        agents={agents}
+        bots={bots}
         members={[]}
         onSubmit={() => true}
         onClose={() => {}}

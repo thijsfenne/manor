@@ -117,7 +117,7 @@ interface BrowserPanelProps {
   chatId: string
   /** Absent outside the Electron shell, which is the state this panel has to say out loud. */
   bridge: DesktopBrowserBridge | undefined
-  /** The agent holding the page right now, if one is. */
+  /** The bot holding the page right now, if one is. */
   activity: BrowserActivity | undefined
   /** Where words typed into the address bar are searched: the house setting, or its default until it has loaded. */
   searchEngine: BrowserSearchEngine
@@ -165,7 +165,7 @@ interface BrowserPanelProps {
 /**
  * The shared browser chrome measures a slot for the persistent DOM webview.
  * The guest stays mounted in BrowserWebviewHost when this panel closes. The chrome
- * follows the host's pushed state because agents also navigate the same page.
+ * follows the host's pushed state because bots also navigate the same page.
  */
 export function BrowserPanel({
   chatId,
@@ -254,7 +254,7 @@ export function BrowserPanel({
     setError(reason instanceof Error ? reason.message : String(reason))
   }, [])
 
-  // The strip follows the host, never the other way round. A tab the agent opened,
+  // The strip follows the host, never the other way round. A tab the bot opened,
   // a title that arrived late and a page that finished loading all land here.
   useEffect(() => {
     if (!bridge?.webviews) return
@@ -659,7 +659,7 @@ export function BrowserPanel({
               />
               {/* The status sits in the chrome rather than over the page, because the
                   page is not ours to draw on and a badge on top of it would be the one
-                  pixel the agent's own screenshot then contains. */}
+                  pixel the bot's own screenshot then contains. */}
               {actor === null ? null : (
                 <span
                   aria-live="polite"
@@ -668,7 +668,7 @@ export function BrowserPanel({
                   className="flex flex-none items-center gap-1.5 rounded-chip bg-surface-2 px-2 py-1 text-meta text-muted"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                  <span className="max-w-[92px] truncate">{activity?.agentName}</span>
+                  <span className="max-w-[92px] truncate">{activity?.botName}</span>
                 </span>
               )}
             </>

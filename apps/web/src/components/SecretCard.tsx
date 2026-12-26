@@ -13,7 +13,7 @@ const fieldClass = 'w-full rounded-lg border border-line bg-stage px-2.5 py-[7px
  * The private card behind `request_secret`. The value lives in this field's state and
  * nowhere else: no draft, no storage, and it is emptied the moment it is sent. Errors are
  * this card's own words, so a typed value can never come back as text. A sign-in card
- * adds a plain username field, which the agent hears back, and Save in Manor; it is
+ * adds a plain username field, which the bot hears back, and Save in Manor; it is
  * headed by the site itself, and its one promise sits beside the buttons.
  */
 export function SecretCard({

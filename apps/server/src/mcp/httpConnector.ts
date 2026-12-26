@@ -404,7 +404,7 @@ async function forwardHttp(
     if (text.trim().length === 0) return []
     return parseHttpMessages(text, response.headers.get('content-type') ?? '')
   } catch (error: unknown) {
-    // An ended turn keeps its own abort; only the deadline gets a name the agent can read.
+    // An ended turn keeps its own abort; only the deadline gets a name the bot can read.
     if (deadline.aborted && closed?.aborted !== true) throw new Error(`${upstream.name} timed out.`)
     throw error
   }

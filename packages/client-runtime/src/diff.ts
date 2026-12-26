@@ -1,5 +1,5 @@
 /**
- * A line diff for showing what an agent changed. Drivers hand over the two sides of
+ * A line diff for showing what a bot changed. Drivers hand over the two sides of
  * a hunk already capped, so this only ever runs over a few hundred lines and a
  * plain LCS table is the right amount of machinery.
  */

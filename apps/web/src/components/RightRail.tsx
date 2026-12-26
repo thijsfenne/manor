@@ -39,9 +39,9 @@ interface RightRailProps {
 
 /** The solid variant each panel door wears while its panel is open. */
 const ACTIVE_ICON: Record<RightPanelId, RailItem['icon']> = {
-  agent: AiBotHeadLookingSolidIcon,
+  bot: AiBotHeadLookingSolidIcon,
   runs: Clock01SolidIcon,
-  agents: SessionListSolidIcon,
+  bots: SessionListSolidIcon,
   side: BubbleChatQuestionSolidIcon,
   files: Folder01SolidIcon,
   knowledge: BookOpen01SolidIcon,
@@ -53,7 +53,7 @@ const ACTIVE_ICON: Record<RightPanelId, RailItem['icon']> = {
 }
 
 /**
- * A DM has no side chat (decided 2026-11-13): the agent view stays one conversation.
+ * A DM has no side chat (decided 2026-11-13): the bot view stays one conversation.
  * Its rows stay in the database; only the door and its shortcut are gone.
  */
 export const chatKindOffersSideChat = (kind: Chat['kind']) => kind !== 'dm'
@@ -113,7 +113,7 @@ export function chatRailItems(
   if (options.roomSession === true) {
     return [
       ...((options.hasRepo === true && !options.phone) || hasHelpers
-        ? [{ id: 'agents' as const, label: options.hasRepo === true ? 'Session' : 'Subagents', icon: SessionListIcon, ...busy }]
+        ? [{ id: 'bots' as const, label: options.hasRepo === true ? 'Session' : 'Subagents', icon: SessionListIcon, ...busy }]
         : []),
       ...canvas,
       ...simulator,
@@ -121,8 +121,8 @@ export function chatRailItems(
   }
   const memory: RailItem[] =
     chat.kind === 'dm'
-      // One door: the agent's memory and scheduled tasks are pages of its settings.
-      ? [{ id: 'agent', label: 'Agent settings', icon: AiBotHeadLookingIcon }]
+      // One door: the bot's memory and scheduled tasks are pages of its settings.
+      ? [{ id: 'bot', label: 'Bot settings', icon: AiBotHeadLookingIcon }]
       : !options.hasProject || (options.singleChat && options.projectThread !== true) || (options.projectThread === true && options.sidebar === true)
         ? []
         : [{ id: 'memory', label: 'Context', icon: Files01Icon }]
@@ -130,15 +130,15 @@ export function chatRailItems(
   if (options.phone) {
     return (options.singleChat ? !hasHelpers : !options.hasRoster && !hasHelpers)
       ? memory
-      : [{ id: 'agents', label: 'Agents', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon, ...busy }, ...memory]
+      : [{ id: 'bots', label: 'Bots', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon, ...busy }, ...memory]
   }
   return [
     ...(chat.kind === 'run' ? [{ id: 'runs' as const, label: 'Runs', icon: Clock01Icon }] : []),
     ...(chat.kind === 'dm' || projectThread ? []
       : options.hasRepo === true
         // The whole Session (roster, branch, repository, editor).
-        ? [{ id: 'agents' as const, label: 'Session', icon: SessionListIcon, ...busy }]
-        : options.singleChat && !hasHelpers ? [] : [{ id: 'agents' as const, label: options.singleChat ? 'Subagents' : 'Agents', icon: SessionListIcon, ...busy }]),
+        ? [{ id: 'bots' as const, label: 'Session', icon: SessionListIcon, ...busy }]
+        : options.singleChat && !hasHelpers ? [] : [{ id: 'bots' as const, label: options.singleChat ? 'Subagents' : 'Bots', icon: SessionListIcon, ...busy }]),
     ...(projectThread || !chatKindOffersSideChat(chat.kind) ? [] : [{ id: 'side' as const, label: 'Side chat', icon: BubbleChatQuestionIcon }]),
     ...(options.canBrowseFiles ? [{ id: 'files' as const, label: 'Files', icon: Folder01Icon }] : []),
     ...(options.hasVault && !projectThread ? [{ id: 'knowledge' as const, label: 'Knowledge', icon: BookOpen01Icon }] : []),

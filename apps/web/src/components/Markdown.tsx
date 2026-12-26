@@ -31,7 +31,7 @@ type RemarkPlugins = NonNullable<ComponentProps<typeof ReactMarkdown>['remarkPlu
 /**
  * Chat rhythm, not document rhythm. Every block trims its outer margin so a
  * one-line answer stays one line tall, and long unbroken tokens wrap instead of
- * stretching the bubble. Raw HTML stays disabled: agent output is untrusted text.
+ * stretching the bubble. Raw HTML stays disabled: bot output is untrusted text.
  */
 const chat: Components = {
   p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
@@ -554,7 +554,7 @@ const variants = { chat, document, panel }
  * A bullet list written flush under a numbered item is two lists to the parser and
  * one to whoever wrote it. Indent it by exactly what a properly nested list would
  * get, so it reads as belonging to the step above without rewriting the text the
- * agent actually sent.
+ * bot actually sent.
  */
 const CONTINUATION: Record<keyof typeof variants, string> = {
   chat: '[&>ol+ul]:ml-5',
@@ -589,7 +589,7 @@ interface MarkdownProps {
   sources?: boolean
 }
 
-/** Renders one agent reply, or one note. Memoised: the live turn repaints per delta. */
+/** Renders one bot reply, or one note. Memoised: the live turn repaints per delta. */
 export const Markdown = memo(function Markdown({
   text,
   variant = 'chat',

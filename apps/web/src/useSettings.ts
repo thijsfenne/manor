@@ -15,7 +15,7 @@ function readSettingsLocation(): SettingsLocation | null {
     if (typeof stored !== 'object' || stored === null || !('section' in stored)) return null
     const section = knownSection(stored.section)
     if (section === undefined) return null
-    return 'agentId' in stored && typeof stored.agentId === 'string' && stored.agentId !== '' ? { section, agentId: stored.agentId } : { section }
+    return 'botId' in stored && typeof stored.botId === 'string' && stored.botId !== '' ? { section, botId: stored.botId } : { section }
   } catch {
     return null
   }
@@ -44,7 +44,7 @@ function writeSettingsLocation(location: SettingsLocation | null): void {
 
 /**
  * Where Settings is, and the one guard every way out of an unsaved edit passes:
- * close, Escape, a press outside, another page, another agent. Settings sits over
+ * close, Escape, a press outside, another page, another bot. Settings sits over
  * the workspace rather than replacing it, so closing it is all "back" needs to mean.
  * The open page survives a reload of this tab, like the workspace location under it,
  * and opening without a page lands on the one shown last, also after a restart.
@@ -73,10 +73,10 @@ export function useSettings(live: boolean) {
 
   /** Opens `section`, or the page shown last when none is named. */
   const open = useCallback(
-    (section?: SettingsSection, agentId?: string) => {
+    (section?: SettingsSection, botId?: string) => {
       guard(() => {
         const page = section ?? readLastSection()
-        setLocation(agentId === undefined ? { section: page } : { section: page, agentId })
+        setLocation(botId === undefined ? { section: page } : { section: page, botId })
       })
     },
     [guard, setLocation],

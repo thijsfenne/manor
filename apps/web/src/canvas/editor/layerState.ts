@@ -2,7 +2,7 @@ import { readStyle, setLayerStyle, type CanvasLayerTree } from '@manor/canvas'
 
 /**
  * Hide and lock as the layers list sets them, stored in the layer's own style so they pass
- * the same allowlist as anything else a frame holds. Hidden is `display: none`, so an agent's
+ * the same allowlist as anything else a frame holds. Hidden is `display: none`, so a bot's
  * view and an export leave the layer out as the editor does; the display it had waits in
  * `--mc-hidden-display` until it is shown again. Locked is `--mc-locked: 1`, which draws
  * nothing and only tells the editor to leave the layer alone on the canvas.

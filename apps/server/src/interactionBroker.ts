@@ -26,7 +26,7 @@ interface PendingRequest extends UserInputContext {
 export interface GivenAnswer {
   answers: UserInputAnswers
   fromPreference?: PreferenceSource
-  /** What the agent reads instead of the answers, for a card that did the work itself. */
+  /** What the bot reads instead of the answers, for a card that did the work itself. */
   toolResult?: string
 }
 
@@ -41,7 +41,7 @@ export const PREFERENCE_ANSWER_GUARD =
   'The user did not pick this; Manor applied their standing preference. Never report it as their choice or as a new preference. If they want another answer, their own message will say so.'
 
 /**
- * What the asking agent reads when Manor answered from a preference, the same words
+ * What the asking bot reads when Manor answered from a preference, the same words
  * whether its driver held the call or reads the answer on its next attempt.
  */
 export const preferenceAnswerText = (
@@ -268,7 +268,7 @@ export class InteractionBroker implements OpenQuestions {
 
   private async settle(requestId: string, pending: PendingRequest, given: GivenAnswer): Promise<boolean> {
     const { answers, fromPreference } = given
-    const context = { chatId: pending.chatId, agentId: pending.agentId, turnId: pending.turnId }
+    const context = { chatId: pending.chatId, botId: pending.botId, turnId: pending.turnId }
     try {
       if (!(await this.recorder.response(context, requestId, answers, fromPreference))) {
         this.reject(requestId, new Error('This turn is no longer waiting for user input.'))
@@ -310,7 +310,7 @@ export class InteractionBroker implements OpenQuestions {
 
   private open(requestId: string, context: UserInputContext, questions: UserInputQuestion[], posted: boolean): Promise<GivenAnswer> {
     // A posted question holds no provider call, so nothing it pauses would resume.
-    if (!posted) this.idleGate?.hold(context.chatId, context.agentId)
+    if (!posted) this.idleGate?.hold(context.chatId, context.botId)
     return new Promise<GivenAnswer>((resolve, reject) => {
       this.pending.set(requestId, { ...context, questions, answering: false, held: !posted, detached: posted, superseded: false, resolve, reject })
     })
@@ -319,7 +319,7 @@ export class InteractionBroker implements OpenQuestions {
   private unhold(pending: PendingRequest): void {
     if (!pending.held) return
     pending.held = false
-    this.idleGate?.release(pending.chatId, pending.agentId)
+    this.idleGate?.release(pending.chatId, pending.botId)
   }
 
   private notify(turnId: string): void {

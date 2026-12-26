@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowDown01Icon, BubbleChatIcon, SentIcon } from '@hugeicons/core-free-icons'
-import { MAX_PAGE_CONTEXT_ATTACHMENTS, type AgentConfig, type Project } from '@manor/contracts'
+import { MAX_PAGE_CONTEXT_ATTACHMENTS, type BotConfig, type Project } from '@manor/contracts'
 import { AddToChatDialog } from '../AddToChatDialog'
 import { Icon } from '../Icon'
 
@@ -11,8 +11,8 @@ export interface ChatDestination {
   /** A chat that does not exist yet: the new-chat stage, or a DM never opened. */
   kind: 'new' | 'chat'
   label: string
-  /** Whose room it is, which draws its mark: an agent's face for a DM, a project's icon for its thread. */
-  owner?: { agent: AgentConfig } | { project: Project }
+  /** Whose room it is, which draws its mark: a bot's face for a DM, a project's icon for its thread. */
+  owner?: { bot: BotConfig } | { project: Project }
   /** Its standing in one word, such as "Current". */
   detail?: string
   /** What is already staged there, so a target with no room left can say so. */

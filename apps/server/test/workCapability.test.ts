@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { InvalidWorkCapabilityError, WorkCapabilities } from '../src/workCapability.js'
 
-const context = { chatId: 'dm_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'dm_1', botId: 'sage', turnId: 'turn_1' }
 
 describe('WorkCapabilities', () => {
   it('stays usable until its turn closes', () => {
@@ -25,7 +25,7 @@ describe('WorkCapabilities', () => {
 
   it('caps a Session turn at three assignments, counted before the call, and lets each be revised', () => {
     const capabilities = new WorkCapabilities()
-    const session = { chatId: 'session_1', agentId: '__single__', turnId: 'turn_s', fromSession: true as const }
+    const session = { chatId: 'session_1', botId: '__single__', turnId: 'turn_s', fromSession: true as const }
     const token = capabilities.issue(session, 'session-turn')
     for (const key of ['a', 'b', 'c']) expect(capabilities.take(token, key)).toEqual(session)
     // A revision or retry of a proposed assignment is free.

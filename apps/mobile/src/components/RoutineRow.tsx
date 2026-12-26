@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { SINGLE_CHAT_VOICE, driverForModel, type AgentConfig, type Routine } from '@manor/contracts'
+import { SINGLE_CHAT_VOICE, driverForModel, type BotConfig, type Routine } from '@manor/contracts'
 import { calendarDaysUntil } from '@manor/client-runtime/scheduled'
 import { StyleSheet, View } from 'react-native'
 
@@ -10,19 +10,19 @@ import { colors, fonts, spacing } from '@/theme'
 
 /**
  * One scheduled task: who answers, its name and what it does next or how it ended. The
- * Scheduled tasks room passes its Run now button as `children`; an agent's overview
+ * Scheduled tasks room passes its Run now button as `children`; a bot's overview
  * lists her tasks without one.
  */
-export function RoutineRow({ routine, agent, at, children }: {
+export function RoutineRow({ routine, bot, at, children }: {
   routine: Routine
-  agent: AgentConfig | undefined
+  bot: BotConfig | undefined
   /** The clock the row's moments are read against. */
   at: number
   children?: ReactNode
 }) {
   return (
     <View style={[styles.row, !routine.enabled && routine.endState === null && styles.off]}>
-      <RoutineFace agent={agent} routine={routine} />
+      <RoutineFace bot={bot} routine={routine} />
       <View style={styles.copy}>
         <Text numberOfLines={1} style={styles.title}>{routine.name}</Text>
         <Text
@@ -44,21 +44,21 @@ export const routineOn = (routine: Routine): boolean => routine.enabled && routi
  * Who answers, as on the Mac's row: the persona's face, or for a Single run the mark
  * of the provider its model belongs to.
  */
-function RoutineFace({ routine, agent }: { routine: Routine; agent: AgentConfig | undefined }) {
-  if (routine.agentId === SINGLE_CHAT_VOICE.id) {
+function RoutineFace({ routine, bot }: { routine: Routine; bot: BotConfig | undefined }) {
+  if (routine.botId === SINGLE_CHAT_VOICE.id) {
     const driver = driverForModel(routine.model ?? '')
     return <View style={styles.face}>{driver === undefined ? null : <ProviderMark driver={driver} size={20} />}</View>
   }
   return (
     <View style={styles.face}>
       <Blobatar
-        color={agent?.color ?? ''}
-        name={agent?.name ?? routine.agentId}
-        shape={agent?.avatarShape}
+        color={bot?.color ?? ''}
+        name={bot?.name ?? routine.botId}
+        shape={bot?.avatarShape}
         size={28}
-        src={agent?.avatar}
-        finish={agent?.avatarFinish}
-        tone={agent?.avatarTone}
+        src={bot?.avatar}
+        finish={bot?.avatarFinish}
+        tone={bot?.avatarTone}
       />
     </View>
   )

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Tick02Icon } from '@hugeicons/core-free-icons'
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { Avatar } from '../Avatar'
@@ -17,7 +17,7 @@ const MIN_MEMBERS = 2
 interface GroupDialogProps {
   /** Creating asks for a name too; editing only ever changes who is in the room. */
   mode: 'create' | 'edit'
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** Who is in it already: nobody when creating, the group's own members when editing. */
   members: string[]
   /** The group's current title, so the edit dialog says which group it is about. */
@@ -39,14 +39,14 @@ const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
  * second dialog would drift from this one. A blank name leaves the title to the
  * server, which names the group from its opening message.
  */
-export function GroupDialog({ mode, agents, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onDelete, onClose }: GroupDialogProps) {
+export function GroupDialog({ mode, bots, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onDelete, onClose }: GroupDialogProps) {
   const [armed, setArmed] = useState(false)
   return (
     <>
       <Modal title={mode === 'create' ? 'New group' : `Members of ${title ?? 'this group'}`} onClose={onClose}>
         <GroupDialogContent
           mode={mode}
-          agents={agents}
+          bots={bots}
           members={members}
           title={title}
           notice={notice}
@@ -79,21 +79,21 @@ type GroupDialogContentProps = Omit<GroupDialogProps, 'onDelete'> & {
 }
 
 /** The form inside the portal, separate so its destructive footer is testable without a DOM. */
-export function GroupDialogContent({ mode, agents, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onAskDelete, onClose }: GroupDialogContentProps) {
+export function GroupDialogContent({ mode, bots, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onAskDelete, onClose }: GroupDialogContentProps) {
   const [picked, setPicked] = useState<string[]>(members)
   const [name, setName] = useState('')
   const request = useRequest(requestEvents)
-  const selectableAgents = agents.filter((agent) =>
-    agent.placement !== 'session' || members.includes(agent.id))
+  const selectableBots = bots.filter((bot) =>
+    bot.placement !== 'session' || members.includes(bot.id))
 
-  const toggle = (agentId: string) => {
+  const toggle = (botId: string) => {
     setPicked((current) =>
-      current.includes(agentId) ? current.filter((id) => id !== agentId) : [...current, agentId],
+      current.includes(botId) ? current.filter((id) => id !== botId) : [...current, botId],
     )
   }
 
   const changed =
-    picked.length !== members.length || picked.some((agentId) => !members.includes(agentId))
+    picked.length !== members.length || picked.some((botId) => !members.includes(botId))
   const canSubmit = picked.length >= MIN_MEMBERS && (mode === 'create' || changed)
 
   const submit = () => {
@@ -136,7 +136,7 @@ export function GroupDialogContent({ mode, agents, members, title, notice = null
           {/* Members whose persona has since been deleted still render, so a ghost
               can be seen and removed; the server refuses adding one back. */}
           {members
-            .filter((memberId) => !agents.some((agent) => agent.id === memberId))
+            .filter((memberId) => !bots.some((bot) => bot.id === memberId))
             .map((memberId) => {
               const on = picked.includes(memberId)
               return (
@@ -152,20 +152,20 @@ export function GroupDialogContent({ mode, agents, members, title, notice = null
                   >
                     <Avatar name={memberId} color="var(--color-dim)" size={22} />
                     <span className="min-w-0 flex-1 truncate">
-                      {memberId} <span className="text-dim">(deleted persona)</span>
+                      {memberId} <span className="text-dim">(deleted bot)</span>
                     </span>
                     {on ? <Icon className="flex-none" icon={Tick02Icon} size={14} /> : null}
                   </button>
                 </li>
               )
             })}
-          {selectableAgents.length === 0 ? (
-            <li className="m-0 px-1 py-2 text-[12px] text-dim">No personas yet</li>
+          {selectableBots.length === 0 ? (
+            <li className="m-0 px-1 py-2 text-[12px] text-dim">No bots yet</li>
           ) : (
-            selectableAgents.map((agent) => {
-              const on = picked.includes(agent.id)
+            selectableBots.map((bot) => {
+              const on = picked.includes(bot.id)
               return (
-                <li key={agent.id} className="m-0">
+                <li key={bot.id} className="m-0">
                   <button
                     type="button"
                     role="checkbox"
@@ -173,10 +173,10 @@ export function GroupDialogContent({ mode, agents, members, title, notice = null
                     className={`flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[13px] [font:inherit] ${
                       on ? 'bg-user-bg text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'
                     }`}
-                    onClick={() => toggle(agent.id)}
+                    onClick={() => toggle(bot.id)}
                   >
-                    <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={22} />
-                    <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                    <Avatar name={bot.name} color={bot.color} src={bot.avatar} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={22} />
+                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                     {on ? <Icon className="flex-none" icon={Tick02Icon} size={14} /> : null}
                   </button>
                 </li>
@@ -187,7 +187,7 @@ export function GroupDialogContent({ mode, agents, members, title, notice = null
         <span className={formHintClass}>
           {picked.length < MIN_MEMBERS
             ? `Pick at least ${MIN_MEMBERS}.`
-            : `${picked.length} in this group. Only the default agent may hand work to the others.`}
+            : `${picked.length} in this group. Only the default bot may hand work to the others.`}
         </span>
       </section>
 

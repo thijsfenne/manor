@@ -6,7 +6,7 @@ import type { ComposioConnectState } from '../src/mcp/composioRegistration.js'
 import type { McpOAuthResult } from '../src/mcp/oauth.js'
 
 const LINK = 'https://connect.composio.dev/link/lk_single_use'
-const context = { chatId: 'chat-1', agentId: 'smith', turnId: 'turn-1' }
+const context = { chatId: 'chat-1', botId: 'smith', turnId: 'turn-1' }
 const addGmail = { toolkits: [{ name: 'gmail', action: 'add', alias: 'personal' }] }
 const composioReply = {
   content: [{ type: 'text', text: JSON.stringify({ successful: true, data: { results: { gmail: { status: 'initiated', redirect_url: LINK, connected_account_id: 'ca_new' } } } }) }],
@@ -93,7 +93,7 @@ describe('connect cards', () => {
     await expect(answer).resolves.toEqual({ status: 'connected' })
     expect(run.statuses()).toEqual([
       expect.objectContaining({ status: 'waiting' }),
-      { type: 'connect_status', agentId: 'smith', turnId: 'turn-1', connectId: request.connectId, status: 'connected' },
+      { type: 'connect_status', botId: 'smith', turnId: 'turn-1', connectId: request.connectId, status: 'connected' },
     ])
   })
 
@@ -190,7 +190,7 @@ describe('connect cards', () => {
     const run = harness({ afterLogin })
     const request = { kind: 'mcp_oauth' as const, serverId: 'srv_figma', app: 'figma' }
     await run.cards.request(context, request)
-    await run.cards.request({ ...context, chatId: 'chat-2', agentId: 'sage' }, request)
+    await run.cards.request({ ...context, chatId: 'chat-2', botId: 'sage' }, request)
     const [first, second] = run.events as { connectId: string }[]
     await run.cards.open('chat-1', first!.connectId)
     await run.cards.open('chat-2', second!.connectId)

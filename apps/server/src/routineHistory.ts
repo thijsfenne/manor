@@ -27,7 +27,7 @@ export function alreadyExplainedRoutineFailure(events: readonly ThreadEvent[], n
   const text = routineDidNotFinish(name)
   return events.some((event) =>
     (event.type === 'system_note' && event.kind === 'error') ||
-    (event.type === 'agent_message' && event.text === text),
+    (event.type === 'bot_message' && event.text === text),
   )
 }
 
@@ -68,13 +68,13 @@ export function runWantsAttention(
  * call, which is the answer a thread shows below the fold, and any error line.
  * Narration between tool calls stays in the thread.
  */
-function resultOf(events: readonly ThreadEvent[], agentId: string): Pick<RoutineRun, 'result' | 'truncated'> {
+function resultOf(events: readonly ThreadEvent[], botId: string): Pick<RoutineRun, 'result' | 'truncated'> {
   let lastTool = -1
   events.forEach((event, index) => {
     if (event.type === 'tool_use' || event.type === 'tool_result') lastTool = index
   })
   const text = events.flatMap((event, index) =>
-    (event.type === 'agent_message' && event.agentId === agentId && index > lastTool) ||
+    (event.type === 'bot_message' && event.botId === botId && index > lastTool) ||
     (event.type === 'system_note' && event.kind === 'error')
       ? [event.text.trim()]
       : [],
@@ -109,7 +109,7 @@ function firesIn(routine: Routine, events: readonly ThreadEvent[], chatId: strin
       startedAt: open.startedAt,
       state: ok ? 'done' : 'failed',
       ...(outcome === undefined ? {} : { outcome }),
-      ...resultOf(open.events, routine.agentId),
+      ...resultOf(open.events, routine.botId),
     })
     open = undefined
   }
@@ -126,7 +126,7 @@ function firesIn(routine: Routine, events: readonly ThreadEvent[], chatId: strin
     if (open === undefined) continue
     open.events.push(event)
     // The last result in the boundary is the run's.
-    if (event.type === 'turn_result' && event.agentId === routine.agentId) open.result = event
+    if (event.type === 'turn_result' && event.botId === routine.botId) open.result = event
   }
   finishOpen()
   return runs

@@ -50,7 +50,7 @@ export interface TurnStartMeta {
 }
 
 interface TurnReport {
-  provider: TurnInput['agent']['driver']
+  provider: TurnInput['bot']['driver']
   model: string | null
   effort: string
   speed: string
@@ -82,7 +82,7 @@ export class RuntimeDiagnostics {
     const attachments = input.mcpServers ?? []
     const prepSteps = meta?.prepStepsMs
     const report: TurnReport = {
-      provider: input.agent.driver, model: input.agent.model ?? null, effort: input.agent.effort,
+      provider: input.bot.driver, model: input.bot.model ?? null, effort: input.bot.effort,
       speed: input.speed ?? 'standard', resumed: input.sessionId !== undefined, single: input.singleSession === true,
       ...(meta?.attempt !== undefined && meta.attempt > 1 ? { attempt: meta.attempt } : {}),
       reportedModel: null, observedSpeed: null,

@@ -26,7 +26,7 @@ import { RepoFileLinkProvider } from './components/RepoFileLink'
 import { SplitDragContext, SplitDragLayer } from './components/SplitDrag'
 import { NAV_RAIL_WIDTH } from './components/NavRail'
 import { Sidebar } from './components/Sidebar'
-import type { AgentPins } from './components/chats/ChatListView'
+import type { BotPins } from './components/chats/ChatListView'
 import { cleanDraft, draftOf } from './persona'
 import { FRAME_GUTTER, TOP_BAR_HEIGHT, TopBar, TopBarSlotContext, leadOverhang, useTrafficLights, type TopBarSlot } from './components/TopBar'
 import { NoticeStack } from './components/NoticeStack'
@@ -82,7 +82,7 @@ import { LiveWorkspaceProvider } from './liveThread'
 const WS_URL = resolveWebSocketUrl(import.meta.env.VITE_MANOR_WS, window.location)
 const ConnectScreen = retryableLazy(() => import('./components/ConnectScreen').then((module) => module.ConnectScreen))
 const Onboarding = retryableLazy(() => import('./components/onboarding/Onboarding').then((module) => module.Onboarding))
-const NewAgentDialog = retryableLazy(() => import('./components/agents/NewAgentDialog').then((module) => module.NewAgentDialog))
+const NewBotDialog = retryableLazy(() => import('./components/bots/NewBotDialog').then((module) => module.NewBotDialog))
 
 export interface Account {
   onForget: () => void
@@ -240,7 +240,7 @@ function Workspace({
     openChatId: workspace.openChatId,
     notice: workspace.notice,
     projects: workspace.projects,
-    agents: workspace.agents,
+    bots: workspace.bots,
     singleDefault: runtimeOn(NEW_SINGLE_CHAT_DEFAULT, offModels),
     stageChatId: open?.id ?? null,
     stageHasRows: baseRows.length > 0,
@@ -248,7 +248,7 @@ function Workspace({
     restorePageContextsRef,
   })
   const {
-    newChatDraft, creating, bornChat, projectDialog, groupDialog, searchOpen, draftProjectId, draftAgentId,
+    newChatDraft, creating, bornChat, projectDialog, groupDialog, searchOpen, draftProjectId, draftBotId,
     openProjectDialog, closeProjectDialog, closeGroup, newGroup, editGroup, openSearch, closeSearch,
     beginDraft, clearDraft,
   } = chatDialogs
@@ -276,7 +276,7 @@ function Workspace({
   const nav = useWorkspaceNav({
     projects: workspace.projects,
     chats: workspace.chats,
-    agents: workspace.agents,
+    bots: workspace.bots,
     routines: workspace.routines,
     hasDirectory: workspace.hasDirectory,
     hasRoster: workspace.hasRoster,
@@ -340,20 +340,20 @@ function Workspace({
     showEmptyChat,
   } = nav
 
-  // The agent the onboarding creates becomes the first conversation: once the empty
+  // The bot the onboarding creates becomes the first conversation: once the empty
   // house has somebody in it, their DM opens without another click.
-  const emptyHouse = workspace.hasRoster && workspace.agents.length === 0
+  const emptyHouse = workspace.hasRoster && workspace.bots.length === 0
   const wasEmptyHouse = useRef(false)
   useEffect(() => {
     if (emptyHouse) {
       wasEmptyHouse.current = true
       return
     }
-    const first = workspace.agents[0]
+    const first = workspace.bots[0]
     if (!wasEmptyHouse.current || first === undefined) return
     wasEmptyHouse.current = false
     openDm(first.id)
-  }, [emptyHouse, workspace.agents, openDm])
+  }, [emptyHouse, workspace.bots, openDm])
   // The one rail door the stage is behind, and the list (if any) it brings along.
   const stageKind = activeView === 'new-chat' ? (newChatDraft?.target.kind ?? null) : (open?.kind ?? null)
   const destination = navDestinationOf(activeView, stageKind, sidebarView)
@@ -374,9 +374,9 @@ function Workspace({
   /** The "show sidebar" handle, only where there is a sidebar to show. */
   const sidebarHandle = sidebarAvailable ? toggleSidebar : undefined
   // The DM persona on the stage, sent or still a draft, so her rail face can hold the marker.
-  const stageAgentId =
+  const stageBotId =
     activeView === 'new-chat'
-      ? newChatDraft?.target.kind === 'dm' ? newChatDraft.target.agentId : null
+      ? newChatDraft?.target.kind === 'dm' ? newChatDraft.target.botId : null
       : activeView === 'chat' && open?.kind === 'dm' ? (open.memberIds[0] ?? null) : null
   // A pick on the Scheduled tasks page is a place in history; null hands the choice back to the page.
   const selectRoutine = (routineId: string | null) => (routineId === null ? openRoutines() : openRoutineDetail(routineId))
@@ -441,7 +441,7 @@ function Workspace({
   const deleteProject = (projectId: string) => openProjectDialog({ mode: 'edit', projectId, armDelete: true })
   const { createProjectThread, newProjectThread } =
     useProjectThreadCreation(manor, openChatFromSidebar, openProjectDialog, projectDialog)
-  // Every real destination dismisses a compact drawer. Switching the Agents and
+  // Every real destination dismisses a compact drawer. Switching the Bots and
   // Inbox list does not, because that happens inside the drawer itself.
   useEffect(() => {
     closeSidebarOverlay()
@@ -518,43 +518,43 @@ function Workspace({
    * A modal owns the screen. The server keeps one notice at a time, and an open
    * dialog is where that notice belongs.
    */
-  // A Session agent has no DM to be interviewed in, so it is made apart and opens in Settings.
-  const [newAgentKind, setNewAgentKind] = useState<'chat' | 'session' | null>(null)
-  const openNewAgent = () => setNewAgentKind('chat')
-  const closeNewAgent = () => setNewAgentKind(null)
-  const newAgentOpen = newAgentKind !== null
+  // A Session bot has no DM to be interviewed in, so it is made apart and opens in Settings.
+  const [newBotKind, setNewBotKind] = useState<'chat' | 'session' | null>(null)
+  const openNewBot = () => setNewBotKind('chat')
+  const closeNewBot = () => setNewBotKind(null)
+  const newBotOpen = newBotKind !== null
   const dialogOpen =
-    editingSettings || settingsOpen || projectDialog !== null || groupDialog !== null || searchOpen || newAgentOpen
+    editingSettings || settingsOpen || projectDialog !== null || groupDialog !== null || searchOpen || newBotOpen
 
-  const settingsDoors = useSettingsDoors(settings, manor.dismissNotice, openNewAgent)
-  const { openAutoRules, newAgent, leaveSettingsThen } = settingsDoors
-  const newSessionAgent = leaveSettingsThen(() => setNewAgentKind('session'))
+  const settingsDoors = useSettingsDoors(settings, manor.dismissNotice, openNewBot)
+  const { openAutoRules, newBot, leaveSettingsThen } = settingsDoors
+  const newSessionBot = leaveSettingsThen(() => setNewBotKind('session'))
   /**
-   * Agent settings, one editor in two hosts: an agent with a DM gets it docked in that
-   * DM, a Session agent (or one never talked to) gets it in Settings → Agents.
+   * Bot settings, one editor in two hosts: a bot with a DM gets it docked in that
+   * DM, a Session bot (or one never talked to) gets it in Settings → Bots.
    */
-  const editAgent = (agentId: string) => {
-    const agent = workspace.agents.find((candidate) => candidate.id === agentId)
-    const dm = agent === undefined || agent.placement === 'session'
+  const editBot = (botId: string) => {
+    const bot = workspace.bots.find((candidate) => candidate.id === botId)
+    const dm = bot === undefined || bot.placement === 'session'
       ? undefined
-      : workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)
+      : workspace.chats.find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)
     if (dm === undefined) {
-      settingsDoors.editAgent(agentId)
+      settingsDoors.editBot(botId)
       return
     }
     leaveSettingsThen(() => {
-      openDm(agentId)
-      showRightPanelFor(dm.id, 'agent')
+      openDm(botId)
+      showRightPanelFor(dm.id, 'bot')
     })()
   }
-  /** A row menu's pin toggle: the stored agent saved again with one pin flipped, as her settings save it. */
-  const setAgentPins = (agentId: string, pins: AgentPins) => {
-    const agent = workspace.agents.find((candidate) => candidate.id === agentId)
-    if (agent !== undefined) manor.saveAgent(cleanDraft({ ...draftOf(agent), ...pins }), crypto.randomUUID())
+  /** A row menu's pin toggle: the stored bot saved again with one pin flipped, as her settings save it. */
+  const setBotPins = (botId: string, pins: BotPins) => {
+    const bot = workspace.bots.find((candidate) => candidate.id === botId)
+    if (bot !== undefined) manor.saveBot(cleanDraft({ ...draftOf(bot), ...pins }), crypto.randomUUID())
   }
-  const [managingAgents, setManagingAgents] = useState(false)
-  const manageAgents = () => setManagingAgents(true)
-  const closeManagingAgents = () => setManagingAgents(false)
+  const [managingBots, setManagingBots] = useState(false)
+  const manageBots = () => setManagingBots(true)
+  const closeManagingBots = () => setManagingBots(false)
 
   /** The source page stays where it was, and login state is shared. */
   const sendToBrowser = async (url: string) => {
@@ -576,8 +576,8 @@ function Workspace({
     targets: (chatId) => linkTargets(linkRoute(chatId)),
     openIn: (url, target, chatId) => openLinkIn(url, target, linkRoute(chatId)),
   }
-  /** The Browsing line's Show: the chat's Browser panel, on the tab of the site its agent browsed. The phone layout has no panel. */
-  const showAgentBrowser = browserBridge === undefined || phone ? undefined : (chatId: string, site: string) => {
+  /** The Browsing line's Show: the chat's Browser panel, on the tab of the site its bot browsed. The phone layout has no panel. */
+  const showBotBrowser = browserBridge === undefined || phone ? undefined : (chatId: string, site: string) => {
     setFocusRequested(false)
     showRightPanelFor(chatId, 'browser')
     void selectSiteTab(browserBridge, chatId, site).catch(() => undefined)
@@ -628,8 +628,8 @@ function Workspace({
   const { onChatStage, paneSplit, openRight, openPinnedDm, dropLane, splitDrag, sidebarGrab, railGrab } = splitActions
   const { resizing: splitResizing } = stage.ratio
   // The sidebar is memoized, and these change with every workspace update.
-  const sidebarEditAgent = useStableCallback(editAgent)
-  const sidebarSetAgentPins = useStableCallback(setAgentPins)
+  const sidebarEditBot = useStableCallback(editBot)
+  const sidebarSetBotPins = useStableCallback(setBotPins)
   const sidebarOpenRight = useStableCallback(openRight)
   const draftSide =
     newChatDraft !== null && visibleSplit !== null ? (splitDraftSide ?? visibleSplit.focus) : null
@@ -770,11 +770,11 @@ function Workspace({
     draftActionsFor,
     sendToChat,
     openWebsiteUrl,
-    showAgentBrowser,
+    showBotBrowser,
     sendToBrowser,
     openSessionDiff,
-    editAgent,
-    newSessionAgent,
+    editBot,
+    newSessionBot,
     leaveFocusMode: () => setFocusRequested(false),
     onDialogChange: setEditingSettings,
   }
@@ -785,7 +785,7 @@ function Workspace({
       chatRows={chatRows}
       chatInbox={chatInbox}
       destination={destination}
-      stageAgentId={stageAgentId}
+      stageBotId={stageBotId}
       usageActive={activeView === 'usage'}
       providerUpdates={providerUpdates.railEntries}
       theme={theme}
@@ -803,7 +803,7 @@ function Workspace({
   )
 
   // An empty house has nobody to talk to, so the first-run screens stand in for the
-  // whole app until the first agent exists. `hasRoster` keeps a slow connection from
+  // whole app until the first bot exists. `hasRoster` keeps a slow connection from
   // flashing them at a house that simply has not answered yet.
   if (emptyHouse) {
     return (
@@ -811,14 +811,14 @@ function Workspace({
         <Onboarding
           profile={workspace.profile}
           connections={workspace.providerConnections}
-          agents={workspace.agents}
+          bots={workspace.bots}
           requestEvents={manor.requestEvents}
           onSaveProfile={manor.saveProfile}
           onCheckProviders={manor.checkProviders}
           onSignIn={manor.signInProvider}
           onCancelSignIn={manor.cancelProviderSignIn}
           onInstall={manor.installProvider}
-          onSaveAgent={manor.saveAgent}
+          onSaveBot={manor.saveBot}
         />
       </ViewBoundary>
     )
@@ -831,7 +831,7 @@ function Workspace({
     <AutoRulesConfigProvider open={openAutoRules}>
       <FileMarkSprite />
       <BrowserWebviewHost bridge={browserBridge?.webviews} />
-      {/* A filename an agent wrote in its reply leads to the panel, on the same terms
+      {/* A filename a bot wrote in its reply leads to the panel, on the same terms
           the changed-files card gets: only what this chat's folders actually hold, so
           a chat with nothing to browse leaves the link as the prose it was. */}
       <RepoFileLinkProvider {...(canBrowseFiles ? { files: fileListing?.files } : {})} open={onOpenFile}>
@@ -841,7 +841,7 @@ function Workspace({
           Settings is open is seen and can be reached. */}
       <NoticeStack
         house={houseNotices}
-        agents={workspace.agents}
+        bots={workspace.bots}
         onOpen={openNoticeTarget}
         onUndo={(undo) => manor.undoNoticeWrite(undo.chatId, undo.writeId)}
         className={phone ? 'inset-x-2 top-2 items-center' : 'items-end'}
@@ -907,7 +907,7 @@ function Workspace({
       <Sidebar
         chats={chatRows}
         inbox={chatInbox}
-        agents={workspace.agents}
+        bots={workspace.bots}
         panel={sidebarPanel}
         knowledgeSlot={setKnowledgeSlot}
         knowledgeActionSlot={setKnowledgeActionSlot}
@@ -930,14 +930,14 @@ function Workspace({
         activeView={activeView}
         canStartChat={canStartChat}
         {...(isHomeRoom(newChatProject.id) ? {} : { newChatProjectName: newChatProject.name })}
-        draftAgentId={draftAgentId}
+        draftBotId={draftBotId}
         notice={
           dialogOpen ? null : workspace.notice
         }
-        onEditAgent={sidebarEditAgent}
-        onSetAgentPins={sidebarSetAgentPins}
-        onNewAgent={newAgent}
-        onManageAgents={manageAgents}
+        onEditBot={sidebarEditBot}
+        onSetBotPins={sidebarSetBotPins}
+        onNewBot={newBot}
+        onManageBots={manageBots}
         onStartChat={startChat}
         onOpenSearch={openSearch}
         onOpenChat={openChatFromSidebar}
@@ -967,19 +967,19 @@ function Workspace({
       </SplitDragContext.Provider>
       <SplitDragLayer drag={splitDrag} />
 
-      {newAgentKind !== null ? (
-        <DialogBoundary onClose={closeNewAgent}>
-        <NewAgentDialog
-          session={newAgentKind === 'session'}
-          agents={workspace.agents}
+      {newBotKind !== null ? (
+        <DialogBoundary onClose={closeNewBot}>
+        <NewBotDialog
+          session={newBotKind === 'session'}
+          bots={workspace.bots}
           requestEvents={manor.requestEvents}
-          onSaveAgent={manor.saveAgent}
-          onCreated={(agentId) => {
-            closeNewAgent()
-            if (newAgentKind === 'session') settings.open('agents', agentId)
-            else openDm(agentId)
+          onSaveBot={manor.saveBot}
+          onCreated={(botId) => {
+            closeNewBot()
+            if (newBotKind === 'session') settings.open('bots', botId)
+            else openDm(botId)
           }}
-          onClose={closeNewAgent}
+          onClose={closeNewBot}
         />
         </DialogBoundary>
       ) : null}
@@ -994,10 +994,10 @@ function Workspace({
         open={open}
         projectDialog={projectDialog}
         onCloseProjectDialog={closeProjectDialog}
-        managingAgents={managingAgents}
-        onCloseManagingAgents={closeManagingAgents}
-        onEditAgent={editAgent}
-        onNewSessionAgent={newSessionAgent}
+        managingBots={managingBots}
+        onCloseManagingBots={closeManagingBots}
+        onEditBot={editBot}
+        onNewSessionBot={newSessionBot}
         groupDialog={groupDialog}
         onCloseGroup={closeGroup}
         onCreateGroup={createGroup}
@@ -1082,8 +1082,8 @@ function Workspace({
           manor={manor}
           theme={theme}
           account={account}
-          onNewAgent={newAgent}
-          onEditAgent={editAgent}
+          onNewBot={newBot}
+          onEditBot={editBot}
           onDialogChange={setEditingSettings}
         />
       )}

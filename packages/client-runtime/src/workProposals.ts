@@ -1,4 +1,4 @@
-import { EFFORTS, modelLabel, workSingleDefault, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
+import { EFFORTS, modelLabel, workSingleDefault, type BotConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { readOffModels } from './runtimeChoices'
 import type { WorkAcceptanceOptions } from './commands'
 import type { WorkHandoffRow } from './transcriptState'
@@ -56,19 +56,19 @@ export function setWorkChangesOpen(handoffId: string, open: boolean): void {
 }
 
 /** The runtime the card opens on, before any edit: what its picker marks Default. */
-export function workProposalStart(row: Pick<WorkHandoffRow, 'proposedRuntime'>, agents: readonly AgentConfig[], off: readonly string[] = readOffModels()): SingleRuntime {
-  return row.proposedRuntime?.runtime ?? workSingleDefault(agents, off)
+export function workProposalStart(row: Pick<WorkHandoffRow, 'proposedRuntime'>, bots: readonly BotConfig[], off: readonly string[] = readOffModels()): SingleRuntime {
+  return row.proposedRuntime?.runtime ?? workSingleDefault(bots, off)
 }
 
 /**
  * The card's defaults with the user's edits on top. A card that starts in a project thread is
  * always Single (2026-11-17, DM briefs 2026-11-21), on the runtime the thread proposed, if any; any other card is Multiple for a team and Single
- * for one agent, or for a card that proposes a model, which only Single runs on. `household` is every agent, for the Multiple block; it defaults to `agents`.
+ * for one bot, or for a card that proposes a model, which only Single runs on. `household` is every bot, for the Multiple block; it defaults to `bots`.
  */
-export function workProposalDraft(row: WorkHandoffRow, agents: readonly AgentConfig[], changed = readWorkProposalEdits(row.handoffId), household: readonly AgentConfig[] = agents, off: readonly string[] = readOffModels()): WorkProposalDraft {
+export function workProposalDraft(row: WorkHandoffRow, bots: readonly BotConfig[], changed = readWorkProposalEdits(row.handoffId), household: readonly BotConfig[] = bots, off: readonly string[] = readOffModels()): WorkProposalDraft {
   const draft: WorkProposalDraft = {
-    mode: row.supportingAgentIds.length === 0 || row.proposedRuntime !== undefined ? 'single' : 'house',
-    runtime: workProposalStart(row, agents, off),
+    mode: row.supportingBotIds.length === 0 || row.proposedRuntime !== undefined ? 'single' : 'house',
+    runtime: workProposalStart(row, bots, off),
     isolate: true,
     accepting: false,
     error: null,
@@ -82,7 +82,7 @@ export function workProposalDraft(row: WorkHandoffRow, agents: readonly AgentCon
  * True when the card offers no Single/Multiple choice: a card that starts in a project
  * thread, which is always Single, or one that Multiple cannot start.
  */
-export function workProposalSingleOnly(row: Pick<WorkHandoffRow, 'leadAgentId' | 'threadAuthored' | 'threadBound'>, household: readonly AgentConfig[]): boolean {
+export function workProposalSingleOnly(row: Pick<WorkHandoffRow, 'leadBotId' | 'threadAuthored' | 'threadBound'>, household: readonly BotConfig[]): boolean {
   return workProposalInThread(row) || workProposalMultipleBlock(row, household) !== undefined
 }
 
@@ -95,14 +95,14 @@ export function workProposalInThread(row: Pick<WorkHandoffRow, 'threadAuthored' 
  * Why Multiple cannot start this proposal, or undefined when it can. Multiple starts the
  * lead, so the lead must be a persona of this household that works in Sessions. The card
  * disables Multiple with this reason instead of letting Accept fail. `household` is every
- * agent, not the card's `agents`, which a project thread hands in empty.
+ * bot, not the card's `bots`, which a project thread hands in empty.
  */
-export function workProposalMultipleBlock(row: Pick<WorkHandoffRow, 'leadAgentId'>, household: readonly AgentConfig[]): string | undefined {
-  const lead = household.find((agent) => agent.id === row.leadAgentId)
+export function workProposalMultipleBlock(row: Pick<WorkHandoffRow, 'leadBotId'>, household: readonly BotConfig[]): string | undefined {
+  const lead = household.find((bot) => bot.id === row.leadBotId)
   if (lead !== undefined && lead.placement !== 'chat') return undefined
-  return household.some((agent) => agent.placement !== 'chat')
-    ? 'No Session persona leads this proposal, so it runs as Single'
-    : 'Add a session agent to run Multiple'
+  return household.some((bot) => bot.placement !== 'chat')
+    ? 'No session bot leads this proposal, so it runs as Single'
+    : 'Add a session bot to run Multiple'
 }
 
 /** A Single runtime as the card names it, as in "Sonnet 5.5, High". */
@@ -146,11 +146,11 @@ export function workProposalOptions(row: WorkHandoffRow, draft: WorkProposalDraf
  */
 export async function acceptWorkProposal<T>(
   row: WorkHandoffRow,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   accept: (handoffId: string, options: WorkAcceptanceOptions) => Promise<T> | T,
-  household: readonly AgentConfig[] = agents,
+  household: readonly BotConfig[] = bots,
 ): Promise<{ accepted: true; value: T } | { accepted: false }> {
-  const draft = workProposalDraft(row, agents, undefined, household)
+  const draft = workProposalDraft(row, bots, undefined, household)
   if (draft.accepting) return { accepted: false }
   updateWorkProposal(row.handoffId, { accepting: true, error: null })
   try {

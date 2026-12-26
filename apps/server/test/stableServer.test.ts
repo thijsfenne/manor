@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import WebSocket from 'ws'
+import { WIRE_VERSION } from '@manor/contracts'
 import { checkoutServerDir, hasCheckoutServerDir } from '../src/serverRoot.js'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
 
@@ -49,8 +50,8 @@ async function stopCleanly(child: ChildProcess): Promise<number | null> {
   })
 }
 
-async function runMockTurn(port: number, token: string): Promise<{ agentId: string; chatCount: number }> {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`)
+async function runMockTurn(port: number, token: string): Promise<{ botId: string; chatCount: number }> {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}&token=${token}`)
   return await new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.close()
@@ -66,28 +67,28 @@ async function runMockTurn(port: number, token: string): Promise<{ agentId: stri
     socket.on('message', (raw) => {
       const frame = JSON.parse(String(raw)) as {
         type: string
-        agents?: { id: string }[]
+        bots?: { id: string }[]
         chats?: unknown[]
-        event?: { type: string; agentId?: string }
+        event?: { type: string; botId?: string }
       }
       if (frame.type === 'directory') chatCount = frame.chats?.length ?? 0
-      if (frame.type === 'roster' && (frame.agents?.length ?? 0) === 0 && !created) {
+      if (frame.type === 'roster' && (frame.bots?.length ?? 0) === 0 && !created) {
         created = true
         socket.send(JSON.stringify({
-          type: 'save_agent',
+          type: 'save_bot',
           requestId: 'stable-agent-1',
-          agent: { name: 'Marlow', color: '#8B7EC8', character: 'You are Marlow.', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false, isCos: true },
+          bot: { name: 'Marlow', color: '#8B7EC8', character: 'You are Marlow.', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false, isCos: true },
         }))
       }
-      const agentId = frame.type === 'roster' ? frame.agents?.[0]?.id : undefined
-      if (agentId !== undefined && !chatted) {
+      const botId = frame.type === 'roster' ? frame.bots?.[0]?.id : undefined
+      if (botId !== undefined && !chatted) {
         chatted = true
-        socket.send(JSON.stringify({ type: 'create_chat', kind: 'dm', memberIds: [agentId], openingMessage: { text: 'Hello built server' } }))
+        socket.send(JSON.stringify({ type: 'create_chat', kind: 'dm', memberIds: [botId], openingMessage: { text: 'Hello built server' } }))
       }
-      if (frame.type === 'event' && frame.event?.type === 'agent_message' && frame.event.agentId !== undefined) {
+      if (frame.type === 'event' && frame.event?.type === 'bot_message' && frame.event.botId !== undefined) {
         clearTimeout(timer)
         socket.close()
-        resolve({ agentId: frame.event.agentId, chatCount })
+        resolve({ botId: frame.event.botId, chatCount })
       }
     })
   })
@@ -176,7 +177,7 @@ describe('stable-serve.sh built server lifecycle', () => {
     // A chat turn works end to end over WebSocket.
     const token = readFileSync(path.join(dataDir, 'local-access-token'), 'utf8').trim()
     const turn1 = await runMockTurn(port, token)
-    expect(turn1.agentId).not.toBe('')
+    expect(turn1.botId).not.toBe('')
 
     // Clean restart on SIGTERM preserves DB state and does not rebuild when fresh.
     const exitCode = await stopCleanly(activeChild)
@@ -196,7 +197,7 @@ describe('stable-serve.sh built server lifecycle', () => {
     expect(log2).not.toContain('rebuilding server bundle')
     expect(log2).toContain('mode=built')
 
-    // Stored agent and chat survive the restart.
+    // Stored bot and chat survive the restart.
     const turn2 = await runMockTurn(port, token)
     expect(turn2.chatCount).toBeGreaterThanOrEqual(1)
 

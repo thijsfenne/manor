@@ -217,7 +217,7 @@ export const tracking = {
 } as const
 
 /**
- * The words in a DM bubble, his and the agent's: a step above the transcript's 17pt
+ * The words in a DM bubble, his and the bot's: a step above the transcript's 17pt
  * reading size, set a little tighter. The fold, the send flight and the held lift
  * measure with it, so they keep matching the bubble. Its tracking is stated because
  * the shared Text only tracks up to 17pt.
@@ -226,7 +226,7 @@ export const bubbleText = { fontSize: 19, lineHeight: 25, letterSpacing: -0.4 } 
 
 /**
  * The quiet one-line marks between DM messages: the day and time line, and the line
- * that says an agent messaged another. `face` is the avatar on the relay line.
+ * that says a bot messaged another. `face` is the avatar on the relay line.
  */
 export const transcriptMark = { fontSize: 13, lineHeight: 17, face: 20 } as const
 

@@ -1,5 +1,5 @@
-import { CHAT_TITLE_DEFAULTS, driverForModel, isAttendedOnly, type AgentConfig, type Driver, type HouseSettings } from '@manor/contracts'
-import { INFRASTRUCTURE_COLOR } from './agents.js'
+import { CHAT_TITLE_DEFAULTS, driverForModel, isAttendedOnly, type BotConfig, type Driver, type HouseSettings } from '@manor/contracts'
+import { INFRASTRUCTURE_COLOR } from './bots.js'
 import type { SideAttempt } from './sideAttempts.js'
 
 export const NEW_CHAT_TITLE = 'New chat'
@@ -15,7 +15,7 @@ const TITLE_CHARACTER = [
   'Do not add quotes, labels, markdown, or terminal punctuation.',
 ].join(' ')
 
-const titleAgent = ({ runtime, model, effort = 'low' }: SideAttempt): AgentConfig => ({
+const titleBot = ({ runtime, model, effort = 'low' }: SideAttempt): BotConfig => ({
   id: 'manor-title-writer',
   name: 'Title writer',
   color: INFRASTRUCTURE_COLOR,
@@ -47,13 +47,13 @@ export type ChatTitlePick = Pick<HouseSettings, 'chatTitleModel' | 'chatTitleEff
  */
 export function chatTitleAttempts(
   { chatTitleModel, chatTitleEffort, disabledModels }: ChatTitlePick,
-  driverOf: (runtime: AgentConfig['driver']) => Driver | undefined,
+  driverOf: (runtime: BotConfig['driver']) => Driver | undefined,
 ): SideAttempt[] {
   const isOn = (model: string) => !disabledModels.includes(model)
   const model = chatTitleModel ?? CHAT_TITLE_DEFAULTS.model
   const runtime = driverForModel(model)
   const standIn = driverForModel(CHAT_TITLE_DEFAULTS.model)
-  const runs: (Pick<SideAttempt, 'model' | 'effort'> & { runtime: AgentConfig['driver'] | undefined })[] = [
+  const runs: (Pick<SideAttempt, 'model' | 'effort'> & { runtime: BotConfig['driver'] | undefined })[] = [
     ...(isOn(model) ? [{ runtime, model, effort: chatTitleEffort ?? CHAT_TITLE_DEFAULTS.effort }] : []),
     { runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL, effort: 'medium' },
     ...(runtime !== standIn && isOn(CHAT_TITLE_DEFAULTS.model) ? [{ runtime: standIn, ...CHAT_TITLE_DEFAULTS }] : []),
@@ -107,7 +107,7 @@ async function runTitleTurn(
   const threadId = `title_${chatId}`
   const cwd = await ensureScratchDir(threadId)
   const handle = attempt.driver.startTurn({
-    agent: titleAgent(attempt),
+    bot: titleBot(attempt),
     threadId,
     cwd,
     // Naming a chat never touches the project's folders, whatever it has linked.

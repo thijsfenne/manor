@@ -2,7 +2,7 @@ import { predictionTarget } from '../useContextSuggestion'
 import { NO_CHAT_COMMANDS } from '@manor/client-runtime/chat-commands'
 import { useEffect, useMemo, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react'
 import { Cancel01Icon, Delete02Icon } from '@hugeicons/core-free-icons'
-import { SIDE_CHAT_DEFAULTS, type AgentConfig, type Effort, type ImageAttachment, type InlineQuote, type UserInputAnswers } from '@manor/contracts'
+import { SIDE_CHAT_DEFAULTS, type BotConfig, type Effort, type ImageAttachment, type InlineQuote, type UserInputAnswers } from '@manor/contracts'
 import { useLiveThread } from '../liveThread'
 import { rowsOf, type TurnRow } from '../state'
 import { AskDock } from './AskCard'
@@ -25,7 +25,7 @@ interface SideChatPanelProps {
    * Nothing in this panel offers one to pick. The model voice stays anonymous in its
    * transcript; only its turn status is shown above an answer.
    */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   /** The house's dictation settings, for the composer's microphone; null before they load. */
   dictation?: DictationSettings | null
   /**
@@ -105,7 +105,7 @@ export function sideSendState(
 const noChatCommands = () => NO_CHAT_COMMANDS
 
 export function SideChatPanel({
-  agents,
+  bots,
   dictation = null,
   runtime,
   onRuntimeChange,
@@ -215,7 +215,7 @@ export function SideChatPanel({
         <Transcript
           key={chatId}
           rows={rows}
-          agents={agents}
+          bots={bots}
           skills={[]}
           hasSnapshot={thread.hasSnapshot}
           variant="panel"
@@ -230,14 +230,14 @@ export function SideChatPanel({
       <div className="flex min-w-0 flex-col items-center p-3 pt-0">
         {/* Standing over the composer here too: the panel scrolls on its own, and a
             question that scrolled away would block the turn out of sight. */}
-        <AskDock rows={rows} agents={agents} connected={connected} onAnswer={onAnswer} />
+        <AskDock rows={rows} bots={bots} connected={connected} onAnswer={onAnswer} />
         <Composer
           prediction={ready && thread.pending.length === 0 ? predictionTarget(chatId, thread.events) : undefined}
-          agents={agents}
+          bots={bots}
           commandContext={noChatCommands}
           // Nothing here addresses a persona, attaches a picture or runs a skill. One
           // voice, one question, one answer.
-          allowAgentMentions={false}
+          allowBotMentions={false}
           allowWorkDestination={false}
           allowBrowserMentions={false}
           allowComputerMentions={false}

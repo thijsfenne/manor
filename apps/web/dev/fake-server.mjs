@@ -1,6 +1,6 @@
 /**
  * Dev-only stand-in for apps/server: a scripted Manor workspace on
- * ws://localhost:8787/ws, with project, home and agent-pair chats plus canned history.
+ * ws://localhost:8787/ws, with project, home and bot-pair chats plus canned history.
  *
  * Run it with `node apps/web/dev/fake-server.mjs`, then `pnpm --filter @manor/web dev`.
  * It speaks the frozen ServerMessage/ClientMessage protocol so the UI can be
@@ -31,12 +31,12 @@ const SEED_AVATAR =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 /**
- * The household. Mutable, because save_agent and delete_agent edit it; the client
+ * The household. Mutable, because save_bot and delete_bot edit it; the client
  * only ever learns it through a `roster` message, never through a snapshot.
  */
 // Nova and Pike wear real drivers (never run here, replies stay canned) so the
 // composer's runtime menu shows both provider marks and a populated model list.
-const agents = [
+const bots = [
   {
     id: 'nova',
     name: 'Nova',
@@ -76,7 +76,7 @@ const agents = [
     isCos: false,
   },
   // Five more, so the composer's facepile drops its names (> 3 personas) without
-  // anyone having to fill the Agents form five times. Two of them are deliberately
+  // anyone having to fill the Bots form five times. Two of them are deliberately
   // awkward: Juno has no model at all and Rook wears one the curated list has never
   // heard of, which are the two model rows that only exist for real rosters.
   {
@@ -153,7 +153,7 @@ const agents = [
 const AVATAR_MAX_CHARS = 96_000
 const AVATAR_PREFIX = /^data:image\/(png|jpeg|webp);base64,/
 
-/** Scripted replies, keyed by agent. Newlines are deliberate: the UI must preserve them. */
+/** Scripted replies, keyed by bot. Newlines are deliberate: the UI must preserve them. */
 const REPLIES = {
   nova: 'Taking this one.\n\nThree things matter this week: the client review on Thursday, the estimate that is still open, and one evening with nothing in it. I would put the estimate first, it blocks two other people.',
   wren: 'Checked the notes. Two prior rounds of feedback point the same way, the scope question was never actually answered, only deferred. Worth closing before Thursday.',
@@ -185,7 +185,7 @@ const chats = [
   { id: 'dm-nova', projectId: null, kind: 'dm', memberIds: ['nova'], title: 'Nova', lastMessageAt: Date.now() - 3 * 60_000 },
   { id: 'dm-sage', projectId: null, kind: 'dm', memberIds: ['sage'], title: 'Sage', lastMessageAt: Date.now() - 3 * 60_000 },
   { id: 'grp-review', projectId: null, kind: 'group', memberIds: ['nova', 'wren'], title: 'Thursday crew', lastMessageAt: Date.now() - 4 * 60 * 60_000 },
-  { id: 'pair-nova-sage', projectId: null, kind: 'pair', memberIds: ['nova', 'sage'], title: 'Agent conversation', lastMessageAt: Date.now() - 2 * 60_000 },
+  { id: 'pair-nova-sage', projectId: null, kind: 'pair', memberIds: ['nova', 'sage'], title: 'Bot conversation', lastMessageAt: Date.now() - 2 * 60_000 },
 ]
 
 /**
@@ -204,7 +204,7 @@ const repoFileContents = {
   'Manor/apps/server/src/repoFiles.ts': "export async function listRepoFiles() {\n  return { files: [], truncated: false }\n}\n",
   'Manor/packages/contracts/src/index.ts': "export const VERSION = '0.0.1'\n",
   'Manor/BRIEFING.md': '# Briefing\n\nEvery decision, with the alternative it beat.\n\n## Files\n\nThe panel reads them, and now writes them back.\n',
-  'Manor/README.md': '# Manor\n\nA house full of agents. This one is read only in the fake server.\n',
+  'Manor/README.md': '# Manor\n\nA house full of bots. This one is read only in the fake server.\n',
 }
 
 const revisionOf = (content) => createHash('sha256').update(content).digest('hex')
@@ -225,21 +225,21 @@ const clients = new Set()
 const stopped = new Set()
 /** The turn each chat has in flight, so a snapshot can re-announce it. */
 const active = new Map()
-/** Session-only model/effort pins, chatId → { agentId: override }. */
+/** Session-only model/effort pins, chatId → { botId: override }. */
 const chatOverrides = new Map()
 
 const now = () => Date.now()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Canned history, so a snapshot is chat-specific rather than empty rooms. */
-function seed(chatId, agentId, ask, answer) {
+function seed(chatId, botId, ask, answer) {
   const thread = threadOf(chatId)
   const turnId = randomUUID()
   thread.events.push(
-    { id: randomUUID(), ts: now() - 60_000, type: 'user_message', text: ask, mentions: [agentId] },
-    { id: randomUUID(), ts: now() - 59_000, type: 'agent_message', agentId, turnId, text: answer },
+    { id: randomUUID(), ts: now() - 60_000, type: 'user_message', text: ask, mentions: [botId] },
+    { id: randomUUID(), ts: now() - 59_000, type: 'bot_message', botId, turnId, text: answer },
   )
-  thread.usage[agentId] = { inputTokens: 1200, outputTokens: 260, costUsd: 0.009 }
+  thread.usage[botId] = { inputTokens: 1200, outputTokens: 260, costUsd: 0.009 }
 }
 
 seed(
@@ -261,26 +261,26 @@ seed('dm-nova', 'nova', 'Is the current plan small enough?', 'I will ask Sage fo
 const relayTurn = randomUUID()
 threadOf('dm-nova').events.push(
   {
-    id: randomUUID(), ts: now() - 4 * 60_000, type: 'agent_relay', agentId: 'nova', peerAgentId: 'sage',
+    id: randomUUID(), ts: now() - 4 * 60_000, type: 'bot_relay', botId: 'nova', peerBotId: 'sage',
     pairChatId: 'pair-nova-sage', turnId: relayTurn, relayId: 'relay-fixture', phase: 'sent',
   },
   {
-    id: randomUUID(), ts: now() - 3 * 60_000, type: 'agent_relay', agentId: 'nova', peerAgentId: 'sage',
+    id: randomUUID(), ts: now() - 3 * 60_000, type: 'bot_relay', botId: 'nova', peerBotId: 'sage',
     pairChatId: 'pair-nova-sage', turnId: relayTurn, relayId: 'relay-fixture', phase: 'received',
     preview: 'Keep the guardrails, cut the compatibility layer.',
   },
   {
-    id: randomUUID(), ts: now() - 2 * 60_000, type: 'agent_message', agentId: 'nova', turnId: randomUUID(),
+    id: randomUUID(), ts: now() - 2 * 60_000, type: 'bot_message', botId: 'nova', turnId: randomUUID(),
     text: 'Sage agrees with the direction: keep the guardrails, cut the compatibility layer.',
   },
 )
 threadOf('dm-sage').events.push(
   {
-    id: randomUUID(), ts: now() - 4 * 60_000, type: 'agent_relay', agentId: 'sage', peerAgentId: 'nova',
+    id: randomUUID(), ts: now() - 4 * 60_000, type: 'bot_relay', botId: 'sage', peerBotId: 'nova',
     pairChatId: 'pair-nova-sage', turnId: relayTurn, relayId: 'relay-fixture', phase: 'received',
   },
   {
-    id: randomUUID(), ts: now() - 3 * 60_000, type: 'agent_relay', agentId: 'sage', peerAgentId: 'nova',
+    id: randomUUID(), ts: now() - 3 * 60_000, type: 'bot_relay', botId: 'sage', peerBotId: 'nova',
     pairChatId: 'pair-nova-sage', turnId: relayTurn, relayId: 'relay-fixture', phase: 'sent',
   },
 )
@@ -292,12 +292,12 @@ for (const exchange of [
   const turnId = randomUUID()
   pairThread.events.push(
     {
-      id: randomUUID(), ts: exchange.at, type: 'user_message', source: 'agent_relay', text: exchange.ask,
-      mentions: [], authorAgentId: 'nova', originChatId: 'dm-nova', originTurnId: turnId,
+      id: randomUUID(), ts: exchange.at, type: 'user_message', source: 'bot_relay', text: exchange.ask,
+      mentions: [], authorBotId: 'nova', originChatId: 'dm-nova', originTurnId: turnId,
       relayId: exchange.relayId, relayDepth: 1,
     },
-    { id: randomUUID(), ts: exchange.at + 30_000, type: 'agent_message', agentId: 'sage', turnId, text: exchange.answer },
-    { id: randomUUID(), ts: exchange.at + 31_000, type: 'turn_result', agentId: 'sage', turnId },
+    { id: randomUUID(), ts: exchange.at + 30_000, type: 'bot_message', botId: 'sage', turnId, text: exchange.answer },
+    { id: randomUUID(), ts: exchange.at + 31_000, type: 'turn_result', botId: 'sage', turnId },
   )
 }
 
@@ -328,10 +328,10 @@ function appendEvent(chatId, event) {
 const listedChats = () =>
   chats.map((chat) => {
     const events = threads.get(chat.id)?.events ?? []
-    const said = [...events].reverse().find((event) => event.type === 'user_message' || event.type === 'agent_message')
+    const said = [...events].reverse().find((event) => event.type === 'user_message' || event.type === 'bot_message')
     const spoke = []
     for (const event of [...events].reverse()) {
-      if (typeof event.agentId === 'string' && !spoke.includes(event.agentId)) spoke.push(event.agentId)
+      if (typeof event.botId === 'string' && !spoke.includes(event.botId)) spoke.push(event.botId)
     }
     return {
       ...chat,
@@ -343,20 +343,20 @@ const listedChats = () =>
       createdAt: chat.createdAt ?? chat.lastMessageAt,
       lastMessagePreview: said === undefined ? null : said.text.replace(/\s+/g, ' ').trim().slice(0, 120),
       ...(said === undefined || (said.type === 'user_message' && said.source !== undefined) ? {} : { lastMessageFromUser: said.type === 'user_message' }),
-      agentIds: chat.kind === 'project' ? spoke : chat.memberIds,
+      botIds: chat.kind === 'project' ? spoke : chat.memberIds,
     }
   })
 
 const broadcastDirectory = () => broadcast({ type: 'directory', projects, chats: listedChats() })
 
 /** One roster for the whole house, so every open client changes at the same moment. */
-const broadcastRoster = () => broadcast({ type: 'roster', agents })
+const broadcastRoster = () => broadcast({ type: 'roster', bots })
 
 function snapshotTo(socket, chatId) {
   const thread = threadOf(chatId)
   const running = active.get(chatId)
   const overrides = chatOverrides.get(chatId)
-  // No agents here on purpose: the roster is workspace state and rides its own message.
+  // No bots here on purpose: the roster is workspace state and rides its own message.
   // The running turn does ride along: `running` is announced once, so without it a
   // client that arrives mid-turn shows an idle chat while the persona keeps working.
   sendTo(socket, {
@@ -374,10 +374,10 @@ const escapeName = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function mentionedIds(text) {
   const ids = []
-  for (const agent of agents) {
-    const pattern = new RegExp(`@${escapeName(agent.name)}\\b`, 'i')
+  for (const bot of bots) {
+    const pattern = new RegExp(`@${escapeName(bot.name)}\\b`, 'i')
     const at = text.search(pattern)
-    if (at !== -1) ids.push({ id: agent.id, at })
+    if (at !== -1) ids.push({ id: bot.id, at })
   }
   return ids.sort((a, b) => a.at - b.at).map((hit) => hit.id)
 }
@@ -390,38 +390,38 @@ function lastSoloSpeaker(chatId) {
   const repliers = new Set()
   for (const event of [...threadOf(chatId).events].reverse()) {
     if (event.type === 'user_message') break
-    if (event.type === 'agent_message') repliers.add(event.agentId)
+    if (event.type === 'bot_message') repliers.add(event.botId)
   }
   if (repliers.size !== 1) return undefined
   const [only] = repliers
-  return agents.some((agent) => agent.id === only) ? only : undefined
+  return bots.some((bot) => bot.id === only) ? only : undefined
 }
 
-function addUsage(chatId, agentId, input, output, cost) {
+function addUsage(chatId, botId, input, output, cost) {
   const thread = threadOf(chatId)
-  const prior = thread.usage[agentId] ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
-  thread.usage[agentId] = {
+  const prior = thread.usage[botId] ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+  thread.usage[botId] = {
     inputTokens: prior.inputTokens + input,
     outputTokens: prior.outputTokens + output,
     costUsd: Number(((prior.costUsd ?? 0) + cost).toFixed(4)),
   }
-  broadcast({ type: 'usage', chatId, perAgent: thread.usage })
+  broadcast({ type: 'usage', chatId, perBot: thread.usage })
 }
 
 // paceMs is per streamed word; a message containing "[slow]" streams slowly enough
 // for a stop to land deterministically.
-async function runTurn(chatId, agentId, paceMs = 40) {
-  const agent = agents.find((candidate) => candidate.id === agentId)
-  if (!agent || !chats.some((chat) => chat.id === chatId)) return
+async function runTurn(chatId, botId, paceMs = 40) {
+  const bot = bots.find((candidate) => candidate.id === botId)
+  if (!bot || !chats.some((chat) => chat.id === chatId)) return
   const turnId = randomUUID()
   const messageId = `${turnId}:message-1`
   const startedAt = now()
-  active.set(chatId, { turnId, agentId, startedAt })
-  broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt })
+  active.set(chatId, { turnId, botId, startedAt })
+  broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'running', startedAt })
 
   // The chat's pin beats the persona's own model, the way the orchestrator merges them.
-  const ranOnModel = chatOverrides.get(chatId)?.[agentId]?.model ?? agent.model
-  const words = (REPLIES[agentId] ?? 'No script for this persona.').split(' ')
+  const ranOnModel = chatOverrides.get(chatId)?.[botId]?.model ?? bot.model
+  const words = (REPLIES[botId] ?? 'No script for this persona.').split(' ')
   let streamed = ''
   for (let index = 0; index < words.length; index += 1) {
     await sleep(paceMs)
@@ -432,25 +432,25 @@ async function runTurn(chatId, agentId, paceMs = 40) {
         ts: now(),
         type: 'system_note',
         kind: 'aborted',
-        text: `${agent.name} was stopped mid-turn.`,
-        agentId,
+        text: `${bot.name} was stopped mid-turn.`,
+        botId,
         turnId,
       })
       active.delete(chatId)
-      broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'aborted' })
+      broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'aborted' })
       return
     }
     // A tool call partway through, so the toolbelt-leak line is exercised.
-    if (index === 3 && agent.allowedTools.length > 0) {
+    if (index === 3 && bot.allowedTools.length > 0) {
       const toolCallId = `${turnId}:tool`
       appendEvent(chatId, {
         id: randomUUID(),
         ts: now(),
         type: 'tool_use',
-        agentId,
+        botId,
         turnId,
         toolCallId,
-        tool: agent.allowedTools[0],
+        tool: bot.allowedTools[0],
         detail: 'notes/week-32.md',
         targets: ['notes/week-32.md'],
       })
@@ -459,7 +459,7 @@ async function runTurn(chatId, agentId, paceMs = 40) {
         id: randomUUID(),
         ts: now(),
         type: 'tool_result',
-        agentId,
+        botId,
         turnId,
         toolCallId,
         outcome: 'success',
@@ -467,15 +467,15 @@ async function runTurn(chatId, agentId, paceMs = 40) {
     }
     const chunk = index === words.length - 1 ? words[index] : `${words[index]} `
     streamed += chunk
-    broadcast({ type: 'delta', chatId, turnId, agentId, messageId, text: chunk })
+    broadcast({ type: 'delta', chatId, turnId, botId, messageId, text: chunk })
   }
 
   const usage = { inputTokens: 900 + words.length * 3, outputTokens: words.length * 4, costUsd: 0.012 }
   appendEvent(chatId, {
     id: randomUUID(),
     ts: now(),
-    type: 'agent_message',
-    agentId,
+    type: 'bot_message',
+    botId,
     turnId,
     messageId,
     text: streamed,
@@ -484,7 +484,7 @@ async function runTurn(chatId, agentId, paceMs = 40) {
     id: randomUUID(),
     ts: now(),
     type: 'turn_result',
-    agentId,
+    botId,
     turnId,
     usage,
     // Here the fake server IS the provider, so what it would have run is what it
@@ -493,8 +493,8 @@ async function runTurn(chatId, agentId, paceMs = 40) {
     ...(ranOnModel === undefined ? {} : { reportedModel: ranOnModel }),
   })
   active.delete(chatId)
-  broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
-  addUsage(chatId, agentId, usage.inputTokens, usage.outputTokens, usage.costUsd)
+  broadcast({ type: 'turn_state', chatId, turnId, botId, state: 'done' })
+  addUsage(chatId, botId, usage.inputTokens, usage.outputTokens, usage.costUsd)
 }
 
 /** One queue per chat: personas take turns inside a chat, chats run in parallel. */
@@ -528,9 +528,9 @@ function repoProblem(path) {
  * the real server's checks, close enough to exercise every branch the dialog has:
  * a refused save answers with a notice to the socket that asked and changes NOTHING.
  */
-function agentProblem(draft) {
+function botProblem(draft) {
   if (typeof draft !== 'object' || draft === null) return 'That is not a persona.'
-  if (typeof draft.name !== 'string' || draft.name.trim() === '') return 'A persona needs a name.'
+  if (typeof draft.name !== 'string' || draft.name.trim() === '') return 'A bot needs a name.'
   // A persona with no character is the bare harness prompt wearing a name.
   if (typeof draft.character !== 'string' || draft.character.trim() === '') {
     return 'A persona needs a character.'
@@ -540,11 +540,11 @@ function agentProblem(draft) {
     return `Not a colour: ${draft.color}. Use a hex like #8B7EC8.`
   }
   if (!Array.isArray(draft.allowedTools)) return 'The toolset must be a list.'
-  if (draft.id !== undefined && !agents.some((agent) => agent.id === draft.id)) {
+  if (draft.id !== undefined && !bots.some((bot) => bot.id === draft.id)) {
     return `No persona with id ${draft.id}.`
   }
-  const clash = agents.find(
-    (agent) => agent.id !== draft.id && agent.name.toLowerCase() === draft.name.trim().toLowerCase(),
+  const clash = bots.find(
+    (bot) => bot.id !== draft.id && bot.name.toLowerCase() === draft.name.trim().toLowerCase(),
   )
   if (clash) return `${clash.name} already lives here. Pick another name.`
   // '' is how the form says "no picture", not a picture that failed to be one.
@@ -564,12 +564,12 @@ function agentProblem(draft) {
  * digit collapsed to a dash, numbered when the name is already taken. An id is
  * minted once and never changes, so a rename leaves it exactly where it was.
  */
-function agentIdFor(name) {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent'
-  if (!agents.some((agent) => agent.id === base)) return base
+function botIdFor(name) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
+  if (!bots.some((bot) => bot.id === base)) return base
   for (let suffix = 2; ; suffix += 1) {
     const candidate = `${base}-${suffix}`
-    if (!agents.some((agent) => agent.id === candidate)) return candidate
+    if (!bots.some((bot) => bot.id === candidate)) return candidate
   }
 }
 
@@ -596,8 +596,8 @@ function handleClientMessage(socket, raw) {
     // The pin sent replaces the one held; an empty one clears it. Chat state, so
     // the whole set goes back out to every client, exactly like the real server.
     case 'set_chat_override': {
-      if (!agents.some((agent) => agent.id === msg.agentId)) {
-        sendTo(socket, { type: 'notice', kind: 'error', text: `There is no persona ${msg.agentId} to pin a model for.` })
+      if (!bots.some((bot) => bot.id === msg.botId)) {
+        sendTo(socket, { type: 'notice', kind: 'error', text: `There is no bot ${msg.botId} to pin a model for.` })
         return
       }
       const overrides = chatOverrides.get(msg.chatId) ?? {}
@@ -605,10 +605,10 @@ function handleClientMessage(socket, raw) {
         ...(typeof msg.override?.model === 'string' ? { model: msg.override.model } : {}),
         ...(typeof msg.override?.effort === 'string' ? { effort: msg.override.effort } : {}),
       }
-      if (Object.keys(trimmed).length === 0) delete overrides[msg.agentId]
-      else overrides[msg.agentId] = trimmed
+      if (Object.keys(trimmed).length === 0) delete overrides[msg.botId]
+      else overrides[msg.botId] = trimmed
       chatOverrides.set(msg.chatId, overrides)
-      broadcast({ type: 'chat_overrides', chatId: msg.chatId, perAgent: overrides })
+      broadcast({ type: 'chat_overrides', chatId: msg.chatId, perBot: overrides })
       return
     }
 
@@ -616,7 +616,7 @@ function handleClientMessage(socket, raw) {
       const chat = chats.find((candidate) => candidate.id === msg.chatId)
       if (chat === undefined) return
       if (chat.kind === 'pair') {
-        sendTo(socket, { type: 'notice', kind: 'error', text: 'Agent pair chats are view-only.' })
+        sendTo(socket, { type: 'notice', kind: 'error', text: 'Bot pair chats are view-only.' })
         return
       }
       const mentions = mentionedIds(msg.text)
@@ -634,11 +634,11 @@ function handleClientMessage(socket, raw) {
       // Un-mentioned messages continue the exchange with the one persona that just
       // answered, else go to the chief of staff. With nobody holding the flag they
       // just land in the thread, which is the reverse state of one.
-      const cos = agents.find((agent) => agent.isCos)
+      const cos = bots.find((bot) => bot.isCos)
       const speakers = mentions.length > 0 ? mentions : followUp !== undefined ? [followUp] : cos ? [cos.id] : []
       // Sequential within the chat, because each persona sees the previous reply.
       const paceMs = msg.text.includes('[slow]') ? 200 : 40
-      for (const agentId of speakers) enqueue(msg.chatId, () => runTurn(msg.chatId, agentId, paceMs))
+      for (const botId of speakers) enqueue(msg.chatId, () => runTurn(msg.chatId, botId, paceMs))
       return
     }
 
@@ -775,12 +775,12 @@ function handleClientMessage(socket, raw) {
       const kind = msg.kind ?? 'project'
       const memberIds = msg.memberIds ?? []
       if (kind === 'pair') {
-        sendTo(socket, { type: 'notice', kind: 'error', text: 'Agent pair chats are created by message_agent.' })
+        sendTo(socket, { type: 'notice', kind: 'error', text: 'Bot pair chats are created by message_bot.' })
         return
       }
       if (kind === 'project' && !projects.some((project) => project.id === msg.projectId)) return
-      if (memberIds.some((agentId) => !agents.some((agent) => agent.id === agentId))) {
-        sendTo(socket, { type: 'notice', kind: 'error', text: 'No such persona.' })
+      if (memberIds.some((botId) => !bots.some((bot) => bot.id === botId))) {
+        sendTo(socket, { type: 'notice', kind: 'error', text: 'No such bot.' })
         return
       }
       if ((kind === 'dm' && memberIds.length !== 1) || (kind === 'group' && memberIds.length < 2)) {
@@ -805,9 +805,9 @@ function handleClientMessage(socket, raw) {
       // after everyone in it.
       const named =
         kind === 'dm'
-          ? agents.find((agent) => agent.id === memberIds[0])?.name
+          ? bots.find((bot) => bot.id === memberIds[0])?.name
           : kind === 'group'
-            ? memberIds.map((agentId) => agents.find((agent) => agent.id === agentId)?.name ?? agentId).join(', ')
+            ? memberIds.map((botId) => bots.find((bot) => bot.id === botId)?.name ?? botId).join(', ')
             : undefined
       const chat = {
         id: randomUUID(),
@@ -823,8 +823,8 @@ function handleClientMessage(socket, raw) {
       // before the opening message runs; a pin for a persona who is gone is
       // dropped rather than costing the chat.
       const pins = {}
-      for (const [agentId, override] of Object.entries(msg.overrides ?? {})) {
-        if (agents.some((agent) => agent.id === agentId)) pins[agentId] = override
+      for (const [botId, override] of Object.entries(msg.overrides ?? {})) {
+        if (bots.some((bot) => bot.id === botId)) pins[botId] = override
       }
       if (Object.keys(pins).length > 0) chatOverrides.set(chat.id, pins)
       broadcastDirectory()
@@ -847,7 +847,7 @@ function handleClientMessage(socket, raw) {
         sendTo(socket, { type: 'notice', kind: 'error', text: 'Only a group has members to change.' })
         return
       }
-      if (msg.memberIds.length < 2 || msg.memberIds.some((id) => !agents.some((agent) => agent.id === id))) {
+      if (msg.memberIds.length < 2 || msg.memberIds.some((id) => !bots.some((bot) => bot.id === id))) {
         sendTo(socket, { type: 'notice', kind: 'error', text: 'A group needs two or more personas of the house.' })
         return
       }
@@ -869,16 +869,16 @@ function handleClientMessage(socket, raw) {
 
     // One message for both halves of the form: a draft with an id edits that
     // persona, a draft without one is a new persona and the server mints the id.
-    case 'save_agent': {
-      const draft = msg.agent
-      const problem = agentProblem(draft)
+    case 'save_bot': {
+      const draft = msg.bot
+      const problem = botProblem(draft)
       if (problem) {
         sendTo(socket, { type: 'notice', kind: 'error', text: problem })
         return
       }
       const saved = {
         // Minted from the name once, then hers for good; a rename never moves it.
-        id: draft.id ?? agentIdFor(draft.name),
+        id: draft.id ?? botIdFor(draft.name),
         name: draft.name.trim(),
         color: draft.color,
         character: draft.character.trim(),
@@ -896,11 +896,11 @@ function handleClientMessage(socket, raw) {
       // At most one chief of staff, enforced here rather than asked of the client:
       // flagging one takes the flag off whoever held it.
       if (saved.isCos) {
-        for (const agent of agents) if (agent.id !== saved.id) agent.isCos = false
+        for (const bot of bots) if (bot.id !== saved.id) bot.isCos = false
       }
-      const at = agents.findIndex((agent) => agent.id === saved.id)
-      if (at === -1) agents.push(saved)
-      else agents[at] = saved
+      const at = bots.findIndex((bot) => bot.id === saved.id)
+      if (at === -1) bots.push(saved)
+      else bots[at] = saved
       broadcastRoster()
       if (typeof msg.requestId === 'string') sendTo(socket, { type: 'ack', requestId: msg.requestId })
       return
@@ -908,13 +908,13 @@ function handleClientMessage(socket, raw) {
 
     // The way out. Old messages keep the id of a persona who is gone; the client
     // renders those by id, which is what makes this reversible enough to allow.
-    case 'delete_agent': {
-      const at = agents.findIndex((agent) => agent.id === msg.agentId)
+    case 'delete_bot': {
+      const at = bots.findIndex((bot) => bot.id === msg.botId)
       if (at === -1) {
-        sendTo(socket, { type: 'notice', kind: 'error', text: `No persona with id ${msg.agentId}.` })
+        sendTo(socket, { type: 'notice', kind: 'error', text: `No persona with id ${msg.botId}.` })
         return
       }
-      agents.splice(at, 1)
+      bots.splice(at, 1)
       broadcastRoster()
       return
     }
@@ -1017,7 +1017,7 @@ server.on('upgrade', (req, socket) => {
   // What a fresh connection gets: the rooms and the household. A snapshot answers
   // open_chat, and it carries no roster; there is only ever this one.
   sendTo(socket, { type: 'directory', projects, chats: listedChats() })
-  sendTo(socket, { type: 'roster', agents })
+  sendTo(socket, { type: 'roster', bots })
 
   let pending = Buffer.alloc(0)
   socket.on('data', (chunk) => {

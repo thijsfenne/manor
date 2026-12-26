@@ -3,7 +3,7 @@ import { DEFAULT_USER_PROFILE, isFolder, type Chat } from '@manor/contracts'
 import { lastTurnSelectedMemoryPaths, projectWritesKey } from '../../messageMeta'
 import { ARCHIVE_KEEP_MS, changeableAnswers, rowsOf, sessionLiveOf, sessionReadyRow, threadOf, threadUpdates, type SessionOverview } from '../../state'
 import { DEFAULT_PROFILE_PHOTO } from '../AccountPopover'
-import { AgentFiles } from '../agents/AgentFiles'
+import { BotFiles } from '../bots/BotFiles'
 import { ProjectSidebar } from '../inbox/ProjectSidebar'
 import { NotesActionsContext, type NotesActions } from '../NotesLine'
 import { ProjectMemoryPanel } from '../ProjectMemoryPanel'
@@ -49,7 +49,7 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
     requestEvents: manor.requestEvents,
     connected: status === 'live',
     undoWrite: (writeId, requestId) => manor.undoMemoryWrite(thread.id, writeId, requestId),
-    editAgent: kit.editAgent,
+    editBot: kit.editBot,
   }
   const { sessionRepos, chats } = workspace
   const readiness: SessionReadiness = {
@@ -67,7 +67,7 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
       onClose={() => split.closeSessionsSide(thread.id)}
       overview={split.sessionOverview ?? NO_SESSIONS}
       overviewProps={{
-        agents: workspace.agents,
+        bots: workspace.bots,
         onOpen: nav.openChat,
         onRevealProposal: (rowKey) => {
           backToThread()
@@ -81,11 +81,11 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
         ...(split.sidebarDetail && kit.stage.visibleSplit?.rightChatId != null ? { selectedId: kit.stage.visibleSplit.rightChatId } : {}),
       }}
       readyRowOf={(row) => row.chat === null ? undefined
-        : sessionReadyRow(row.chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, live)}
+        : sessionReadyRow(row.chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, live)}
       resultActions={resultActions}
       readiness={readiness}
       files={({ grid, query }) => (
-        <AgentFiles
+        <BotFiles
           // The grid pages by whole rows and the list by five, so each starts its own count.
           key={grid ? 'grid' : 'list'}
           chatId={thread.id}
@@ -94,7 +94,7 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
           files={workspace.dmFiles[thread.id]}
           revision={events.events.at(-1)?.id ?? ''}
           status={status}
-          agents={workspace.agents}
+          bots={workspace.bots}
           user={{ name: workspace.profile?.name ?? DEFAULT_USER_PROFILE.name, photo: workspace.profile?.avatar ?? DEFAULT_PROFILE_PHOTO }}
           onLoad={manor.getDmFiles}
           onShowInChat={(eventId) => {

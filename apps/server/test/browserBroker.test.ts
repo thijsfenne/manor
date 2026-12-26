@@ -229,7 +229,7 @@ function pendingHumanAction(broker: BrowserBroker) {
   const effects = new EffectBroker({ request: ask })
   const pending = broker.request('chat_1', 'browser_click', { selector: '#search' }, sage,
     (_snapshot, waitForHuman) => effects.authorize({
-      chatId: 'chat_1', agentId: sage.id, turnId: 'turn_1', canApprove: true,
+      chatId: 'chat_1', botId: sage.id, turnId: 'turn_1', canApprove: true,
       connector: { id: 'builtin_browser', name: 'browser' }, tool: 'browser_click', effect: 'confirm_write',
     }, { waitForHuman }))
   return { ask, pending, allow: () => answer({ allow_effect: 'Allow once' }), deny: () => answer({ allow_effect: 'Deny' }) }

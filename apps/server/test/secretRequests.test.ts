@@ -6,7 +6,7 @@ import { until } from './helpers.js'
 import type { UserInputQuestion } from '@manor/contracts'
 
 const SENTINEL = 'sentinel+Value/9=='
-const context = { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', commandCwd: process.cwd() }
+const context = { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', commandCwd: process.cwd() }
 const commandInput = { label: 'API token', reason: 'To call the API.', target: 'command' as const, command: 'printf "%s" "$API_TOKEN"', env: 'API_TOKEN' }
 
 function harness(deps: Partial<SecretRequestDeps> = {}) {
@@ -51,7 +51,7 @@ describe('SecretRequests', () => {
     })]])
   })
 
-  it('runs the command with the value, tells the agent the scrubbed outcome and records only a label', async () => {
+  it('runs the command with the value, tells the bot the scrubbed outcome and records only a label', async () => {
     const { secrets, recorded, card } = harness()
     const asked = secrets.request(context, commandInput, false)
     expect(secrets.answer('chat_1', await card(), SENTINEL)).toBe(true)
@@ -76,7 +76,7 @@ describe('SecretRequests', () => {
     vi.unstubAllEnvs()
   })
 
-  it('tells the agent not to ask again after a decline', async () => {
+  it('tells the bot not to ask again after a decline', async () => {
     const { secrets, recorded, card } = harness()
     const asked = secrets.request(context, commandInput, false)
     secrets.answer('chat_1', await card(), undefined)
@@ -175,7 +175,7 @@ describe('SecretRequests', () => {
     expect(recorded.answers).toEqual([{ secret: 'Not delivered' }])
   })
 
-  it('puts up a sign-in card and hands its username and Save to the page, never its password to the agent', async () => {
+  it('puts up a sign-in card and hands its username and Save to the page, never its password to the bot', async () => {
     const fill = vi.fn(async () => ({ saved: true }))
     const passwordPage = vi.fn(async () => ({ site: 'shop.example', fill }))
     const { secrets, recorded, card } = harness({ passwordPage })

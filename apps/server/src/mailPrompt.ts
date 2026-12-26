@@ -3,7 +3,7 @@ import { CALENDAR_TIME_ZONE, dateKey, wallTime } from './mcp/calendarCreate.js'
 import type { Occurrence } from './mcp/calendarRead.js'
 
 /**
- * The prompts of the Mail door's two agent turns, the reply draft and the triage run.
+ * The prompts of the Mail door's two bot turns, the reply draft and the triage run.
  * Kept apart from the turns themselves so the mock driver can read what a turn was
  * handed without loading the mail cache.
  *
@@ -201,7 +201,7 @@ export function mailDraftPrompt(
 
 /**
  * The user's own words for what is important, from Settings → Mail while the watch is on,
- * trusted because the user wrote them (or their agent did, with Undo in its DM).
+ * trusted because the user wrote them (or their bot did, with Undo in its DM).
  */
 export function importancePart(description: string): string[] {
   const text = description.trim()

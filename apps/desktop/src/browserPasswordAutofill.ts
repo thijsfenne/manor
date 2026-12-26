@@ -6,32 +6,32 @@ import { loginOrigin, type BrowserPasswordStore } from './browserPasswords'
 /** Copied into `browserGuestPreload.ts`, which cannot import this module. */
 export const PASSWORD_CAPTURE_CHANNEL = 'manor:browser-password:capture'
 export const PASSWORD_FILL_CHANNEL = 'manor:browser-password:fill'
-/** The guest's answer to an agent-requested probe or fill: whether a password field took it. */
+/** The guest's answer to a bot-requested probe or fill: whether a password field took it. */
 export const PASSWORD_FILLED_CHANNEL = 'manor:browser-password:filled'
 
 /** An unanswered offer, and the username step of a two-page login, stop mattering after this. */
 const PENDING_MS = 5 * 60_000
-/** How long the page's guest script gets to answer a probe or an agent fill. */
+/** How long the page's guest script gets to answer a probe or a bot fill. */
 const GUEST_ANSWER_MS = 3_000
 /** How long a sign-in card waits for the password field after continuing its username step. */
 const PASSWORD_STEP_MS = 15_000
 const PASSWORD_STEP_POLL_MS = 300
 
-/** An agent's view of the login it asked to fill; the host adds the tab. The password never appears here. */
-export type AgentLoginLookup = Omit<BrowserLoginLookup, 'tabId'>
+/** A bot's view of the login it asked to fill; the host adds the tab. The password never appears here. */
+export type BotLoginLookup = Omit<BrowserLoginLookup, 'tabId'>
 
 /** A secret card's fill as the tab hands it on: the document and origin the card named, its value, and a sign-in card's username and Save. */
 export type SecretFill = Omit<BrowserSecretFillTarget, 'tabId'>
 
-/** What a filled password reads as in anything handed to an agent. */
+/** What a filled password reads as in anything handed to a bot. */
 const REDACTED = '••••••••'
 /** Identities and binary data, never page text: rewriting them would break routing or an image. */
 const UNREDACTED_KEYS = new Set(['id', 'chatId', 'activeTabId', 'favicon', 'screenshot', 'passwords'])
 /**
  * Shorter passwords cannot be blanked from page output without blanking ordinary text,
- * so an agent's request to fill one is refused and the user signs in themself.
+ * so a bot's request to fill one is refused and the user signs in themself.
  */
-const MIN_AGENT_FILL_LENGTH = 4
+const MIN_BOT_FILL_LENGTH = 4
 const SEALED_PAGE_LOGIN = 'This page received a secret, so a saved login cannot be filled here. Go to a new address first.'
 
 /**
@@ -44,25 +44,25 @@ export interface PagePasswords {
   fill(contents: WebContents, loginId: string): void
   answer(tabId: string, choice: BrowserPasswordOfferChoice): void
   forget(tabId: string): void
-  /** An agent's request, before the card: which saved login this page's exact origin has. */
-  agentLookup(contents: WebContents, username?: string): Promise<AgentLoginLookup>
+  /** A bot's request, before the card: which saved login this page's exact origin has. */
+  botLookup(contents: WebContents, username?: string): Promise<BotLoginLookup>
   /** After the user clicked Fill on the card: only into this page and origin, only into a real password field. */
-  agentFill(contents: WebContents, target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }>
+  botFill(contents: WebContents, target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }>
   /** The document and password field a secret card would fill. */
-  agentField(contents: WebContents): Promise<AgentLoginLookup>
+  botField(contents: WebContents): Promise<BotLoginLookup>
   /**
    * After the user submitted a secret card: into that exact document, and the page is sealed
    * from then on. A sign-in card fills its username too, continues a username-only step to
    * the password field on the same tab and exact origin, and saves the login when asked.
    */
-  agentFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }>
-  /** Whether agents, history and the session file are kept off this page, because it took a secret. */
+  botFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }>
+  /** Whether bots, history and the session file are kept off this page, because it took a secret. */
   sealed(contents: WebContents): boolean
   /** The only address a sealed page shows: its own from before the fill, since any later one, host included, could spell the value. */
   sealedOrigin(contents: WebContents): string | undefined
   /** The tab went to an address someone chose: what loads now did not come from the secret's form. */
   unseal(contents: WebContents): void
-  /** Blanks every password filled this run from page output an agent reads: text, console, URLs, titles. */
+  /** Blanks every password filled this run from page output a bot reads: text, console, URLs, titles. */
   redact<T>(value: T): T
   /** Whether this page received a saved password and has not loaded a clean address since. */
   holds(contents: WebContents): boolean
@@ -78,10 +78,10 @@ export const noPagePasswords: PagePasswords = {
   fill: unavailable,
   answer: () => {},
   forget: () => {},
-  agentLookup: async () => unavailable(),
-  agentFill: async () => unavailable(),
-  agentField: async () => unavailable(),
-  agentFillSecret: async () => unavailable(),
+  botLookup: async () => unavailable(),
+  botFill: async () => unavailable(),
+  botField: async () => unavailable(),
+  botFillSecret: async () => unavailable(),
   sealed: () => false,
   sealedOrigin: () => undefined,
   unseal: () => {},
@@ -100,8 +100,8 @@ interface PendingLogin {
 
 /**
  * Turns submitted logins into save offers and saved logins into fills. The password
- * of an offer lives only in this process until the user answers it or it expires. An
- * agent reaches a saved login only through `agentLookup`, and `agentFill` once the
+ * of an offer lives only in this process until the user answers it or it expires. A
+ * bot reaches a saved login only through `botLookup`, and `botFill` once the
  * user clicked Fill on its card; neither answers with the password.
  */
 export class PasswordAutofill implements PagePasswords {
@@ -114,7 +114,7 @@ export class PasswordAutofill implements PagePasswords {
   private readonly filled = new Set<string>()
   /**
    * Pages that took a secret card's value. Manor keeps no copy, so it cannot blank an
-   * echo the way `filled` does: nothing an agent or the disk could read leaves these
+   * echo the way `filled` does: nothing a bot or the disk could read leaves these
    * pages instead, through the page's own redirects, until someone picks a new address.
    */
   private readonly sealedPages = new Map<number, string>()
@@ -171,13 +171,13 @@ export class PasswordAutofill implements PagePasswords {
     contents.mainFrame.send(PASSWORD_FILL_CHANNEL, { username: credential.username, password: credential.password })
   }
 
-  async agentLookup(contents: WebContents, username?: string): Promise<AgentLoginLookup> {
+  async botLookup(contents: WebContents, username?: string): Promise<BotLoginLookup> {
     if (this.sealed(contents)) throw new Error(SEALED_PAGE_LOGIN)
     const origin = contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url)
     if (origin === null) throw new Error('This page is not a website Manor can fill a saved login into.')
     const logins = this.store.forOrigin(origin)
     const saved = username === undefined ? logins[0] : logins.find((login) => login.username === username)
-    if (saved !== undefined) agentFillable(this.store.credential(saved.id)?.password ?? '')
+    if (saved !== undefined) botFillable(this.store.credential(saved.id)?.password ?? '')
     const passwordField = await this.askGuest(contents, { probe: true })
     return {
       pageId: contents.id,
@@ -192,24 +192,24 @@ export class PasswordAutofill implements PagePasswords {
    * on the login's exact origin and must have a visible password field. The answer
    * names the username only.
    */
-  async agentFill(contents: WebContents, target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }> {
+  async botFill(contents: WebContents, target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }> {
     if (this.sealed(contents)) throw new Error(SEALED_PAGE_LOGIN)
     const credential = this.store.credential(target.loginId)
     if (credential === null || credential.origin !== target.origin) throw new Error('This saved login no longer exists, so nothing was filled.')
     if (contents.id !== target.pageId) throw new Error('The sign-in page was closed or replaced before Fill was clicked, so nothing was filled.')
-    agentFillable(credential.password)
+    botFillable(credential.password)
     const current = contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url)
     if (current !== credential.origin) {
       throw new Error(`The page moved from ${siteName(credential.origin)} to ${current === null ? 'another page' : siteName(current)} before Fill was clicked, so nothing was filled.`)
     }
     this.remember(credential.password, contents)
-    const filled = await this.askGuest(contents, { username: credential.username, password: credential.password, agent: true })
+    const filled = await this.askGuest(contents, { username: credential.username, password: credential.password, bot: true })
     if (!filled) throw new Error('Manor could not fill the saved password into this page, so nothing was filled.')
     return { username: credential.username }
   }
 
   /** A sealed page may take a second card, the code after a password; it still names only its earlier origin. */
-  async agentField(contents: WebContents): Promise<AgentLoginLookup> {
+  async botField(contents: WebContents): Promise<BotLoginLookup> {
     const origin = this.sealedOrigin(contents) ?? (contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url))
     if (origin === null) throw new Error('This page is not a website Manor can fill.')
     return {
@@ -220,7 +220,7 @@ export class PasswordAutofill implements PagePasswords {
     }
   }
 
-  async agentFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }> {
+  async botFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }> {
     if (this.documents.get(contents) !== target.pageId) throw new Error('The page changed while the card waited, so nothing was filled.')
     const current = contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url)
     if (current !== target.origin) throw new Error('The page moved to another site, so nothing was filled.')
@@ -233,7 +233,7 @@ export class PasswordAutofill implements PagePasswords {
       if (contents.isDestroyed() || this.documents.get(contents) !== target.pageId || loginOrigin(contents.mainFrame.url) !== target.origin) {
         throw new Error('The page changed while the card waited, so nothing was filled.')
       }
-      if (!await this.askGuest(contents, { step: 'username', username, agent: true })) {
+      if (!await this.askGuest(contents, { step: 'username', username, bot: true })) {
         throw new Error('Manor could not fill the username on this page, so nothing was filled.')
       }
       await this.passwordStep(contents, target.origin)
@@ -244,7 +244,7 @@ export class PasswordAutofill implements PagePasswords {
       (!stepped && this.documents.get(contents) !== target.pageId)) {
       throw new Error('The page changed before the password went in, so the password was not filled.')
     }
-    if (!await this.askGuest(contents, { username, password: target.value, agent: true })) {
+    if (!await this.askGuest(contents, { username, password: target.value, bot: true })) {
       throw new Error('Manor could not fill this page, so nothing was filled.')
     }
     if (target.login?.save !== true) return { saved: false }
@@ -377,7 +377,7 @@ export class PasswordAutofill implements PagePasswords {
       contents.on('did-navigate', navigated)
       contents.on('destroyed', release)
     }
-    if (password.length < MIN_AGENT_FILL_LENGTH) return
+    if (password.length < MIN_BOT_FILL_LENGTH) return
     const form = new URLSearchParams({ password }).toString().slice('password='.length)
     for (const variant of [password, encodeURIComponent(password), form]) this.filled.add(variant)
   }
@@ -471,9 +471,9 @@ function readCapture(payload: unknown):
   return { kind, username, password }
 }
 
-function agentFillable(password: string): void {
-  if (password.length < MIN_AGENT_FILL_LENGTH) {
-    throw new Error('This saved password is too short to keep out of an agent\'s view, so Manor does not fill it on request. Ask the user to sign in themselves.')
+function botFillable(password: string): void {
+  if (password.length < MIN_BOT_FILL_LENGTH) {
+    throw new Error('This saved password is too short to keep out of a bot\'s view, so Manor does not fill it on request. Ask the user to sign in themselves.')
   }
 }
 

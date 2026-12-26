@@ -1,11 +1,11 @@
 import { useState } from 'react'
 
 /**
- * The panels that dock beside the chat: agents, runs, files, knowledge, browser, side chat.
+ * The panels that dock beside the chat: bots, runs, files, knowledge, browser, side chat.
  *
  * A card in its own gutter rather than a column welded to the rail, because the rail
  * already draws the edge of the stage and a panel that reached it read as part of the
- * window rather than as a thing put next to the conversation. Agents and runs floated
+ * window rather than as a thing put next to the conversation. Bots and runs floated
  * first; files and browser followed once the two treatments were on screen together.
  *
  * The right sidebar's surface: the left sidebar's step with the panel's hairline. Cards

@@ -8,7 +8,7 @@ import Image01Icon from '@hugeicons/core-free-icons/Image01Icon'
 import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01Icon'
 import SquareIcon from '@hugeicons/core-free-icons/SquareIcon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
-import { faviconSource, imageRefSpans, isBareLink, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { faviconSource, imageRefSpans, isBareLink, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type BotConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { personaOf, sameStructure } from '@manor/client-runtime/state'
 import MaskedView from '@react-native-masked-view/masked-view'
 import * as Clipboard from 'expo-clipboard'
@@ -59,12 +59,12 @@ export interface MarkdownLinks {
 /**
  * What a persona said, rendered the way the Mac renders it and no further: headings,
  * bold, italic, code, links, lists, task boxes, quotes, fenced code and tables. Raw
- * HTML never renders: agent output is untrusted text. Resolved persona mentions read
- * as chips; destination pills belong to the user's sent bubble, not agent prose.
+ * HTML never renders: bot output is untrusted text. Resolved persona mentions read
+ * as chips; destination pills belong to the user's sent bubble, not bot prose.
  */
 export const Markdown = memo(function Markdown({
   text,
-  agents,
+  bots,
   links,
   sent,
   size,
@@ -74,7 +74,7 @@ export const Markdown = memo(function Markdown({
   selectable = true,
 }: {
   text: string
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   links?: MarkdownLinks
   /** Only for a message the user wrote: their routing pills, and the long press that quotes it. */
   sent?: SentMessage
@@ -115,7 +115,7 @@ export const Markdown = memo(function Markdown({
         <CitesSources.Provider value={citeSources}>
           <VaultImages.Provider value={vaultImages}>
             <View style={styles.body}>
-              {blocks.map((block, index) => <Block agents={agents} bleed={bleed} block={block} key={index} links={links} size={size} />)}
+              {blocks.map((block, index) => <Block bots={bots} bleed={bleed} block={block} key={index} links={links} size={size} />)}
             </View>
           </VaultImages.Provider>
         </CitesSources.Provider>
@@ -364,13 +364,13 @@ function parseBlocks(source: string, notes = false): MdBlock[] {
  */
 const Block = memo(function Block({
   block,
-  agents,
+  bots,
   bleed,
   links,
   size: reading,
 }: {
   block: MdBlock
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   bleed: boolean
   links?: MarkdownLinks
   size: ReadingSize | undefined
@@ -381,12 +381,12 @@ const Block = memo(function Block({
   switch (block.kind) {
     case 'paragraph': {
       const parts = imageParts(block.text)
-      if (parts === undefined) return <Text {...press} style={[styles.paragraph, size, ink]}><Inline agents={agents} links={links} text={block.text} /></Text>
+      if (parts === undefined) return <Text {...press} style={[styles.paragraph, size, ink]}><Inline bots={bots} links={links} text={block.text} /></Text>
       // A picture cannot sit inside a line of text here, so the paragraph breaks around it.
       return (
         <View style={styles.imageParagraph}>
           {parts.map((part, index) => part.kind === 'text'
-            ? <Text {...press} key={index} style={[styles.paragraph, size, ink]}><Inline agents={agents} links={links} text={part.text} /></Text>
+            ? <Text {...press} key={index} style={[styles.paragraph, size, ink]}><Inline bots={bots} links={links} text={part.text} /></Text>
             : <MarkdownImage alt={part.alt} href={part.href} key={`${index}:${part.src}`} src={part.src} />)}
         </View>
       )
@@ -394,7 +394,7 @@ const Block = memo(function Block({
     case 'heading':
       return (
         <Text {...press} style={[styles.paragraph, styles.heading, headingRank(block.level, reading), ink]}>
-          <Inline agents={agents} links={links} text={block.text} />
+          <Inline bots={bots} links={links} text={block.text} />
         </Text>
       )
     case 'rule':
@@ -402,7 +402,7 @@ const Block = memo(function Block({
     case 'quote':
       return (
         <View style={styles.quote}>
-          <Text {...press} style={[styles.paragraph, size, styles.quoteText, ink]}><Inline agents={agents} links={links} text={block.text} /></Text>
+          <Text {...press} style={[styles.paragraph, size, styles.quoteText, ink]}><Inline bots={bots} links={links} text={block.text} /></Text>
         </View>
       )
     case 'code':
@@ -437,7 +437,7 @@ const Block = memo(function Block({
                   )}
                 </View>
                 <PlainLinks.Provider value={source !== undefined}>
-                  <Text {...press} style={[styles.paragraph, size, ink]}><Inline agents={agents} links={links} text={item.text} /></Text>
+                  <Text {...press} style={[styles.paragraph, size, ink]}><Inline bots={bots} links={links} text={item.text} /></Text>
                 </PlainLinks.Provider>
               </View>
             )
@@ -445,7 +445,7 @@ const Block = memo(function Block({
         </View>
       )
     case 'table':
-      return <Table agents={agents} bleed={bleed} block={block} links={links} />
+      return <Table bots={bots} bleed={bleed} block={block} links={links} />
   }
 }, sameStructure)
 
@@ -513,12 +513,12 @@ function CodeBlock({ text }: { text: string }) {
  */
 function Table({
   block,
-  agents,
+  bots,
   bleed,
   links,
 }: {
   block: Extract<MdBlock, { kind: 'table' }>
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   bleed: boolean
   links?: MarkdownLinks
 }) {
@@ -606,7 +606,7 @@ function Table({
             const cell = (row: number, text: string) => (
               <View key={row} style={[row === 0 ? styles.headBox : styles.cellBox, { minHeight: rowHeights[row] === undefined ? undefined : rowHeights[row] + (row === 0 ? 1 : StyleSheet.hairlineWidth) }]}>
                 <Text {...press} onLayout={(event: LayoutChangeEvent) => measure(row, column, event.nativeEvent.layout.height)} style={[styles.cell, row === 0 && styles.headCell, side, ink]}>
-                  <Inline agents={agents} links={links} text={text} />
+                  <Inline bots={bots} links={links} text={text} />
                 </Text>
               </View>
             )
@@ -803,16 +803,16 @@ function ExternalLink({ href, label }: { href: string; label: string }) {
 /** Every branch of `INLINE` contains at least one of these characters. */
 const INLINE_TRIGGER = /[*_`[~:]/
 
-const agentsByNameCache = new WeakMap<readonly AgentConfig[], Map<string, AgentConfig>>()
-function agentsByName(agents: readonly AgentConfig[]): Map<string, AgentConfig> {
-  let map = agentsByNameCache.get(agents)
+const botsByNameCache = new WeakMap<readonly BotConfig[], Map<string, BotConfig>>()
+function botsByName(bots: readonly BotConfig[]): Map<string, BotConfig> {
+  let map = botsByNameCache.get(bots)
   if (map === undefined) {
     map = new Map()
-    for (let i = 0; i < agents.length; i += 1) {
-      const agent = agents[i]
-      if (agent !== undefined) map.set(agent.name.toLowerCase(), agent)
+    for (let i = 0; i < bots.length; i += 1) {
+      const bot = bots[i]
+      if (bot !== undefined) map.set(bot.name.toLowerCase(), bot)
     }
-    agentsByNameCache.set(agents, map)
+    botsByNameCache.set(bots, map)
   }
   return map
 }
@@ -834,12 +834,12 @@ function skillsById(skills: readonly SkillConfig[]): Map<string, SkillConfig> {
 /** Emphasis, code, links, wikilinks and mentions inside one run of text, nested one level. */
 function Inline({
   text,
-  agents,
+  bots,
   style,
   links,
 }: {
   text: string
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   style?: TextStyle
   links?: MarkdownLinks
 }): ReactNode {
@@ -847,7 +847,7 @@ function Inline({
   // page colours sat on the fill at whatever contrast they happened to get.
   const tint = useBubbleTint()
   const message = useContext(SentContext)
-  if (!INLINE_TRIGGER.test(text)) return <Mentions agents={agents} text={text} />
+  if (!INLINE_TRIGGER.test(text)) return <Mentions bots={bots} text={text} />
   // Code too long for a pill follows the pills' colours: the tint, blue in his grey bubble.
   const codeStyle = tint !== undefined
     ? [styles.inlineCode, { color: tint.ink, backgroundColor: tint.wash }]
@@ -859,19 +859,19 @@ function Inline({
     const at = match.index ?? 0
     const noteLink = match[11] === undefined || links?.notes === undefined ? null : noteLinkAt(text, at, match[11])
     const from = noteLink?.from ?? at
-    if (from > last) out.push(<Mentions agents={agents} key={`t${last}`} text={text.slice(last, from)} />)
+    if (from > last) out.push(<Mentions bots={bots} key={`t${last}`} text={text.slice(last, from)} />)
     const key = `m${at}`
     // His picture reference right before `(detail)` is still the reference, not a link
     // label; what follows it is read again as ordinary inline text.
     const reference = match[5] === undefined ? '' : `[${match[5]}]`
     if (reference !== '' && sentRefs(reference, message)[0]?.end === reference.length) {
-      out.push(<Mentions agents={agents} key={key} text={reference} />)
-      out.push(<Inline agents={agents} key={`r${at}`} links={links} {...(style === undefined ? {} : { style })} text={text.slice(at + reference.length)} />)
+      out.push(<Mentions bots={bots} key={key} text={reference} />)
+      out.push(<Inline bots={bots} key={`r${at}`} links={links} {...(style === undefined ? {} : { style })} text={text.slice(at + reference.length)} />)
       last = text.length
       break
     }
     if (match[2] !== undefined || match[3] !== undefined) {
-      out.push(<Text key={key} style={[styles.bold, style]}><Inline agents={agents} links={links} text={match[2] ?? match[3] ?? ''} /></Text>)
+      out.push(<Text key={key} style={[styles.bold, style]}><Inline bots={bots} links={links} text={match[2] ?? match[3] ?? ''} /></Text>)
     } else if (match[4] !== undefined) {
       // A file path is a pill with only its name, as on the Mac, and opens the file when this
       // chat's repo holds it. Other short code is a pill too; longer code stays text so it can wrap.
@@ -903,9 +903,9 @@ function Inline({
           ? <Fragment key={key}>{match[5]}</Fragment>
           : <Text accessibilityRole="link" key={key} onPress={open} style={linkStyle}>{match[5]}</Text>)
     } else if (match[7] !== undefined) {
-      out.push(<Text key={key} style={styles.strike}><Inline agents={agents} links={links} text={match[7]} /></Text>)
+      out.push(<Text key={key} style={styles.strike}><Inline bots={bots} links={links} text={match[7]} /></Text>)
     } else if (match[8] !== undefined || match[9] !== undefined) {
-      out.push(<Text key={key} style={styles.italic}><Inline agents={agents} links={links} text={match[8] ?? match[9] ?? ''} /></Text>)
+      out.push(<Text key={key} style={styles.italic}><Inline bots={bots} links={links} text={match[8] ?? match[9] ?? ''} /></Text>)
     } else if (match[10] !== undefined) {
       // Punctuation right after a bare address closes the sentence, not the address, as on the Mac.
       const url = match[10].replace(/[.,:;!?*_~]+$/, '')
@@ -933,15 +933,15 @@ function Inline({
     }
     last = at + match[0].length
   }
-  if (last < text.length) out.push(<Mentions agents={agents} key={`t${last}`} text={text.slice(last)} />)
+  if (last < text.length) out.push(<Mentions bots={bots} key={`t${last}`} text={text.slice(last)} />)
   return <Fragment>{out}</Fragment>
 }
 
 /**
  * Plain text with every resolved persona mention drawn in her colour. In a sent message
- * the personas and destinations he picked are pills; in agent prose destinations stay words.
+ * the personas and destinations he picked are pills; in bot prose destinations stay words.
  */
-function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig[] }): ReactNode {
+function Mentions({ text, bots }: { text: string; bots: readonly BotConfig[] }): ReactNode {
   const message = useContext(SentContext)
   const sent = message !== undefined
   const tint = useBubbleTint()
@@ -956,7 +956,7 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
     const parts: ReactNode[] = []
     let at = 0
     for (const ref of refs) {
-      if (ref.start > at) parts.push(<Mentions agents={agents} key={`t${at}`} text={text.slice(at, ref.start)} />)
+      if (ref.start > at) parts.push(<Mentions bots={bots} key={`t${at}`} text={text.slice(at, ref.start)} />)
       const quote = ref.kind === 'quote' ? message?.quotes?.[ref.number - 1] : undefined
       const session = ref.kind === 'session' ? message?.sessions?.[ref.number - 1] : undefined
       const openSession = message?.onOpenSession
@@ -982,11 +982,11 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
       )
       at = ref.end
     }
-    if (at < text.length) parts.push(<Mentions agents={agents} key={`t${at}`} text={text.slice(at)} />)
+    if (at < text.length) parts.push(<Mentions bots={bots} key={`t${at}`} text={text.slice(at)} />)
     return <Fragment>{parts}</Fragment>
   }
   if (!hasAt && !hasDollar) return text
-  const byName = agentsByName(agents)
+  const byName = botsByName(bots)
   const destination = (handle: string) => sent && (handle === 'browser' || handle === 'work')
   const spans: { start: number; handle: string; skill?: SkillConfig }[] = [
     ...(hasAt ? mentionSpans(text).filter((span) => byName.has(span.handle.toLowerCase()) || destination(span.handle.toLowerCase())) : []),
@@ -1000,14 +1000,14 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
     if (span.start < last) continue
     const handle = span.handle.toLowerCase()
     if (span.start > last) out.push(text.slice(last, span.start))
-    const agent = byName.get(handle)
+    const bot = byName.get(handle)
     if (span.skill !== undefined) {
       out.push(<InlinePill key={span.start} label={span.skill.name} title={span.skill.description} tone="skill" />)
-    } else if (agent !== undefined && sent) {
-      out.push(<AgentPill agent={agent} key={span.start} />)
-    } else if (agent !== undefined) {
-      const persona = personaOf([...agents], agent.id)
-      out.push(<Text key={span.start} style={[styles.mention, { color: tint?.ink ?? persona.color }]}>@{agent.name}</Text>)
+    } else if (bot !== undefined && sent) {
+      out.push(<BotPill bot={bot} key={span.start} />)
+    } else if (bot !== undefined) {
+      const persona = personaOf([...bots], bot.id)
+      out.push(<Text key={span.start} style={[styles.mention, { color: tint?.ink ?? persona.color }]}>@{bot.name}</Text>)
     } else {
       out.push(<InlinePill key={span.start} label={handle === 'browser' ? 'Browser' : 'Sessions'} tone="chip" icon={handle === 'browser' ? Globe02Icon : MessageMultiple01Icon} />)
     }
@@ -1103,15 +1103,15 @@ function InlinePill({ label, title = label, tone, icon, onPress }: {
  * A persona he named in his own message: her face and name in her colour, no fill, as the
  * Mac draws it. Inside a tinted bubble the name takes that bubble's ink instead.
  */
-function AgentPill({ agent }: { agent: AgentConfig }) {
+function BotPill({ bot }: { bot: BotConfig }) {
   const tint = useBubbleTint()
   const inBubble = useContext(InBubble)
   return (
-    <Text accessibilityLabel={`@${agent.name}`} style={[styles.linkPillText, { color: tint?.ink ?? agent.color }]}>
+    <Text accessibilityLabel={`@${bot.name}`} style={[styles.linkPillText, { color: tint?.ink ?? bot.color }]}>
       <ChipGlyph size={inBubble ? 17 : 14}>
-        <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} size={inBubble ? 17 : 14} src={agent.avatar} finish={agent.avatarFinish} tone={agent.avatarTone} />
+        <Blobatar color={bot.color} name={bot.name} shape={bot.avatarShape} size={inBubble ? 17 : 14} src={bot.avatar} finish={bot.avatarFinish} tone={bot.avatarTone} />
       </ChipGlyph>
-      {agent.name}
+      {bot.name}
     </Text>
   )
 }

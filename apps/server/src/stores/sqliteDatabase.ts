@@ -6,6 +6,7 @@ import { isCursorModel, moveCursorRuntime, movedCursorEffort, movedCursorModel, 
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
 import { senderFromInstruction } from '../deviceScope.js'
+import { botEvent, nameBots } from './botNames.js'
 import { previewLine } from './previewLine.js'
 
 // Vite 5's builtin list predates node:sqlite; Node owns loading this native module.
@@ -53,6 +54,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '028_work_handoffs_index.sql' },
   { file: '029_turn_ending.sql', after: recordTurnEndings },
   { file: '030_replaced_evidence.sql' },
+  { file: '031_bots.sql', before: nameBots },
 ]
 
 /** The `user_version` the last migration sets. */
@@ -85,6 +87,12 @@ export function claimDatabaseOwner(filename: string): SqliteDatabase {
   return owner
 }
 
+export interface OpenSqliteOptions {
+  migrate?: boolean
+  /** Called once before an existing database is updated, which can take minutes on a large one. */
+  onUpdate?: () => void
+}
+
 /** All private state stays beside the database, including WAL and shared-memory files. */
 /**
  * `migrate: false` is for a helper that opens the database beside a running Manor,
@@ -92,7 +100,7 @@ export function claimDatabaseOwner(filename: string): SqliteDatabase {
  * migration instead of applying one: the running app is on the older code, and a
  * database changed under it is one it can no longer read.
  */
-export function openSqlite(filename: string, options: { migrate?: boolean } = {}): SqliteDatabase {
+export function openSqlite(filename: string, options: OpenSqliteOptions = {}): SqliteDatabase {
   if (filename !== ':memory:') mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(filename)
   if (filename !== ':memory:') chmodSync(filename, 0o600)
@@ -109,6 +117,7 @@ export function openSqlite(filename: string, options: { migrate?: boolean } = {}
   // A fresh database has nothing to lose; an existing one about to change gets a copy
   // first. Failing to copy stops the start, before any migration has touched the file.
   if (filename !== ':memory:' && startVersion > 0 && startVersion < SQLITE_SCHEMA_VERSION) {
+    options.onUpdate?.()
     try {
       snapshotBeforeMigration(db, filename, startVersion)
     } catch (error) {
@@ -127,7 +136,7 @@ export function openSqlite(filename: string, options: { migrate?: boolean } = {}
   return db
 }
 
-/** The two columns that limit a paired device to one agent, added only where missing. */
+/** The two columns that limit a paired device to one bot, added only where missing. */
 function addDeviceScope(db: SqliteDatabase): void {
   const columns = new Set(db.prepare('PRAGMA table_info(paired_devices)').all().map((row) => String(row.name)))
   for (const column of ['agent_id', 'person_name'])
@@ -148,6 +157,9 @@ function nameGuestMessages(db: SqliteDatabase): void {
 }
 
 type Json = Record<string, any>
+
+/** A stored event as today's code reads it, for a migration from before `031_bots.sql` that calls that code. */
+const eventOf = (payload: unknown): ThreadEvent => botEvent(JSON.parse(String(payload)) as Json) as ThreadEvent
 
 /** Rewrites the records of one collection that name Cursor. `move` answers the same object to leave a row as it is. */
 function moveRecords(db: SqliteDatabase, collection: string, move: (value: Json) => Json): void {
@@ -180,7 +192,7 @@ function moveCursorToGrok(db: SqliteDatabase): void {
   moveRecords(db, 'routines', moveCursorRuntime)
   moveRecords(db, 'pins', (pin) => {
     const moved = moveCursorRuntime(pin)
-    // A model alone named its provider by its id, which a Grok model under another provider's agent does not.
+    // A model alone named its provider by its id, which a Grok model under another provider's bot does not.
     return isCursorModel(pin.model) ? { ...moved, driver: 'grok' } : moved
   })
   moveRecords(db, 'chats', (chat) => {
@@ -230,7 +242,7 @@ function moveCursorToGrok(db: SqliteDatabase): void {
       : moved
   })
 
-  // The last turn each agent ran on Cursor in each chat, by its place in the transcript.
+  // The last turn each bot ran on Cursor in each chat, by its place in the transcript.
   const lastTurn = new Map<string, { chatId: string; agentId: string; seq: number }>()
   const rows = db.prepare(`SELECT seq, chat_id, payload FROM events WHERE instr(payload, '"driver":"cursor"') > 0 ORDER BY seq`).all()
   const save = db.prepare('UPDATE events SET payload = ? WHERE seq = ?')
@@ -267,7 +279,7 @@ function refusePlacedPersonasInGroups(db: SqliteDatabase): void {
       AND EXISTS (SELECT 1 FROM json_each(records.value, '$.memberIds') WHERE value IN ('wren', 'argus', 'ellis')))
     OR (collection = 'routines' AND json_extract(value, '$.agentId') IN ('wren', 'argus', 'ellis'))
     LIMIT 1`).get()
-  if (bound !== undefined) throw new Error('Move Wren, Argus and Ellis out of groups and routines before migrating persona placement. No placement changes were saved.')
+  if (bound !== undefined) throw new Error('Move Wren, Argus and Ellis out of groups and routines before migrating bot placement. No placement changes were saved.')
 }
 
 /**
@@ -283,7 +295,7 @@ function moveManorWording(db: SqliteDatabase): void {
   const save = db.prepare('UPDATE events SET payload = ? WHERE seq = ?')
   for (const row of rows) {
     const event = JSON.parse(String(row.payload)) as Extract<ThreadEvent, { type: 'user_message' }>
-    const { visible, instruction } = splitUserMessage(event)
+    const { visible, instruction } = splitUserMessage(eventOf(row.payload) as typeof event)
     if (instruction !== '') save.run(JSON.stringify({ ...event, text: visible, instruction }), Number(row.seq))
   }
 }
@@ -301,7 +313,7 @@ function repairManorPreviews(db: SqliteDatabase): void {
     const meta = JSON.parse(String(row.value)) as { preview: string | null }
     let preview: string | null = null
     for (const event of events.all(String(row.key))) {
-      const line = previewLine(JSON.parse(String(event.payload)) as ThreadEvent)
+      const line = previewLine(eventOf(event.payload))
       if (line !== undefined) preview = line
     }
     save.run(JSON.stringify({ ...meta, preview }), String(row.key))
@@ -320,7 +332,7 @@ function recordPreviewSpeakers(db: SqliteDatabase): void {
   const save = db.prepare("UPDATE records SET value = ? WHERE collection = 'transcriptMetadata' AND key = ?")
   for (const row of rows) {
     for (const stored of events.iterate(String(row.key))) {
-      const event = JSON.parse(String(stored.payload)) as ThreadEvent
+      const event = eventOf(stored.payload)
       if (previewLine(event) === undefined) continue
       const fromUser = saidByUser(event)
       const meta = JSON.parse(String(row.value)) as Record<string, unknown>
@@ -341,7 +353,7 @@ function recordTurnEndings(db: SqliteDatabase): void {
   const save = db.prepare("UPDATE records SET value = ? WHERE collection = 'transcriptMetadata' AND key = ?")
   for (const row of rows) {
     for (const stored of events.iterate(String(row.key))) {
-      const ended = turnEnding(JSON.parse(String(stored.payload)) as ThreadEvent)
+      const ended = turnEnding(eventOf(stored.payload))
       if (ended === undefined) continue
       const meta = JSON.parse(String(row.value)) as Record<string, unknown>
       save.run(JSON.stringify({ ...meta, ended }), String(row.key))
@@ -357,9 +369,9 @@ function refoldUsageRuns(db: SqliteDatabase): void {
     WHERE json_extract(payload, '$.type') IN ('turn_result', 'agent_message') ORDER BY chat_id, seq`).all()
   for (const row of rows) {
     const chatId = String(row.chat_id)
-    const event = JSON.parse(String(row.payload)) as ThreadEvent
-    if (event.type !== 'turn_result' && event.type !== 'agent_message') continue
-    const key = usageRunKey(chatId, event.turnId, event.agentId)
+    const event = eventOf(row.payload)
+    if (event.type !== 'turn_result' && event.type !== 'bot_message') continue
+    const key = usageRunKey(chatId, event.turnId, event.botId)
     const run = foldUsageEvent(runs.get(key), chatId, event)
     if (run !== undefined) runs.set(key, run)
   }

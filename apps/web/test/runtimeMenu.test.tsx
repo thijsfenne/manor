@@ -1,4 +1,4 @@
-import { setAntigravityModels, type AgentConfig, type ChatOverride } from '@manor/contracts'
+import { setAntigravityModels, type BotConfig, type ChatOverride } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -17,7 +17,7 @@ vi.mock('../src/components/ui/Popover', () => ({
 }))
 vi.mock('../src/components/ui/useDismiss', () => ({ useDismiss: () => {} }))
 
-const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
+const bot = (driver: BotConfig['driver'], model: string): BotConfig => ({
   id: 'jeeves',
   name: 'Jeeves',
   color: '#8B7EC8',
@@ -35,10 +35,10 @@ const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
 
 describe('runtime sections', () => {
   it('keeps house Auto off the roster list', () => {
-    const agents = [agent('codex', 'gpt-5.6-sol'), { ...agent('grok', 'grok-4.6'), id: 'sage' }]
+    const bots = [bot('codex', 'gpt-5.6-sol'), { ...bot('grok', 'grok-4.6'), id: 'sage' }]
     const html = renderToStaticMarkup(
       <RuntimeRoster
-        agents={agents}
+        bots={bots}
         overrides={{}}
         onChange={() => {}}
         nav={{ selectedId: null, direction: null, enter: () => {}, back: () => {}, reset: () => {} }}
@@ -51,7 +51,7 @@ describe('runtime sections', () => {
   it('names each seat\'s model in the roster and leaves reasoning to the row\'s settings', () => {
     const html = renderToStaticMarkup(
       <RuntimeRoster
-        agents={[agent('codex', 'gpt-5.6-sol')]}
+        bots={[bot('codex', 'gpt-5.6-sol')]}
         overrides={{ jeeves: { auto: false } }}
         onChange={() => {}}
         nav={{ selectedId: null, direction: null, enter: () => {}, back: () => {}, reset: () => {} }}
@@ -64,46 +64,46 @@ describe('runtime sections', () => {
   it('puts Auto above the provider choices and switches it', () => {
     const changed = vi.fn()
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent('codex', 'gpt-5.6-sol')} override={{}}
+    act(() => { tree = create(<RuntimeSections bot={bot('codex', 'gpt-5.6-sol')} override={{}}
       onChange={changed} />) })
     act(() => tree.root.findByProps({ role: 'switch' }).props.onClick())
     expect(changed).toHaveBeenCalledWith({ auto: false })
     const html = renderToStaticMarkup(
       <AutoRulesConfigProvider open={() => {}}>
-        <RuntimeSections agent={agent('codex', 'gpt-5.6-sol')} override={{ auto: true }} onChange={() => {}} />
+        <RuntimeSections bot={bot('codex', 'gpt-5.6-sol')} override={{ auto: true }} onChange={() => {}} />
       </AutoRulesConfigProvider>,
     )
     expect(html.indexOf('Auto mode')).toBeLessThan(html.indexOf('role="switch"'))
     expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf('Model rules'))
     expect(html.indexOf('Auto mode')).toBeLessThan(html.indexOf('radiogroup'))
     expect(html).toContain('text-label')
-    const bare = renderToStaticMarkup(<RuntimeSections agent={agent('codex', 'gpt-5.6-sol')} override={{}} allowAuto={false} onChange={() => {}} />)
+    const bare = renderToStaticMarkup(<RuntimeSections bot={bot('codex', 'gpt-5.6-sol')} override={{}} allowAuto={false} onChange={() => {}} />)
     expect(bare).not.toContain('Auto mode')
     act(() => tree.unmount())
   })
 
   it('offers Auto only in a persona menu before that persona starts', () => {
-    const agents = [agent('codex', 'gpt-5.6-sol'), { ...agent('grok', 'grok-4.6'), id: 'sage' }]
+    const bots = [bot('codex', 'gpt-5.6-sol'), { ...bot('grok', 'grok-4.6'), id: 'sage' }]
     const nav = { selectedId: null, direction: null, enter: vi.fn(), back: vi.fn(), reset: vi.fn() } as const
     const overview = renderToStaticMarkup(
-      <RuntimeRoster agents={agents} overrides={{}} startedAgentIds={['jeeves']} onChange={() => {}} nav={nav} />,
+      <RuntimeRoster bots={bots} overrides={{}} startedBotIds={['jeeves']} onChange={() => {}} nav={nav} />,
     )
     expect(overview).not.toContain('Auto mode')
 
     const started = renderToStaticMarkup(
-      <RuntimeRoster agents={agents} overrides={{}} startedAgentIds={['jeeves']} onChange={() => {}}
+      <RuntimeRoster bots={bots} overrides={{}} startedBotIds={['jeeves']} onChange={() => {}}
         nav={{ ...nav, selectedId: 'jeeves' }} />,
     )
     expect(started).not.toContain('Auto mode')
 
     const unused = renderToStaticMarkup(
-      <RuntimeRoster agents={agents} overrides={{}} startedAgentIds={['jeeves']} onChange={() => {}}
+      <RuntimeRoster bots={bots} overrides={{}} startedBotIds={['jeeves']} onChange={() => {}}
         nav={{ ...nav, selectedId: 'sage' }} />,
     )
     expect(unused).toContain('Auto mode')
 
     const resolved = renderToStaticMarkup(
-      <RuntimeRoster agents={agents} overrides={{ sage: { autoResolved: true } }} onChange={() => {}}
+      <RuntimeRoster bots={bots} overrides={{ sage: { autoResolved: true } }} onChange={() => {}}
         nav={{ ...nav, selectedId: 'sage' }} />,
     )
     expect(resolved).not.toContain('Auto mode')
@@ -111,15 +111,15 @@ describe('runtime sections', () => {
 
   it('pads the folded roster equally above the first row and below the last', () => {
     const house = ['Jeeves', 'Sage', 'Smith', 'Wren'].map((name) => ({
-      ...agent('claude', 'claude-opus-5'),
+      ...bot('claude', 'claude-opus-5'),
       id: name.toLowerCase(),
       name,
     }))
     let tree!: ReactTestRenderer
     act(() => {
-      tree = create(<RuntimeControls agents={house} overrides={{}} disabled={false} onChange={() => {}} />)
+      tree = create(<RuntimeControls bots={house} overrides={{}} disabled={false} onChange={() => {}} />)
     })
-    act(() => tree.root.find((node) => node.props.title === 'Model and reasoning per agent, for this chat').props.onClick())
+    act(() => tree.root.find((node) => node.props.title === 'Model and reasoning per bot, for this chat').props.onClick())
     expect(tree.root.find((node) => typeof node.props.className === 'string' && node.props.className.includes('w-[360px]')).props.className).toContain('surface-floating p-1')
     act(() => tree.unmount())
   })
@@ -127,7 +127,7 @@ describe('runtime sections', () => {
   it('uses the Fast icon in the compact DM composer control', () => {
     const html = renderToStaticMarkup(
       <RuntimeMenu
-        agent={agent('codex', 'gpt-5.6-sol')}
+        bot={bot('codex', 'gpt-5.6-sol')}
         override={{ speed: 'fast' }}
         disabled={false}
         onChange={() => {}}
@@ -142,7 +142,7 @@ describe('runtime sections', () => {
   it('does not show a provider mark before Auto resolves', () => {
     const html = renderToStaticMarkup(
       <RuntimeMenu
-        agent={agent('grok', 'grok-4.6')}
+        bot={bot('grok', 'grok-4.6')}
         override={{ auto: true }}
         disabled={false}
         onChange={() => {}}
@@ -155,7 +155,7 @@ describe('runtime sections', () => {
 
   it('uses compact logo-only provider tabs and offers Fast mode for Codex', () => {
     const html = renderToStaticMarkup(
-      <RuntimeSections agent={agent('codex', 'gpt-6.1-sol')} override={{}} onChange={() => {}} />,
+      <RuntimeSections bot={bot('codex', 'gpt-6.1-sol')} override={{}} onChange={() => {}} />,
     )
 
     expect(html).toContain('role="radiogroup"')
@@ -173,7 +173,7 @@ describe('runtime sections', () => {
 
   it('reserves the longest provider model list, whichever provider is showing', () => {
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent('grok', 'grok-4.6')} override={{}} onChange={() => {}} />) })
+    act(() => { tree = create(<RuntimeSections bot={bot('grok', 'grok-4.6')} override={{}} onChange={() => {}} />) })
     const sizer = tree.root.find((node) => node.props['aria-hidden'] === 'true' && String(node.props.className).includes('invisible'))
     const longest = Math.max(...(['claude', 'codex', 'grok'] as const).map((driver) => MODELS[driver].length))
     expect(longest).toBeGreaterThan(MODELS.grok.length)
@@ -183,7 +183,7 @@ describe('runtime sections', () => {
 
   it('does not offer a speed control where the provider has no fast tier', () => {
     const html = renderToStaticMarkup(
-      <RuntimeSections agent={agent('grok', 'grok-4.6')} override={{}} onChange={() => {}} />,
+      <RuntimeSections bot={bot('grok', 'grok-4.6')} override={{}} onChange={() => {}} />,
     )
 
     expect(html).not.toContain('Fast mode')
@@ -191,12 +191,12 @@ describe('runtime sections', () => {
 
   it.each([false, true])('freezes the sizing label until dismissal (compact %s)', (compact) => {
     let tree!: ReactTestRenderer
-    const voice = agent('codex', 'gpt-5.6-sol')
-    act(() => { tree = create(<RuntimeMenu agent={voice} override={{ auto: false }} compact={compact} disabled={false} onChange={() => {}} />) })
+    const voice = bot('codex', 'gpt-5.6-sol')
+    act(() => { tree = create(<RuntimeMenu bot={voice} override={{ auto: false }} compact={compact} disabled={false} onChange={() => {}} />) })
     const initialLabel = tree.root.findByType(RuntimeLabel).props
     const trigger = () => tree.root.find((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')
     act(() => trigger().props.onClick())
-    act(() => tree.update(<RuntimeMenu agent={voice} override={{ auto: false, model: 'gpt-6-astra', effort: 'max', speed: 'fast' }} compact={compact} disabled={false} onChange={() => {}} />))
+    act(() => tree.update(<RuntimeMenu bot={voice} override={{ auto: false, model: 'gpt-6-astra', effort: 'max', speed: 'fast' }} compact={compact} disabled={false} onChange={() => {}} />))
     expect(trigger().props['aria-expanded']).toBe(true)
     expect(tree.root.findByType(RuntimeLabel).props).toEqual(initialLabel)
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('Max')
@@ -214,11 +214,11 @@ describe('runtime sections', () => {
     onTestFinished(() => setAntigravityModels([]))
     const changed = vi.fn()
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent('antigravity', 'antigravity:sparse')} override={{}} onChange={changed} />) })
+    act(() => { tree = create(<RuntimeSections bot={bot('antigravity', 'antigravity:sparse')} override={{}} onChange={changed} />) })
     expect(tree.root.findByType(SteppedSlider).props.options.map((option: { value: string }) => option.value)).toEqual(['low', 'high', 'max'])
     act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '2' } }))
     expect(changed).toHaveBeenLastCalledWith({ effort: 'max' })
-    act(() => tree.update(<RuntimeSections agent={agent('antigravity', 'antigravity:single')} override={{ effort: 'max' }} onChange={changed} />))
+    act(() => tree.update(<RuntimeSections bot={bot('antigravity', 'antigravity:single')} override={{ effort: 'max' }} onChange={changed} />))
     expect(tree.root.findByProps({ type: 'range' }).props.disabled).toBe(true)
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('High')
     act(() => tree.unmount())
@@ -226,7 +226,7 @@ describe('runtime sections', () => {
 
   it.each(['claude', 'codex', 'grok', 'antigravity', 'mock'] as const)('uses the shared effort ladder for %s', (driver) => {
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent(driver, '')} override={{}} onChange={() => {}} />) })
+    act(() => { tree = create(<RuntimeSections bot={bot(driver, '')} override={{}} onChange={() => {}} />) })
     expect(tree.root.findByType(SteppedSlider).props.options).toEqual(effortsFor(driver, ''))
     act(() => tree.unmount())
   })
@@ -234,7 +234,7 @@ describe('runtime sections', () => {
   it('resets reasoning without losing a pinned model or fast speed', () => {
     const changed = vi.fn()
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent('codex', 'gpt-5.6-sol')} override={{ model: 'gpt-6-astra', effort: 'max', speed: 'fast' }} onChange={changed} />) })
+    act(() => { tree = create(<RuntimeSections bot={bot('codex', 'gpt-5.6-sol')} override={{ model: 'gpt-6-astra', effort: 'max', speed: 'fast' }} onChange={changed} />) })
     const reset = tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Reset reasoning to default')
     expect(reset.props.disabled).toBe(false)
     act(() => reset.props.onClick())
@@ -243,10 +243,10 @@ describe('runtime sections', () => {
   })
 
   it('resets a Max persona on Grok without pinning its displayed High fallback', () => {
-    const voice = { ...agent('claude', 'claude-opus-5'), effort: 'max' as const }
+    const voice = { ...bot('claude', 'claude-opus-5'), effort: 'max' as const }
     let pin: ChatOverride = { driver: 'grok', model: 'grok-4.7', effort: 'low' }
     const onChange = (next: ChatOverride) => { pin = next }
-    const render = () => <RuntimeSections agent={voice} override={pin} onChange={onChange} />
+    const render = () => <RuntimeSections bot={voice} override={pin} onChange={onChange} />
     let tree!: ReactTestRenderer
     act(() => { tree = create(render()) })
     const reset = () => tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Reset reasoning to default')
@@ -266,7 +266,7 @@ describe('runtime sections', () => {
   it('only shows the models of a provider that is clicked, until one of them is picked', () => {
     let pin: ChatOverride = { auto: false, lastOn: { grok: { model: 'grok-4.5', effort: 'low' } } }
     const changed = vi.fn((next: ChatOverride) => { pin = next })
-    const render = () => <RuntimeSections agent={agent('codex', 'gpt-6.2-sol')} override={pin} onChange={changed} />
+    const render = () => <RuntimeSections bot={bot('codex', 'gpt-6.2-sol')} override={pin} onChange={changed} />
     let tree!: ReactTestRenderer
     act(() => { tree = create(render()) })
     const rows = () => tree.root.findAllByType(MenuRow).filter((row) => row.props.label.trim() !== '')
@@ -298,14 +298,14 @@ describe('runtime sections', () => {
 
   it('toggles Fast mode from the reasoning header without closing', () => {
     const changed = vi.fn()
-    const voice = agent('codex', 'gpt-5.6-sol')
+    const voice = bot('codex', 'gpt-5.6-sol')
     const fastButton = (tree: ReactTestRenderer) =>
       tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Fast mode')
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={voice} override={{ effort: 'low' }} onChange={changed} />) })
+    act(() => { tree = create(<RuntimeSections bot={voice} override={{ effort: 'low' }} onChange={changed} />) })
     act(() => fastButton(tree).props.onClick())
     expect(changed).toHaveBeenLastCalledWith({ effort: 'low', speed: 'fast' })
-    act(() => tree.update(<RuntimeSections agent={voice} override={{ effort: 'low', speed: 'fast' }} onChange={changed} />))
+    act(() => tree.update(<RuntimeSections bot={voice} override={{ effort: 'low', speed: 'fast' }} onChange={changed} />))
     expect(fastButton(tree).props['aria-pressed']).toBe(true)
     act(() => fastButton(tree).props.onClick())
     expect(changed).toHaveBeenLastCalledWith({ effort: 'low' })

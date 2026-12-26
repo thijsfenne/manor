@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { workReopenedLine, workUnpublishedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
+import { workReopenedLine, workUnpublishedLine, type BotConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName, workProposalStart } from '@manor/client-runtime/work-proposals'
 import { closedWorkHandoff, followUpLine, forwardedLine, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
@@ -32,9 +32,9 @@ const MODE_OPTIONS = [
 ] as const
 const SINGLE_ONLY_OPTIONS = [MODE_OPTIONS[0], { ...MODE_OPTIONS[1], disabled: true }] as const
 
-export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = false, docked }: {
+export function WorkHandoffCard({ row, bots, onReject, onReveal, inThread = false, docked }: {
   row: Extract<Row, { kind: 'work_handoff' }>
-  agents: AgentConfig[]
+  bots: BotConfig[]
   onReject: (handoffId: string) => void
   /** Scrolls a card into view by row key: a replaced proposal points at its newest version. */
   onReveal: (rowKey: string) => void
@@ -51,9 +51,9 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   inThread?: boolean
 }) {
   const { acceptWorkHandoff } = useWorkspaceActions()
-  const proposal = useWorkProposal(row, agents)
+  const proposal = useWorkProposal(row, bots)
   const { mode, runtime, isolate, accepting, error } = proposal
-  const start = workProposalStart(row, agents)
+  const start = workProposalStart(row, bots)
   const editedTask = proposal.task
   const setMode = (next: ChatMode) => updateWorkProposal(row.handoffId, { mode: next })
   const setIsolate = (next: boolean) => updateWorkProposal(row.handoffId, { isolate: next })
@@ -70,7 +70,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const singleMode = pending ? mode === 'single' : row.mode === 'single'
   const singleDriver = pending ? runtime.driver : row.singleDriver ?? runtime.driver
   // Accept lists the Session without opening it: the user opens it themselves.
-  const accept = () => void acceptWorkProposal(row, agents, acceptWorkHandoff)
+  const accept = () => void acceptWorkProposal(row, bots, acceptWorkHandoff)
   const chooseMode = (next: ChatMode) => {
     if (accepting) return
     setMode(next)
@@ -166,11 +166,11 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const goal = row.summary ?? row.task
   const byline = workByline(singleMode
     ? { single: true, model: modelLabel(singleDriver, pending ? runtime.model : row.singleModel) }
-    : { single: false, lead: row.leadAgentName, starter: row.firstExecutorName })
+    : { single: false, lead: row.leadBotName, starter: row.firstExecutorName })
   // Only a proposal whose session does not exist yet can still take an edit.
   const proposedTask = canAccept && workChatId === null ? row.task : undefined
-  // `agents` is the whole household here, which is what the lead is checked against.
-  const multipleBlock = canAccept ? workProposalMultipleBlock(row, agents) : undefined
+  // `bots` is the whole household here, which is what the lead is checked against.
+  const multipleBlock = canAccept ? workProposalMultipleBlock(row, bots) : undefined
   // The model is named once, on the runtime line; the summary stands alone under the title.
   // A result reads without it (2026-11-07): its lines and status say what matters.
   const metaByline = canAccept || report !== undefined ? undefined : byline
@@ -213,7 +213,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
         {row.unpublished !== undefined
           ? <Text style={[styles.reopened, styles.unpublished]}>{workUnpublishedLine(row.unpublished)}</Text>
           : row.changedAfterReady === true
-            ? <Text style={styles.reopened}>{workReopenedLine(singleMode ? undefined : row.leadAgentName)}</Text>
+            ? <Text style={styles.reopened}>{workReopenedLine(singleMode ? undefined : row.leadBotName)}</Text>
             : null}
       </View>
     </View>

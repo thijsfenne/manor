@@ -34,7 +34,7 @@ const RIGHT_PANEL_LOADERS: Partial<Record<RightPanelId, Loader>> = {
   browser: () => import('./components/BrowserPanel'),
   side: () => import('./components/SideChatPanel'),
   simulator: () => import('./components/SimulatorPanel'),
-  agent: () => import('./components/agents/AgentSettingsPanel'),
+  bot: () => import('./components/bots/BotSettingsPanel'),
 }
 
 export const preloadDestination = (destination: NavDestination) => preload(DESTINATION_LOADERS[destination])

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import { Archive02Icon, LoaderCircleIcon, Search01Icon, Tag01Icon } from '@hugeicons/core-free-icons'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { MAIL_LABEL_NAME, type AgentConfig, type MailCard, type MailTriageState, type Project } from '@manor/contracts'
+import { MAIL_LABEL_NAME, type BotConfig, type MailCard, type MailTriageState, type Project } from '@manor/contracts'
 import { EASE_OUT, INSTANT } from '../../motion'
 import { MAIL_TABS, mailSearching, mailSenderName, mailTimeLabel, type MailTab } from '../../mail'
 import { useMinuteClock } from '../../useMinuteClock'
@@ -17,17 +17,17 @@ const CARD_AWAY = { opacity: 0, x: -16, height: 0, marginBottom: 0 }
 const CARD_LEAVE = { duration: 0.18, ease: EASE_OUT }
 
 /**
- * The default agent's labelling run: how many cards wait for one, else when the last one
+ * The default bot's labelling run: how many cards wait for one, else when the last one
  * finished, and the way to start one now.
  */
-export function MailTriageButton({ agent, triage, unlabelled, onRun }: {
-  agent: AgentConfig
+export function MailTriageButton({ bot, triage, unlabelled, onRun }: {
+  bot: BotConfig
   triage: MailTriageState
   unlabelled: number
   onRun: () => void
 }) {
   const now = useMinuteClock()
-  const hint = `${agent.name} labels new mail when you open Mail and every morning. Click to run now.`
+  const hint = `${bot.name} labels new mail when you open Mail and every morning. Click to run now.`
   const shown = unlabelled > 0 ? `${unlabelled} new` : triage.lastRunAt === null ? null : mailTimeLabel(triage.lastRunAt, now)
   return (
     <button type="button" title={hint} aria-label={hint} aria-busy={triage.running} disabled={triage.running}

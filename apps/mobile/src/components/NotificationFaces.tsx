@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type Svg from 'react-native-svg'
 
-import { NOTIFICATION_FACE_SIZE, faceSignature, facesFolder, nextFaceToDraw, portraitBase64, readDrawn, saveFace, type FaceAgent } from '@/lib/notificationFaces'
+import { NOTIFICATION_FACE_SIZE, faceSignature, facesFolder, nextFaceToDraw, portraitBase64, readDrawn, saveFace, type FaceBot } from '@/lib/notificationFaces'
 import { useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { PlatedFace } from './Blobatar'
 
@@ -12,28 +12,28 @@ import { PlatedFace } from './Blobatar'
  * renders nothing visible; off iOS, or in a build without the app group, it does nothing.
  */
 export function NotificationFaces() {
-  const agents = useWorkspaceSelector((workspace) => workspace.agents)
+  const bots = useWorkspaceSelector((workspace) => workspace.bots)
   const [folder] = useState(facesFolder)
   const [saved, setSaved] = useState(() => (folder === null ? null : readDrawn(folder)))
   // Faces this launch could not draw or write: skipped until the next launch tries them again.
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({})
   if (folder === null || saved === null) return null
-  const agent = nextFaceToDraw(agents, { ...saved, ...failed })
-  if (agent === undefined) return null
+  const bot = nextFaceToDraw(bots, { ...saved, ...failed })
+  if (bot === undefined) return null
   // The face is saved under the look it was drawn from: a persona who changes while it is
   // drawn gets a new capture, and the old one's answer is dropped.
-  const signature = faceSignature(agent)
+  const signature = faceSignature(bot)
   const done = (png: string | null) => {
-    const next = png === null ? saved : saveFace(folder, agent.id, signature, png, saved)
-    if (next === saved) setFailed({ ...failed, [agent.id]: signature })
+    const next = png === null ? saved : saveFace(folder, bot.id, signature, png, saved)
+    if (next === saved) setFailed({ ...failed, [bot.id]: signature })
     else setSaved(next)
   }
-  return portraitBase64(agent.avatar) === null
-    ? <FaceCapture agent={agent} key={`${agent.id}|${signature}`} onCaptured={done} />
-    : <PortraitCopy agent={agent} key={`${agent.id}|${signature}`} onCopied={done} />
+  return portraitBase64(bot.avatar) === null
+    ? <FaceCapture bot={bot} key={`${bot.id}|${signature}`} onCaptured={done} />
+    : <PortraitCopy bot={bot} key={`${bot.id}|${signature}`} onCopied={done} />
 }
 
-function FaceCapture({ agent, onCaptured }: { agent: FaceAgent; onCaptured: (png: string | null) => void }) {
+function FaceCapture({ bot, onCaptured }: { bot: FaceBot; onCaptured: (png: string | null) => void }) {
   const svg = useRef<Svg>(null)
   // The native view exists only once it is mounted, which is after layout, not after the first effect.
   const [laidOut, setLaidOut] = useState(false)
@@ -61,21 +61,21 @@ function FaceCapture({ agent, onCaptured }: { agent: FaceAgent; onCaptured: (png
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={() => setLaidOut(true)} pointerEvents="none" style={styles.offscreen}>
       <PlatedFace
-        color={agent.color}
-        name={agent.name}
+        color={bot.color}
+        name={bot.name}
         size={NOTIFICATION_FACE_SIZE}
         svgRef={svg}
-        {...(agent.avatarShape === undefined ? {} : { shape: agent.avatarShape })}
-        {...(agent.avatarTone === undefined ? {} : { tone: agent.avatarTone })}
-        {...(agent.avatarFinish === undefined ? {} : { finish: agent.avatarFinish })}
+        {...(bot.avatarShape === undefined ? {} : { shape: bot.avatarShape })}
+        {...(bot.avatarTone === undefined ? {} : { tone: bot.avatarTone })}
+        {...(bot.avatarFinish === undefined ? {} : { finish: bot.avatarFinish })}
       />
     </View>
   )
 }
 
-function PortraitCopy({ agent, onCopied }: { agent: FaceAgent; onCopied: (png: string | null) => void }) {
+function PortraitCopy({ bot, onCopied }: { bot: FaceBot; onCopied: (png: string | null) => void }) {
   const copied = useEffectEvent(onCopied)
-  useEffect(() => copied(portraitBase64(agent.avatar)), [agent.avatar])
+  useEffect(() => copied(portraitBase64(bot.avatar)), [bot.avatar])
   return null
 }
 

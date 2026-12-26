@@ -43,7 +43,7 @@ The pages:
 
 The fixture answers `?view=1` with the server's own wrapper (`htmlViewPage` from `apps/server/src/deliveredPageView.ts`) and its policy, `theme=light` for light and anything else for dark, `embed=1` for a transparent stage. Without `view=1`, or with `download=1`, it answers the raw file as an attachment. Marlow's library (`get_dm_files`) lists the DM's page as its newest file, with `page: true`; see `dm-files.md`.
 
-- **Inline in the DM.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`. The chart stands under `Here is the week at a glance.`; `snapshot | grep "Preview of week-overview.html"` finds the preview.
+- **Inline in the DM.** `tap --name "Open menu"`, `tap --name "Bots"`, `tap --name "Marlow, Chief of staff.*"`. The chart stands under `Here is the week at a glance.`; `snapshot | grep "Preview of week-overview.html"` finds the preview.
 - **Inline in the thread.** From the Sessions tab, `tap --name "Open project thread Notities.*"` (the label ends in `, needs you`). The chart stands under `Here is the week as a chart.`, above the running turn `Werk de notities bij.`.
 - **The six pages.** `tap --name "Open menu"`, `tap --name "Sessions"`, `tap --name "Open Delivered pages"`. The newest turn is at the foot; the older ones are above.
 - **Viewer.** The button `Preview of week-overview.html` leads to the viewer, whose header holds `Download`; `tap --name "Close"` goes back.

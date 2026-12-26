@@ -7,32 +7,33 @@ import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
 import { SqliteCanvas } from './sqliteCanvas.js'
 import { SqliteTriggers } from './sqliteTriggers.js'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, normalizeReviewers, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type AgentConfig, type AgentDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
-import { agents as seedAgents } from '../agents.js'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, normalizeReviewers, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type BotConfig, type BotDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
+import { bots as seedBots } from '../bots.js'
 import { keptRepoIcon } from '../repoIcons.js'
 import { sessionChangedFiles } from '../goalReview.js'
 import { attachmentFields } from '../handoffAttachments.js'
 import { nextRunAfter } from '../routineSchedule.js'
 import type { NoteAges } from '../noteMarkers.js'
 import { continuationKey, type UsageContinuation } from '../usageContinuation.js'
-import { checkChatDraft, checkGroupMembers, checkRoutineDraft, assertEventId, deriveAgentId, isLaterEventId, SIDE_CHAT_TITLE, stampEvent, scrubPersistedEvent, type ChatDraft, type ChatSummary, type ChatWorktree, type ClaimedRoutine, type DraftEvent, type OutboundThreadDecision, type RoutineRunRecord, type Store, type TurnSweepMark, ENDED_ROUTINE, RUNNING_ONE_TIME, SUPERSEDED_PROPOSAL, withRoutineDefaults, withUnreadRun, } from '../store.js'
+import { checkChatDraft, checkGroupMembers, checkRoutineDraft, assertEventId, deriveBotId, isLaterEventId, SIDE_CHAT_TITLE, stampEvent, scrubPersistedEvent, type ChatDraft, type ChatSummary, type ChatWorktree, type ClaimedRoutine, type DraftEvent, type OutboundThreadDecision, type RoutineRunRecord, type Store, type TurnSweepMark, ENDED_ROUTINE, RUNNING_ONE_TIME, SUPERSEDED_PROPOSAL, withRoutineDefaults, withUnreadRun, } from '../store.js'
 export interface SqliteStoreOptions {
   filename: string
   seed?: boolean
-  /** Roster this store hands out; the seed pair from `agents.ts` by default. */
-  agents?: readonly AgentConfig[]
+  /** Roster this store hands out; the seed pair from `bots.ts` by default. */
+  bots?: readonly BotConfig[]
   /** Name of the project seeded at construction, so a fresh store is usable. */
   projectName?: string
   /** False refuses a database that needs a migration instead of applying one. Only the server migrates. */
   migrate?: boolean
+  onUpdate?: () => void
 }
 const withRepoIcon = (icon: ProjectRepoIcon | undefined) =>
   icon === undefined ? {} : { repoIcon: { folder: icon.folder, path: icon.path, ...(icon.opaque === true ? { opaque: true as const } : {}), ...(icon.inset === undefined ? {} : { inset: icon.inset }), ...(icon.radius === undefined ? {} : { radius: icon.radius }) } }
 /** The (chat, persona) key the per-pair maps share: CLI sessions and model pins. */
-const pairKey = (chatId: string, agentId: string) => `${chatId}::${agentId}`
+const pairKey = (chatId: string, botId: string) => `${chatId}::${botId}`
 /** A CLI session's key: its pair plus the provider that minted it, empty when unknown. */
-const sessionKey = (chatId: string, agentId: string, driver: AgentConfig['driver'] | undefined) =>
-  `${pairKey(chatId, agentId)}::${driver ?? ''}`
+const sessionKey = (chatId: string, botId: string, driver: BotConfig['driver'] | undefined) =>
+  `${pairKey(chatId, botId)}::${driver ?? ''}`
 
 /** Routine records, read with the fields older rows predate filled in. */
 class RoutineRecords extends SqliteRecords<Routine> {
@@ -48,7 +49,7 @@ class RoutineRecords extends SqliteRecords<Routine> {
 * A checked draft as a stored persona. Absent optional avatar settings stay absent
 * rather than becoming undefined keys.
 */
-const toAgent = (draft: AgentDraft, id: string): AgentConfig => ({
+const toBot = (draft: BotDraft, id: string): BotConfig => ({
   id,
   name: draft.name,
   color: draft.color,
@@ -78,9 +79,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   db: DatabaseSync
   close: () => void
 } {
-  const db = openSqlite(options.filename, options.migrate === undefined ? {} : { migrate: options.migrate })
+  const db = openSqlite(options.filename, options)
   const pushTokens = new SqliteRecords<boolean>(db, 'pushTokens')
-  const roster = new SqliteRecords<AgentConfig>(db, 'agents')
+  const roster = new SqliteRecords<BotConfig>(db, 'bots')
   const projects = new SqliteRecords<Project>(db, 'projects')
   const chats = new SqliteRecords<Chat>(db, 'chats')
   /**
@@ -94,10 +95,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   const triggers = new SqliteTriggers(db)
   /** One Manor-owned rolling summary per chat. */
   const summaries = new SqliteRecords<ChatSummary>(db, 'summaries')
-  /** `chatId::agentId::driver` → the CLI session and the canon through which it was seeded. */
+  /** `chatId::botId::driver` → the CLI session and the canon through which it was seeded. */
   const sessions = new SqliteRecords<{
     sessionId: string
-    driver?: AgentConfig['driver']
+    driver?: BotConfig['driver']
     seededThroughEventId?: string
   }>(db, 'sessions')
   /** The side chats' own CLI sessions. */
@@ -107,7 +108,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     seededThroughEventId?: string
     parentSeededThroughEventId?: string
   }>(db, 'sideSessions')
-  /** Provider/model/effort pins, `chatId::agentId` → the pin. */
+  /** Provider/model/effort pins, `chatId::botId` → the pin. */
   const pins = new SqliteRecords<ChatOverride>(db, 'pins')
   /** Per-chat worktree mapping. Empty is current checkout. */
   const worktrees = new SqliteRecords<ChatWorktree[]>(db, 'worktrees')
@@ -202,7 +203,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       // "a run that wants nothing stays out of the way" rule.
       settledAt: checked.settled ? createdAt : null,
       archivedAt: null,
-      agentIds: [],
+      botIds: [],
       checkout: CURRENT_CHECKOUT,
     }
     chats.set(chat.id, chat)
@@ -276,36 +277,36 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         dropChat(chat.id)
     }
   }
-  const dropAgentRows = (agentId: string): void => {
+  const dropBotRows = (botId: string): void => {
     for (const key of [...sessions.keys()]) {
-      if (key.split('::')[1] === agentId)
+      if (key.split('::')[1] === botId)
         sessions.delete(key)
     }
     for (const key of [...pins.keys()]) {
-      if (key.endsWith(`::${agentId}`))
+      if (key.endsWith(`::${botId}`))
         pins.delete(key)
     }
     // A schedule addressed to a voice that no longer exists can never run, and its
     // runs go with it.
     for (const routine of [...routines.values()]) {
-      if (routine.agentId === agentId)
+      if (routine.botId === botId)
         dropRoutine(routine.id)
     }
   }
   /** Takes a deleted server out of every persona holding it; see `Store`. */
   const detachEverywhere = (serverId: string): void => {
-    for (const [index, agent] of roster.entries()) {
-      const kept = agent.mcpServers.filter((attachment) => attachment.serverId !== serverId)
-      if (kept.length !== agent.mcpServers.length)
-        roster.set(index, { ...agent, mcpServers: kept })
+    for (const [index, bot] of roster.entries()) {
+      const kept = bot.mcpServers.filter((attachment) => attachment.serverId !== serverId)
+      if (kept.length !== bot.mcpServers.length)
+        roster.set(index, { ...bot, mcpServers: kept })
     }
   }
   const detachSkillEverywhere = (skillId: string): void => {
-    for (const [index, agent] of roster.entries()) {
-      const held = agent.skillIds ?? []
+    for (const [index, bot] of roster.entries()) {
+      const held = bot.skillIds ?? []
       const kept = held.filter((id) => id !== skillId)
       if (kept.length !== held.length)
-        roster.set(index, { ...agent, skillIds: kept })
+        roster.set(index, { ...bot, skillIds: kept })
     }
   }
   const stmtSideChat = db.prepare("SELECT value FROM records WHERE collection = 'chats' AND json_extract(value, '$.kind') = 'side' AND json_extract(value, '$.parentChatId') = ? LIMIT 1")
@@ -387,7 +388,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         const meta = metaMap.get(chat.id)
         return withCheckout({
           ...chat,
-          agentIds: isOpenRoom(chat) ? participantsFromMeta(meta) : [...chat.memberIds],
+          botIds: isOpenRoom(chat) ? participantsFromMeta(meta) : [...chat.memberIds],
           ...transcriptLineFromMeta(chat.id, meta, handoffsOf),
         }, singlePinMap, worktreeMap)
       })
@@ -396,8 +397,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     transcriptLineFromMeta(chatId, events.summary(chatId), handoffsForTarget)
   if (options.seed) {
     transaction(db, () => {
-      for (const agent of options.agents ?? seedAgents)
-        roster.set(agent.id, agent)
+      for (const bot of options.bots ?? seedBots)
+        roster.set(bot.id, bot)
       const seeded = addProject(options.projectName ?? 'Manor')
       addChat({ projectId: seeded.id })
     })
@@ -442,7 +443,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
      const current = Number(db.prepare('PRAGMA data_version').get()?.data_version)
      if (current !== version) {
       version = current
-      onChange({ resource: 'agents', event: 'reconnect' })
+      onChange({ resource: 'bots', event: 'reconnect' })
       onChange({ resource: 'routines', event: 'reconnect' })
      }
     } catch (error) { onError(error instanceof Error ? error : new Error('SQLite change check failed')) }
@@ -489,7 +490,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     createProject: (name, repoPaths, icon, color, memoryScope, letters) => addProject(name, repoPaths, icon, color, memoryScope, letters),
     createChat: (draft) => addChat(draft),
-    pairChatFor: (firstAgentId, secondAgentId) => addChat({ kind: 'pair', memberIds: [firstAgentId, secondAgentId] }),
+    pairChatFor: (firstBotId, secondBotId) => addChat({ kind: 'pair', memberIds: [firstBotId, secondBotId] }),
     sideChatOf(parentChatId) {
       const row = stmtSideChat.get(parentChatId)
       return row === undefined ? undefined : JSON.parse(String(row.value)) as Chat
@@ -517,7 +518,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         // Nothing to dismiss: the child is read through its parent, never from the inbox.
         settledAt: createdAt,
         archivedAt: null,
-        agentIds: [],
+        botIds: [],
         checkout: CURRENT_CHECKOUT,
       }
       chats.set(chat.id, chat)
@@ -608,7 +609,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         ? undefined
         : withCheckout({
           ...chat,
-          agentIds: isOpenRoom(chat) ? participantsOf(chat.id) : [...chat.memberIds],
+          botIds: isOpenRoom(chat) ? participantsOf(chat.id) : [...chat.memberIds],
           ...transcriptLine(chat.id),
         })
     },
@@ -709,7 +710,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (!settled)
         unsettledAt.set(chatId, now)
       chats.set(chatId, { ...chat, settledAt: settled ? now : null,
-        ...(settled ? { legacySessionAgentIds: undefined } : {}),
+        ...(settled ? { legacySessionBotIds: undefined } : {}),
       })
       return undefined
     },
@@ -737,7 +738,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         const rescued = unsettledAt.get(chat.id)
         if (rescued !== undefined && rescued >= cutoff)
           continue
-        chats.set(chat.id, { ...chat, settledAt: now, legacySessionAgentIds: undefined })
+        chats.set(chat.id, { ...chat, settledAt: now, legacySessionBotIds: undefined })
         moved.push(chat.id)
       }
       return moved
@@ -799,16 +800,16 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         ...(draft.task === undefined ? {} : { task: draft.task }),
         ...(draft.summary === undefined ? {} : { summary: draft.summary }),
         ...(draft.kickoff === undefined ? {} : { kickoff: draft.kickoff }),
-        ...(draft.authorAgentId === undefined ? {} : { authorAgentId: draft.authorAgentId }),
+        ...(draft.authorBotId === undefined ? {} : { authorBotId: draft.authorBotId }),
         workChatId: null,
         projectId: draft.projectId,
         projectName: draft.projectName,
         title: draft.title,
-        leadAgentId: draft.leadAgentId,
-        leadAgentName: draft.leadAgentName,
+        leadBotId: draft.leadBotId,
+        leadBotName: draft.leadBotName,
         ...(draft.firstExecutor === undefined ? {} : { firstExecutor: draft.firstExecutor }),
-        supportingAgentIds: [...draft.supportingAgentIds],
-        supportingAgentNames: [...draft.supportingAgentNames],
+        supportingBotIds: [...draft.supportingBotIds],
+        supportingBotNames: [...draft.supportingBotNames],
         ...(draft.proposedRuntime === undefined ? {} : { proposedRuntime: draft.proposedRuntime }),
         ...(draft.attachments === undefined || draft.attachments.length === 0 ? {} : { attachments: [...draft.attachments] }),
         ...(draft.followUp === undefined ? {} : { followUp: { ...draft.followUp } }),
@@ -911,7 +912,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (!settled)
         unsettledAt.set(chatId, now)
       chats.set(chatId, { ...chat, settledAt: settled ? now : null,
-        ...(settled ? { legacySessionAgentIds: undefined } : {}),
+        ...(settled ? { legacySessionBotIds: undefined } : {}),
       })
       // A confirmed result counts as settled by itself, so taking it out of Settled is
       // recorded on the handoff; settling it again drops the record.
@@ -956,7 +957,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       const task = handoff.task ?? handoff.kickoff
       if (!task) throw new Error('This session has no stored task.')
       if (runtime !== undefined && handoff.task === undefined) {
-        throw new Error('This older proposal has a prewritten persona kickoff. Create a new session proposal to choose Single.')
+        throw new Error('This older proposal has a prewritten bot kickoff. Create a new session proposal to choose Single.')
       }
       const pin = runtime === undefined ? undefined : singleRuntime(runtime)
       const target = addChat({ kind: 'project', projectId: handoff.projectId, title: handoff.title,
@@ -968,13 +969,13 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         ...(pin === undefined ? {} : { instruction: `[Manor] Session accepted as Single with ${pin.model}. Complete the task below in this session.\n\n` }),
         ...attachmentFields(attachments),
         workHandoffId: handoff.id, workSourceChatId: handoff.sourceChatId,
-        workAuthorAgentId: handoff.authorAgentId ?? handoff.leadAgentId,
-        workAuthorAgentName: roster.get(handoff.authorAgentId ?? handoff.leadAgentId)?.name,
+        workAuthorBotId: handoff.authorBotId ?? handoff.leadBotId,
+        workAuthorBotName: roster.get(handoff.authorBotId ?? handoff.leadBotId)?.name,
         ...(projects.get(handoff.projectId)?.threadChatId === handoff.sourceChatId
           ? { workProjectName: projects.get(handoff.projectId)!.name } : {}),
         ...(pin === undefined ? {
-          ...(handoff.firstExecutor === undefined ? {} : { workFirstExecutorAgentId: handoff.firstExecutor.agentId }),
-          workSupportingAgentIds: handoff.supportingAgentIds, workTargetLeadId: handoff.leadAgentId,
+          ...(handoff.firstExecutor === undefined ? {} : { workFirstExecutorBotId: handoff.firstExecutor.botId }),
+          workSupportingBotIds: handoff.supportingBotIds, workTargetLeadId: handoff.leadBotId,
         } : {}),
       })
       const saved = { ...handoff, workChatId: target.id }
@@ -1042,7 +1043,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (!feedback || feedback.length > 40_000) throw new Error('Describe the requested change in at most 40,000 characters.')
       // The feedback lives only in the Session; the DM card reads the reopen note as Working.
       const { handoff, sourceEvent } = reopenGoal(held, `Changes requested for “${held.title}”.`)
-      const lead = roster.get(held.leadAgentId)?.name ?? held.leadAgentName
+      const lead = roster.get(held.leadBotId)?.name ?? held.leadBotName
       // A line of prose reads on with the mention. Anything longer, or a single line that
       // is itself a Markdown block, starts below it, or the mention turns its first line into prose.
       const block = feedback.includes('\n') || /^(?:[-*+] |\d+[.)] |#{1,6} |> ?|\|)/.test(feedback)
@@ -1050,7 +1051,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       // A Single Session's one voice takes it unaddressed; a persona mention would reach nobody there.
       const single = chats.get(held.workChatId)?.mode === 'single'
       const event = operations.appendEvent(held.workChatId, {
-        type: 'user_message', text: single ? feedback : `@${lead}${separator}${feedback}`, mentions: single ? [] : [held.leadAgentId], dispatchState: 'pending',
+        type: 'user_message', text: single ? feedback : `@${lead}${separator}${feedback}`, mentions: single ? [] : [held.leadBotId], dispatchState: 'pending',
         ...(images.length > 0 ? { images } : {}),
       })
       if (event.type !== 'user_message') throw new Error('Could not store the feedback.')
@@ -1097,7 +1098,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         // A request Manor runs itself is claimed from the start: no turn may pick it up,
         // and a restart mid-commit reads it as interrupted.
         const event = operations.appendEvent(handoff.workChatId, {
-          type: 'user_message', text: '', instruction: request, mentions: single ? [] : [handoff.leadAgentId],
+          type: 'user_message', text: '', instruction: request, mentions: single ? [] : [handoff.leadBotId],
           dispatchState: confirmRequest?.manor === true ? 'started' : 'pending',
           ...(confirmRequest === undefined ? {} : { confirmRequest }),
         })
@@ -1109,7 +1110,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       })
       if (completion?.status === 'complete' && handoff.workChatId !== null) {
         const room = chats.get(handoff.workChatId)
-        if (room !== undefined) chats.set(room.id, { ...room, legacySessionAgentIds: undefined })
+        if (room !== undefined) chats.set(room.id, { ...room, legacySessionBotIds: undefined })
       }
       return true
     },
@@ -1126,7 +1127,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       workHandoffs.set(handoffId, { ...handoff, goalCompletion: completion })
       if (completion.status === 'complete' && handoff.workChatId !== null) {
         const room = chats.get(handoff.workChatId)
-        if (room !== undefined) chats.set(room.id, { ...room, legacySessionAgentIds: undefined })
+        if (room !== undefined) chats.set(room.id, { ...room, legacySessionBotIds: undefined })
       }
     },
     retryWorkCompletion(handoffId, requestEventId, request, confirmRequest, from = 'blocked') {
@@ -1138,7 +1139,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       }
       const single = chats.get(handoff.workChatId)?.mode === 'single'
       const event = operations.appendEvent(handoff.workChatId, {
-        type: 'user_message', text: '', instruction: request, mentions: single ? [] : [handoff.leadAgentId], dispatchState: 'pending', confirmRequest,
+        type: 'user_message', text: '', instruction: request, mentions: single ? [] : [handoff.leadBotId], dispatchState: 'pending', confirmRequest,
       })
       if (event.type !== 'user_message') throw new Error('Could not store the retry.')
       // Retry starts the commit afresh, and Manor's own merge after it with a new budget.
@@ -1149,33 +1150,33 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     // Read through `PERSONA_TOOLS` rather than as stored: a row saved under tool groups
     // may hold a narrower list, and no driver may keep honouring it.
-    loadRoster: () => [...roster.values()].map((agent) => ({ ...agent, allowedTools: [...PERSONA_TOOLS] })),
-    saveAgent(draft: AgentDraft) {
-      const at = draft.id === undefined ? -1 : ([...roster.values()].findIndex((agent) => agent.id === draft.id))
+    loadRoster: () => [...roster.values()].map((bot) => ({ ...bot, allowedTools: [...PERSONA_TOOLS] })),
+    saveBot(draft: BotDraft) {
+      const at = draft.id === undefined ? -1 : ([...roster.values()].findIndex((bot) => bot.id === draft.id))
       // An update naming an id nobody holds throws rather than quietly creating a
       // second persona.
       if (draft.id !== undefined && at === -1)
-        throw new Error(`unknown agent ${draft.id}`)
-      const id = draft.id ?? deriveAgentId(draft.name, [...roster.values()].map((agent) => agent.id))
-      const saved = toAgent({ ...draft, placement: draft.placement ?? roster.get(id)?.placement }, id)
+        throw new Error(`unknown bot ${draft.id}`)
+      const id = draft.id ?? deriveBotId(draft.name, [...roster.values()].map((bot) => bot.id))
+      const saved = toBot({ ...draft, placement: draft.placement ?? roster.get(id)?.placement }, id)
       // Cleared before the saved persona lands rather than after: a moment with no
       // chief of staff is a state Manor already handles, a moment with two is not.
       if (saved.isCos) {
-        for (const [index, agent] of roster.entries()) {
-          if (agent.id !== id && agent.isCos)
-            roster.set(index, { ...agent, isCos: false })
+        for (const [index, bot] of roster.entries()) {
+          if (bot.id !== id && bot.isCos)
+            roster.set(index, { ...bot, isCos: false })
         }
       }
       roster.set(id, saved)
       return saved
     },
-    deleteAgent(agentId) {
-      roster.delete(agentId)
+    deleteBot(botId) {
+      roster.delete(botId)
       // A deleted persona takes its CLI sessions with it; a resurrected name must
       // start fresh.
-      dropAgentRows(agentId)
+      dropBotRows(botId)
       for (const chat of [...chats.values()]) {
-        if (chat.kind === 'pair' && chat.memberIds.includes(agentId))
+        if (chat.kind === 'pair' && chat.memberIds.includes(botId))
           dropChat(chat.id)
       }
       return undefined
@@ -1247,7 +1248,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     saveUsageContinuation(continuation) {
-      usageContinuations.set(continuationKey(continuation.chatId, continuation.agentId), continuation)
+      usageContinuations.set(continuationKey(continuation.chatId, continuation.botId), continuation)
       return undefined
     },
     listUsageContinuations: () => [...usageContinuations.values()],
@@ -1256,9 +1257,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       for (const [key] of due) usageContinuations.delete(key)
       return due.map(([, continuation]) => continuation)
     },
-    cancelUsageContinuations(chatId, agentId) {
+    cancelUsageContinuations(chatId, botId) {
       const gone = [...usageContinuations.entries()].filter(([, continuation]) =>
-        continuation.chatId === chatId && (agentId === undefined || continuation.agentId === agentId))
+        continuation.chatId === chatId && (botId === undefined || continuation.botId === botId))
       for (const [key] of gone) usageContinuations.delete(key)
       return gone.map(([, continuation]) => continuation)
     },
@@ -1361,11 +1362,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       summaries.set(chatId, { summary, throughEventId, updatedAt: Date.now() })
       return undefined
     },
-    getSessions(chatId, agentId) {
+    getSessions(chatId, botId) {
       // One indexed point read per provider, unknown provenance last, rather than a
       // scan of every session in the house on every turn.
       return [...DriverSchema.options, undefined].flatMap((driver) => {
-        const held = sessions.get(sessionKey(chatId, agentId, driver))
+        const held = sessions.get(sessionKey(chatId, botId, driver))
         if (held === undefined)
           return []
         return [{
@@ -1377,14 +1378,14 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         }]
       })
     },
-    setSession(chatId, agentId, sessionId, meta) {
+    setSession(chatId, botId, sessionId, meta) {
       if (!chats.has(chatId)) throw new Error(`unknown chat ${chatId}`)
       const single = chats.get(chatId)?.mode === 'single'
-      if (single ? agentId !== SINGLE_CHAT_VOICE.id : !roster.has(agentId)) throw new Error(`unknown agent ${agentId}`)
+      if (single ? botId !== SINGLE_CHAT_VOICE.id : !roster.has(botId)) throw new Error(`unknown bot ${botId}`)
       // The provider is not carried forward from the last write: an absent one means
       // the caller has none, and inheriting would claim a session belongs to a CLI
       // that never saw it.
-      sessions.set(sessionKey(chatId, agentId, meta?.driver), {
+      sessions.set(sessionKey(chatId, botId, meta?.driver), {
         sessionId,
         ...(meta?.driver === undefined ? {} : { driver: meta.driver }),
         ...(meta?.seededThroughEventId === undefined
@@ -1393,13 +1394,13 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       })
       return undefined
     },
-    clearSession(chatId, agentId, driver) {
+    clearSession(chatId, botId, driver) {
       if (driver !== undefined) {
-        sessions.delete(sessionKey(chatId, agentId, driver))
+        sessions.delete(sessionKey(chatId, botId, driver))
         return undefined
       }
       for (const key of [...sessions.keys()]) {
-        if (key.startsWith(`${pairKey(chatId, agentId)}::`))
+        if (key.startsWith(`${pairKey(chatId, botId)}::`))
           sessions.delete(key)
       }
       return undefined
@@ -1418,10 +1419,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     loadChatOverrides(chatId) {
       const forChat: Record<string, ChatOverride> = {}
       for (const [key, pin] of pins) {
-        const [inChat, agentId] = key.split('::')
-        if (inChat !== chatId || agentId === undefined)
+        const [inChat, botId] = key.split('::')
+        if (inChat !== chatId || botId === undefined)
           continue
-        forChat[agentId] = { ...pin }
+        forChat[botId] = { ...pin }
       }
       return forChat
     },
@@ -1437,22 +1438,22 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         worktrees.set(chatId, rows.map((row) => ({ ...row })))
       return undefined
     },
-    setChatOverride(chatId, agentId, override) {
+    setChatOverride(chatId, botId, override) {
       // A pin on a chat that is gone, or on a persona who is, is
       // refused rather than stored.
       if (!chats.has(chatId))
         throw new Error(`unknown chat ${chatId}`)
       const single = chats.get(chatId)?.mode === 'single'
       if (override.auto === true && ['side', 'pair', 'run'].includes(chats.get(chatId)!.kind)) {
-        throw new Error('Auto mode is available for persona conversations only')
+        throw new Error('Auto mode is available for conversations with bots only')
       }
       if (single) {
-        if (agentId !== SINGLE_CHAT_VOICE.id) throw new Error('single sessions take no persona pins')
+        if (botId !== SINGLE_CHAT_VOICE.id) throw new Error('single sessions take no bot pins')
         if (singleRuntimeRequired(override)) singleRuntime(override)
-      } else if (agentId === SINGLE_CHAT_VOICE.id || !roster.has(agentId)) {
-        throw new Error(`unknown agent ${agentId}`)
+      } else if (botId === SINGLE_CHAT_VOICE.id || !roster.has(botId)) {
+        throw new Error(`unknown bot ${botId}`)
       }
-      const key = pairKey(chatId, agentId)
+      const key = pairKey(chatId, botId)
       const pin: ChatOverride = {
         ...(override.driver === undefined ? {} : { driver: override.driver }),
         ...(override.model === undefined ? {} : { model: override.model }),
@@ -1462,7 +1463,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         // `false` would turn one chat's opt-out back into the default on next read.
         ...(override.auto === undefined ? {} : { auto: override.auto }),
         // A DM is the exception: Auto never claims it, and an empty pin there is the
-        // user handing the chat back to its agent's own Model, so nothing is kept.
+        // user handing the chat back to its bot's own Model, so nothing is kept.
         ...(override.autoResolved === true || (chats.get(chatId)!.kind !== 'dm' && pins.get(key)?.autoResolved === true) ? { autoResolved: true } : {}),
         ...(override.lastOn === undefined ? {} : { lastOn: override.lastOn }),
       }
@@ -1494,8 +1495,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (checked.chatId !== null && !chats.has(checked.chatId)) {
         throw new Error(`unknown chat ${checked.chatId}`)
       }
-      if (checked.agentId !== SINGLE_CHAT_VOICE.id && ![...roster.values()].some((agent) => agent.id === checked.agentId)) {
-        throw new Error(`unknown agent ${checked.agentId}`)
+      if (checked.botId !== SINGLE_CHAT_VOICE.id && ![...roster.values()].some((bot) => bot.id === checked.botId)) {
+        throw new Error(`unknown bot ${checked.botId}`)
       }
       const existing = checked.id === undefined ? undefined : routines.get(checked.id)
       // An update naming an id nobody holds throws the way "no row matched" does,
@@ -1515,7 +1516,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         id: existing?.id ?? (options.filename === ':memory:' ? `routine_${(routineCounter += 1)}` : randomUUID()),
         projectId: checked.projectId,
         chatId: checked.chatId,
-        agentId: checked.agentId,
+        botId: checked.botId,
         name: checked.name,
         description: checked.description,
         prompt: checked.prompt,

@@ -25,19 +25,19 @@ it('draws a stored chat without its links, and fills them in with the server\'s 
   const folder = mkdtempSync(path.join(tmpdir(), 'manor-stored-copy-'))
   const shot = path.join(folder, 'shot.png')
   writeFileSync(shot, PNG)
-  const store = createSqliteStore({ agents: roster, filename: path.join(folder, 'manor.sqlite') })
+  const store = createSqliteStore({ bots: roster, filename: path.join(folder, 'manor.sqlite') })
   const { id: chatId } = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
   await store.appendEvent(chatId, { type: 'user_message', text: 'Hello', mentions: [] })
   await store.appendEvent(chatId, { type: 'user_message', text: 'Look at this', mentions: [], images: [{ name: 'photo.png', dataUrl: `data:image/png;base64,${PNG.toString('base64')}` }] })
-  await store.appendEvent(chatId, { type: 'tool_use', agentId: 'sage', turnId: 't1', tool: 'Read', targets: [shot] })
-  await store.appendEvent(chatId, { type: 'file_delivery', agentId: 'sage', turnId: 't1', file: { id: 'file_page', name: 'report.html', mime: 'text/html', size: 6 } }, [{ id: 'file_page', bytes: Buffer.from('<p>ok') }])
-  await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Done.' })
+  await store.appendEvent(chatId, { type: 'tool_use', botId: 'sage', turnId: 't1', tool: 'Read', targets: [shot] })
+  await store.appendEvent(chatId, { type: 'file_delivery', botId: 'sage', turnId: 't1', file: { id: 'file_page', name: 'report.html', mime: 'text/html', size: 6 } }, [{ id: 'file_page', bytes: Buffer.from('<p>ok') }])
+  await store.appendEvent(chatId, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'Done.' })
 
   // A server signs with its own key, so a link from an earlier run would not work either.
   const running = () => {
     const media = createChatMedia({ loadEvents: (id) => store.loadEvents(id), loadDocument: (id, documentId) => store.loadDocument(id, documentId) })
     const chats = new ChatModule({
-      store, agents: () => roster, orchestrator: { overrides: async () => ({}), activeTurn: () => undefined } as never,
+      store, bots: () => roster, orchestrator: { overrides: async () => ({}), activeTurn: () => undefined } as never,
       broadcast: () => undefined, broadcastDirectory: async () => undefined, noteThread: media.noteThread, noteUserImageRefs: media.noteUserImageRefs,
     })
     const ask = async (request: ClientMessage) => {

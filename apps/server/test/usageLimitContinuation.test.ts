@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { AgentConfig, RuntimeEvent, TurnInput } from '@manor/contracts'
+import type { BotConfig, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { claudeUsageLimit, codexUsageLimit } from '../src/drivers/usageLimit.js'
 import { Orchestrator, type RoutineOrigin } from '../src/orchestrator.js'
@@ -22,8 +22,8 @@ import { sage, scratchFor, scripted, seededChat, smith, until } from './helpers.
 const HOUR = 60 * 60_000
 
 /** Sage on a plan with a limit; the scripted driver stands in for the CLI. */
-const claudeSage: AgentConfig = { ...sage, driver: 'claude' }
-const agents = [claudeSage, smith]
+const claudeSage: BotConfig = { ...sage, driver: 'claude' }
+const bots = [claudeSage, smith]
 
 const limitStop = (resetsAt: number | undefined): RuntimeEvent => ({
   type: 'error',
@@ -42,7 +42,7 @@ function limitedDriver(stops: number, resetsAt: () => number | undefined, seen: 
 
 function orchestratorOver(store: Store, driver: ReturnType<typeof scripted>, resetAt?: number) {
   return new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [],
     skills: () => [],
@@ -62,7 +62,7 @@ const tickAt = (store: Store, orchestrator: Orchestrator, at: number) => tickUsa
 })
 
 const routineOrigin = (routineId: string): RoutineOrigin => ({
-  source: 'routine', routineId, routineName: 'Night brief', targetAgentId: 'sage', previousRunAt: null,
+  source: 'routine', routineId, routineName: 'Night brief', targetBotId: 'sage', previousRunAt: null,
 })
 
 describe('reading a usage-limit stop', () => {
@@ -93,7 +93,7 @@ describe('reading a usage-limit stop', () => {
 
 describe('a chat turn that hits the usage limit', () => {
   it('waits for the reset instead of failing, then continues by itself', async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const resetsAt = Date.now() + 2 * HOUR
@@ -104,20 +104,20 @@ describe('a chat turn that hits the usage limit', () => {
     const stopped = await store.loadEvents(chatId)
     expect(stopped.some((event) => event.type === 'system_note' && event.kind === 'error')).toBe(false)
     const note = stopped.find((event) => event.type === 'system_note' && event.kind === 'info')
-    expect(note).toMatchObject({ agentId: 'sage' })
+    expect(note).toMatchObject({ botId: 'sage' })
     expect(note?.type === 'system_note' ? note.text : '').toMatch(/^Sage reached the Claude usage limit\. This turn continues at .+, after the limit resets\./)
     // The note ends the turn on the record, so a restart's sweep adds no lost-connection line.
     expect(note).toMatchObject({ pausedUntil: resetsAt + CONTINUE_MARGIN_MS })
     expect(unterminatedTurns(stopped)).toEqual([])
     const [pause] = await store.listUsageContinuations()
-    expect(pause).toMatchObject({ chatId, agentId: 'sage', driver: 'claude', resetsAt, continueAt: resetsAt + CONTINUE_MARGIN_MS, attempt: 1 })
+    expect(pause).toMatchObject({ chatId, botId: 'sage', driver: 'claude', resetsAt, continueAt: resetsAt + CONTINUE_MARGIN_MS, attempt: 1 })
     expect(orchestrator.backgroundWork([chatId])[chatId]).toEqual([{ title: expect.stringMatching(/^Continues at /), kind: 'agent' }])
 
     // Before the moment nothing happens; the first tick after it continues the turn.
     expect(await tickAt(store, orchestrator, resetsAt)).toBe(0)
     expect(await tickAt(store, orchestrator, resetsAt + CONTINUE_MARGIN_MS)).toBe(1)
     await until(() => seen.length === 2, 'the continued turn')
-    expect(seen[1]!.agent.id).toBe('sage')
+    expect(seen[1]!.bot.id).toBe('sage')
     expect(JSON.stringify(seen[1])).toContain('plan usage limit was reached')
     await until(() => orchestrator.backgroundWork([chatId])[chatId] === undefined, 'the pause to clear')
     const events = await store.loadEvents(chatId)
@@ -128,7 +128,7 @@ describe('a chat turn that hits the usage limit', () => {
   })
 
   it('is cancelled by a new message and by Stop', async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     // Odd turns stop on the limit, even turns answer.
@@ -163,7 +163,7 @@ describe('a chat turn that hits the usage limit', () => {
   })
 
   it('fails as before when the reset moment is unknown', async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const orchestrator = orchestratorOver(store, limitedDriver(1, () => undefined, []))
 
@@ -175,7 +175,7 @@ describe('a chat turn that hits the usage limit', () => {
   })
 
   it('falls back to the usage reading when the provider names no moment', async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const resetAt = Date.now() + 3 * HOUR
     const orchestrator = orchestratorOver(store, limitedDriver(1, () => undefined, []), resetAt)
@@ -186,7 +186,7 @@ describe('a chat turn that hits the usage limit', () => {
   })
 
   it(`stops waiting after ${MAX_LIMIT_CONTINUATIONS} stops in a row: the loop guard`, async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
     const orchestrator = orchestratorOver(store, limitedDriver(Infinity, () => Date.now() + HOUR, seen))
@@ -207,10 +207,10 @@ describe('a chat turn that hits the usage limit', () => {
   })
 
   it('does not wait when nothing runs the continuation tick', async () => {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const orchestrator = new Orchestrator({
-      agents: () => agents, store, mcpServers: () => [], skills: () => [],
+      bots: () => bots, store, mcpServers: () => [], skills: () => [],
       resolveDriver: () => limitedDriver(1, () => Date.now() + HOUR, []),
       ensureScratchDir: scratchFor, emit: () => undefined,
     })
@@ -234,13 +234,13 @@ describe('a restart while a turn waits for the reset', () => {
     const filename = path.join(directory, 'manor.db')
     const resetsAt = Date.now() + 5 * HOUR
 
-    const before = createSqliteStore({ filename, seed: true, agents })
+    const before = createSqliteStore({ filename, seed: true, bots })
     const { chatId } = await seededChat(before)
     await orchestratorOver(before, limitedDriver(1, () => resetsAt, [])).submitUserMessage(chatId, '@Sage draft the plan')
     expect(await before.listUsageContinuations()).toHaveLength(1)
     before.close()
 
-    const after = createSqliteStore({ filename, seed: false, agents })
+    const after = createSqliteStore({ filename, seed: false, bots })
     try {
       const seen: TurnInput[] = []
       const orchestrator = orchestratorOver(after, scripted(() => answer('Finished after the reset.'), seen))
@@ -260,13 +260,13 @@ describe('a restart while a turn waits for the reset', () => {
 
 describe('a routine run that hits the usage limit', () => {
   async function routineHarness(stops: number) {
-    const store = createMemoryStore({ agents })
+    const store = createMemoryStore({ bots })
     const { projectId } = await seededChat(store)
     const seen: TurnInput[] = []
     let resetsAt = Date.now() + HOUR
     const orchestrator = orchestratorOver(store, limitedDriver(stops, () => resetsAt, seen))
     const routine = await store.saveRoutine({
-      projectId, chatId: null, agentId: 'sage', name: 'Night brief', prompt: 'Write the night brief.',
+      projectId, chatId: null, botId: 'sage', name: 'Night brief', prompt: 'Write the night brief.',
       cron: '0 3 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: false, model: null, effort: null,
     })
     const scheduler = {
@@ -306,7 +306,7 @@ describe('a routine run that hits the usage limit', () => {
     orchestrator.noteLimitResume(claimed[0]!)
     const done = resumed.kind === 'started' ? await resumed.done : undefined
     expect(done).toMatchObject({ kind: 'ran', ok: true, disabled: false })
-    expect(seen.at(-1)!.agent.id).toBe('sage')
+    expect(seen.at(-1)!.bot.id).toBe('sage')
     expect(await store.listRuns(routine.id)).toHaveLength(1)
     const [after] = await store.listRoutines()
     expect(after).toMatchObject({ consecutiveFailures: 0, enabled: true, runningSince: null })

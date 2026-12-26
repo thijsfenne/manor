@@ -1,4 +1,4 @@
-import type { AgentConfig, ThreadEvent } from '@manor/contracts'
+import type { BotConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { TurnHeader } from '../src/components/Bubbles'
@@ -16,7 +16,7 @@ import { emptyThread, rowsOf, type ThreadState, type ToolStep, type TurnRow, typ
  * persona's face.
  */
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -49,7 +49,7 @@ const turnOf = (patch: Partial<TurnRow> = {}): TurnRow => {
     kind: 'turn',
     key: 'turn:1',
     turnId: 'turn-1',
-    agentId: 'smith',
+    botId: 'smith',
     asks: [],
     drafts: [],
     activities: steps,
@@ -63,7 +63,7 @@ const turnOf = (patch: Partial<TurnRow> = {}): TurnRow => {
 
 const running = (patch: Partial<TurnRow> = {}) =>
   turnOf({
-    live: { turnId: 'turn-1', agentId: 'smith', messages: [], state: 'running', startedAt: 1 },
+    live: { turnId: 'turn-1', botId: 'smith', messages: [], state: 'running', startedAt: 1 },
     ...patch,
   })
 
@@ -255,8 +255,8 @@ describe('the status line beside a persona’s name', () => {
 
   it('carries reportedModel from turn_result to the tooltip of a finished turn only, never visible text', () => {
     const events: ThreadEvent[] = [
-      { id: 'evt_1', ts: 1, type: 'agent_message', agentId: 'marlow', turnId: 'turn_1', messageId: 'm1', text: 'Done.' },
-      { id: 'evt_2', ts: 2, type: 'turn_result', agentId: 'marlow', turnId: 'turn_1', reportedModel: 'claude-opus-5' },
+      { id: 'evt_1', ts: 1, type: 'bot_message', botId: 'marlow', turnId: 'turn_1', messageId: 'm1', text: 'Done.' },
+      { id: 'evt_2', ts: 2, type: 'turn_result', botId: 'marlow', turnId: 'turn_1', reportedModel: 'claude-opus-5' },
     ]
     const thread: ThreadState = { ...emptyThread, events, usage: {}, overrides: {}, liveTurns: [], pending: [], hasSnapshot: true }
     const row = rowsOf(thread).find((candidate): candidate is TurnRow => candidate.kind === 'turn')!

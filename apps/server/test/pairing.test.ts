@@ -41,25 +41,25 @@ describe('pairing codes', () => {
   })
 })
 
-describe('a device limited to one agent', () => {
+describe('a device limited to one bot', () => {
   it('keeps the limit its link carried, and only that device has it', () => {
     const { devices } = devicesAt()
-    const limited = devices.redeem(devices.createCode({ agentId: 'agent-1', personName: 'Guest' }).code, 'Guest phone')!
+    const limited = devices.redeem(devices.createCode({ botId: 'bot-1', personName: 'Guest' }).code, 'Guest phone')!
     const owner = devices.redeem(devices.createCode().code, 'Owner phone')!
 
-    expect(devices.scope(limited.deviceId)).toEqual({ agentId: 'agent-1', personName: 'Guest' })
+    expect(devices.scope(limited.deviceId)).toEqual({ botId: 'bot-1', personName: 'Guest' })
     expect(devices.scope(owner.deviceId)).toBeUndefined()
-    expect(devices.list().find((device) => device.id === limited.deviceId)).toMatchObject({ agentId: 'agent-1', personName: 'Guest' })
-    expect(devices.list().find((device) => device.id === owner.deviceId)).not.toHaveProperty('agentId')
+    expect(devices.list().find((device) => device.id === limited.deviceId)).toMatchObject({ botId: 'bot-1', personName: 'Guest' })
+    expect(devices.list().find((device) => device.id === owner.deviceId)).not.toHaveProperty('botId')
 
     devices.notePushToken(limited.deviceId, 'ExpoPushToken[guest]')
     devices.notePushToken(owner.deviceId, 'ExpoPushToken[owner]')
-    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.agentId).toBe('agent-1')
+    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.botId).toBe('bot-1')
     expect(devices.scopeOfPushToken('ExpoPushToken[owner]')).toBeUndefined()
 
     // One phone paired twice, once with the run of the house: its address counts as limited.
     devices.notePushToken(owner.deviceId, 'ExpoPushToken[guest]')
-    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.agentId).toBe('agent-1')
+    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.botId).toBe('bot-1')
   })
 })
 

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { type AgentConfig, type CheckoutRequest, type GoalCommit, type ServerMessage, type ThreadEvent } from '@manor/contracts'
+import { type BotConfig, type CheckoutRequest, type GoalCommit, type ServerMessage, type ThreadEvent } from '@manor/contracts'
 import { afterAll, afterEach, vi } from 'vitest'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
@@ -11,11 +11,11 @@ import { captureTurnTree, diffTurnTrees } from '../src/turnFileSnapshots.js'
 import { gitBinary } from '../src/gitBinary.js'
 import { sage, seededChat, smith } from './helpers.js'
 
-export const lead: AgentConfig = { ...sage, mentionAllowlist: ['smith'] }
-export const context = { chatId: '', agentId: 'sage', turnId: 'turn_1' }
+export const lead: BotConfig = { ...sage, mentionAllowlist: ['smith'] }
+export const context = { chatId: '', botId: 'sage', turnId: 'turn_1' }
 
 export async function harness(kind: 'dm' | 'group' = 'dm', options: {
-  agents?: readonly AgentConfig[]
+  bots?: readonly BotConfig[]
   active?: boolean
   outcome?: () => Promise<string | undefined>
   prepareCheckout?: (chatId: string, checkout: CheckoutRequest, accept: () => Promise<void>) => Promise<void>
@@ -26,8 +26,8 @@ export async function harness(kind: 'dm' | 'group' = 'dm', options: {
   writeCommitMessage?: (chatId: string, patch: string) => Promise<string | undefined>
   awaitingInput?: () => Record<string, string[]>
 } = {}) {
-  const agents = options.agents ?? [lead, smith]
-  const store = createMemoryStore({ agents })
+  const bots = options.bots ?? [lead, smith]
+  const store = createMemoryStore({ bots })
   const { projectId } = await seededChat(store)
   const source = await store.createChat({
     kind,
@@ -60,7 +60,7 @@ export async function harness(kind: 'dm' | 'group' = 'dm', options: {
   }
   const module = new WorkModule({
     store,
-    agents: () => agents,
+    bots: () => bots,
     orchestrator,
     broadcast: (message) => sent.push(message),
     broadcastDirectory: async () => {
@@ -213,7 +213,7 @@ export function mergeFixture() {
       await h.store.replaceChatWorktrees(workChatId, worktrees)
       const before = await captureTurnTree(worktree)
       for (const [file, text] of Object.entries(edits)) writeFileSync(path.join(worktree, file), text)
-      await h.store.appendEvent(workChatId, { type: 'turn_result', agentId: 'sage', turnId: `edit-${title}`,
+      await h.store.appendEvent(workChatId, { type: 'turn_result', botId: 'sage', turnId: `edit-${title}`,
         fileChanges: await diffTurnTrees(worktree, before, await captureTurnTree(worktree)),
       })
       const files = Object.keys(edits).map((file) => path.join(worktree, file))

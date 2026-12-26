@@ -1,11 +1,11 @@
 import { stageCommandContext } from '@manor/client-runtime/chat-commands'
 import { useEffect, useMemo, type ComponentProps } from 'react'
-import { NEW_SINGLE_CHAT_DEFAULT, SINGLE_CHAT_VOICE, dmReferenceAgents, runtimeOn, type AgentConfig } from '@manor/contracts'
+import { NEW_SINGLE_CHAT_DEFAULT, SINGLE_CHAT_VOICE, dmReferenceBots, runtimeOn, type BotConfig } from '@manor/contracts'
 import { useOffModels } from '../../useOffModels'
 import { Avatar } from '../Avatar'
 import { CheckoutRow, type CheckoutStatus } from '../CheckoutRow'
 import { Composer } from '../Composer'
-import { AddAgentIcon } from '../customIcons'
+import { AddBotIcon } from '../customIcons'
 import { Icon } from '../Icon'
 import { ComposerAutoRow } from '../NewChatModeControl'
 import { RuntimeControls } from '../RuntimeControls'
@@ -18,7 +18,7 @@ import { useAddFolder } from '../../useAddFolder'
 import { chatRoster } from '../../chatRoster'
 import { stageTheme, stageTint } from '../../colorThemes'
 import { insertIntoDraft } from '../../composerDrafts'
-import { roomAgents } from '../../mentions'
+import { roomBots } from '../../mentions'
 import { effectiveDriver, isAutoOn, withAuto } from '../../runtimeChoices'
 import { emptyThread, isHomeRoom, projectsByRecentActivity, repoListingKey, roomOf, rowsOf } from '../../state'
 import { draftBlockedNote, stageDraftKey, type NewChatDraft, type useChatDialogs } from '../../useChatDialogs'
@@ -31,7 +31,7 @@ import { useHostAuto } from '../../useHostAuto'
  * A bare session has no mentionable personas. Stable by design: a fresh empty array
  * on every streamed delta makes every finished Markdown bubble render again.
  */
-const NO_AGENTS: AgentConfig[] = []
+const NO_BOTS: BotConfig[] = []
 
 /** The two first moves a chief of staff's empty DM offers. A chip fills the composer and never sends. */
 const STARTERS = ['Plan my week', 'Turn a client request into a brief']
@@ -53,7 +53,7 @@ export function DraftStage({
   manor,
   dialogs,
   pageContexts,
-  onNewSessionAgent,
+  onNewSessionBot,
 }: {
   draft: NewChatDraft
   inPane: boolean
@@ -62,14 +62,14 @@ export function DraftStage({
   manor: Manor
   dialogs: ReturnType<typeof useChatDialogs>
   pageContexts: ReturnType<typeof usePageContexts>
-  /** Opens the form for a first Session agent, offered when Multiple has nobody to seat. */
-  onNewSessionAgent: () => void
+  /** Opens the form for a first Session bot, offered when Multiple has nobody to seat. */
+  onNewSessionBot: () => void
 }) {
   const hostAuto = useHostAuto()
   // A new chat never opens on a model turned off in Settings.
   const singleDefault = runtimeOn(NEW_SINGLE_CHAT_DEFAULT, useOffModels())
   const { workspace, status } = manor
-  const { draftBoxRef, creating, draftProjectId, draftAgentId, submitDraft, draftOverride, setDraftMode,
+  const { draftBoxRef, creating, draftProjectId, draftBotId, submitDraft, draftOverride, setDraftMode,
     setDraftSingleRuntime, setDraftProject, setDraftCheckout } = dialogs
   const pickerProjects = useMemo(
     () => projectsByRecentActivity({ projects: workspace.projects, chats: workspace.chats }),
@@ -86,23 +86,23 @@ export function DraftStage({
   // "No project" is the home room, so a draft sitting there reads as having none.
   const generalProject = workspace.home
   const draftNamedProject = draftProject !== undefined && !isHomeRoom(draftProject.id) ? draftProject : undefined
-  const draftAgent = workspace.agents.find((agent) => agent.id === draftAgentId)
+  const draftBot = workspace.bots.find((bot) => bot.id === draftBotId)
   const draftMode = draft.target.kind === 'project' ? draft.target.mode ?? 'house' : undefined
   // The room the draft will become, for placement: a project seats Session personas.
   const draftRoom = draft.target.kind === 'dm' ? null : { kind: draft.target.kind, memberIds: [] }
-  const draftRuntimeAgents = draftAgent === undefined
-    ? chatRoster(workspace.agents, draftRoom, [])
-    : [draftAgent]
+  const draftRuntimeBots = draftBot === undefined
+    ? chatRoster(workspace.bots, draftRoom, [])
+    : [draftBot]
   const draftComposerAutoOn = draftMode === 'single'
     ? isAutoOn(draft.overrides[SINGLE_CHAT_VOICE.id] ?? {}, hostAuto)
-    : draftRuntimeAgents
-        .filter((agent) => effectiveDriver(agent, draft.overrides[agent.id] ?? {}) !== 'mock')
-        .every((agent) => isAutoOn(draft.overrides[agent.id] ?? {}, hostAuto))
+    : draftRuntimeBots
+        .filter((bot) => effectiveDriver(bot, draft.overrides[bot.id] ?? {}) !== 'mock')
+        .every((bot) => isAutoOn(draft.overrides[bot.id] ?? {}, hostAuto))
   const blockedNote = draftBlockedNote({
     live: status === 'live',
     starting: draft.submitting || creating,
     mode: draftMode,
-    seatedAgents: draftRuntimeAgents.length,
+    seatedBots: draftRuntimeBots.length,
   })
   const draftPickerCollapsible = draftMode === 'single'
   // The project whose files the composer's `@` menu may offer.
@@ -155,16 +155,16 @@ export function DraftStage({
   )
 
   const draftKey = stageDraftKey(draft.target)
-  // The default agent, the one that receives messages with no mention, passes work only to
+  // The default bot, the one that receives messages with no mention, passes work only to
   // who its own allowlist names, so that is who the line promises.
-  const passesTo = draftAgent?.isCos === true
-    ? workspace.agents.filter((agent) => draftAgent.mentionAllowlist?.includes(agent.id) === true).map((agent) => agent.name)
+  const passesTo = draftBot?.isCos === true
+    ? workspace.bots.filter((bot) => draftBot.mentionAllowlist?.includes(bot.id) === true).map((bot) => bot.name)
     : []
-  const draftRole = draftAgent === undefined
+  const draftRole = draftBot === undefined
     ? ''
     : passesTo.length > 0
       ? `Passes work to ${nameList(passesTo)}.`
-      : draftAgent.isCos && draftAgent.role === '' ? 'Default agent' : draftAgent.role
+      : draftBot.isCos && draftBot.role === '' ? 'Default bot' : draftBot.role
   // The stage's sources travel with the create, so the slot they were staged in is
   // spent. Left standing they would ride along into the next new chat as well. A create
   // the server then refuses puts them back, the same way the text goes back in the box.
@@ -236,14 +236,14 @@ export function DraftStage({
       // The stage's range while the chat is composed, the foot's own from the send, as it
       // travels to the foot where the chat's composer takes over.
       {...(phone ? {} : { heights: birthing === null ? 'stage' as const : 'session' as const })}
-      agents={draftAgent === undefined ? roomAgents(workspace.agents, draftRoom) : dmReferenceAgents(workspace.agents, draftAgent.id)}
-      household={workspace.agents}
+      bots={draftBot === undefined ? roomBots(workspace.bots, draftRoom) : dmReferenceBots(workspace.bots, draftBot.id)}
+      household={workspace.bots}
       overrides={draft.overrides}
       files={composerFiles?.files}
       filesTruncated={composerFiles?.truncated}
       skills={workspace.skills}
       dictation={workspace.houseSettings}
-      {...(draftAgent !== undefined ? { fallbackTargets: [draftAgent] } : {})}
+      {...(draftBot !== undefined ? { fallbackTargets: [draftBot] } : {})}
       draftKey={draftKey}
       onSend={send}
       // Sources may be picked before the chat that will carry them exists, so the
@@ -257,19 +257,19 @@ export function DraftStage({
       {...(draftNamedProject !== undefined && generalProject !== undefined && !draft.submitting
         ? { onEscapeIdle: () => setDraftProject(generalProject.id) }
         : {})}
-      // A DM's tags are references its agent reads, as in the DM once it exists.
-      referenceMentions={draftAgent !== undefined}
+      // A DM's tags are references its bot reads, as in the DM once it exists.
+      referenceMentions={draftBot !== undefined}
       // Tagging a persona is asking for the house, so a fresh session follows the tag
       // into Multiple. Only here: an open chat's mode is fixed once it exists.
-      {...(draftAgent === undefined && draftMode === 'single' && !draft.submitting && !creating
-        ? { onAgentMention: () => setDraftMode('house') }
+      {...(draftBot === undefined && draftMode === 'single' && !draft.submitting && !creating
+        ? { onBotMention: () => setDraftMode('house') }
         : {})}
       allowWorkDestination={draft.target.kind === 'dm'}
       allSkillsAvailable={draftMode === 'single'}
-      placeholder={draftAgent === undefined ? 'Ask anything…' : `Message ${draftAgent.name}`}
-      oneRow={draftAgent !== undefined}
-      // A DM takes its model from its agent's settings, so its draft has no runtime row.
-      {...(draftAgent !== undefined ? {} : { controls: (
+      placeholder={draftBot === undefined ? 'Ask anything…' : `Message ${draftBot.name}`}
+      oneRow={draftBot !== undefined}
+      // A DM takes its model from its bot's settings, so its draft has no runtime row.
+      {...(draftBot !== undefined ? {} : { controls: (
         <ComposerAutoRow
           {...(draftMode === undefined ? {} : { mode: draftMode, onModeChange: setDraftMode })}
           {...(draftMode === undefined || !hostAuto
@@ -287,9 +287,9 @@ export function DraftStage({
                       )
                       return
                     }
-                    for (const agent of draftRuntimeAgents) {
-                      if (effectiveDriver(agent, draft.overrides[agent.id] ?? {}) === 'mock') continue
-                      draftOverride(agent.id, withAuto(draft.overrides[agent.id] ?? {}, checked))
+                    for (const bot of draftRuntimeBots) {
+                      if (effectiveDriver(bot, draft.overrides[bot.id] ?? {}) === 'mock') continue
+                      draftOverride(bot.id, withAuto(draft.overrides[bot.id] ?? {}, checked))
                     }
                   },
                 },
@@ -304,19 +304,19 @@ export function DraftStage({
                 disabled={status !== 'live' || draft.submitting}
                 onChange={setDraftSingleRuntime}
               />
-            ) : draftRuntimeAgents.length === 0 ? (
-              // Multiple seats Session agents, and there are none: say so, with the way to make one.
+            ) : draftRuntimeBots.length === 0 ? (
+              // Multiple seats Session bots, and there are none: say so, with the way to make one.
               <button
                 type="button"
                 className="flex h-7 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-transparent px-3 text-label font-medium text-muted hover:bg-user-bg hover:text-text [font-family:inherit]"
-                onClick={onNewSessionAgent}
+                onClick={onNewSessionBot}
               >
-                <Icon icon={AddAgentIcon} size={14} />
-                Add a session agent
+                <Icon icon={AddBotIcon} size={14} />
+                Add a session bot
               </button>
             ) : (
               <RuntimeControls
-                agents={draftRuntimeAgents}
+                bots={draftRuntimeBots}
                 overrides={draft.overrides}
                 disabled={status !== 'live' || draft.submitting}
                 onChange={draftOverride}
@@ -325,7 +325,7 @@ export function DraftStage({
           }
         />
       ) })}
-      {...(draftAgent !== undefined
+      {...(draftBot !== undefined
         ? {}
         : {
             checkout: (
@@ -355,7 +355,7 @@ export function DraftStage({
 
   // A DM's composer stands where it will stand once the chat has messages, so the
   // first send moves nothing.
-  const docked = draftAgent !== undefined
+  const docked = draftBot !== undefined
   return (
     <>
       {/* `min-w-0` is load-bearing beside a wide panel: without it this grid
@@ -368,14 +368,14 @@ export function DraftStage({
           <div className={`relative flex w-full max-w-[900px] flex-col items-center ${inPane ? 'px-3' : 'px-5'} pt-14 pb-10`}>
             {/* A DM has no room to pick, so the question is simply who is being
                 written to: the picker would be a control with one dead option. */}
-            {draftAgent !== undefined ? (
+            {draftBot !== undefined ? (
               <div className="mb-6 flex flex-col items-center gap-2.5">
-                <Avatar name={draftAgent.name} color={draftAgent.color} src={draftAgent.avatar} shape={draftAgent.avatarShape} tone={draftAgent.avatarTone} finish={draftAgent.avatarFinish} size={56} />
+                <Avatar name={draftBot.name} color={draftBot.color} src={draftBot.avatar} shape={draftBot.avatarShape} tone={draftBot.avatarTone} finish={draftBot.avatarFinish} size={56} />
                 <h1 className="m-0 text-center font-display text-[24px] font-semibold tracking-[-0.02em] text-text">
-                  {draftAgent.name}
+                  {draftBot.name}
                 </h1>
                 {draftRole === '' ? null : <p className="m-0 text-center text-meta text-dim">{draftRole}</p>}
-                {draftAgent.isCos ? (
+                {draftBot.isCos ? (
                   <div className="flex flex-wrap justify-center gap-2">
                     {STARTERS.map((starter) => (
                       <button
@@ -402,7 +402,7 @@ export function DraftStage({
           // message written down, which is why there is nothing to see in the swap.
           <Transcript
             rows={birthRows}
-            agents={draftMode === 'single' ? NO_AGENTS : workspace.agents}
+            bots={draftMode === 'single' ? NO_BOTS : workspace.bots}
             skills={workspace.skills}
             hasSnapshot
             showSpeakers={draftMode !== 'single'}

@@ -66,7 +66,7 @@ describe('Request changes drafts', () => {
   it('starts the next result closed once the request was sent, even when the card lost its actions before the ack', () => {
     const { events, answer } = socket()
     let sentAs = ''
-    const result = { handoffId: 'a', workChatId: 'w', version: 1, result: 'Done.', leadAgentName: 'Wren', files: 1, operation: 'commit', worktree: false, decision: 'open', evidence: [] } as const
+    const result = { handoffId: 'a', workChatId: 'w', version: 1, result: 'Done.', leadBotName: 'Wren', files: 1, operation: 'commit', worktree: false, decision: 'open', evidence: [] } as const
     const actions: WorkResultActions = {
       requestEvents: events, connected: true, accept: () => true, retry: () => true, askCheckout: () => undefined,
       revise: (_handoffId, _version, _text, requestId) => { sentAs = requestId; return true },

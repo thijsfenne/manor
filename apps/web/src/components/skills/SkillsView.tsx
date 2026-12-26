@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BoxIcon, Download04Icon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, SkillCandidate, SkillConfig } from '@manor/contracts'
+import type { BotConfig, SkillCandidate, SkillConfig } from '@manor/contracts'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { ConfirmModal } from '../Confirm'
@@ -31,7 +31,7 @@ export const availableSkillSortOptions = (skills: readonly SkillConfig[]) => {
 }
 
 interface SkillsViewProps {
-  agents: AgentConfig[]
+  bots: BotConfig[]
   skills: SkillConfig[]
   candidates: SkillCandidate[] | null
   notice: Notice | null
@@ -45,7 +45,7 @@ interface SkillsViewProps {
 
 /** Manor's import-only registry. Complete skill folders are owned copies, never live paths. */
 export function SkillsView({
-  agents,
+  bots,
   skills,
   candidates,
   notice,
@@ -102,15 +102,15 @@ export function SkillsView({
   const visibleSkills = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const matches = needle === '' ? skills : skills.filter((skill) => {
-      const holders = agents
-        .filter((agent) => (agent.skillIds ?? []).includes(skill.id))
-        .map((agent) => agent.name)
+      const holders = bots
+        .filter((bot) => (bot.skillIds ?? []).includes(skill.id))
+        .map((bot) => bot.name)
       return `${skill.name} ${skill.id} ${skill.description} ${holders.join(' ')}`
         .toLowerCase()
         .includes(needle)
     })
     return sortSkills(matches, sort)
-  }, [agents, query, skills, sort])
+  }, [bots, query, skills, sort])
 
   return (
     <main className="h-full min-h-0 overflow-y-auto">
@@ -145,7 +145,7 @@ export function SkillsView({
                   value={query}
                   type="search"
                   aria-label="Filter skills"
-                  placeholder="Filter skills by name, description, or agent"
+                  placeholder="Filter skills by name, description, or bot"
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </div>
@@ -162,7 +162,7 @@ export function SkillsView({
               <EmptyState
                 icon={SearchRemoveIcon}
                 title="No matching skills"
-                description="Try a name, description, or attached agent."
+                description="Try a name, description, or attached bot."
                 action={{ label: 'Clear filter', onClick: () => setQuery('') }}
                 className="flex-1"
               />
@@ -220,9 +220,9 @@ export function SkillsView({
       {selected === undefined ? null : (
         <SkillDialog
           skill={selected}
-          holders={agents
-            .filter((agent) => (agent.skillIds ?? []).includes(selected.id))
-            .map((agent) => agent.name)}
+          holders={bots
+            .filter((bot) => (bot.skillIds ?? []).includes(selected.id))
+            .map((bot) => bot.name)}
           notice={notice}
           pending={pendingSkill === selected.id}
           onDelete={() => {
@@ -374,7 +374,7 @@ export function SkillDialog({
           }}
           onCancel={() => setArmed(false)}
         >
-          It will also be detached from every agent.
+          It will also be detached from every bot.
         </ConfirmModal>
       ) : null}
     </>

@@ -210,7 +210,7 @@ function sampleMemory(electronPid, serverPid) {
 
 /** A plain client on the bench server: makes Sessions and sends their messages, like a second window. */
 async function openDriverSocket() {
-  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws?wire=2`)
   const state = { directory: null, turnEnds: [] }
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data))

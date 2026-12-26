@@ -96,13 +96,13 @@ export function goalReviewBlock(events: readonly ThreadEvent[], reviewerName: st
   const passed = new Set<string>()
   const handedOn = new Set<string>()
   for (const event of events) {
-    if (event.type === 'agent_message' && event.agentId === CODE_REVIEWER_ID && handsOn(event.text)) {
+    if (event.type === 'bot_message' && event.botId === CODE_REVIEWER_ID && handsOn(event.text)) {
       handedOn.add(event.turnId)
     }
-    if (event.type === 'tool_use' && event.agentId === CODE_REVIEWER_ID && event.toolCallId !== undefined) {
+    if (event.type === 'tool_use' && event.botId === CODE_REVIEWER_ID && event.toolCallId !== undefined) {
       toolNames.set(event.toolCallId, event.tool)
     }
-    if (event.type !== 'tool_result' || event.agentId !== CODE_REVIEWER_ID || event.outcome !== 'success') continue
+    if (event.type !== 'tool_result' || event.botId !== CODE_REVIEWER_ID || event.outcome !== 'success') continue
     const tool = event.tool ?? toolNames.get(event.toolCallId)
     if (tool !== undefined && isManorTool(tool, REVIEW_PASSED_TOOL)) passed.add(event.turnId)
   }
@@ -111,12 +111,12 @@ export function goalReviewBlock(events: readonly ThreadEvent[], reviewerName: st
   for (const event of events) {
     const changes = changedCode(event)
     if (changes) changed = true
-    if (event.type === 'turn_result' && event.agentId === CODE_REVIEWER_ID) {
+    if (event.type === 'turn_result' && event.botId === CODE_REVIEWER_ID) {
       if (passed.has(event.turnId)) cleared = !changes
       else if (changes || handedOn.has(event.turnId)) cleared = false
     }
     // A stopped or failed review is a new review without a verdict: the earlier pass lapses.
-    else if (event.type === 'system_note' && event.agentId === CODE_REVIEWER_ID && event.kind !== 'info' && event.turnId !== undefined) cleared = false
+    else if (event.type === 'system_note' && event.botId === CODE_REVIEWER_ID && event.kind !== 'info' && event.turnId !== undefined) cleared = false
     else if (changes) cleared = false
   }
   if (!changed || cleared) return undefined

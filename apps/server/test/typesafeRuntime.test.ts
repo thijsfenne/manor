@@ -49,12 +49,12 @@ describe('TypeSafe runtime selection', () => {
   it('sends category descriptions and task context, without persona memory, tools or model names', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(answer('judgment-prose'))
     vi.stubGlobal('fetch', request)
-    const agent = { ...sage, memoryScope: true, character: 'private character' }
-    await createTypesafeRuntimeSelector('test-key')(agent, 'Review the architecture')
+    const bot = { ...sage, memoryScope: true, character: 'private character' }
+    await createTypesafeRuntimeSelector('test-key')(bot, 'Review the architecture')
     const payload = JSON.parse(String(request.mock.calls[0]?.[1]?.body))
     expect(payload.state).toEqual({
       task: 'Review the architecture',
-      agent: { name: agent.name, description: agent.description || agent.role },
+      bot: { name: bot.name, description: bot.description || bot.role },
     })
     expect(payload.questions.route.instructions).toContain(
       'A greeting, acknowledgement or other small message that a category describes is that category, not defer.',
@@ -138,7 +138,7 @@ describe('TypeSafe runtime selection', () => {
     await expect(createTypesafeRuntimeSelector('test-key')(sage, 'Task')).resolves.toMatchObject({ category: 'routine', confidence: 0.5 })
   })
 
-  it('keeps the reviewer on its provider and the engineer on its model, and lets other agents switch', async () => {
+  it('keeps the reviewer on its provider and the engineer on its model, and lets other bots switch', async () => {
     vi.spyOn(fs, 'readFile').mockResolvedValue(JSON.stringify({
       fix: { description: 'Fix a bug', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' },
       hardest: { description: 'Hard work', driver: 'claude', model: 'claude-opus-5-5', effort: 'xhigh' },

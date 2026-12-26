@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
  * same arguments before the call reaches the connector. One parser means the card
  * cannot say 14:00 while the calendar gets 16:00.
  *
- * Every time here is wall-clock time in Europe/Amsterdam. Agents pass `2026-10-03T14:00`,
+ * Every time here is wall-clock time in Europe/Amsterdam. Bots pass `2026-10-03T14:00`,
  * never an offset, so DST is Manor's problem rather than the model's.
  */
 
@@ -68,7 +68,7 @@ export function amsterdamInstant(time: WallTime): number {
 
 /**
  * A time Manor acts on must name exactly one moment. On the spring-forward night 02:30
- * does not exist, and on the fall-back night it happens twice; either way the agent
+ * does not exist, and on the fall-back night it happens twice; either way the bot
  * picks another time rather than letting Manor guess. Used for event times and for
  * read-range boundaries alike.
  */

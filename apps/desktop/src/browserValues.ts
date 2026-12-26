@@ -127,7 +127,7 @@ export function normalizeBrowserKey(raw: string): { key: string; code: string; w
  * Bounds how long anyone waits on one browser action, never the action itself. A CDP
  * command against a blocked renderer can hang forever, and the caller holds the
  * chat's action queue for as long as it waits; losing this race
- * is reported as a failed tool call, which is the honest thing to hand an agent
+ * is reported as a failed tool call, which is the honest thing to hand a bot
  * whose page stopped answering.
  */
 export class BrowserActionTimeoutError extends Error {}
@@ -255,7 +255,7 @@ export function chromeUserAgent(electronUserAgent: string): string {
  * type-only at runtime (`runtimeImportsSmoke`).
  */
 export const BROWSER_HUMAN_INTERRUPTED_MESSAGE = 'Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'
-export const BROWSER_AGENT_STOPPED_MESSAGE = 'Browser agent use stopped.'
+export const BROWSER_BOT_STOPPED_MESSAGE = 'Browser bot use stopped.'
 export const BROWSER_TAB_CHANGED_MESSAGE = 'The active browser tab changed during the multi-step run. Take a fresh browser_snapshot before continuing.'
 export const BROWSER_WAIT_MIN_MS = 100
 export const BROWSER_WAIT_MAX_MS = 15_000

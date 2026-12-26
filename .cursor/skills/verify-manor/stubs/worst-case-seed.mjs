@@ -20,7 +20,7 @@ const REPO = join(ROOT, 'klanttevredenheidsonderzoek-resultaten-2026')
 const FILES = join(ROOT, 'files')
 
 export const WORST = {
-  agents: [
+  bots: [
     { key: 'long', name: 'Aleksandra Wiśniewska-Kowalczyk', role: 'Senior Product Design Engineer, Platform Infrastructure', description: 'Plans the research rounds, keeps the client tracks moving and writes the weekly summary for the steering group.', color: '#C77DBB', railPinned: true },
     { key: 'one', name: 'J', role: '', description: '', color: '#7A9CC6' },
     { key: 'cjk', name: '王秀英', role: 'Specialist', description: '季度报告审核', color: '#E0A458', pinned: true },
@@ -54,7 +54,7 @@ export const WORST = {
   longPath: 'apps/mobile/src/components/conversation/attachments/AttachmentPreviewSheetWithAccessibilityLabels.tsx',
 }
 
-const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws`)
+const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?wire=2`)
 const inbox = []
 const waiters = []
 let lastFrameAt = 0
@@ -113,18 +113,18 @@ if (freshRepo) {
   git(REPO, ['commit', '-q', '-m', 'Start'])
 }
 
-// Agents, from an existing persona so every required field is real.
-const template = latest('roster').agents.find((agent) => !agent.isCos) ?? latest('roster').agents[0]
+// Bots, from an existing persona so every required field is real.
+const template = latest('roster').bots.find((bot) => !bot.isCos) ?? latest('roster').bots[0]
 const { id: _id, allowedTools: _tools, avatar: _avatar, avatarShape: _shape, mentionAllowlist: _allow, pinned: _pin, railPinned: _rail, ...base } = template
-for (const agent of WORST.agents) {
-  const { key: _key, ...fields } = agent
-  if (latest('roster').agents.some((existing) => existing.name === agent.name)) continue
-  await request({ type: 'save_agent', agent: { ...base, ...fields, isCos: false, character: `You are ${agent.name}.` } })
-  await next((message) => message.type === 'roster' && message.agents.some((existing) => existing.name === agent.name))
+for (const bot of WORST.bots) {
+  const { key: _key, ...fields } = bot
+  if (latest('roster').bots.some((existing) => existing.name === bot.name)) continue
+  await request({ type: 'save_bot', bot: { ...base, ...fields, isCos: false, character: `You are ${bot.name}.` } })
+  await next((message) => message.type === 'roster' && message.bots.some((existing) => existing.name === bot.name))
 }
-const roster = latest('roster').agents
-const idOf = (key) => roster.find((agent) => agent.name === WORST.agents.find((entry) => entry.key === key).name).id
-const cos = roster.find((agent) => agent.isCos)
+const roster = latest('roster').bots
+const idOf = (key) => roster.find((bot) => bot.name === WORST.bots.find((entry) => entry.key === key).name).id
+const cos = roster.find((bot) => bot.isCos)
 
 // Projects: the long one linked to the git folder with a thread, and a one-letter one with nothing in it.
 const projectId = async (name, repoPaths) => {
@@ -178,14 +178,14 @@ if (!latest('directory').chats.some((chat) => chat.title === worktreeTitle)) {
   }
 }
 
-// DMs: the long-named agent, the one-letter one, and the chief of staff carrying the proposal, files and consultations.
-const dm = async (agentId, text) => {
-  const existing = latest('directory').chats.find((chat) => chat.kind === 'dm' && chat.memberIds?.length === 1 && chat.memberIds[0] === agentId)
+// DMs: the long-named bot, the one-letter one, and the chief of staff carrying the proposal, files and consultations.
+const dm = async (botId, text) => {
+  const existing = latest('directory').chats.find((chat) => chat.kind === 'dm' && chat.memberIds?.length === 1 && chat.memberIds[0] === botId)
   if (existing !== undefined) {
     socket.send(JSON.stringify({ type: 'send_message', chatId: existing.id, text }))
     return existing.id
   }
-  return create({ kind: 'dm', memberIds: [agentId], openingMessage: { text } })
+  return create({ kind: 'dm', memberIds: [botId], openingMessage: { text } })
 }
 await dm(idOf('long'), 'Kun je de rapportage van het klanttevredenheidsonderzoek voor de stuurgroep klaarzetten?')
 await settle()
@@ -199,16 +199,16 @@ for (const name of WORST.deliveries) {
 }
 socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: 'Voor het dossier.', files: [{ name: WORST.attachment, mime: 'text/markdown', content: '# Q3\n' }] }))
 await settle()
-socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: `Ask ${WORST.agents[0].name} wat de stand van de rapportage is.` }))
+socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: `Ask ${WORST.bots[0].name} wat de stand van de rapportage is.` }))
 await settle()
 
 // A quote chip: the start of the chief of staff's last reply.
 socket.send(JSON.stringify({ type: 'open_chat', chatId: cosDm }))
 const snapshot = await next((message) => message.type === 'snapshot' && message.chatId === cosDm)
-const reply = [...(snapshot.events ?? [])].reverse().find((event) => event.type === 'agent_message' && event.text.length > 20)
+const reply = [...(snapshot.events ?? [])].reverse().find((event) => event.type === 'bot_message' && event.text.length > 20)
 if (reply !== undefined) {
   const text = reply.text.slice(0, 280)
-  socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: '[Quote #1] Klopt dit nog?', quotes: [{ kind: 'message', eventId: reply.id, agentId: reply.agentId, text }] }))
+  socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: '[Quote #1] Klopt dit nog?', quotes: [{ kind: 'message', eventId: reply.id, botId: reply.botId, text }] }))
   await settle()
 }
 
@@ -216,9 +216,9 @@ if (reply !== undefined) {
 const thread = latest('directory').projects.find((project) => project.id === longProject)?.threadChatId
 if (thread) {
   const task = 'Verwerk de open antwoorden van het klanttevredenheidsonderzoek tot een rapportage per regio, segment en kwartaal, met de verbeterpunten per klantsegment. Done when de stuurgroep elke regio kan vergelijken.'
-  socket.send(JSON.stringify({ type: 'send_message', chatId: thread, text: `mock start work ${WORST.agents[3].name} in ${WORST.project} key wc-open on claude/claude-opus-5-5/high for ${WORST.runtimeReason}: ${task}` }))
+  socket.send(JSON.stringify({ type: 'send_message', chatId: thread, text: `mock start work ${WORST.bots[3].name} in ${WORST.project} key wc-open on claude/claude-opus-5-5/high for ${WORST.runtimeReason}: ${task}` }))
   await settle()
-  socket.send(JSON.stringify({ type: 'send_message', chatId: thread, text: `mock start work ${WORST.agents[3].name} in ${WORST.project} key wc-report: Schrijf de managementsamenvatting van het klanttevredenheidsonderzoek. Done when hij op één pagina past.` }))
+  socket.send(JSON.stringify({ type: 'send_message', chatId: thread, text: `mock start work ${WORST.bots[3].name} in ${WORST.project} key wc-report: Schrijf de managementsamenvatting van het klanttevredenheidsonderzoek. Done when hij op één pagina past.` }))
   await settle()
   const handoff = latest('directory').workHandoffs.find((entry) => entry.assignmentKey === 'wc-report' && entry.state === 'active')
   if (handoff !== undefined) {
@@ -242,6 +242,6 @@ for (let index = 0; index < 30; index += 1) {
 }
 
 await sleep(1_000)
-console.log(JSON.stringify({ ok: true, project: longProject, sessions: sessionIds.length, agents: WORST.agents.map((agent) => agent.name), files: FILES, repo: REPO }))
+console.log(JSON.stringify({ ok: true, project: longProject, sessions: sessionIds.length, bots: WORST.bots.map((bot) => bot.name), files: FILES, repo: REPO }))
 socket.close()
 process.exit(0)

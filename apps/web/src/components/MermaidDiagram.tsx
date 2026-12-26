@@ -35,7 +35,7 @@ const FAILED: Plan = { state: 'failed' }
 /**
  * What a source can become with what has loaded so far. Parsing is the check that
  * keeps a broken diagram as the code block it was written as, rather than drawing
- * an error where the agent's text should be.
+ * an error where the bot's text should be.
  */
 function planNow(pele: Pele | undefined, source: string): Plan {
   if (pele === undefined) return WAITING

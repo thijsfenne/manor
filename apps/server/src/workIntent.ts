@@ -1,4 +1,4 @@
-import type { AgentConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project } from '@manor/contracts'
 
 export const hasWorkDestination = (text: string): boolean => /(?:^|\s)@work(?=$|[\s.,!?:;])/iu.test(text)
 
@@ -18,7 +18,7 @@ const action = `(?:${[
 export function explicitWorkHandoffRequest(
   text: string,
   projects: readonly Project[],
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
 ): boolean {
   if (hasWorkDestination(text)) return true
   const namesProject = projects.some((project) => new RegExp(
@@ -27,8 +27,8 @@ export function explicitWorkHandoffRequest(
   ).test(text))
   if (!namesProject) return false
 
-  const assignsNamedPersona = agents.some((agent) => new RegExp(
-    `\\b(?:laat|vraag|let|have|ask)\\s+@?${escaped(agent.name)}\\b(?:(?!\\b(?:niet|not)\\b)[\\s\\S]){0,160}?\\b${action}\\b`,
+  const assignsNamedPersona = bots.some((bot) => new RegExp(
+    `\\b(?:laat|vraag|let|have|ask)\\s+@?${escaped(bot.name)}\\b(?:(?!\\b(?:niet|not)\\b)[\\s\\S]){0,160}?\\b${action}\\b`,
     'iu',
   ).test(text))
   if (assignsNamedPersona) return true

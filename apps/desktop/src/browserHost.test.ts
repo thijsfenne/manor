@@ -126,7 +126,7 @@ vi.mock('./browserTab', async () => {
       processId() { return 7 }
       scrollPosition() { return this.scroll() }
       discard(scroll?: unknown) { this.discarded += 1; this.discardedScroll = scroll; return true }
-      endAgentUse() { return Promise.resolve() }
+      endBotUse() { return Promise.resolve() }
       findsStopped = 0
       stopFind() { this.findsStopped += 1 }
       close() {}
@@ -228,7 +228,7 @@ describe('BrowserHost restore', () => {
     await expect(host.newTab()).rejects.toThrow('host is closed')
   })
 
-  it('loads only the active tab, then loads a restored tab when selected for agent use', async () => {
+  it('loads only the active tab, then loads a restored tab when selected for bot use', async () => {
     const host = new BrowserHost(new BrowserWindow(), browserSession() as never)
     const restoring = host.restoreTabs(
       ['https://mail.google.com/', 'https://calendar.google.com/'],

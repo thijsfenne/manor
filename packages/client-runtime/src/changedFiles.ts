@@ -346,7 +346,7 @@ export function resolveRepoPath(reported: string, listing?: readonly string[]): 
 }
 
 /**
- * The repo-shaped part of a Markdown destination. Agents cite files the way their
+ * The repo-shaped part of a Markdown destination. Bots cite files the way their
  * tools print them, so anchors, queries and a trailing `:line[:column]` are metadata
  * rather than part of the path. A URL other than `file://` is deliberately not a repo candidate.
  */

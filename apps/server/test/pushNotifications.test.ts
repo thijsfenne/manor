@@ -19,14 +19,14 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), {
 
 describe('mobile completion pushes', () => {
   it('registers a device and announces one whole service exchange', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const finished: { chatId: string; startedAt: number }[] = []
     const replies: ServerMessage[] = []
     const manor = new ManorService({
       store,
-      agents: () => roster,
-      setAgents: () => undefined,
+      bots: () => roster,
+      setBots: () => undefined,
       mcpServers: () => [],
       setMcpServers: () => undefined,
       resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }),
@@ -55,15 +55,15 @@ describe('mobile completion pushes', () => {
   })
 
   it('names who finished and previews the answer through the push provider', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const chat = await store.getChat(chatId)
     if (chat === undefined) throw new Error('the seeded chat should exist')
     await store.setChatTitle(chat.id, 'Shipping notifications')
     await store.savePushToken(TOKEN)
     await store.appendEvent(chat.id, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       text: 'Klaar, alles groen.',
     })
@@ -72,7 +72,7 @@ describe('mobile completion pushes', () => {
     )
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => PUSH_NOTICE_FLOOR_MS + 1,
       schedule: () => undefined,
@@ -93,13 +93,13 @@ describe('mobile completion pushes', () => {
   })
 
   it('keeps fast answers and settled work quiet', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.savePushToken(TOKEN)
     const request = vi.fn()
     const short = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => PUSH_NOTICE_FLOOR_MS - 1,
     })
@@ -108,7 +108,7 @@ describe('mobile completion pushes', () => {
     await store.setChatSettled(chatId, true)
     const settled = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => PUSH_NOTICE_FLOOR_MS + 1,
     })
@@ -118,7 +118,7 @@ describe('mobile completion pushes', () => {
   })
 
   it('announces a persona waiting on a question or an approval at once, but not in a settled chat', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.setChatTitle(chatId, 'Belasting 2026')
     await store.savePushToken(TOKEN)
@@ -126,7 +126,7 @@ describe('mobile completion pushes', () => {
       ok({ data: [{ status: 'ok', id: 'ticket_1' }] }),
     )
     // `now` sits inside the completion floor: a blocked turn is news however quick.
-    const notifier = createPushNotifier({ store, agents: () => roster, fetch: request as unknown as typeof fetch, now: () => 1, schedule: () => undefined })
+    const notifier = createPushNotifier({ store, bots: () => roster, fetch: request as unknown as typeof fetch, now: () => 1, schedule: () => undefined })
     const options = [{ label: 'Ja' }, { label: 'Nee' }]
 
     await notifier.notifyAwaitingInput(chatId, 'sage', [{ id: 'aftrek', question: 'Neem ik de werkkamer mee?', options }])
@@ -141,19 +141,19 @@ describe('mobile completion pushes', () => {
       { to: TOKEN, sound: 'default', title: 'Belasting 2026', body: 'Smith is waiting for your approval: Mag Smith Safari bedienen?', data: { chatId }, threadId: chatId },
       {
         to: TOKEN, sound: 'default', title: 'Smith', body: 'Asks: Nog een vraag?',
-        data: { chatId: dm.id, agentId: 'smith', sender: 'Smith' }, threadId: dm.id, mutableContent: true,
+        data: { chatId: dm.id, botId: 'smith', sender: 'Smith' }, threadId: dm.id, mutableContent: true,
       },
     ])
   })
 
   it('announces a one-time routine result however fast it came', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.savePushToken(TOKEN)
     const request = vi.fn(async () => new Response(JSON.stringify({ data: [{ status: 'ok', id: 'ticket' }] })))
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => 1,
       schedule: () => undefined,
@@ -165,11 +165,11 @@ describe('mobile completion pushes', () => {
   })
 
   it('uses the current persona name for a dm', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Old Smith' })
     await store.appendEvent(dm.id, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       text: 'Gebouwd.',
     })
@@ -178,26 +178,26 @@ describe('mobile completion pushes', () => {
       chatId: dm.id,
       title: 'Smith',
       body: 'Gebouwd.',
-      sender: { agentId: 'smith', name: 'Smith' },
+      sender: { botId: 'smith', name: 'Smith' },
     })
   })
 
   it('does not push for an explicitly quiet DM routine', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
     await store.appendEvent(dm.id, {
-      type: 'turn_result', agentId: 'smith', turnId: 'routine_1', routineOutcome: 'quiet',
+      type: 'turn_result', botId: 'smith', turnId: 'routine_1', routineOutcome: 'quiet',
     })
 
     expect(await completionNotice(store, roster, dm.id, 0)).toBeNull()
   })
 
   it('falls back to the persona when a project chat still has its generic title', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       text: 'No useful title yet.',
     })
@@ -206,17 +206,17 @@ describe('mobile completion pushes', () => {
       chatId,
       title: 'Smith',
       body: 'No useful title yet.',
-      sender: { agentId: 'smith', name: 'Smith' },
+      sender: { botId: 'smith', name: 'Smith' },
     })
   })
 
   it('announces a notifying routine without exposing its prompt', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const routine = await store.saveRoutine({
       projectId,
       chatId: null,
-      agentId: 'smith',
+      botId: 'smith',
       name: 'Private client scan',
       prompt: 'Inspect private client material.',
       cron: '0 7 * * *',
@@ -233,8 +233,8 @@ describe('mobile completion pushes', () => {
       title: routine.name,
     })
     await store.appendEvent(run.id, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_1',
       text: 'Sensitive result.',
     })
@@ -264,12 +264,12 @@ describe('mobile completion pushes', () => {
   })
 
   it('sends a host notice without a chat to open', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     await store.savePushToken(TOKEN)
     const request = vi.fn(async () => ok({ data: [{ status: 'ok', id: 'ticket_1' }] }))
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       schedule: () => undefined,
     })
@@ -282,12 +282,12 @@ describe('mobile completion pushes', () => {
   })
 
   it('removes an address Expo reports as unregistered', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.savePushToken(TOKEN)
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: (async () => ok({
         data: [{
           status: 'error',
@@ -304,7 +304,7 @@ describe('mobile completion pushes', () => {
   })
 
   it('checks a successful ticket later and removes a device rejected by APNs', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.savePushToken(TOKEN)
     let scheduled: (() => void) | undefined
@@ -315,7 +315,7 @@ describe('mobile completion pushes', () => {
     )
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => PUSH_NOTICE_FLOOR_MS + 1,
       schedule: (run) => {
@@ -331,16 +331,16 @@ describe('mobile completion pushes', () => {
   })
 })
 
-describe('pushes to a device limited to one agent', () => {
+describe('pushes to a device limited to one bot', () => {
   const GUEST = 'ExpoPushToken[manor-guest-1]'
 
-  it('reach it only for that agent DM, and the Mac being in use holds back only the owner', async () => {
-    const store = createMemoryStore({ agents: roster })
+  it('reach it only for that bot DM, and the Mac being in use holds back only the owner', async () => {
+    const store = createMemoryStore({ bots: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
     const other = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     for (const chat of [dm, other]) {
       await store.appendEvent(chat.id, { type: 'user_message', text: 'Hello', mentions: [] })
-      await store.appendEvent(chat.id, { type: 'agent_message', agentId: chat.memberIds[0]!, turnId: `turn_${chat.id}`, text: 'Here.' })
+      await store.appendEvent(chat.id, { type: 'bot_message', botId: chat.memberIds[0]!, turnId: `turn_${chat.id}`, text: 'Here.' })
     }
     await store.savePushToken(TOKEN)
     await store.savePushToken(GUEST)
@@ -353,7 +353,7 @@ describe('pushes to a device limited to one agent', () => {
     })
     const notifier = createPushNotifier({
       store,
-      agents: () => roster,
+      bots: () => roster,
       fetch: request as unknown as typeof fetch,
       now: () => PUSH_NOTICE_FLOOR_MS + 1,
       schedule: () => undefined,

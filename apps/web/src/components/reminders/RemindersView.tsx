@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Calendar03Icon, Cancel01Icon, CheckListIcon, PlusSignIcon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Chat, PageContextAttachment, Reminder, ReminderChanges, ReminderWrite } from '@manor/contracts'
+import type { BotConfig, Chat, PageContextAttachment, Reminder, ReminderChanges, ReminderWrite } from '@manor/contracts'
 import {
   amsterdamNow,
   reminderCounts,
@@ -120,7 +120,7 @@ let selectedMemory: string | null = null
 
 interface RemindersViewProps {
   reminders: RemindersState
-  agents: readonly AgentConfig[]
+  bots: readonly BotConfig[]
   chats: readonly Chat[]
   chatDoor: ChatDoor
   status: ConnectionStatus
@@ -147,7 +147,7 @@ interface RemindersViewProps {
  */
 export function RemindersView({
   reminders,
-  agents,
+  bots,
   chats,
   chatDoor,
   status,
@@ -714,7 +714,7 @@ export function RemindersView({
         </div>
       </div>
       {adding === null ? null : (
-        <SourceAddToChatDialog context={adding} agents={agents} chats={chats} door={chatDoor} onClose={() => setAdding(null)} />
+        <SourceAddToChatDialog context={adding} bots={bots} chats={chats} door={chatDoor} onClose={() => setAdding(null)} />
       )}
     </section>
   )

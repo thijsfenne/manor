@@ -1,7 +1,7 @@
 import { createElement, forwardRef, type ReactNode } from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, ClientMessage, MailCard, MailLabel, MailThread, MailTriageState, ServerMessage } from '@manor/contracts'
+import type { BotConfig, ClientMessage, MailCard, MailLabel, MailThread, MailTriageState, ServerMessage } from '@manor/contracts'
 import { createWorkspaceCommands } from '@manor/client-runtime/commands'
 import { mailTimeLabel } from '../../mail'
 import { toast } from '../../notices'
@@ -49,7 +49,7 @@ const thread = (threadId: string): MailThread => ({
   })),
   reply: { to: 'robin@example.com', cc: '', subject: `Re: Subject ${threadId}` },
 })
-const agent = { id: 'chief', name: 'Avery', color: 'teal', isCos: true } as unknown as AgentConfig
+const bot = { id: 'chief', name: 'Avery', color: 'teal', isCos: true } as unknown as BotConfig
 
 const chatDoor = { staged: {}, creating: false, canStartChat: true, stage: () => {}, openChat: () => {}, openDm: () => {}, startChat: () => {} }
 
@@ -77,7 +77,7 @@ function mount(cards = CARDS, triage = NO_RUN) {
   let state = reduce(emptyWorkspace, { type: 'mail_state', status: 'ready', cards, syncedAt: 1, triage })
   const render = () => (away ? <></> : (
     <>
-      <MailView mail={state.mail} agents={[agent]} projects={[]} chats={[]} chatDoor={chatDoor} status="live" commands={commands} settingsOpen={false}
+      <MailView mail={state.mail} bots={[bot]} projects={[]} chats={[]} chatDoor={chatDoor} status="live" commands={commands} settingsOpen={false}
         sidebarSlot={{} as HTMLElement} actionSlot={{} as HTMLElement} sidebarCollapsed={false} />
       <Notices args={[state.mail, commands.unarchiveMailThread]} labelArgs={[state.mail, commands.setMailLabel]} />
     </>

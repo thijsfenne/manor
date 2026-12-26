@@ -13,7 +13,7 @@ const ARM_TIMEOUT_MS = 5_000
 
 interface Holder {
   turnId: string
-  agentId: string
+  botId: string
   /** `arming` until the host confirms Escape; `stopping` after Escape until the turn closes. */
   state: 'arming' | 'active' | 'stopping'
   /** Names this arm request, so a late answer to an older one cannot confirm this one. */
@@ -40,7 +40,7 @@ export class DesktopLease<Host = unknown> {
   private host: Host | undefined
 
   constructor(private readonly options: {
-    nameOf: (agentId: string) => string
+    nameOf: (botId: string) => string
     /** Sent to the current host. `arm` is present when arming; the host echoes its `armId`. */
     onArmed: (host: Host, armed: boolean, arm?: ArmRequest) => void
     armTimeoutMs?: number
@@ -95,7 +95,7 @@ export class DesktopLease<Host = unknown> {
     if (holder === undefined) return 'free'
     if (holder.turnId === turnId) return 'held'
     throw new ComputerRefusedError(
-      `The Mac is in use by ${this.options.nameOf(holder.agentId)} in another turn. Say so instead of retrying.`,
+      `The Mac is in use by ${this.options.nameOf(holder.botId)} in another turn. Say so instead of retrying.`,
     )
   }
 
@@ -115,7 +115,7 @@ export class DesktopLease<Host = unknown> {
    * Takes the lease for an approved `scope` and arms Escape, or adds the scope to the
    * lease this turn already holds. The first action waits on the returned promise.
    */
-  grant(turnId: string, agentId: string, scope: string): Promise<void> {
+  grant(turnId: string, botId: string, scope: string): Promise<void> {
     if (this.admit(turnId) === 'held') {
       this.holder?.scopes.add(scope)
       return this.ready(turnId)
@@ -128,7 +128,7 @@ export class DesktopLease<Host = unknown> {
     armed.catch(() => undefined)
     const armId = this.nextArmId++
     const stopToken = randomBytes(16).toString('hex')
-    const holder: Holder = { turnId, agentId, state: 'arming', armId, stopToken, scopes: new Set([scope]), armed, settle }
+    const holder: Holder = { turnId, botId, state: 'arming', armId, stopToken, scopes: new Set([scope]), armed, settle }
     this.holder = holder
     const timer = setTimeout(() => this.confirmArmed(armId, false), this.options.armTimeoutMs ?? ARM_TIMEOUT_MS)
     void armed.finally(() => clearTimeout(timer)).catch(() => undefined)

@@ -1,22 +1,22 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { BotConfig } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { describe, expect, it } from 'vitest'
-import { AgentBubble } from '../src/components/Bubbles'
-import { remarkAgentMentions } from '../src/mentions'
+import { BotBubble } from '../src/components/Bubbles'
+import { remarkBotMentions } from '../src/mentions'
 import { rehypeRevealWords, type RevealCount } from '../src/revealWords'
 
-const agent = (name: string, color: string): AgentConfig =>
-  ({ id: name.toLowerCase(), name, color }) as AgentConfig
+const bot = (name: string, color: string): BotConfig =>
+  ({ id: name.toLowerCase(), name, color }) as BotConfig
 
-const ROSTER = [agent('Smith', '#f59e0b')]
+const ROSTER = [bot('Smith', '#f59e0b')]
 
 const live = (text: string) =>
-  renderToStaticMarkup(<AgentBubble color="#3b82f6" text={text} agents={ROSTER} live />)
+  renderToStaticMarkup(<BotBubble color="#3b82f6" text={text} bots={ROSTER} live />)
 
 const settled = (text: string) =>
-  renderToStaticMarkup(<AgentBubble color="#3b82f6" text={text} agents={ROSTER} />)
+  renderToStaticMarkup(<BotBubble color="#3b82f6" text={text} bots={ROSTER} />)
 
 const wrapped = (html: string) => html.match(/class="reveal-word/g)?.length ?? 0
 const animated = (html: string) => html.match(/reveal-word reveal-word-new/g)?.length ?? 0
@@ -58,7 +58,7 @@ describe('the word reveal on a live reply', () => {
 
   it('leaves a mention whole, so it still becomes a chip', () => {
     const html = live('@Smith kijk hier even naar')
-    expect(html).toContain('data-agent-chip')
+    expect(html).toContain('data-bot-chip')
     expect(html).not.toContain('@Smith')
   })
 
@@ -109,7 +109,7 @@ describe('the boundary that stops a word settling in twice', () => {
     const count: RevealCount = { words: 0 }
     renderToStaticMarkup(
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkAgentMentions(ROSTER)]}
+        remarkPlugins={[remarkGfm, remarkBotMentions(ROSTER)]}
         rehypePlugins={[rehypeRevealWords(0, count)]}
       >
         {'ask @Smith later'}

@@ -6,7 +6,7 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
  * The sheet a drawn frame sits under, for the element that hosts it: `:host` in the panel's
  * shadow root, the wrapper inside the picture's `foreignObject`, where `:host` does not exist.
  * A frame always draws in the light scheme: under the app's dark one, text and controls the
- * agent left unstyled would turn light on the agent's own light background.
+ * bot left unstyled would turn light on the bot's own light background.
  */
 export const frameCss = (host: string) => `${host} { all: initial; display: block; contain: strict; overflow: clip; container-type: size; color-scheme: light; }
 ${host} { cursor: default; }

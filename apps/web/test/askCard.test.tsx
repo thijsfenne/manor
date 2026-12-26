@@ -1,12 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { SKIPPED_ANSWER, type AgentConfig, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
+import { SKIPPED_ANSWER, type BotConfig, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
 import { AskAnswers, AskCard, AskDock } from '../src/components/AskCard'
 import { Transcript } from '../src/components/Transcript'
 import { TodoList } from '../src/components/TodoList'
 import { emptyThread, openAsk, rowsOf, toggleTaskFolded, type TurnRow } from '../src/state'
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -40,7 +40,7 @@ const turn = (patch: Partial<TurnRow> = {}): TurnRow => ({
   kind: 'turn',
   key: 'turn:1',
   turnId: 'turn-1',
-  agentId: 'smith',
+  botId: 'smith',
   asks: [],
   drafts: [],
   activities: [],
@@ -48,7 +48,7 @@ const turn = (patch: Partial<TurnRow> = {}): TurnRow => ({
   segments: [],
   answer: [],
   tail: [],
-  live: { turnId: 'turn-1', agentId: 'smith', messages: [], state: 'running', startedAt: 1 },
+  live: { turnId: 'turn-1', botId: 'smith', messages: [], state: 'running', startedAt: 1 },
   ...patch,
 })
 
@@ -120,14 +120,14 @@ describe('AskCard', () => {
     const html = card()
 
     expect(html).toContain('Skip')
-    expect(html).toContain('Skip all of it and let the agent decide')
+    expect(html).toContain('Skip all of it and let the bot decide')
   })
 
   it('offers one way to skip a single question', () => {
     const html = card({ questions: [questions[0]!] })
 
     expect(html).toContain('Skip')
-    expect(html).not.toContain('Skip all of it and let the agent decide')
+    expect(html).not.toContain('Skip all of it and let the bot decide')
   })
 
   it('carries the waiting personas colour on the step chip', () => {
@@ -202,14 +202,14 @@ describe('AskCard', () => {
 
 describe('AskDock', () => {
   it('draws nothing while no question is open', () => {
-    const html = renderToStaticMarkup(<AskDock rows={[]} agents={[smith]} onAnswer={() => true} />)
+    const html = renderToStaticMarkup(<AskDock rows={[]} bots={[smith]} onAnswer={() => true} />)
 
     expect(html).toBe('')
   })
 
   it('draws nothing in a transcript that cannot answer', () => {
     const rows = [turn({ asks: [{ key: 'a', requestId: 'req_1', questions }] })]
-    const html = renderToStaticMarkup(<AskDock rows={rows} agents={[smith]} />)
+    const html = renderToStaticMarkup(<AskDock rows={rows} bots={[smith]} />)
 
     expect(html).toBe('')
   })
@@ -217,7 +217,7 @@ describe('AskDock', () => {
   it('pins the open question, in the waiting personas colour', () => {
     const rows = [turn({ asks: [{ key: 'a', requestId: 'req_1', questions }] })]
     const html = renderToStaticMarkup(
-      <AskDock rows={rows} agents={[smith]} onAnswer={() => true} />,
+      <AskDock rows={rows} bots={[smith]} onAnswer={() => true} />,
     )
 
     expect(html).toContain('Which way?')
@@ -228,7 +228,7 @@ describe('AskDock', () => {
     const html = renderToStaticMarkup(
       <AskDock
         rows={[]}
-        agents={[smith]}
+        bots={[smith]}
         subagentQuestion={{ childChatId: 'child', title: 'Check the row', requestId: 'req_1', questions, more: 0 }}
         onAnswerThread={() => true}
       />,
@@ -294,37 +294,37 @@ describe('questions in the transcript', () => {
     const events = [
       event({
         type: 'user_input_request',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         requestId: 'req_1',
         questions: [questions[0]!],
       }),
       event({
         type: 'user_input_response',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         requestId: 'req_1',
         answers: { dir: 'Left' },
       }),
       event({
-        type: 'agent_message',
-        agentId: 'smith',
+        type: 'bot_message',
+        botId: 'smith',
         turnId: 'turn-1',
         messageId: 'message_1',
         text: 'I will start.',
       }),
       event({
         type: 'todo_update',
-        agentId: 'smith',
+        botId: 'smith',
         turnId: 'turn-1',
         todos: [{ text: 'Build it', status: 'in_progress' }],
       }),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 'turn-1' }),
+      event({ type: 'turn_result', botId: 'smith', turnId: 'turn-1' }),
     ]
     const html = renderToStaticMarkup(
       <Transcript
         rows={rowsOf({ ...emptyThread, events, hasSnapshot: true })}
-        agents={[smith]}
+        bots={[smith]}
         skills={[]}
         hasSnapshot
       />,
@@ -358,7 +358,7 @@ describe('AskAnswers', () => {
     expect(html).toContain('Left, Right')
   })
 
-  it('says skipped rather than repeating what the agent was told', () => {
+  it('says skipped rather than repeating what the bot was told', () => {
     const html = renderToStaticMarkup(
       <AskAnswers questions={[questions[0]!]} answers={{ dir: SKIPPED_ANSWER }} />,
     )
@@ -379,12 +379,12 @@ describe('AskAnswers', () => {
   // A message sent during the turn steers it and releases the turn from the open card.
   it('says the user sent a message instead when a steer superseded the open question', () => {
     const asked: ThreadEvent[] = [
-      { id: 'e1', ts: 1, type: 'user_input_request', agentId: 'smith', turnId: 'turn-1', requestId: 'req_1', questions: [questions[0]!] },
+      { id: 'e1', ts: 1, type: 'user_input_request', botId: 'smith', turnId: 'turn-1', requestId: 'req_1', questions: [questions[0]!] },
     ]
     const steer: ThreadEvent = { id: 'e2', ts: 2, type: 'user_message', text: 'Go left anyway.', mentions: [], steersTurnId: 'turn-1' }
-    const ended: ThreadEvent = { id: 'e3', ts: 3, type: 'turn_result', agentId: 'smith', turnId: 'turn-1' }
+    const ended: ThreadEvent = { id: 'e3', ts: 3, type: 'turn_result', botId: 'smith', turnId: 'turn-1' }
     const html = (events: ThreadEvent[], kind: 'dm' | 'project') => renderToStaticMarkup(
-      <Transcript rows={rowsOf({ ...emptyThread, events, hasSnapshot: true }, kind)} agents={[smith]} skills={[]} hasSnapshot bubbleReplies={kind === 'dm'} />,
+      <Transcript rows={rowsOf({ ...emptyThread, events, hasSnapshot: true }, kind)} bots={[smith]} skills={[]} hasSnapshot bubbleReplies={kind === 'dm'} />,
     )
     for (const kind of ['dm', 'project'] as const) {
       const superseded = html([...asked, steer, ended], kind)

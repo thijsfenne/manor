@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import { Cancel01Icon, PlugSocketIcon, PlusSignIcon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
 import type {
-  AgentConfig,
+  BotConfig,
   ComposioAlias,
   McpHostStatus,
   McpServerConfig,
@@ -12,8 +12,8 @@ import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { appLabel } from '../ConnectCards'
 import { Icon } from '../Icon'
-import { McpServerDialog } from '../agents/McpServerDialog'
-import { useMcpDialog } from '../agents/useMcpDialog'
+import { McpServerDialog } from '../bots/McpServerDialog'
+import { useMcpDialog } from '../bots/useMcpDialog'
 import { Modal, ModalFooter } from '../Modal'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -35,7 +35,7 @@ const CATALOGUE_PAGE = 120
 const CATEGORY_PREVIEW = 8
 
 interface ConnectorsViewProps {
-  agents: AgentConfig[]
+  bots: BotConfig[]
   registry: McpServerConfig[]
   hostStatuses: McpHostStatus[]
   mymind: MyMindConnectionStatus | null
@@ -57,7 +57,7 @@ interface ConnectorsViewProps {
 
 /** Household-wide integrations, including Manor-managed connections such as mymind. */
 export function ConnectorsView({
-  agents,
+  bots,
   registry,
   hostStatuses,
   mymind,
@@ -396,9 +396,9 @@ export function ConnectorsView({
           key={dialog.editing.id ?? 'new'}
           initial={dialog.editing}
           saved={registry.find((server) => server.id === dialog.editing?.id)}
-          holders={agents
-            .filter((agent) => agent.mcpServers.some((attachment) => attachment.serverId === dialog.editing?.id))
-            .map((agent) => agent.name)}
+          holders={bots
+            .filter((bot) => bot.mcpServers.some((attachment) => attachment.serverId === dialog.editing?.id))
+            .map((bot) => bot.name)}
           hostStatus={hostStatuses.find((status) => status.serverId === dialog.editing?.id)}
           notice={notice}
           pending={dialog.pending}
@@ -450,7 +450,7 @@ function MyMindConnectorRow({ status, onOpen }: { status: MyMindConnectionStatus
           <span className="truncate text-[16px] font-semibold text-text">mymind</span>
           <span className="flex-none text-[12px] text-dim">{myMindStatusLabel(status)}</span>
         </span>
-        <span className="truncate text-label text-muted">Artifacts and visual inspiration for agents</span>
+        <span className="truncate text-label text-muted">Artifacts and visual inspiration for bots</span>
       </span>
     </button>
   )
@@ -472,7 +472,7 @@ function MyMindConnectorDialog({
   return (
     <Modal title="mymind" onClose={onClose}>
       <p className="m-0 text-[13px] leading-relaxed text-muted">
-        Read-only. Every agent gets artifact_search and artifact_view, and uses them only when you ask.
+        Read-only. Every bot gets artifact_search and artifact_view, and uses them only when you ask.
       </p>
 
       <section className="flex flex-col gap-2">

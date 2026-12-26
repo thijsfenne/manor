@@ -71,10 +71,10 @@ const WORK_FACE: Record<ActivityKind, FaceActivity> = { read: 'reading', search:
  * working face over "Waiting for you" lies. A turn that stopped with its question
  * still open is history, and asks nothing of its face.
  */
-export function turnFace(turn: TurnRow, waitingOnAgent = false): FaceState | undefined {
+export function turnFace(turn: TurnRow, waitingOnBot = false): FaceState | undefined {
   if (turn.live?.state !== 'running') return undefined
   if (isWaiting(turn)) return 'needs'
-  if (waitingOnAgent || backgroundWaitLabel(turn) !== undefined) return 'waiting'
+  if (waitingOnBot || backgroundWaitLabel(turn) !== undefined) return 'waiting'
   if (isCompacting(turn)) return 'compacting'
   if (liveWritten(turn.live)) return 'typing'
   for (let index = turn.activities.length - 1; index >= 0; index -= 1) {

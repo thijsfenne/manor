@@ -40,7 +40,7 @@ describe('sameLocation', () => {
 
   it('compares a new-chat draft by its target, not by being a draft', () => {
     const project: WorkspaceLocation = { kind: 'new-chat', target: { kind: 'project', projectId: 'p1' } }
-    const dm: WorkspaceLocation = { kind: 'new-chat', target: { kind: 'dm', agentId: 'sage' } }
+    const dm: WorkspaceLocation = { kind: 'new-chat', target: { kind: 'dm', botId: 'sage' } }
     expect(sameLocation(project, { kind: 'new-chat', target: { kind: 'project', projectId: 'p1' } })).toBe(true)
     expect(sameLocation(project, { kind: 'new-chat', target: { kind: 'project', projectId: 'p2' } })).toBe(false)
     expect(sameLocation(project, dm)).toBe(false)

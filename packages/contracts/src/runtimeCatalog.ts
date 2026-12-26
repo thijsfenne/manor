@@ -1,4 +1,4 @@
-import type { AgentConfig, Effort } from './index.js'
+import type { BotConfig, Effort } from './index.js'
 
 export interface Option<T extends string> {
   value: T
@@ -6,7 +6,7 @@ export interface Option<T extends string> {
 }
 
 /** Alphabetical by label within a provider, what an account lists itself last. Empty for the mock, which never reaches a model at all. */
-export const MODELS: Record<AgentConfig['driver'], Option<string>[]> = {
+export const MODELS: Record<BotConfig['driver'], Option<string>[]> = {
   claude: [
     { value: 'claude-fable-5-2', label: 'Fable 5.2' },
     { value: 'claude-haiku-5-5', label: 'Haiku 5.5' },
@@ -85,7 +85,7 @@ export function setAntigravityModels(models: readonly AntigravityModel[]): void 
   MODELS.antigravity.splice(0, MODELS.antigravity.length, ...asOptions(models))
 }
 
-const DEFAULT_MODELS: Record<Exclude<AgentConfig['driver'], 'antigravity'>, string | undefined> = {
+const DEFAULT_MODELS: Record<Exclude<BotConfig['driver'], 'antigravity'>, string | undefined> = {
   claude: 'claude-fable-5-2',
   codex: 'gpt-6-luna',
   grok: 'grok-4.7',
@@ -98,11 +98,11 @@ const DEFAULT_MODELS: Record<Exclude<AgentConfig['driver'], 'antigravity'>, stri
  * the CLI defaults to": that setting was a label that could not say which model
  * answered. The mock driver reaches no provider and has none.
  */
-export const defaultModel = (driver: AgentConfig['driver']): string | undefined =>
+export const defaultModel = (driver: BotConfig['driver']): string | undefined =>
   driver === 'antigravity' ? antigravityModels[0]?.value : DEFAULT_MODELS[driver]
 
 /** The providers that run real models, in the order Settings and the pickers list them. */
-export const CATALOG_DRIVERS = ['claude', 'codex', 'grok', 'antigravity'] as const satisfies readonly AgentConfig['driver'][]
+export const CATALOG_DRIVERS = ['claude', 'codex', 'grok', 'antigravity'] as const satisfies readonly BotConfig['driver'][]
 
 /** The short name a provider goes by beside its mark, in the usage views and the model list. */
 export const PROVIDER_NAME: Record<(typeof CATALOG_DRIVERS)[number], string> = {
@@ -121,7 +121,7 @@ export const mayLandOn = (model: string, off: readonly string[]): boolean =>
  * still on when the user has turned the default off in Settings, Models. A provider
  * with every model off keeps its default, so the caller still has a value to show.
  */
-export const landingModel = (driver: AgentConfig['driver'], off: readonly string[] = []): string | undefined => {
+export const landingModel = (driver: BotConfig['driver'], off: readonly string[] = []): string | undefined => {
   const fallback = defaultModel(driver)
   if (fallback === undefined || !off.includes(fallback)) return fallback
   return MODELS[driver].find((option) => mayLandOn(option.value, off))?.value ?? fallback
@@ -158,7 +158,7 @@ const LEGACY_MODEL_LABELS: Record<string, string> = {
 }
 
 /** The label the composer shows for a model id the options list does not know. */
-export const modelLabel = (driver: AgentConfig['driver'], model: string | undefined): string => {
+export const modelLabel = (driver: BotConfig['driver'], model: string | undefined): string => {
   const id = model ?? defaultModel(driver)
   if (id === undefined) return 'No model'
   return MODELS[driver].find((option) => option.value === id)?.label ?? LEGACY_MODEL_LABELS[id] ??
@@ -182,7 +182,7 @@ export const STANDARD_EFFORTS: Option<Effort>[] = EFFORTS.filter((option) => opt
  * and no Grok model accepts Max. Offering a level the driver will lower is a
  * setting that lies, so the model joins the provider in this lookup.
  */
-export const effortsFor = (driver: AgentConfig['driver'], model?: string): Option<Effort>[] => {
+export const effortsFor = (driver: BotConfig['driver'], model?: string): Option<Effort>[] => {
   if (driver === 'antigravity' || (model !== undefined && isListedModel(model))) {
     // A model the account does not list right now keeps every level; its turn says what went wrong.
     const id = model ?? defaultModel(driver)
@@ -198,8 +198,8 @@ export const effortsFor = (driver: AgentConfig['driver'], model?: string): Optio
 
 /**
  * What the user may pick for one Session: the standard levels, plus Persistent on the
- * one model that has it. A persistent turn can work for a day, so Auto, agent defaults,
+ * one model that has it. A persistent turn can work for a day, so Auto, bot defaults,
  * subagents and routines read `effortsFor` and never reach it.
  */
-export const chatEffortsFor = (driver: AgentConfig['driver'], model?: string): Option<Effort>[] =>
+export const chatEffortsFor = (driver: BotConfig['driver'], model?: string): Option<Effort>[] =>
   driver === 'codex' && model === 'gpt-6.3-astra' ? EFFORTS : effortsFor(driver, model)

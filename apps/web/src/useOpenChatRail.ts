@@ -48,14 +48,14 @@ export function useOpenChatRail({
 }) {
   const { workspace, status } = manor
   const openProject = roomOf(workspace, open?.projectId)
-  /** Who the agents panel lists for the chat on screen, and in what order. */
-  const activeAgentIds = useMemo(
+  /** Who the bots panel lists for the chat on screen, and in what order. */
+  const activeBotIds = useMemo(
     () => (open !== null && isOpenRoom(open) ? participantIds(thread) : (open?.memberIds ?? [])),
     [open, thread],
   )
-  const rosterAgents = useMemo(
-    () => chatRoster(workspace.agents, open, activeAgentIds),
-    [workspace.agents, open, activeAgentIds],
+  const rosterBots = useMemo(
+    () => chatRoster(workspace.bots, open, activeBotIds),
+    [workspace.bots, open, activeBotIds],
   )
   const draftProject = roomOf(workspace, draftProjectId)
   // Whichever composer is on screen types into exactly one project, and that is the
@@ -109,7 +109,7 @@ export function useOpenChatRail({
   /**
    * The rail only offers what this chat can show. A group and a room with no linked
    * folders have nothing to browse, so Files is absent rather than present and dead.
-   * A DM gets its agent settings instead of project memory.
+   * A DM gets its bot settings instead of project memory.
    */
   // Flags first, so the list keeps its identity while a reply streams: the rail and the
   // header under it would otherwise redraw on every token.
@@ -117,7 +117,7 @@ export function useOpenChatRail({
   const projectThread = open !== null && isProjectThread(workspace, open.id)
   const roomSession = open !== null && roomThreadOf(open.id) !== undefined
   const hasProject = openProject !== undefined
-  const hasRoster = rosterAgents.length > 0
+  const hasRoster = rosterBots.length > 0
   const hasBrowser = browserBridge !== undefined
   const hasSimulator = workspace.houseSettings?.simulator === true
   const { hasHelpers, helpersRunning } = open === null ? { hasHelpers: false, helpersRunning: false } : chatHelperFlags(workspace, thread, open, subagentPath(open.id))
@@ -146,8 +146,8 @@ export function useOpenChatRail({
   const activeLayout = offeredLayout(rightPanel.layout, offeredPanels(railItems, phone))
   /**
    * No chat on screen, no rail: there is nothing for any panel to be about. A DM has
-   * no agents or files door because both would repeat context already in its header,
-   * but it keeps the rail for its agent settings and the shared browser.
+   * no bots or files door because both would repeat context already in its header,
+   * but it keeps the rail for its bot settings and the shared browser.
    */
   const railShown =
     open !== null && railItems.length > 0 && stageShowsOpen

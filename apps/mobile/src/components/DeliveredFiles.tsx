@@ -1,4 +1,4 @@
-import type { AgentConfig, DeliveredFile } from '@manor/contracts'
+import type { BotConfig, DeliveredFile } from '@manor/contracts'
 import { isDeliveredPage } from '@manor/client-runtime/delivered-page'
 import { deliveredViewerFile, dmFileReadsAs } from '@manor/client-runtime/dm-files'
 import { isUnlinked } from '@manor/client-runtime/unlinked-media'
@@ -17,7 +17,7 @@ import { spacing } from '@/theme'
  * Every other file is a card with a preview (`DeliveredFileCard`). The viewer steps
  * through the turn's pages and its Markdown and text files.
  */
-export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFile[]; agents: readonly AgentConfig[] }) {
+export function DeliveredFiles({ files, bots }: { files: readonly DeliveredFile[]; bots: readonly BotConfig[] }) {
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [undrawn, setUndrawn] = useState<readonly string[]>([])
   if (files.length === 0) return null
@@ -39,7 +39,7 @@ export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFil
         )
       })}
       {viewingId === null ? null : (
-        <FileViewer agents={agents} files={viewable.map(deliveredViewerFile)} initialId={viewingId} onClose={() => setViewingId(null)} viewports={viewports} />
+        <FileViewer bots={bots} files={viewable.map(deliveredViewerFile)} initialId={viewingId} onClose={() => setViewingId(null)} viewports={viewports} />
       )}
     </View>
   )

@@ -1,6 +1,6 @@
 import path from 'node:path'
-import type { AgentConfig, Chat, CheckoutRequest, ClientMessage, ConfirmRequest, GoalCommit, ImageAttachment, Project, ServerMessage, ThreadEvent, WorkAttachment, WorkCompletion, WorkHandoff, WorkMerge } from '@manor/contracts'
-import { HOME_PROJECT_ID, MERGE_REPAIRS_MAX, agentFitsChat, contextEvents, SESSION_DEFAULT_AGENT_ID, SINGLE_CHAT_VOICE, summaryInContext, workHandoffHasLead, workSingleDefault } from '@manor/contracts'
+import type { BotConfig, Chat, CheckoutRequest, ClientMessage, ConfirmRequest, GoalCommit, ImageAttachment, Project, ServerMessage, ThreadEvent, WorkAttachment, WorkCompletion, WorkHandoff, WorkMerge } from '@manor/contracts'
+import { HOME_PROJECT_ID, MERGE_REPAIRS_MAX, botFitsChat, contextEvents, SESSION_DEFAULT_BOT_ID, SINGLE_CHAT_VOICE, summaryInContext, workHandoffHasLead, workSingleDefault } from '@manor/contracts'
 import { MAX_CATCH_UP_CHARS, catchUpCut, renderCatchUpEvents } from './composer.js'
 import { SUPERSEDED_PROPOSAL, type ChatWorktree, type LandedAttempt, type Store } from './store.js'
 import { singleRuntime } from './singleChat.js'
@@ -19,7 +19,7 @@ import type { WriteCommitMessage } from './commitMessage.js'
 type WorkAcceptanceOptions = Pick<Extract<ClientMessage, { type: 'accept_work_handoff' }>, 'checkout' | 'mode' | 'runtime' | 'task'>
 
 /** Who wrote a proposal: a persona, or a project thread, which has a model and no persona. */
-type HandoffAuthor = Pick<AgentConfig, 'id' | 'name' | 'placement' | 'mentionAllowlist'>
+type HandoffAuthor = Pick<BotConfig, 'id' | 'name' | 'placement' | 'mentionAllowlist'>
 
 /** The project thread's part in the Work lifecycle (decided 2026-10-10). */
 export interface WorkProjectThreads {
@@ -40,10 +40,10 @@ export interface WorkProjectThreads {
 }
 
 interface WorkRuntime {
-  isActiveTurn(chatId: string, agentId: string, turnId: string): boolean
+  isActiveTurn(chatId: string, botId: string, turnId: string): boolean
   startStoredWorkHandoff(chatId: string, text: string, origin: WorkOrigin): Promise<void>
   discard(chatId: string): void
-  /** Stops a running Work turn so settle/Reject actually ends the agents. */
+  /** Stops a running Work turn so settle/Reject actually ends the bots. */
   stopChat(chatId: string): void
   /** Clears a settle halt so a superseded settle can still let a queued kickoff run. */
   resumeChat(chatId: string): void
@@ -60,16 +60,16 @@ export interface WorkOrigin {
   source: 'work_handoff'
   handoffId: string
   sourceChatId: string
-  authorAgentId: string
+  authorBotId: string
   projectName?: string
-  supportingAgentIds: string[]
-  targetAgentId: string
-  firstExecutorAgentId?: string
+  supportingBotIds: string[]
+  targetBotId: string
+  firstExecutorBotId?: string
 }
 
 interface WorkModuleOptions {
   store: Store
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   orchestrator: WorkRuntime
   broadcast: (message: ServerMessage) => void
   broadcastDirectory: () => Promise<void>
@@ -303,7 +303,7 @@ export class WorkModule {
 
   private async create(context: WorkToolContext, input: WorkToolInput): Promise<unknown> {
     const { store } = this.options
-    if (!this.options.orchestrator.isActiveTurn(context.chatId, context.agentId, context.turnId)) {
+    if (!this.options.orchestrator.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('This session capability belongs to a turn that is no longer active.')
     }
     if (context.noProposal === true) {
@@ -311,10 +311,10 @@ export class WorkModule {
     }
     const origin = await store.getChat(context.chatId)
     if (origin === undefined || (origin.kind !== 'dm' && origin.kind !== 'group' && origin.kind !== 'project' && origin.kind !== 'browser')) {
-      throw new Error('Sessions can only be handed off from Agents, Browser or a project session.')
+      throw new Error('Sessions can only be handed off from Bots, Browser or a project session.')
     }
-    if ((origin.kind === 'dm' || origin.kind === 'group') && !origin.memberIds.includes(context.agentId)) {
-      throw new Error('The acting persona is no longer in this Chat.')
+    if ((origin.kind === 'dm' || origin.kind === 'group') && !origin.memberIds.includes(context.botId)) {
+      throw new Error('The acting bot is no longer in this Chat.')
     }
     // A project thread speaks as the Single voice; it authors like a chat persona and
     // may name any Session persona, the default one when it names nobody. It is not on the roster, so it
@@ -327,25 +327,25 @@ export class WorkModule {
     const source = fromSession === undefined ? origin : fromSession.thread
     // A project thread only creates Sessions in its own project, whatever project the call names (2026-11-24).
     const threadProject = sourceProject !== undefined && await liveProjectThread(store, sourceProject) === source.id ? sourceProject : undefined
-    const threadAuthor = context.agentId === SINGLE_CHAT_VOICE.id && threadProject !== undefined && fromSession === undefined
+    const threadAuthor = context.botId === SINGLE_CHAT_VOICE.id && threadProject !== undefined && fromSession === undefined
     const author: HandoffAuthor | undefined = threadAuthor || fromSession !== undefined
       ? { id: SINGLE_CHAT_VOICE.id, name: PROJECT_THREAD_WRITER, placement: 'chat' }
-      : this.options.agents().find((agent) => agent.id === context.agentId)
+      : this.options.bots().find((bot) => bot.id === context.botId)
     if (author === undefined) throw new Error('The handoff author no longer exists.')
     // Any author may propose the Single runtime (a chat persona since 2026-12-19); without one the card opens on the house default.
     // A thread's card for a forwarded brief starts at once with the runtime the user chose in the DM.
     const briefCard = threadAuthor && input.assignmentKey.startsWith('brief-')
     const runtimeProposal = briefCard ? undefined : proposedRuntime(input, this.options.offModels?.())
-    const firstExecutor = input.firstExecutor === undefined ? undefined : this.resolveAgent(input.firstExecutor)
+    const firstExecutor = input.firstExecutor === undefined ? undefined : this.resolveBot(input.firstExecutor)
     if (firstExecutor !== undefined) this.validateExecutor(firstExecutor.id, author.id)
     const named = [...new Set([...(input.supportingPersonas ?? []), ...(input.firstExecutor === undefined ? [] : [input.firstExecutor])])]
     // A thread that names nobody gets the default Session persona where this install has
     // one that works in Sessions. Without it the card has no lead and runs as Single only.
     const defaultLead = named.length === 0 && (threadAuthor || fromSession !== undefined)
-      ? this.options.agents().find((agent) => agent.id === SESSION_DEFAULT_AGENT_ID && agent.placement !== 'chat')
+      ? this.options.bots().find((bot) => bot.id === SESSION_DEFAULT_BOT_ID && bot.placement !== 'chat')
       : undefined
-    const requested = (defaultLead === undefined ? named.map((reference) => this.resolveAgent(reference)) : [defaultLead])
-      .filter((agent, index, all) => agent.id !== author.id && all.findIndex((candidate) => candidate.id === agent.id) === index)
+    const requested = (defaultLead === undefined ? named.map((reference) => this.resolveBot(reference)) : [defaultLead])
+      .filter((bot, index, all) => bot.id !== author.id && all.findIndex((candidate) => candidate.id === bot.id) === index)
     // The home room is a destination too, by its id or its name; no list holds it.
     const home = await store.getProject(HOME_PROJECT_ID)
     const project = threadProject ?? this.resolveProject(input.project, [...await store.listProjects(), ...(home === undefined ? [] : [home])])
@@ -359,7 +359,7 @@ export class WorkModule {
     let lead: HandoffAuthor | undefined = author
     let supporting = requested
     if (author.placement === 'chat') {
-      const leadIndex = requested.findIndex((agent) => firstExecutor === undefined ? agent.placement !== 'chat' : agent.id === firstExecutor.id)
+      const leadIndex = requested.findIndex((bot) => firstExecutor === undefined ? bot.placement !== 'chat' : bot.id === firstExecutor.id)
       if (leadIndex >= 0) {
         lead = requested[leadIndex]!
         supporting = requested.filter((_, index) => index !== leadIndex)
@@ -367,15 +367,15 @@ export class WorkModule {
         // A follow-up runs in its Session, and one that fell back goes to the thread, which picks the lead.
         lead = undefined
       } else {
-        throw new Error(`${author.name} stays in chat. Name a Session persona as firstExecutor to lead this assignment.`)
+        throw new Error(`${author.name} stays in chat. Name a session bot as firstExecutor to lead this assignment.`)
       }
     }
-    const chatPersonas = supporting.filter((agent) => agent.placement === 'chat')
-    if (chatPersonas.length > 0) throw new Error(`Chat personas cannot join a Session: ${names(chatPersonas.map((agent) => agent.name))}.`)
+    const chatPersonas = supporting.filter((bot) => bot.placement === 'chat')
+    if (chatPersonas.length > 0) throw new Error(`Bots with a DM cannot join a Session: ${names(chatPersonas.map((bot) => bot.name))}.`)
     const allowed = new Set(lead?.mentionAllowlist ?? [])
-    const unsummonable = supporting.filter((agent) => !allowed.has(agent.id))
+    const unsummonable = supporting.filter((bot) => !allowed.has(bot.id))
     if (unsummonable.length > 0) {
-      throw new Error(`${lead?.name ?? author.name} cannot summon: ${names(unsummonable.map((agent) => agent.name))}. Update the mention allowlist or leave them out.`)
+      throw new Error(`${lead?.name ?? author.name} cannot summon: ${names(unsummonable.map((bot) => bot.name))}. Update the mention allowlist or leave them out.`)
     }
 
     const title = input.title.trim()
@@ -398,16 +398,16 @@ export class WorkModule {
         assignmentKey: input.assignmentKey,
         task,
         ...(input.summary === undefined ? {} : { summary: input.summary }),
-        authorAgentId: author.id,
+        authorBotId: author.id,
         projectId: project.id,
         projectName: project.name,
         title,
         // Empty when nobody leads: see `workHandoffHasLead`.
-        leadAgentId: lead?.id ?? '',
-        leadAgentName: lead?.name ?? '',
-        ...(firstExecutor === undefined ? {} : { firstExecutor: { agentId: firstExecutor.id, agentName: firstExecutor.name } }),
-        supportingAgentIds: supporting.map((agent) => agent.id),
-        supportingAgentNames: supporting.map((agent) => agent.name),
+        leadBotId: lead?.id ?? '',
+        leadBotName: lead?.name ?? '',
+        ...(firstExecutor === undefined ? {} : { firstExecutor: { botId: firstExecutor.id, botName: firstExecutor.name } }),
+        supportingBotIds: supporting.map((bot) => bot.id),
+        supportingBotNames: supporting.map((bot) => bot.name),
         ...(revision > 1 ? { revision } : {}),
         // A follow-up runs in its Session, on that Session's runtime.
         ...(runtimeProposal === undefined || followUp !== undefined ? {} : { proposedRuntime: runtimeProposal }),
@@ -608,26 +608,26 @@ export class WorkModule {
       // Single too when it proposes a model, since only Single runs on one.
       // The card for a forwarded brief is always Single (2026-11-21), whatever mode the
       // brief's stored choices or an Accept from an older client send.
-      const threadCard = handoff.authorAgentId === SINGLE_CHAT_VOICE.id
+      const threadCard = handoff.authorBotId === SINGLE_CHAT_VOICE.id
       const briefCard = threadCard && BRIEF_KEY.test(handoff.assignmentKey ?? '')
       const single = briefCard || (options.mode ?? (threadCard || handoff.proposedRuntime !== undefined ? 'single' : 'house')) === 'single'
-      const fallback = handoff.proposedRuntime?.runtime ?? (threadCard ? workSingleDefault(this.options.agents(), this.options.offModels?.()) : undefined)
+      const fallback = handoff.proposedRuntime?.runtime ?? (threadCard ? workSingleDefault(this.options.bots(), this.options.offModels?.()) : undefined)
       const runtime = single ? singleRuntime(options.runtime ?? fallback) : undefined
       if (!single && options.runtime !== undefined) throw new Error('Runtime selection requires Single mode.')
       if (!single) {
         if (!workHandoffHasLead(handoff)) {
           // Same condition and wording as `workProposalMultipleBlock` in client-runtime.
-          throw new Error(this.options.agents().some((agent) => agent.placement !== 'chat')
-            ? 'No Session persona leads this proposal, so it runs as Single.'
-            : 'Add a session agent to run Multiple.')
+          throw new Error(this.options.bots().some((bot) => bot.placement !== 'chat')
+            ? 'No session bot leads this proposal, so it runs as Single.'
+            : 'Add a session bot to run Multiple.')
         }
         // Recheck the whole proposal, including old proposals that predate placement.
-        for (const id of [handoff.leadAgentId, ...handoff.supportingAgentIds]) this.validateExecutor(id)
+        for (const id of [handoff.leadBotId, ...handoff.supportingBotIds]) this.validateExecutor(id)
       }
       const materialized = handoff.workChatId === null
       if (materialized) {
-        if (!single) this.validateExecutor(handoff.firstExecutor?.agentId ?? handoff.leadAgentId,
-          handoff.firstExecutor === undefined ? undefined : handoff.authorAgentId ?? handoff.leadAgentId)
+        if (!single) this.validateExecutor(handoff.firstExecutor?.botId ?? handoff.leadBotId,
+          handoff.firstExecutor === undefined ? undefined : handoff.authorBotId ?? handoff.leadBotId)
         // Copied onto the kickoff, so the Session holds its own.
         handoff = await store.materializeWorkHandoff(handoff.id, runtime, edit, attachments)
       }
@@ -644,10 +644,10 @@ export class WorkModule {
         const alreadyStarted = events.some((event) => 'turnId' in event && event.turnId !== undefined)
         const kickoff = events.find((event) => event.type === 'user_message' && event.workHandoffId === handoff.id)
         if (!alreadyStarted && (kickoff === undefined || kickoff.type !== 'user_message')) throw new Error('This session has no stored kickoff.')
-        const authorAgentId = kickoff?.type === 'user_message' ? kickoff.workAuthorAgentId ?? handoff.leadAgentId : handoff.leadAgentId
+        const authorBotId = kickoff?.type === 'user_message' ? kickoff.workAuthorBotId ?? handoff.leadBotId : handoff.leadBotId
         const validate = () => {
-          if (!single && !alreadyStarted) this.validateExecutor(handoff.firstExecutor?.agentId ?? handoff.leadAgentId,
-            handoff.firstExecutor === undefined ? undefined : authorAgentId)
+          if (!single && !alreadyStarted) this.validateExecutor(handoff.firstExecutor?.botId ?? handoff.leadBotId,
+            handoff.firstExecutor === undefined ? undefined : authorBotId)
         }
         validate()
         const persistAcceptance = async (startBranches?: WorkHandoff['startBranches']) => {
@@ -685,14 +685,14 @@ export class WorkModule {
           this.options.orchestrator.resumeChat(chatId)
           void this.options.orchestrator.startStoredWorkHandoff(chatId, kickoff.text, {
             source: 'work_handoff', handoffId: handoff.id, sourceChatId: handoff.sourceChatId,
-            authorAgentId,
+            authorBotId,
             ...(kickoff.workProjectName === undefined ? {} : { projectName: kickoff.workProjectName }),
-            supportingAgentIds: handoff.supportingAgentIds, targetAgentId: handoff.leadAgentId,
-            ...(handoff.firstExecutor === undefined ? {} : { firstExecutorAgentId: handoff.firstExecutor.agentId }),
+            supportingBotIds: handoff.supportingBotIds, targetBotId: handoff.leadBotId,
+            ...(handoff.firstExecutor === undefined ? {} : { firstExecutorBotId: handoff.firstExecutor.botId }),
           }).catch(async (error: unknown) => {
             const event = await store.appendEvent(chatId, {
               type: 'system_note', kind: 'error',
-              text: `Could not start the session with ${single ? runtime?.model : handoff.firstExecutor?.agentName ?? handoff.leadAgentName}: ${error instanceof Error ? error.message : String(error)}`,
+              text: `Could not start the session with ${single ? runtime?.model : handoff.firstExecutor?.botName ?? handoff.leadBotName}: ${error instanceof Error ? error.message : String(error)}`,
             })
             this.options.broadcast({ type: 'event', chatId, event })
           }).catch(() => undefined)
@@ -1160,7 +1160,7 @@ export class WorkModule {
   /** Who Confirm's commit request mentions: the lead, or nobody in a Single Session. */
   private async addressee(handoff: WorkHandoff, chatId: string): Promise<string | undefined> {
     if ((await this.options.store.getChat(chatId))?.mode === 'single') return undefined
-    return this.options.agents().find((agent) => agent.id === handoff.leadAgentId)?.name ?? handoff.leadAgentName
+    return this.options.bots().find((bot) => bot.id === handoff.leadBotId)?.name ?? handoff.leadBotName
   }
 
   /** Also runs after boot and later corrective turns; never queues another commit. */
@@ -1439,7 +1439,7 @@ export class WorkModule {
       type: 'user_message',
       text: '',
       instruction: mergeTroubleRequest(await this.addressee(handoff, chatId), outcome.trouble, repo?.branch ?? 'the branch', repo?.mergeInto ?? 'the target'),
-      mentions: single ? [] : [handoff.leadAgentId],
+      mentions: single ? [] : [handoff.leadBotId],
       dispatchState: 'pending',
       mergeTrouble: { handoffId, kind: outcome.trouble.kind },
     })
@@ -1478,7 +1478,7 @@ export class WorkModule {
       const held = await this.handoffFor(handoffId)
       const room = held.workChatId === null ? undefined : await this.options.store.getChat(held.workChatId)
       // A Single Session answers with its own voice, whoever the handoff named as lead.
-      if (room?.mode !== 'single' && !this.options.agents().some((agent) => agent.id === held.leadAgentId && room !== undefined && agentFitsChat(agent, room))) {
+      if (room?.mode !== 'single' && !this.options.bots().some((bot) => bot.id === held.leadBotId && room !== undefined && botFitsChat(bot, room))) {
         throw new Error('The Session lead is no longer available.')
       }
       const { handoff, event, sourceEvents } = await this.options.store.reviseWorkGoal(handoffId, version, text, images)
@@ -1731,24 +1731,24 @@ export class WorkModule {
     const tail: readonly ThreadEvent[] = events.slice(through + 1)
     // Priced uncapped, because `renderCatchUpEvents` below caps nothing: pricing this
     // tail as the catch-up would hands the outcome writer many times its own budget.
-    const cut = catchUpCut({ events: tail, agents: this.options.agents() }, MAX_CATCH_UP_CHARS, 'none')
-    const context = [summary?.summary ?? '', renderCatchUpEvents(tail.slice(cut.from), this.options.agents())]
+    const cut = catchUpCut({ events: tail, bots: this.options.bots() }, MAX_CATCH_UP_CHARS, 'none')
+    const context = [summary?.summary ?? '', renderCatchUpEvents(tail.slice(cut.from), this.options.bots())]
       .filter((part) => part.trim().length > 0)
       .join('\n\n')
     return this.options.generateOutcome({ chatId: handoff.workChatId, title: handoff.title, context })
   }
 
-  private validateExecutor(agentId: string, authorId?: string): void {
-    const executor = this.options.agents().find((agent) => agent.id === agentId)
+  private validateExecutor(botId: string, authorId?: string): void {
+    const executor = this.options.bots().find((bot) => bot.id === botId)
     if (executor === undefined) throw new Error('The first executor no longer exists. Create a new session proposal.')
-    if (executor.placement === 'chat') throw new Error(`${executor.name} stays in chat. Create a proposal led by a Session persona.`)
+    if (executor.placement === 'chat') throw new Error(`${executor.name} stays in chat. Create a proposal led by a session bot.`)
     // A project thread has no allowlist: it may name any Session persona.
-    if (authorId !== undefined && authorId !== agentId && authorId !== SINGLE_CHAT_VOICE.id) {
+    if (authorId !== undefined && authorId !== botId && authorId !== SINGLE_CHAT_VOICE.id) {
       // A chat author can never execute its own handoff, so naming a Session lead is
       // its only way into Work and needs no allowlist of its own; the starting team
       // is still checked against that lead's allowlist.
-      const author = this.options.agents().find((agent) => agent.id === authorId)
-      if (author === undefined || (author.placement !== 'chat' && !(author.mentionAllowlist ?? []).includes(agentId))) {
+      const author = this.options.bots().find((bot) => bot.id === authorId)
+      if (author === undefined || (author.placement !== 'chat' && !(author.mentionAllowlist ?? []).includes(botId))) {
         throw new Error(`${author?.name ?? 'The handoff author'} cannot assign ${executor.name} as first executor. Update the mention allowlist or create a new session proposal.`)
       }
     }
@@ -1764,14 +1764,14 @@ export class WorkModule {
     throw new Error(`No project matches ${JSON.stringify(reference)}.`)
   }
 
-  private resolveAgent(reference: string): AgentConfig {
-    const roster = this.options.agents()
-    const byId = roster.find((agent) => agent.id === reference)
+  private resolveBot(reference: string): BotConfig {
+    const roster = this.options.bots()
+    const byId = roster.find((bot) => bot.id === reference)
     if (byId !== undefined) return byId
-    const matches = roster.filter((agent) => agent.name === reference)
+    const matches = roster.filter((bot) => bot.name === reference)
     if (matches.length === 1 && matches[0] !== undefined) return matches[0]
-    if (matches.length > 1) throw new Error(`Persona name ${JSON.stringify(reference)} is ambiguous; use the stable id.`)
-    throw new Error(`No persona matches ${JSON.stringify(reference)}.`)
+    if (matches.length > 1) throw new Error(`Bot name ${JSON.stringify(reference)} is ambiguous; use the stable id.`)
+    throw new Error(`No bot matches ${JSON.stringify(reference)}.`)
   }
 
   private toolResult(handoff: WorkHandoff, reused: boolean, supersededHandoffId?: string) {
@@ -1786,9 +1786,9 @@ export class WorkModule {
       title: handoff.title,
       project: handoff.projectName,
       // A card nobody leads runs as Single only; the thread reads null, never an empty name.
-      lead: workHandoffHasLead(handoff) ? handoff.leadAgentName : null,
-      firstExecutor: handoff.firstExecutor ?? (workHandoffHasLead(handoff) ? { agentId: handoff.leadAgentId, agentName: handoff.leadAgentName } : null),
-      startingTeam: handoff.supportingAgentNames,
+      lead: workHandoffHasLead(handoff) ? handoff.leadBotName : null,
+      firstExecutor: handoff.firstExecutor ?? (workHandoffHasLead(handoff) ? { botId: handoff.leadBotId, botName: handoff.leadBotName } : null),
+      startingTeam: handoff.supportingBotNames,
       ...(handoff.proposedRuntime === undefined ? {} : { proposedRuntime: handoff.proposedRuntime }),
       ...(handoff.attachments === undefined ? {} : { attachments: handoff.attachments.map((attachment) => attachment.name) }),
       ...(handoff.followUp === undefined ? {} : { followUpFor: handoff.followUp.title }),

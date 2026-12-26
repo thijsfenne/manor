@@ -21,11 +21,11 @@ describe('ownerRequest', () => {
   })
 
   it('leaves out every event nobody typed here', () => {
-    expect(ownerRequest({ id: 'evt_1', ts: 1, type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'a reply' })).toBeNull()
+    expect(ownerRequest({ id: 'evt_1', ts: 1, type: 'bot_message', botId: 'sage', turnId: 't1', text: 'a reply' })).toBeNull()
     expect(ownerRequest({ id: 'evt_1', ts: 1, type: 'system_note', kind: 'info', text: 'a note' })).toBeNull()
-    for (const source of ['routine', 'work_handoff', 'agent_relay', 'subagent_task', 'background_wake', 'project_thread'] as const)
+    for (const source of ['routine', 'work_handoff', 'bot_relay', 'subagent_task', 'background_wake', 'project_thread'] as const)
       expect(read('do it', { source }), source).toBeNull()
-    expect(read('do it', { authorAgentId: 'sage' })).toBeNull()
+    expect(read('do it', { authorBotId: 'sage' })).toBeNull()
     expect(read('do it', { forwardedFrom: { threadChatId: 'c1', eventId: 'evt_1' } })).toBeNull()
     expect(read('do it', { confirmRequest: { variant: 'checkout', worktrees: [] } })).toBeNull()
     expect(read('do it', { mergeTrouble: { handoffId: 'h1', kind: 'hook' } })).toBeNull()
@@ -45,7 +45,7 @@ describe('ownerRequest', () => {
     expect(read('do it', { skillIds: ['review'] })).toBeNull()
     expect(read('do it', { files: [{ name: 'a.txt', text: 'a' }] as never })).toBeNull()
     expect(read('do it', { quotes: [{ kind: 'note', path: 'a.md', text: 'a' }] })).toBeNull()
-    expect(read('do it', { replyTo: { turnId: 't1', agentId: 'sage', text: 'Shall I?' } })).toBeNull()
+    expect(read('do it', { replyTo: { turnId: 't1', botId: 'sage', text: 'Shall I?' } })).toBeNull()
   })
 
   it('keeps multi-line requests for the bounded transcript', () => {
@@ -56,8 +56,8 @@ describe('ownerRequest', () => {
 
 const exchange = (turnId: string, text = 'Where should we start?', answer = 'I suggest measuring first.'): ThreadEvent[] => [
   { type: 'user_message', id: 'u' + turnId, ts: 1, text, mentions: [] },
-  { type: 'agent_message', id: 'a' + turnId, ts: 2, turnId, agentId: 'sage', text: answer },
-  { type: 'turn_result', id: 'r' + turnId, ts: 3, turnId, agentId: 'sage', driver: 'claude' },
+  { type: 'bot_message', id: 'a' + turnId, ts: 2, turnId, botId: 'sage', text: answer },
+  { type: 'turn_result', id: 'r' + turnId, ts: 3, turnId, botId: 'sage', driver: 'claude' },
 ]
 
 it('uses only the latest exchange and bounds its length', () => {
@@ -86,12 +86,12 @@ it('excludes an unrelated topic even when both answers end with the same offer',
 it('ignores progress and notes and stops at a clear, a provider change or generated work', () => {
   const current = exchange('b')
   current.splice(1, 0,
-    { type: 'agent_message', id: 'progress', ts: 1, turnId: 'b', agentId: 'sage', text: 'Stand by' },
+    { type: 'bot_message', id: 'progress', ts: 1, turnId: 'b', botId: 'sage', text: 'Stand by' },
     { type: 'system_note', kind: 'info', id: 'trace', ts: 1, text: 'Not a chat message' })
   const before = exchange('a')
   for (const boundary of [
     { type: 'system_note', kind: 'info', text: '', contextBoundary: { keepEventIds: [] } },
-    { type: 'turn_result', agentId: 'sage', turnId: 'other', driver: 'codex' },
+    { type: 'turn_result', botId: 'sage', turnId: 'other', driver: 'codex' },
     { type: 'user_message', source: 'routine', text: 'generated', mentions: [] },
   ] as const) {
     const marker = { ...boundary, id: 'boundary', ts: 2 } as ThreadEvent
@@ -105,7 +105,7 @@ it('refuses stale, interrupted, pending and unanswered turns', () => {
   expect(conversationForPrediction(events, 'a')).toEqual([])
   expect(conversationForPrediction(events.slice(0, 2), 'b')).toEqual([])
   expect(conversationForPrediction([...events, ...exchange('c').slice(0, 1)], 'b')).toEqual([])
-  const interrupted = events.map(e => e.type === 'agent_message' ? { ...e, interrupted: true } : e)
+  const interrupted = events.map(e => e.type === 'bot_message' ? { ...e, interrupted: true } : e)
   expect(conversationForPrediction(interrupted, 'b')).toEqual([])
 })
 
@@ -121,12 +121,12 @@ it('shares a single call and its abstention across windows without trying anothe
   expect(await predictions.get('a', '1')).toBeNull()
   expect(await predictions.get('a', 'stale')).toBeNull()
   expect(seen).toHaveLength(1)
-  expect(seen[0]?.agent.driver).toBe('claude')
+  expect(seen[0]?.bot.driver).toBe('claude')
   expect(predictions.active.size).toBe(0)
 })
 
 it('keeps prediction requests and replies off limited sockets even in their own DM', () => {
-  const scope = { agentId: 'sage', chatId: 'a', turns: new Set<string>() }
+  const scope = { botId: 'sage', chatId: 'a', turns: new Set<string>() }
   expect(scopeRefusal(scope, { type: 'predict_reply', chatId: 'a', turnId: '1', requestId: 'r' })).toBe(SCOPE_REFUSAL)
   expect(scopeOutbound(scope, { type: 'reply_prediction', requestId: 'r', suggestion: 'Private' }, true)).toBeUndefined()
 })

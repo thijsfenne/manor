@@ -5,11 +5,11 @@ import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import WebSocket from 'ws'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
-import { parsePairingLink } from '@manor/contracts'
+import { WIRE_VERSION, parsePairingLink } from '@manor/contracts'
 import { SCOPE_REFUSAL } from '../src/deviceScope.js'
 
 /**
- * A phone limited to one agent, end to end: the real server process with the mock
+ * A phone limited to one bot, end to end: the real server process with the mock
  * driver, an owner socket on the local access token and a limited socket on a device
  * token from a real pairing link. It proves the server, not the phone, keeps the rest of
  * the house from that device: refused requests, and a live stream that carries none of
@@ -57,13 +57,13 @@ function client(url: string, headers: Record<string, string> = {}) {
   }
 }
 
-const dmOf = (frame: Frame, agentId: string) =>
-  (frame.chats as { id: string; kind: string; memberIds: string[] }[]).find((chat) => chat.kind === 'dm' && chat.memberIds[0] === agentId)?.id
+const dmOf = (frame: Frame, botId: string) =>
+  (frame.chats as { id: string; kind: string; memberIds: string[] }[]).find((chat) => chat.kind === 'dm' && chat.memberIds[0] === botId)?.id
 
-const agentReply = (chatId: string) => (frame: Frame) =>
-  frame.type === 'event' && frame.chatId === chatId && (frame.event as { type: string }).type === 'agent_message'
+const botReply = (chatId: string) => (frame: Frame) =>
+  frame.type === 'event' && frame.chatId === chatId && (frame.event as { type: string }).type === 'bot_message'
 
-it('keeps a phone limited to one agent inside its DM, shares that DM with the owner, and shuts it out once the agent is gone', async () => {
+it('keeps a phone limited to one bot inside its DM, shares that DM with the owner, and shuts it out once the bot is gone', async () => {
   home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-limited-device-')))
   const dataDir = path.join(home, '.manor')
   const port = await freePort()
@@ -85,28 +85,28 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   const ownerToken = readFileSync(path.join(dataDir, 'local-access-token'), 'utf8').trim()
   // A Host that is not loopback, as a phone's own request would carry: a link on
   // loopback opens nothing on a phone, so the server makes none for it.
-  const owner = client(`ws://127.0.0.1:${port}/ws?token=${ownerToken}`, { host: `manor.test:${port}` })
+  const owner = client(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}&token=${ownerToken}`, { host: `manor.test:${port}` })
 
-  // Two agents, each with a DM the owner talks in.
+  // Two bots, each with a DM the owner talks in.
   await owner.next((frame) => frame.type === 'roster', 'first roster')
-  const agent = { color: '#8B7EC8', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false }
-  owner.send({ type: 'save_agent', requestId: 'save-a', agent: { ...agent, name: 'Juniper', character: 'You are Juniper.', isCos: true } })
-  owner.send({ type: 'save_agent', requestId: 'save-b', agent: { ...agent, name: 'Marlow', character: 'You are Marlow.', isCos: false } })
-  const roster = await owner.next((frame) => frame.type === 'roster' && (frame.agents as unknown[]).length === 2, 'roster with two agents')
-  const agents = roster.agents as { id: string; name: string }[]
-  const limitedAgent = agents.find((entry) => entry.name === 'Juniper')!.id
-  const otherAgent = agents.find((entry) => entry.name === 'Marlow')!.id
+  const bot = { color: '#8B7EC8', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false }
+  owner.send({ type: 'save_bot', requestId: 'save-a', bot: { ...bot, name: 'Juniper', character: 'You are Juniper.', isCos: true } })
+  owner.send({ type: 'save_bot', requestId: 'save-b', bot: { ...bot, name: 'Marlow', character: 'You are Marlow.', isCos: false } })
+  const roster = await owner.next((frame) => frame.type === 'roster' && (frame.bots as unknown[]).length === 2, 'roster with two bots')
+  const bots = roster.bots as { id: string; name: string }[]
+  const limitedBot = bots.find((entry) => entry.name === 'Juniper')!.id
+  const otherBot = bots.find((entry) => entry.name === 'Marlow')!.id
 
-  owner.send({ type: 'create_chat', kind: 'dm', memberIds: [limitedAgent], openingMessage: { text: 'Owner note for the limited agent' } })
-  owner.send({ type: 'create_chat', kind: 'dm', memberIds: [otherAgent], openingMessage: { text: 'Owner secret for the other agent' } })
-  const listed = await owner.next((frame) => frame.type === 'directory' && dmOf(frame, limitedAgent) !== undefined && dmOf(frame, otherAgent) !== undefined, 'both DMs')
-  const limitedDm = dmOf(listed, limitedAgent)!
-  const otherDm = dmOf(listed, otherAgent)!
-  await owner.next(agentReply(limitedDm), 'first reply in the limited DM')
-  await owner.next(agentReply(otherDm), 'first reply in the other DM')
+  owner.send({ type: 'create_chat', kind: 'dm', memberIds: [limitedBot], openingMessage: { text: 'Owner note for the limited bot' } })
+  owner.send({ type: 'create_chat', kind: 'dm', memberIds: [otherBot], openingMessage: { text: 'Owner secret for the other bot' } })
+  const listed = await owner.next((frame) => frame.type === 'directory' && dmOf(frame, limitedBot) !== undefined && dmOf(frame, otherBot) !== undefined, 'both DMs')
+  const limitedDm = dmOf(listed, limitedBot)!
+  const otherDm = dmOf(listed, otherBot)!
+  await owner.next(botReply(limitedDm), 'first reply in the limited DM')
+  await owner.next(botReply(otherDm), 'first reply in the other DM')
 
-  // Settings → Phone with Limit to: a one-time link whose device reaches one agent.
-  owner.send({ type: 'create_pairing_link', requestId: 'link', agentId: limitedAgent, personName: 'Guest Person' })
+  // Settings → Phone with Limit to: a one-time link whose device reaches one bot.
+  owner.send({ type: 'create_pairing_link', requestId: 'link', botId: limitedBot, personName: 'Guest Person' })
   const link = await owner.next((frame) => frame.type === 'pairing_link', 'pairing link')
   const code = parsePairingLink(String(link.link))!.code
   const paired = await fetch(`http://127.0.0.1:${port}/pair`, {
@@ -117,15 +117,15 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
 
   // The owner's device list names the limit.
   const access = await owner.next((frame) => frame.type === 'phone_access' &&
-    (frame.access as { devices: { agentId?: string }[] }).devices.some((device) => device.agentId === limitedAgent), 'limited device in the list')
+    (frame.access as { devices: { botId?: string }[] }).devices.some((device) => device.botId === limitedBot), 'limited device in the list')
   expect((access.access as { devices: { personName?: string }[] }).devices[0]?.personName).toBe('Guest Person')
 
-  const guest = client(`ws://127.0.0.1:${port}/ws?token=${guestToken}`)
+  const guest = client(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}&token=${guestToken}`)
   const scope = await guest.next((frame) => frame.type === 'device_scope', 'device scope')
   // The same DM the owner talks in: one conversation, one memory.
-  expect(scope).toEqual({ type: 'device_scope', agentId: limitedAgent, chatId: limitedDm })
+  expect(scope).toEqual({ type: 'device_scope', botId: limitedBot, chatId: limitedDm })
   const guestRoster = await guest.next((frame) => frame.type === 'roster', 'guest roster')
-  expect((guestRoster.agents as { id: string }[]).map((entry) => entry.id)).toEqual([limitedAgent])
+  expect((guestRoster.bots as { id: string }[]).map((entry) => entry.id)).toEqual([limitedBot])
   const guestListing = await guest.next((frame) => frame.type === 'directory', 'guest directory')
   expect((guestListing.chats as { id: string }[]).map((chat) => chat.id)).toEqual([limitedDm])
   expect(guestListing.projects).toEqual([])
@@ -136,11 +136,11 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   const marked = await owner.next((frame) => frame.type === 'directory' && sharedIds(frame).length > 0, 'shared DM in the list')
   expect(sharedIds(marked)).toEqual([limitedDm])
 
-  // Refused: another agent's chat, the workspace lists, Sessions, mail, settings, search.
+  // Refused: another bot's chat, the workspace lists, Sessions, mail, settings, search.
   const refused = [
     { type: 'open_chat', chatId: otherDm },
     { type: 'send_message', chatId: otherDm, text: 'Let me in' },
-    { type: 'create_chat', kind: 'dm', memberIds: [otherAgent], openingMessage: { text: 'A DM of my own' } },
+    { type: 'create_chat', kind: 'dm', memberIds: [otherBot], openingMessage: { text: 'A DM of my own' } },
     { type: 'create_chat', mode: 'single', title: 'A Session', openingMessage: { text: 'Start work' } },
     { type: 'accept_work_handoff', handoffId: 'any' },
     { type: 'mail_load', refresh: true },
@@ -150,8 +150,8 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
     { type: 'save_house_settings', settings: {} },
     { type: 'search', query: 'secret' },
     { type: 'list_vault' },
-    { type: 'get_agent_notes', agentId: otherAgent },
-    { type: 'save_agent', agent: { ...agent, name: 'Intruder', character: 'x', isCos: false } },
+    { type: 'get_bot_notes', botId: otherBot },
+    { type: 'save_bot', bot: { ...bot, name: 'Intruder', character: 'x', isCos: false } },
     // A push address it never registered, such as the owner's.
     { type: 'unregister_push_token', token: 'ExponentPushToken[owner-address]' },
   ]
@@ -165,23 +165,23 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
     expect(answer, message.type).toMatchObject({ type: 'notice', kind: 'error', text: SCOPE_REFUSAL })
   }
 
-  // Allowed: its DM, with what the owner said there, and a message the agent hears as the guest's.
+  // Allowed: its DM, with what the owner said there, and a message the bot hears as the guest's.
   guest.send({ type: 'open_chat', chatId: limitedDm })
   const snapshot = await guest.next((frame) => frame.type === 'snapshot' && frame.chatId === limitedDm, 'snapshot of her DM')
-  expect(JSON.stringify(snapshot.events)).toContain('Owner note for the limited agent')
+  expect(JSON.stringify(snapshot.events)).toContain('Owner note for the limited bot')
 
-  const repliesBefore = owner.frames.filter(agentReply(limitedDm)).length
+  const repliesBefore = owner.frames.filter(botReply(limitedDm)).length
   guest.send({ type: 'send_message', chatId: limitedDm, text: 'Hello from the guest' })
-  const heard = await guest.next((frame) => agentReply(limitedDm)(frame) && JSON.stringify(frame).includes('Hello from the guest'), 'reply to the guest')
-  // The mock agent quotes the model text: the guest's name rides in front of the words.
+  const heard = await guest.next((frame) => botReply(limitedDm)(frame) && JSON.stringify(frame).includes('Hello from the guest'), 'reply to the guest')
+  // The mock bot quotes the model text: the guest's name rides in front of the words.
   expect(JSON.stringify(heard)).toContain('Guest Person wrote this message on their own phone')
   // The owner's DM is that same chat: the guest's message and the reply reach the owner.
   await owner.next((frame) => frame.type === 'event' && frame.chatId === limitedDm &&
     (frame.event as { type: string; text?: string }).type === 'user_message' && (frame.event as { text?: string }).text === 'Hello from the guest', 'guest message on the owner socket')
-  await expect.poll(() => owner.frames.filter(agentReply(limitedDm)).length).toBeGreaterThan(repliesBefore)
+  await expect.poll(() => owner.frames.filter(botReply(limitedDm)).length).toBeGreaterThan(repliesBefore)
 
   // Both people see who wrote what: each message in the shared DM names its sender, by
-  // first name for the owner. The owner's DM with another agent stays without names.
+  // first name for the owner. The owner's DM with another bot stays without names.
   const sent = (chatId: string, text: string) => (frame: Frame) => frame.type === 'event' && frame.chatId === chatId &&
     (frame.event as { type: string; text?: string }).type === 'user_message' && (frame.event as { text?: string }).text === text
   const guestMessage = await owner.next(sent(limitedDm, 'Hello from the guest'), 'guest message')
@@ -192,10 +192,10 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   const ownerMessage = await guest.next(sent(limitedDm, 'Hello from the owner'), 'owner message on the guest socket')
   expect((ownerMessage.event as { sender?: unknown }).sender).toEqual({ name: 'Owner' })
 
-  // The live stream: the owner talks to the other agent while the guest is connected.
-  owner.send({ type: 'send_message', chatId: otherDm, text: 'Second secret for the other agent' })
-  await owner.next((frame) => agentReply(otherDm)(frame) && JSON.stringify(frame).includes('Second secret'), 'other reply on the owner socket')
-  const unshared = await owner.next(sent(otherDm, 'Second secret for the other agent'), 'owner message in the other DM')
+  // The live stream: the owner talks to the other bot while the guest is connected.
+  owner.send({ type: 'send_message', chatId: otherDm, text: 'Second secret for the other bot' })
+  await owner.next((frame) => botReply(otherDm)(frame) && JSON.stringify(frame).includes('Second secret'), 'other reply on the owner socket')
+  const unshared = await owner.next(sent(otherDm, 'Second secret for the other bot'), 'owner message in the other DM')
   expect(unshared.event).not.toHaveProperty('sender')
   // One more heartbeat-free round trip, so anything broadcast meanwhile has reached the guest.
   guest.send({ type: 'ping', requestId: 'flush' })
@@ -203,8 +203,8 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
 
   const everything = JSON.stringify(guest.frames)
   expect(everything).not.toContain(otherDm)
-  expect(everything).not.toContain(otherAgent)
-  expect(everything).not.toContain('secret for the other agent')
+  expect(everything).not.toContain(otherBot)
+  expect(everything).not.toContain('secret for the other bot')
   expect(everything).not.toContain('Second secret')
   const kinds = new Set(guest.frames.map((frame) => frame.type))
   for (const kind of kinds) {
@@ -216,8 +216,8 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   expect((await diagnostics(guestToken)).status).toBe(401)
   expect((await diagnostics(ownerToken)).status).toBe(200)
 
-  // The owner removes the agent: the open socket closes and a new one is turned away.
-  owner.send({ type: 'delete_agent', requestId: 'delete', agentId: limitedAgent })
+  // The owner removes the bot: the open socket closes and a new one is turned away.
+  owner.send({ type: 'delete_bot', requestId: 'delete', botId: limitedBot })
   expect(await guest.closed).toBe(1008)
-  expect(await client(`ws://127.0.0.1:${port}/ws?token=${guestToken}`).closed).toBe(1008)
+  expect(await client(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}&token=${guestToken}`).closed).toBe(1008)
 }, 90_000)

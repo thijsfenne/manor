@@ -1,8 +1,8 @@
-import { formatQuoteRef, isSoloRoom, MAX_MESSAGE_QUOTES, MAX_QUOTE_REF, MessageQuoteSchema, NoteQuoteSchema, quoteRefSpans, SINGLE_CHAT_VOICE, type AgentConfig, type Chat, type InlineQuote, type MessageQuote, type NoteQuote } from '@manor/contracts'
+import { formatQuoteRef, isSoloRoom, MAX_MESSAGE_QUOTES, MAX_QUOTE_REF, MessageQuoteSchema, NoteQuoteSchema, quoteRefSpans, SINGLE_CHAT_VOICE, type BotConfig, type Chat, type InlineQuote, type MessageQuote, type NoteQuote } from '@manor/contracts'
 
 /** Validates text already selected by a platform selection API. */
-export function quoteFromText(eventId: string, text: string, agentId?: string): MessageQuote | undefined {
-  const parsed = MessageQuoteSchema.safeParse({ eventId, text, ...(agentId === undefined ? {} : { agentId }) })
+export function quoteFromText(eventId: string, text: string, botId?: string): MessageQuote | undefined {
+  const parsed = MessageQuoteSchema.safeParse({ eventId, text, ...(botId === undefined ? {} : { botId }) })
   return parsed.success ? parsed.data : undefined
 }
 
@@ -12,12 +12,12 @@ export function quoteFromRange(
   text: string,
   start: number,
   end: number,
-  agentId?: string,
+  botId?: string,
 ): MessageQuote | undefined {
   const from = Math.max(0, Math.min(start, end))
   const to = Math.min(text.length, Math.max(start, end))
   const selected = text.slice(from, to)
-  return quoteFromText(eventId, selected, agentId)
+  return quoteFromText(eventId, selected, botId)
 }
 
 /** Selected text from a Knowledge note, with the note's vault-relative path. */
@@ -74,12 +74,12 @@ export function quoteNamesAuthor(chat: Pick<Chat, 'kind' | 'mode'>, projectThrea
  */
 export function quoteAuthorName(
   quote: MessageQuote,
-  agents: readonly AgentConfig[],
+  bots: readonly BotConfig[],
   showAuthor: boolean,
   you = 'You',
 ) {
   if (!showAuthor) return undefined
-  if (quote.agentId === undefined) return you
-  if (quote.agentId === SINGLE_CHAT_VOICE.id) return undefined
-  return agents.find((agent) => agent.id === quote.agentId)?.name
+  if (quote.botId === undefined) return you
+  if (quote.botId === SINGLE_CHAT_VOICE.id) return undefined
+  return bots.find((bot) => bot.id === quote.botId)?.name
 }

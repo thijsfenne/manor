@@ -48,7 +48,7 @@ const delta = (chatId: string, text: string, messageId = 'm1'): ServerMessage =>
   type: 'delta',
   chatId,
   turnId: 'turn_1',
-  agentId: 'smith',
+  botId: 'smith',
   messageId,
   text,
 })
@@ -64,7 +64,7 @@ const turnRunning = (chatId: string): ServerMessage => ({
   type: 'turn_state',
   chatId,
   turnId: 'turn_1',
-  agentId: 'smith',
+  botId: 'smith',
   state: 'running',
   startedAt: 1_786_500_000_000,
 })
@@ -73,7 +73,7 @@ const turnDone = (chatId: string): ServerMessage => ({
   type: 'turn_state',
   chatId,
   turnId: 'turn_1',
-  agentId: 'smith',
+  botId: 'smith',
   state: 'done',
 })
 

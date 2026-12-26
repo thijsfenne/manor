@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 
 /**
- * Connect cards: an agent needed an account that is not connected, and Manor shows a
+ * Connect cards: a bot needed an account that is not connected, and Manor shows a
  * card instead of a sign-in link in the text. `composio` is an app behind
  * COMPOSIO_MANAGE_CONNECTIONS; `mcp_oauth` is a remote HTTP MCP row that answered 401.
  * The sign-in link itself never enters the transcript; the server holds it and opens
@@ -14,7 +14,7 @@ export const ConnectRequestEventSchema = z.object({
   id: z.string(),
   ts: z.number(),
   type: z.literal('connect_request'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   connectId: z.string().min(1).max(120),
   kind: z.enum(CONNECT_CARD_KINDS),
@@ -30,12 +30,12 @@ export const ConnectStatusEventSchema = z.object({
   id: z.string(),
   ts: z.number(),
   type: z.literal('connect_status'),
-  agentId: z.string(),
+  botId: z.string(),
   turnId: z.string(),
   connectId: z.string().min(1).max(120),
   status: z.enum(['waiting', 'connected', 'failed']),
   reason: z.string().max(300).optional(),
-  /** Connected after the agent stopped waiting: the tools arrive on the next message. */
+  /** Connected after the bot stopped waiting: the tools arrive on the next message. */
   nextMessage: z.literal(true).optional(),
   /** Failed for good: the link is gone, so Retry would only fail again. */
   final: z.literal(true).optional(),

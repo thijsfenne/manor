@@ -17,14 +17,14 @@ const input = {
   message: 'What do you both think?',
   members: [marlow, sage, smith],
   transcript: 'Sam: We need one product and one technical view.',
-  fallbackAgentIds: ['marlow'],
+  fallbackBotIds: ['marlow'],
 }
 
 describe('group turn router', () => {
   it('runs a disposable tool-free judgment and accepts several selected members', async () => {
     const seen: TurnInput[] = []
     const driver = scripted(
-      () => [{ type: 'result', text: '{"agentIds":["sage","smith"]}' }],
+      () => [{ type: 'result', text: '{"botIds":["sage","smith"]}' }],
       seen,
     )
     const route = createGroupTurnRouter({
@@ -38,7 +38,7 @@ describe('group turn router', () => {
       repoPaths: [],
       isFullCatchUp: true,
       infrastructure: true,
-      agent: {
+      bot: {
         id: 'manor-group-turn-router',
         model: GROUP_TURN_ROUTER_MODEL,
         effort: 'low',
@@ -47,8 +47,8 @@ describe('group turn router', () => {
         memoryScope: false,
       },
     })
-    expect(seen[0]?.agent.character).toContain('“you guys” or “jullie” makes every member eligible')
-    expect(seen[0]?.agent.character).toContain('whatever language the user writes')
+    expect(seen[0]?.bot.character).toContain('“you guys” or “jullie” makes every member eligible')
+    expect(seen[0]?.bot.character).toContain('whatever language the user writes')
     const prompt = seen[0]?.catchUp[0]
     expect(prompt?.type === 'user_message' ? prompt.text : '').toContain('Generalist thinker.')
     expect(prompt?.type === 'user_message' ? prompt.text : '').toContain(input.message)
@@ -56,8 +56,8 @@ describe('group turn router', () => {
 
   it('tries the fallback provider after invalid output', async () => {
     const seen: TurnInput[] = []
-    const invalid = scripted(() => [{ type: 'result', text: '{"agentIds":["outsider"]}' }], seen)
-    const valid = scripted(() => [{ type: 'result', text: '```json\n{"agentIds":["sage"]}\n```' }], seen)
+    const invalid = scripted(() => [{ type: 'result', text: '{"botIds":["outsider"]}' }], seen)
+    const valid = scripted(() => [{ type: 'result', text: '```json\n{"botIds":["sage"]}\n```' }], seen)
     const route = createGroupTurnRouter({
       attempts: [
         { driver: invalid, runtime: 'codex', model: GROUP_TURN_ROUTER_MODEL },
@@ -67,7 +67,7 @@ describe('group turn router', () => {
     })
 
     await expect(route(input)).resolves.toEqual(['sage'])
-    expect(seen.map((turn) => turn.agent.driver)).toEqual(['codex', 'claude'])
+    expect(seen.map((turn) => turn.bot.driver)).toEqual(['codex', 'claude'])
   })
 
   it('stops a hanging provider and falls back at one short total deadline', async () => {
@@ -100,11 +100,11 @@ describe('group turn router', () => {
     })
 
     await expect(route(input)).resolves.toEqual(['marlow'])
-    expect(fallbackGroupTurnRoute({ ...input, fallbackAgentIds: [] })).toEqual(['marlow'])
+    expect(fallbackGroupTurnRoute({ ...input, fallbackBotIds: [] })).toEqual(['marlow'])
   })
 
   it('deduplicates valid ids, drops outsiders and bounds old conversation context', () => {
-    expect(parseGroupTurnRoute('{"agentIds":["smith","ghost","smith"]}', input.members)).toEqual(['smith'])
+    expect(parseGroupTurnRoute('{"botIds":["smith","ghost","smith"]}', input.members)).toEqual(['smith'])
     const transcript = groupTurnTranscript([{
       id: 'evt_1',
       ts: 1,

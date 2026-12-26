@@ -56,7 +56,7 @@ export const isUserBubble = (row: Row | undefined): boolean =>
   (row?.kind === 'event' && row.event.type === 'user_message' && row.event.source === undefined && row.confirmTasks === undefined && !isModelOnlyMessage(row.event))
 
 /**
- * When a row that reads as a message, a bubble from the user or an agent, was written;
+ * When a row that reads as a message, a bubble from the user or a bot, was written;
  * undefined for every other row. Relay lines, system lines, routine and wake lines and a
  * DM turn with nothing whole to show carry no time line and do not start one. A pair
  * chat draws every turn under its speaker. A pending message is being sent now.
@@ -71,7 +71,7 @@ function messageTime(row: Row, mode: DateDividerMode, now: number): number | und
     return shows ? row.startedAt : undefined
   }
   if (row.kind !== 'event' || row.event.type !== 'user_message') return undefined
-  return row.event.source === 'agent_relay' || isUserBubble(row) ? row.event.ts : undefined
+  return row.event.source === 'bot_relay' || isUserBubble(row) ? row.event.ts : undefined
 }
 
 /**
@@ -103,7 +103,7 @@ export function dateDividers(rows: readonly Row[], mode: DateDividerMode, now = 
   return labels
 }
 
-const isIncomingRelay = (row: Row): boolean => row.kind === 'event' && row.event.type === 'agent_relay' && row.event.phase === 'received'
+const isIncomingRelay = (row: Row): boolean => row.kind === 'event' && row.event.type === 'bot_relay' && row.event.phase === 'received'
 
 /** Whose side of a shared DM a user bubble is on: a guest's name, or undefined for the user. A pending one is whoever holds this device. */
 const guestOf = (row: Row, guestDevice: boolean): string | undefined => {
@@ -120,14 +120,14 @@ function sameSender(row: Row, previous: Row, guestDevice: boolean): boolean {
 
 /**
  * Whether a row sits at the bubble gap under the row above instead of the feed gap: the
- * same speaker again with no time line between, the user anywhere and an agent in a DM.
+ * same speaker again with no time line between, the user anywhere and a bot in a DM.
  * A DM reply that ends on a reaction keeps the feed gap, because its badge hangs into it.
  * In a DM two people write in, each keeps their own run. `guestDevice` is a phone limited to that DM.
  */
 export function joinsBubbleAbove(row: Row, previous: Row | undefined, dateLabel: string | undefined, dm: boolean, guestDevice = false): boolean {
   if (dateLabel !== undefined || previous === undefined) return false
   if (isUserBubble(row)) return isUserBubble(previous) && sameSender(row, previous, guestDevice)
-  if (!dm || row.kind !== 'turn' || previous.kind !== 'turn' || row.agentId !== previous.agentId) return false
+  if (!dm || row.kind !== 'turn' || previous.kind !== 'turn' || row.botId !== previous.botId) return false
   const closing = previous.tail.filter(standsInDm).at(-1)
   return messageTime(row, 'gaps', 0) !== undefined && messageTime(previous, 'gaps', 0) !== undefined
     && !(closing?.kind === 'reply' && closing.reaction !== undefined)

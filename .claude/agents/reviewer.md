@@ -83,9 +83,9 @@ Guardrails:
 - [ ] **Runtime interface respected.** No feature code calls a provider CLI or API directly; everything goes through the driver boundary (`apps/server/src/drivers/`).
 - [ ] **Driver decision per feature.** A persona-shaped or runtime-shaped feature has an explicit decision per driver, even if it is "not supported here".
 - [ ] **Turn-taking guarded.** Any change to who may @mention whom ships with its loop guard and budget cap in the same change. Allowlists govern who may summon whom. Goal Sessions are uncapped by design (2026-09-30); there, check that the lead's `goal_reached`, the stall stop, the failure stop and Stop still end the chain.
-- [ ] **Memory scope toggle.** Features that inject context respect the per-agent memory toggle, and behave correctly with it off, not only on.
+- [ ] **Memory scope toggle.** Features that inject context respect the per-bot memory toggle, and behave correctly with it off, not only on.
 - [ ] **No credential or personal-context leaks.** Nothing from `~/.claude`, `.env`, or provider auth directories is committed, logged, or echoed into transcripts. Chats are personal data.
-- [ ] **Reverse states.** A way in ships with the way out: add/remove agent, attach/detach repo, create/delete anything.
+- [ ] **Reverse states.** A way in ships with the way out: add/remove bot, attach/detach repo, create/delete anything.
 - [ ] **Contracts first.** Anything crossing the wire is typed in `packages/contracts` and validated (zod) at the boundary; server and web both follow the schema, no drift or re-declared shapes.
 
 ### Personas in plural

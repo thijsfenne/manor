@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CanvasCapabilities, InvalidCanvasCapabilityError } from '../src/canvasCapability.js'
 
-const context = { chatId: 'dm_1', agentId: 'sage', turnId: 'turn_1' }
+const context = { chatId: 'dm_1', botId: 'sage', turnId: 'turn_1' }
 
 describe('CanvasCapabilities', () => {
   it('binds chat, persona and turn until the turn closes', () => {

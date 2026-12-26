@@ -18,7 +18,7 @@
 // ships. The window is kept on top while it is meant to be visible, so another window
 // over it cannot change the numbers.
 //
-// Three views idle in turn: an agent's empty DM, which shows the new-chat stage and its
+// Three views idle in turn: a bot's empty DM, which shows the new-chat stage and its
 // animated backdrop, the same DM after one exchange, and a project thread. Each is
 // measured for --phase-s seconds in three phases:
 //   focused  the window shown and focused (focus is emulated, so the bench steals none)
@@ -246,7 +246,7 @@ ${index === 1 ? `<iframe src="http://localhost:${PAGES_PORT}/frame" width="300" 
 }
 
 async function openDriverSocket() {
-  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws?wire=2`)
   const state = { directory: null, turnEnds: [] }
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data))
@@ -467,7 +467,7 @@ async function run() {
     }
 
     // The view the bench idles on: a DM, where the household's faces sit in the sidebar.
-    await rail.getByRole('button', { name: /^Agents/ }).click()
+    await rail.getByRole('button', { name: /^Bots/ }).click()
     await sleep(2000)
     await page.screenshot({ path: join(BENCH, 'stage.png') })
 
@@ -567,7 +567,7 @@ async function run() {
         growth.push({ switches: index, jsHeapMb: Number((JSHeapUsedSize / 1048576).toFixed(1)), domNodes: Nodes, footprintMb: footprintByRole(sample(desktop.pid, server.pid, mainPid).rows) })
         log(`growth: ${JSON.stringify(growth.at(-1))}`)
       }
-      await rail.getByRole('button', { name: /^Agents/ }).click()
+      await rail.getByRole('button', { name: /^Bots/ }).click()
     }
     // The empty DM opens on the new-chat stage and its animated backdrop.
     await idleIn('stage')
@@ -588,7 +588,7 @@ async function run() {
     await idleIn('thread')
     // A running turn must still move: the face works and the thought dots play.
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    await rail.getByRole('button', { name: /^Agents/ }).click()
+    await rail.getByRole('button', { name: /^Bots/ }).click()
     await sleep(1000)
     await page.locator('[data-composer-editor]').click()
     await page.keyboard.type('slow turn, please')

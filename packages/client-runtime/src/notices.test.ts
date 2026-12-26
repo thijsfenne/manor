@@ -1,14 +1,14 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type ProjectFileWrite, type Routine, type ServerMessage, type WorkHandoff } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat, type Project, type ProjectFileWrite, type Routine, type ServerMessage, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { createNoticeStore, DONE_FLOOR_MS, doneCount, eventNotices, noticeRoute, pushNotice, unsentPings, type AppNotice, type DonePing } from './notices'
 import { QUIET_SESSION, sessionStatus } from './sessionStatus'
 import { clearRunningTurns, emptyThread, emptyWorkspace, inbox, reduce, setViewedChats, setWindowShown, type WorkspaceState } from './state'
 import { sessionLiveOf, sitsSettled } from './workspaceSelectors'
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('jeeves', 'Jeeves'), agent('smith', 'Smith')]
+const ROSTER = [bot('jeeves', 'Jeeves'), bot('smith', 'Smith')]
 
 const chat = (chat: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   projectId: 'proj_1',
@@ -23,7 +23,7 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   createdAt: 1_000,
   lastMessageAt: 1_000,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...chat,
   archivedAt: chat.archivedAt ?? null,
@@ -31,7 +31,7 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
 
 const workspace = (chats: Chat[], extra: Partial<WorkspaceState> = {}): WorkspaceState => ({
   ...emptyWorkspace,
-  agents: ROSTER,
+  bots: ROSTER,
   hasRoster: true,
   hasDirectory: true,
   chats,
@@ -42,12 +42,12 @@ const START = 100_000
 const turn = (
   turnId: string,
   state: 'running' | 'done' | 'aborted' | 'error',
-  extra: Partial<{ chatId: string; agentId: string; startedAt: number }> = {},
+  extra: Partial<{ chatId: string; botId: string; startedAt: number }> = {},
 ): ServerMessage => ({
   type: 'turn_state',
   chatId: extra.chatId ?? 'chat_1',
   turnId,
-  agentId: extra.agentId ?? 'smith',
+  botId: extra.botId ?? 'smith',
   state,
   ...(state === 'running' ? { startedAt: extra.startedAt ?? START } : {}),
 }) as ServerMessage
@@ -88,7 +88,7 @@ describe('the done notice', () => {
 
   it('announces a background chat whose run ended, naming the chat and what was said', () => {
     const { pings } = play(
-      workspace([chat({ id: 'chat_1', title: 'Manor', lastMessagePreview: 'Klaar, alles groen.', agentIds: ['smith'] })]),
+      workspace([chat({ id: 'chat_1', title: 'Manor', lastMessagePreview: 'Klaar, alles groen.', botIds: ['smith'] })]),
       [turn('t1', 'running'), turn('t1', 'done')],
       AFTER_FLOOR,
     )
@@ -117,12 +117,12 @@ describe('the done notice', () => {
     // Jeeves takes the message and @mentions Smith: the second turn starts before
     // the first one ends, so the chat is never Done in between.
     const { pings } = play(
-      workspace([chat({ id: 'chat_1', title: 'Manor', agentIds: ['smith'] })]),
+      workspace([chat({ id: 'chat_1', title: 'Manor', botIds: ['smith'] })]),
       [
-        turn('t1', 'running', { agentId: 'jeeves' }),
-        turn('t2', 'running', { agentId: 'smith' }),
-        turn('t1', 'done', { agentId: 'jeeves' }),
-        turn('t2', 'done', { agentId: 'smith' }),
+        turn('t1', 'running', { botId: 'jeeves' }),
+        turn('t2', 'running', { botId: 'smith' }),
+        turn('t1', 'done', { botId: 'jeeves' }),
+        turn('t2', 'done', { botId: 'smith' }),
       ],
       AFTER_FLOOR,
     )
@@ -193,7 +193,7 @@ describe('the done notice', () => {
           // The title frozen in at creation; a rename must not survive in the banner.
           title: 'Smit',
           lastMessagePreview: 'Gebouwd.',
-          agentIds: ['smith'],
+          botIds: ['smith'],
         }),
       ]),
       [turn('t1', 'running', { chatId: 'dm_smith' }), turn('t1', 'done', { chatId: 'dm_smith' })],
@@ -222,7 +222,7 @@ describe('the done notice', () => {
       chatId: 'chat_1',
       events: [],
       usage: [],
-      activeTurn: { turnId: 't1', agentId: 'smith', startedAt: START },
+      activeTurn: { turnId: 't1', botId: 'smith', startedAt: START },
     } as unknown as ServerMessage
     const { pings } = play(workspace([chat({ id: 'chat_1', title: 'Manor' })]), [snapshot, turn('t1', 'done')], AFTER_FLOOR)
 
@@ -239,7 +239,7 @@ describe('the done notice', () => {
       type: 'delta',
       chatId: 'chat_1',
       turnId: 't1',
-      agentId: 'smith',
+      botId: 'smith',
       messageId: 'm1',
       text: 'al tien minuten bezig',
     } as unknown as ServerMessage
@@ -260,7 +260,7 @@ describe('the done notice', () => {
       type: 'delta',
       chatId: 'chat_1',
       turnId: 't1',
-      agentId: 'smith',
+      botId: 'smith',
       messageId: 'm1',
       text: 'even kijken',
     } as unknown as ServerMessage
@@ -282,7 +282,7 @@ describe('the done notice', () => {
       chatId: 'chat_1',
       events: [],
       usage: [],
-      activeTurn: { turnId: 't1', agentId: 'smith', startedAt: START },
+      activeTurn: { turnId: 't1', botId: 'smith', startedAt: START },
     } as unknown as ServerMessage
     const { pings } = play(
       workspace([chat({ id: 'chat_1', title: 'Manor' })]),
@@ -310,7 +310,7 @@ describe('the waiting notice', () => {
     type: 'event',
     chatId: extra.chatId ?? 'chat_1',
     event: {
-      id: `ask_${requestId}`, ts: START + 1, type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId,
+      id: `ask_${requestId}`, ts: START + 1, type: 'user_input_request', botId: 'smith', turnId: 't1', requestId,
       questions: [{ id: 'q', question, options, ...(extra.optionsOnly === true ? { optionsOnly: true } : {}) }],
     },
   }) as ServerMessage
@@ -416,7 +416,7 @@ const notices = (start: WorkspaceState, messages: ServerMessage[], now: number):
 }
 
 describe('the in-app notice', () => {
-  const dm = chat({ id: 'dm_smith', kind: 'dm', projectId: null, memberIds: ['smith'], lastMessagePreview: 'Gebouwd.', agentIds: ['smith'] })
+  const dm = chat({ id: 'dm_smith', kind: 'dm', projectId: null, memberIds: ['smith'], lastMessagePreview: 'Gebouwd.', botIds: ['smith'] })
 
   it('shows a short run in the app but keeps the banner behind the floor', () => {
     const [notice] = notices(workspace([dm]), [turn('t1', 'running', { chatId: 'dm_smith' }), turn('t1', 'done', { chatId: 'dm_smith' })], START + 2)
@@ -432,16 +432,16 @@ describe('the in-app notice', () => {
     expect(notice?.face).toBeUndefined()
   })
 
-  it('offers Undo once for a memory line an agent wrote, and not for its undone copy, a restore or a line without Undo', () => {
+  it('offers Undo once for a memory line a bot wrote, and not for its undone copy, a restore or a line without Undo', () => {
     const write = (extra: Partial<ProjectFileWrite> = {}): ServerMessage => ({
       type: 'event', chatId: 'dm_smith',
-      event: { id: 'e1', type: 'system_note', kind: 'info', ts: 1, text: 'Saved', projectFileWrite: { file: 'smith.md', action: 'add', line: 'Prefers a window seat', by: 'Smith', agentId: 'smith', writeId: 'w1', ...extra } },
+      event: { id: 'e1', type: 'system_note', kind: 'info', ts: 1, text: 'Saved', projectFileWrite: { file: 'smith.md', action: 'add', line: 'Prefers a window seat', by: 'Smith', botId: 'smith', writeId: 'w1', ...extra } },
     }) as unknown as ServerMessage
     const found = notices(workspace([dm]), [write()], START)
     expect(found.map((notice) => [notice.kind, notice.title, notice.body, notice.undo, notice.sticky])).toEqual([
       ['memory', 'Saved to memory', 'Smith: Prefers a window seat', { chatId: 'dm_smith', writeId: 'w1' }, false],
     ])
-    // Manor's own date on a preference line is today's and goes; a date the agent wrote in a note stays.
+    // Manor's own date on a preference line is today's and goes; a date the bot wrote in a note stays.
     expect(notices(workspace([dm]), [write({ file: 'preferences.md', line: 'Window seats (2026-11-25)' })], START)[0]?.body).toBe('Smith: Window seats')
     expect(notices(workspace([dm]), [write({ file: 'notes.md', line: 'Trip booked (2026-12-01)' })], START)[0]?.body).toBe('Smith: Trip booked (2026-12-01)')
     // The user who has the chat open sees the line land there.
@@ -476,7 +476,7 @@ describe('the in-app notice', () => {
   it('makes a question sticky and keeps its banner', () => {
     const asked = {
       type: 'event', chatId: 'chat_1',
-      event: { id: 'e', ts: START, type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId: 'r1', questions: [{ id: 'q', question: 'Ship it?', options: [{ label: 'Yes' }] }] },
+      event: { id: 'e', ts: START, type: 'user_input_request', botId: 'smith', turnId: 't1', requestId: 'r1', questions: [{ id: 'q', question: 'Ship it?', options: [{ label: 'Yes' }] }] },
     } as ServerMessage
     const [notice] = notices(workspace([chat({ id: 'chat_1', title: 'Manor' })]), [turn('t1', 'running'), asked], START + 1)
     expect(notice).toMatchObject({ kind: 'waiting', sticky: true, title: 'Smith needs you: Ship it?', body: 'Manor' })
@@ -585,7 +585,7 @@ describe('the in-app notice', () => {
     const sent = (reopened: boolean): ServerMessage => ({
       type: 'event', chatId: 'chat_thread',
       event: { id: 'n1', type: 'system_note', kind: 'info', ts: 1, text: 'Sent to “Launch checklist”.', hintFor: 'u1',
-        sessionForward: { sessionChatId: 'chat_s', title: 'Launch checklist', turnId: 't1', agentId: '__single__', ...(reopened ? { reopened: true } : {}) } },
+        sessionForward: { sessionChatId: 'chat_s', title: 'Launch checklist', turnId: 't1', botId: '__single__', ...(reopened ? { reopened: true } : {}) } },
     }) as unknown as ServerMessage
     const [notice, ...rest] = notices(workspace([thread, session]), [sent(true)], START)
     expect(rest).toEqual([])

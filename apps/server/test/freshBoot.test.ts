@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { afterAll, expect, it } from 'vitest'
 import WebSocket from 'ws'
+import { WIRE_VERSION } from '@manor/contracts'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
 
 const execFileAsync = promisify(execFile)
@@ -53,13 +54,13 @@ const LAUNCHES = [
 
 type Door = { socket: WebSocket } | { refused: number }
 const knock = (port: number, token?: string) => new Promise<Door>((resolve, reject) => {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws${token === undefined ? '' : `?token=${token}`}`)
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}${token === undefined ? '' : `&token=${token}`}`)
   socket.once('open', () => resolve({ socket }))
   socket.once('unexpected-response', (_request, response) => resolve({ refused: response.statusCode ?? 0 }))
   socket.once('error', reject)
 })
 
-it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers once the first agent exists, $name', async ({ start }) => {
+it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers once the first bot exists, $name', async ({ start }) => {
   // The real path: the bundle is then started by exactly the path its modules report
   // as their own, which is what a run-as-script check inside one of them would see.
   const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-fresh-boot-')))
@@ -99,8 +100,8 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
   // frames right behind the handshake, and on a busy runner both land in one read. `ws`
   // then emits those frames before an awaited 'open' could attach a listener, and the
   // empty roster this test answers is gone.
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${readFileSync(path.join(dataDir, 'local-access-token'), 'utf8').trim()}`)
-  // The house starts empty. The onboarding's two moves, creating an agent and opening
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=${WIRE_VERSION}&token=${readFileSync(path.join(dataDir, 'local-access-token'), 'utf8').trim()}`)
+  // The house starts empty. The onboarding's two moves, creating a bot and opening
   // its DM with a first message, are what a new user's first minute comes down to.
   let acked = false
   const reply = await new Promise<string>((resolve, reject) => {
@@ -110,7 +111,7 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
     let asked = false
     let greeted = false
     socket.on('message', (raw) => {
-      const frame = JSON.parse(String(raw)) as { type: string; requestId?: string; agents?: { id: string }[]; projects?: unknown[]; homeFolders?: string[]; chats?: unknown[]; event?: { type: string; agentId?: string } }
+      const frame = JSON.parse(String(raw)) as { type: string; requestId?: string; bots?: { id: string }[]; projects?: unknown[]; homeFolders?: string[]; chats?: unknown[]; event?: { type: string; botId?: string } }
       // No project is made for the user. A session without one works in the home room,
       // whose folder is the memory folder, told to the client as a host fact.
       if (frame.type === 'directory' && (frame.projects?.length ?? 0) > 0) {
@@ -122,25 +123,25 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
       if (frame.type === 'directory' && !asked && (frame.chats?.length ?? 0) > 0) {
         reject(new Error('A fresh house should hold no chat'))
       }
-      if (frame.type === 'roster' && frame.agents?.length === 0 && !asked) {
+      if (frame.type === 'roster' && frame.bots?.length === 0 && !asked) {
         asked = true
         // A phone back from the background probes its socket; the server answers on it.
         socket.send(JSON.stringify({ type: 'ping', requestId: 'resume-probe-1' }))
         socket.send(JSON.stringify({
-          type: 'save_agent',
-          requestId: 'first-agent',
-          agent: { name: 'Marlow', color: '#8B7EC8', character: 'You are Marlow.', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false, isCos: true },
+          type: 'save_bot',
+          requestId: 'first-bot',
+          bot: { name: 'Marlow', color: '#8B7EC8', character: 'You are Marlow.', driver: 'claude', allowedTools: [], mcpServers: [], memoryScope: false, isCos: true },
         }))
       }
-      const created = frame.type === 'roster' ? frame.agents?.[0]?.id : undefined
+      const created = frame.type === 'roster' ? frame.bots?.[0]?.id : undefined
       if (created !== undefined && !greeted) {
         greeted = true
         socket.send(JSON.stringify({ type: 'create_chat', kind: 'dm', memberIds: [created], openingMessage: { text: 'Hello house' } }))
       }
       if (frame.type === 'ack' && frame.requestId === 'resume-probe-1') acked = true
-      if (frame.type === 'event' && frame.event?.type === 'agent_message' && frame.event.agentId !== undefined) {
+      if (frame.type === 'event' && frame.event?.type === 'bot_message' && frame.event.botId !== undefined) {
         clearTimeout(timer)
-        resolve(frame.event.agentId)
+        resolve(frame.event.botId)
       }
     })
   })

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
-import { McpServerDialog } from '../src/components/agents/McpServerDialog'
-import { serverDraftOf } from '../src/components/agents/useMcpDialog'
+import { McpServerDialog } from '../src/components/bots/McpServerDialog'
+import { serverDraftOf } from '../src/components/bots/useMcpDialog'
 
 vi.mock('react-dom', () => ({ createPortal: (children: unknown) => children }))
 vi.mock('../src/components/Modal', () => ({

@@ -31,7 +31,7 @@ const artifactSummary = (
   hasPreview: artifact.imageUrl !== undefined,
 })
 
-/** The read-only agent-facing module over mymind. Search is text; view adds pixels. */
+/** The read-only bot-facing module over mymind. Search is text; view adds pixels. */
 export class ArtifactBroker {
   constructor(private readonly mymind: MyMindClient) {}
 

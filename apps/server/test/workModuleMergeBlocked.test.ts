@@ -167,7 +167,7 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     const before = await captureTurnTree(repo.source)
     writeFileSync(path.join(repo.source, 'app.md'), 'links\n')
     await repo.h.store.appendEvent(sharedChatId, {
-      type: 'turn_result', agentId: 'sage', turnId: 'shared-edit',
+      type: 'turn_result', botId: 'sage', turnId: 'shared-edit',
       fileChanges: await diffTurnTrees(repo.source, before, await captureTurnTree(repo.source)),
     })
     await s.confirm()

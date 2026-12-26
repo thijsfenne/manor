@@ -1,4 +1,4 @@
-import type { AgentConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { WorkspaceHeader } from '../src/components/WorkspaceHeader'
@@ -11,7 +11,7 @@ const smith = {
   color: '#f59e0b',
   avatar: 'https://example.com/smith.webp',
   allowedTools: [],
-} as unknown as AgentConfig
+} as unknown as BotConfig
 
 describe('the workspace header', () => {
   it('renders a DM as the recipient avatar, name and inbox role badge', () => {
@@ -33,8 +33,8 @@ describe('the workspace header', () => {
     expect(html).toContain('cursor-zoom-in')
   })
 
-  // A DM has no agents panel, so the face in the header opens her form.
-  it('makes the DM recipient a handle on her Agent settings', () => {
+  // A DM has no bots panel, so the face in the header opens her form.
+  it('makes the DM recipient a handle on her Bot settings', () => {
     const html = renderToStaticMarkup(
       <WorkspaceHeader
         title="Smith"
@@ -46,7 +46,7 @@ describe('the workspace header', () => {
       />,
     )
 
-    expect(html).toContain('aria-label="Agent settings for Smith"')
+    expect(html).toContain('aria-label="Bot settings for Smith"')
     expect(html).toContain('Development and architecture')
     // One act on one target: the zoom would need a second handle in the same 36px.
     expect(html).not.toContain('cursor-zoom-in')
@@ -91,13 +91,13 @@ describe('the workspace header', () => {
         status="live"
         sidebarCollapsed
         phoneBack
-        trailing={<button type="button">Agents</button>}
+        trailing={<button type="button">Bots</button>}
         onToggleSidebar={() => {}}
       />,
     )
 
     expect(html).toContain('aria-label="Back to Sessions"')
-    expect(html).toContain('>Agents<')
+    expect(html).toContain('>Bots<')
     expect(html).not.toContain('aria-label="Show sidebar"')
   })
 

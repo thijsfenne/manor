@@ -34,7 +34,7 @@ describe('chat summaries', () => {
       threadId: 'summary_chat_1',
       repoPaths: [],
       isFullCatchUp: true,
-      agent: {
+      bot: {
         driver: 'codex',
         model: CHAT_SUMMARY_MODEL,
         effort: 'high',
@@ -69,23 +69,23 @@ describe('chat summaries', () => {
       previousSummary: '',
       transcript: 'Sam: Hello',
     })).resolves.toBe('Fallback summary.')
-    expect(seen.map((input) => input.agent.driver)).toEqual(['codex', 'claude'])
+    expect(seen.map((input) => input.bot.driver)).toEqual(['codex', 'claude'])
     for (const input of seen) {
-      expect(input.agent.character).toContain('Preserve uncertainty wording verbatim')
-      expect(input.agent.character).toContain('never invent links or missing provenance')
-      expect(input.agent.character).toContain('an intention is not an instruction or authorization')
-      expect(input.agent.character).toContain('an agent’s first-person statement is not the user’s')
+      expect(input.bot.character).toContain('Preserve uncertainty wording verbatim')
+      expect(input.bot.character).toContain('never invent links or missing provenance')
+      expect(input.bot.character).toContain('an intention is not an instruction or authorization')
+      expect(input.bot.character).toContain('a bot’s first-person statement is not the user’s')
     }
   })
 
   it('includes source references for user corrections and keeps conditional wording in the input', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const correction = await store.appendEvent(chatId, {
       type: 'user_message', text: 'Correctie: indien mogelijk 20 september. Waarschijnlijk plan ik het zelf; plan niets namens mij.', mentions: [],
     })
     const generate = vi.fn().mockResolvedValue('A conditional proposal, not a confirmed deadline.')
-    await createChatSummaryUpdater({ store, agents: () => roster, generate, thresholdChars: 1 })(chatId)
+    await createChatSummaryUpdater({ store, bots: () => roster, generate, thresholdChars: 1 })(chatId)
     const input = generate.mock.calls[0]?.[0].transcript
     expect(input).toContain(`[Source event ${correction.id} at ${new Date(correction.ts).toISOString()}]`)
     expect(input).toContain('indien mogelijk 20 september')
@@ -117,17 +117,17 @@ describe('chat summaries', () => {
       previousSummary: '',
       transcript: 'Sam: Keep every decision.',
     })).resolves.toBe('Complete fallback summary.')
-    expect(seen.map((input) => input.agent.driver)).toEqual(['codex', 'claude'])
+    expect(seen.map((input) => input.bot.driver)).toEqual(['codex', 'claude'])
     expect(errors).toHaveLength(1)
   })
 
   it('does nothing below the threshold and advances from the prior cursor above it', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const generate = vi.fn().mockResolvedValue('Shared current state.')
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => roster,
+      bots: () => roster,
       generate,
       thresholdChars: 50,
     })
@@ -147,10 +147,10 @@ describe('chat summaries', () => {
   })
 
   it('reads only what follows the held summary, and the whole chat after a /clear', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const generate = vi.fn().mockResolvedValue('Shared current state.')
-    const advance = createChatSummaryUpdater({ store, agents: () => roster, generate, thresholdChars: 50 })
+    const advance = createChatSummaryUpdater({ store, bots: () => roster, generate, thresholdChars: 50 })
     const say = (text: string) => store.appendEvent(chatId, { type: 'user_message', text, mentions: [] })
     await say(`old ${'x'.repeat(60)}`)
     await advance(chatId)
@@ -170,7 +170,7 @@ describe('chat summaries', () => {
   })
 
   it('keeps the previous row after missing, empty or oversized output and retries the same region later', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, { type: 'user_message', text: 'old', mentions: [] })
     await store.setChatSummary(chatId, 'Old summary.', 'evt_000001')
@@ -179,7 +179,7 @@ describe('chat summaries', () => {
     const generate = vi.fn().mockImplementation(async () => outputs.shift())
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => roster,
+      bots: () => roster,
       generate,
       thresholdChars: 0,
     })
@@ -201,7 +201,7 @@ describe('chat summaries', () => {
   })
 
   it('stores each bounded event prefix before attempting the next one', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     for (const text of ['a'.repeat(20), 'b'.repeat(20), 'c'.repeat(20)]) {
       await store.appendEvent(chatId, { type: 'user_message', text, mentions: [] })
@@ -213,7 +213,7 @@ describe('chat summaries', () => {
     })
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => roster,
+      bots: () => roster,
       generate,
       thresholdChars: 1,
       batchChars: 100,
@@ -232,14 +232,14 @@ describe('chat summaries', () => {
   })
 
   it('folds one oversized event through bounded fragments before advancing its cursor', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, { type: 'user_message', text: 'x'.repeat(100), mentions: [] })
     let pass = 0
     const generate = vi.fn().mockImplementation(async () => `Summary pass ${pass += 1}.`)
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => roster,
+      bots: () => roster,
       generate,
       thresholdChars: 1,
       batchChars: 25,
@@ -253,11 +253,11 @@ describe('chat summaries', () => {
   })
 
   it('includes outbound delivery state in the summary source', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, {
       type: 'outbound_draft_submission',
-      agentId: 'smith',
+      botId: 'smith',
       turnId: 'turn_send',
       draftId: 'draft_1',
       submissionId: '11111111-1111-4111-8111-111111111111',
@@ -270,7 +270,7 @@ describe('chat summaries', () => {
     const generate = vi.fn().mockResolvedValue('Delivery remains uncertain.')
     const advance = createChatSummaryUpdater({
       store,
-      agents: () => roster,
+      bots: () => roster,
       generate,
       thresholdChars: 1,
     })
@@ -286,23 +286,23 @@ describe('chat summaries', () => {
   })
 
   it.each(['gmail', 'slack'] as const)('passes the edited delivered %s message to the summarizer as dated source material', async (channel) => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     await store.appendEvent(chatId, {
-      type: 'agent_message', agentId: 'smith', turnId: 'turn_draft', text: 'I will not submit the assignment.',
+      type: 'bot_message', botId: 'smith', turnId: 'turn_draft', text: 'I will not submit the assignment.',
     })
     const body = 'If possible, I could submit the assignment on 20 September.'
     const sent = await store.appendEvent(chatId, {
-      type: 'outbound_draft_submission', status: 'delivered', agentId: 'smith', turnId: 'turn_send',
+      type: 'outbound_draft_submission', status: 'delivered', botId: 'smith', turnId: 'turn_send',
       draftId: 'draft_1', submissionId: '11111111-1111-4111-8111-111111111111',
       channel, to: 'ada@example.com', subject: 'Assignment', body,
     })
     const generate = vi.fn().mockResolvedValue('A conditional extension was proposed.')
-    await createChatSummaryUpdater({ store, agents: () => roster, generate, thresholdChars: 1 })(chatId)
+    await createChatSummaryUpdater({ store, bots: () => roster, generate, thresholdChars: 1 })(chatId)
     const transcript = generate.mock.calls[0]?.[0].transcript
     expect(transcript).toContain('I will not submit the assignment.')
     expect(transcript).toContain(JSON.stringify({ subject: 'Assignment', body }))
-    expect(transcript).toContain('may differ from the earlier agent draft')
+    expect(transcript).toContain('may differ from the earlier bot draft')
     expect(transcript).toContain(`Source event: ${JSON.stringify(sent.id)}`)
     expect(transcript).toContain(`Delivered at: ${new Date(sent.ts).toISOString()}`)
   })
@@ -325,8 +325,8 @@ describe('chat summaries', () => {
     })).resolves.toBe('Short enough summary.')
     expect(seen).toHaveLength(2)
     expect(seen[1]?.threadId).toBe('summary_chat_1_trim')
-    expect(seen[1]?.agent.character).toBe(seen[0]?.agent.character)
-    expect(seen[1]?.agent.character).toContain('a proposed or conditional date never becomes a confirmed deadline')
+    expect(seen[1]?.bot.character).toBe(seen[0]?.bot.character)
+    expect(seen[1]?.bot.character).toContain('a proposed or conditional date never becomes a confirmed deadline')
     const shrink = seen[1]?.catchUp[0]
     const shrinkText = shrink?.type === 'user_message' ? shrink.text : ''
     // A model cannot count characters, so the retry names the size and the share to cut.
@@ -357,7 +357,7 @@ describe('chat summaries', () => {
     await generate({ chatId: 'chat_1', previousSummary: 'x'.repeat(7_794), transcript: 'Sam: Hello' })
     expect(promptOf(2)).toContain('The previous summary is 7794 characters')
     expect(promptOf(2)).toContain('has to end up shorter than the previous one')
-    expect(seen[2]?.agent.character).toContain(`Aim for about ${CHAT_SUMMARY_TARGET} characters and never pass ${CHAT_SUMMARY_LIMIT}`)
+    expect(seen[2]?.bot.character).toContain(`Aim for about ${CHAT_SUMMARY_TARGET} characters and never pass ${CHAT_SUMMARY_LIMIT}`)
   })
 
   it('stops at a summary that stays too long, and still tries the next provider after a provider failure', async () => {
@@ -378,7 +378,7 @@ describe('chat summaries', () => {
       onError: (error, attempt) => failed.push(`${attempt.model}: ${error instanceof Error ? error.name : 'unknown'}`),
     })
     await expect(tooLong(input)).resolves.toBeUndefined()
-    expect(seen.map((turn) => turn.agent.driver)).toEqual(['codex', 'codex'])
+    expect(seen.map((turn) => turn.bot.driver)).toEqual(['codex', 'codex'])
     expect(failed).toEqual([`${CHAT_SUMMARY_MODEL}: ChatSummaryTooLong`])
 
     seen.length = 0
@@ -390,11 +390,11 @@ describe('chat summaries', () => {
       ensureScratchDir: scratchFor,
     })
     await expect(down(input)).resolves.toBe('Fallback summary.')
-    expect(seen.map((turn) => turn.agent.driver)).toEqual(['codex', 'claude'])
+    expect(seen.map((turn) => turn.bot.driver)).toEqual(['codex', 'claude'])
   })
 
   it.each(['failed shrink', 'second overshoot'])('keeps the previous summary and cursor after %s, then retries', async (failure) => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const old = await store.appendEvent(chatId, { type: 'user_message', text: 'Old state.', mentions: [] })
     await store.setChatSummary(chatId, 'Previous complete summary.', old.id)
@@ -412,7 +412,7 @@ describe('chat summaries', () => {
       ensureScratchDir: scratchFor,
     })
 
-    const advance = createChatSummaryUpdater({ store, agents: () => roster, generate, thresholdChars: 1 })
+    const advance = createChatSummaryUpdater({ store, bots: () => roster, generate, thresholdChars: 1 })
     await advance(chatId)
     expect(seen).toHaveLength(2)
     expect(await store.getChatSummary(chatId)).toMatchObject({ summary: 'Previous complete summary.', throughEventId: old.id })

@@ -33,7 +33,7 @@ export type SearchTier = 0 | 1 | 2 | 3 | 4
 
 export type SearchResult = (
   | { kind: 'chat'; chatId: string; title: string; projectName: string }
-  | { kind: 'message'; chatId: string; eventId: string; chatTitle: string; projectName: string; agentId?: string; snippet: string }
+  | { kind: 'message'; chatId: string; eventId: string; chatTitle: string; projectName: string; botId?: string; snippet: string }
   | { kind: 'note'; path: string; title: string; folder: string; snippet?: string }
   | { kind: 'reminder'; reminderId: string; title: string; listTitle: string; snippet?: string }
 ) & { key: string; tier: SearchTier; at: number }
@@ -84,7 +84,7 @@ export function rankSearchResults(query: string, sources: SearchSources): Search
       eventId: hit.eventId,
       chatTitle: chat.title,
       projectName: chat.projectName,
-      ...(hit.agentId === undefined ? {} : { agentId: hit.agentId }),
+      ...(hit.botId === undefined ? {} : { botId: hit.botId }),
       snippet: hit.snippet,
       tier: hit.phrase ? 3 : 4,
       at: hit.ts,

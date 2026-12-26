@@ -5,7 +5,7 @@ import {
   ANTIGRAVITY_MODEL_PREFIX,
   REASONING_LIMIT,
   mcpHttpUrl,
-  type AgentConfig,
+  type BotConfig,
   type AttachedMcpServer,
   type Driver,
   type RuntimeEvent,
@@ -14,7 +14,7 @@ import {
   type TurnInput,
 } from '@manor/contracts'
 import { AsyncQueue } from '../asyncQueue.js'
-import { agentTurnEnv, appendChildErrorTail, attachedMcpEnvironment, redactGrantedEnvValues } from '../childEnv.js'
+import { botTurnEnv, appendChildErrorTail, attachedMcpEnvironment, redactGrantedEnvValues } from '../childEnv.js'
 import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
 import { type JsonRecord } from '../mcp/stdio.js'
@@ -52,7 +52,7 @@ import { todosFromToolInput } from './todos.js'
 import { bindIdleClock, resolveTurnTimeouts, startTurnTimers, watchInFlightTools, type TurnIdleGate } from './turnTimers.js'
 
 export interface AntigravityDriverOptions extends AntigravityRuntimeOptions {
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   timeoutMs?: number
   idleTimeoutMs?: number
   /** Time a stopped turn gets to end itself before its process is ended. */
@@ -78,8 +78,8 @@ const TURN_COMPACTIONS_MAX = 2
 /** Antigravity answers people. Google's terms leave other uses unclear or rule them out, so Manor starts none. */
 export const ANTIGRAVITY_ATTENDED_ONLY = 'Antigravity in Manor only answers while you are in the conversation. Pick another provider for this.'
 
-/** The review agent's own turns act and approve; only a read-only `delegate_task` reviewer runs here. */
-export const ANTIGRAVITY_NO_REVIEW = 'The review agent does not run on Antigravity in Manor. Pick another model for this agent.'
+/** The review bot's own turns act and approve; only a read-only `delegate_task` reviewer runs here. */
+export const ANTIGRAVITY_NO_REVIEW = 'The review bot does not run on Antigravity in Manor. Pick another model for this bot.'
 
 /**
  * Whether the runtime's own tools may change things. A connector is no reason: each
@@ -89,7 +89,7 @@ const mayAct = (input: TurnInput): boolean =>
   input.readOnly !== true && (
     input.manorFollowUp === true ||
     input.repoPaths.length > 0 ||
-    input.agent.allowedTools.length > 0)
+    input.bot.allowedTools.length > 0)
 
 export function buildAntigravityArgs(input: TurnInput): string[] {
   return [...acpArgs(), ...(mayAct(input) ? [] : ['--sandbox']), ...input.repoPaths.flatMap((repoPath) => ['--add-dir', repoPath])]
@@ -187,9 +187,9 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const attached = input.mcpServers ?? []
     const { sourceEnv, grantedKeys } = attachedMcpEnvironment(attached)
     const redact = (message: string) => redactGrantedEnvValues(message, sourceEnv, grantedKeys)
-    const workDir = path.join(input.cwd, `antigravity-${input.agent.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+    const workDir = path.join(input.cwd, `antigravity-${input.bot.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
     const acts = mayAct(input)
-    const character = `${input.agent.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}`
+    const character = `${input.bot.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}`
     const writeModels = runtime.modelWriter()
     const notePlan = runtime.planNoter()
     const noteSuccess = runtime.successNoter()
@@ -230,7 +230,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     }
 
     const clock = startTurnTimers(timeouts, fail)
-    const timers = bindIdleClock(options.idleGate, input.threadId, input.agent.id, clock)
+    const timers = bindIdleClock(options.idleGate, input.threadId, input.bot.id, clock)
     const toolIdle = watchInFlightTools(timers)
 
     // -- What the agent says -------------------------------------------------
@@ -488,7 +488,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       const option = modelOption(session['configOptions'])
       const older = record(session['models'])
       let current = option?.current ?? (typeof older['currentModelId'] === 'string' ? older['currentModelId'] : undefined)
-      const wanted = input.agent.model?.startsWith(ANTIGRAVITY_MODEL_PREFIX) === true ? input.agent.model.slice(ANTIGRAVITY_MODEL_PREFIX.length) : undefined
+      const wanted = input.bot.model?.startsWith(ANTIGRAVITY_MODEL_PREFIX) === true ? input.bot.model.slice(ANTIGRAVITY_MODEL_PREFIX.length) : undefined
       if (wanted !== undefined && wanted !== current) {
         // A resumed session may not repeat what it offers; it then still takes or refuses the choice.
         const silent = input.sessionId !== undefined && option === undefined && session['models'] === undefined
@@ -501,7 +501,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       }
       const models = modelsFromSession(session, runtime.models.read(), false)
       if (models !== undefined) writeModels(models)
-      const thinking = thinkingChoice(session['configOptions'], input.agent.effort)
+      const thinking = thinkingChoice(session['configOptions'], input.bot.effort)
       if (thinking !== undefined) await acp.request('session/set_config_option', { sessionId, configId: thinking.id, value: thinking.value })
       return current
     }
@@ -581,7 +581,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       const images = takesImages() ? await imageBlocks(files) : []
       if (!running() || connection === undefined || answering === undefined) return 'refused'
       const text = composeCatchUp({
-        events: [event], agents: options.agents(), isFullCatchUp: false,
+        events: [event], bots: options.bots(), isFullCatchUp: false,
         ...catchUpStyle(input),
         imagePaths: images.length === files.length ? [] : files,
       })
@@ -608,7 +608,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     }
 
     const run = async () => {
-      const mcpServers = antigravityMcpServers(attached, agentTurnEnv(sourceEnv, grantedKeys))
+      const mcpServers = antigravityMcpServers(attached, botTurnEnv(sourceEnv, grantedKeys))
       await mkdir(workDir, { recursive: true })
       if (settled || stopped) return
       if (cliShutdownStarted()) return fail('server is shutting down')
@@ -616,7 +616,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       const outdated = await runtime.outdated()
       if (settled || stopped) return
       if (outdated !== undefined) return fail(outdated)
-      const spawned = spawnDetached(program, buildAntigravityArgs(input), { cwd: workDir, env: agentTurnEnv(sourceEnv) })
+      const spawned = spawnDetached(program, buildAntigravityArgs(input), { cwd: workDir, env: botTurnEnv(sourceEnv) })
       child = spawned
       trackCliChild(spawned)
       input.onStage?.('processStarted')
@@ -648,7 +648,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         input.onStage?.('threadReady')
         const [model, images] = await Promise.all([choose(acp, opened), imagesPromise])
         if (settled || stopped) return
-        const text = command ?? `${firstWords}${turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.agents, context?.contextBlock)}`
+        const text = command ?? `${firstWords}${turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.bots, context?.contextBlock)}`
         prompting = true
         let reply = await prompt(acp, [{ type: 'text', text }, ...images])
         let refusals = 0

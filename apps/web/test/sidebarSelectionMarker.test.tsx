@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, type AgentConfig, type Chat } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type BotConfig, type Chat } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Brain02Icon, BubbleChatIcon, Files01Icon } from '@hugeicons/core-free-icons'
@@ -6,10 +6,10 @@ import { ChatListView } from '../src/components/chats/ChatListView'
 import { RightRail, doorsInRow } from '../src/components/RightRail'
 import { chatList, emptyWorkspace } from '../src/state'
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('jeeves', 'Jeeves'), agent('sage', 'Sage')]
+const ROSTER = [bot('jeeves', 'Jeeves'), bot('sage', 'Sage')]
 
 const dm = (id: string, memberId: string, title: string, at: number): Chat => ({
   id,
@@ -26,32 +26,32 @@ const dm = (id: string, memberId: string, title: string, at: number): Chat => ({
   createdAt: at,
   settledAt: null,
   archivedAt: null,
-  agentIds: [memberId],
+  botIds: [memberId],
   checkout: CURRENT_CHECKOUT,
 })
 
 const rowsFor = (openChatId: string | null) =>
   chatList({
     ...emptyWorkspace,
-    agents: ROSTER,
+    bots: ROSTER,
     // Jeeves has no DM yet, so his row is the one a draft can light.
     chats: [dm('dm_sage', 'sage', 'Sage', 300)],
     openChatId,
   })
 
-const render = (openChatId: string | null, draftAgentId: string | null = null) =>
+const render = (openChatId: string | null, draftBotId: string | null = null) =>
   renderToStaticMarkup(
     <ChatListView
       rows={rowsFor(openChatId)}
-      agents={ROSTER}
+      bots={ROSTER}
       hasDirectory
       showChatSelection={openChatId !== null}
-      draftAgentId={draftAgentId}
+      draftBotId={draftBotId}
       armed={null}
       onArm={() => {}}
       onOpenChat={() => {}}
       onOpenDm={() => {}}
-      onEditAgent={() => {}}
+      onEditBot={() => {}}
       onEditGroup={() => {}}
       onDeleteChat={() => {}}
       onSetPins={() => {}}
@@ -79,18 +79,18 @@ describe('the sidebar selection marker', () => {
 
   it('lights every open panel door and holds the rest shut at the cap', () => {
     const items = [
-      { id: 'agents' as const, label: 'Agents', icon: BubbleChatIcon },
+      { id: 'bots' as const, label: 'Bots', icon: BubbleChatIcon },
       { id: 'files' as const, label: 'Files', icon: Files01Icon },
       { id: 'side' as const, label: 'Side chat', icon: BubbleChatIcon },
       { id: 'browser' as const, label: 'Browser', icon: Files01Icon },
       { id: 'knowledge' as const, label: 'Knowledge', icon: Files01Icon },
     ]
-    const two = renderToStaticMarkup(<RightRail items={items} layout={[['files'], ['agents']]} onSelect={() => {}} />)
+    const two = renderToStaticMarkup(<RightRail items={items} layout={[['files'], ['bots']]} onSelect={() => {}} />)
     expect(two.match(/aria-expanded="true"/g)).toHaveLength(2)
     expect(two).not.toContain('aria-disabled')
 
     const four = renderToStaticMarkup(
-      <RightRail items={items} layout={[['files', 'side'], ['browser'], ['agents']]} onSelect={() => {}} />,
+      <RightRail items={items} layout={[['files', 'side'], ['browser'], ['bots']]} onSelect={() => {}} />,
     )
     expect(four.match(/aria-expanded="true"/g)).toHaveLength(4)
     expect(four.match(/aria-disabled="true"/g)).toHaveLength(1)

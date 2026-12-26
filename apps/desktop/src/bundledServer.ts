@@ -14,6 +14,8 @@ import { EMBEDDED_DRIVER_ENV } from './embeddedDriver'
 
 /** The port a Manor server on this Mac listens on unless told otherwise. */
 export const SERVER_PORT = 43179
+/** Updating a database of two gigabytes takes up to a minute; a slow disk gets room for far more. */
+const UPDATE_TIMEOUT_MS = 30 * 60_000
 const PATH_MARK = '__MANOR_PATH__'
 
 /** The bundled server's entry file, or null in a build that carries none (`pnpm dev`). */
@@ -171,6 +173,8 @@ export async function startBundledServer(options: {
   env?: NodeJS.ProcessEnv
   home?: string
   timeoutMs?: number
+  /** Called when the server first has to update an older database. It then gets `UPDATE_TIMEOUT_MS`. */
+  onUpdating?: (child: ChildProcess) => void
   /** Tests name a port of their own, so they never take the one a real server uses. */
   port?: number
   computer?: { driver: string; socket: string }
@@ -188,7 +192,7 @@ export async function startBundledServer(options: {
   let child: ChildProcess
   try {
     for (const name of ['manor.log', 'manor.err.log']) logFds.push(openSync(path.join(logs, name), 'a'))
-    child = spawn(options.execPath, ['--optimize-for-size', options.entry], { cwd: home, env: childEnv, stdio: ['ignore', ...logFds] })
+    child = spawn(options.execPath, ['--optimize-for-size', options.entry], { cwd: home, env: childEnv, stdio: ['ignore', ...logFds, 'ipc'] })
   } finally {
     // The child holds its own copies of the log descriptors.
     for (const fd of logFds) closeSync(fd)
@@ -196,10 +200,22 @@ export async function startBundledServer(options: {
   const origin = `http://localhost:${port}`
   let exited: number | null | undefined
   child.once('exit', (code) => { exited = code })
-  const deadline = Date.now() + (options.timeoutMs ?? 30_000)
+  let deadline = Date.now() + (options.timeoutMs ?? 30_000)
+  let reason: string | undefined
+  child.on('message', (note: { manorStart?: unknown; message?: unknown }) => {
+    if (note.manorStart === 'updating') {
+      deadline = Date.now() + UPDATE_TIMEOUT_MS
+      options.onUpdating?.(child)
+    }
+    if (note.manorStart === 'failed') reason = String(note.message)
+  })
   while (Date.now() < deadline) {
-    if (exited !== undefined) throw new Error(`The Manor server stopped while starting (exit ${exited ?? 'signal'}). See ${path.join(logs, 'manor.err.log')}.`)
-    if (await manorAnswers(origin)) return { origin, child, stop: () => { child.kill('SIGTERM') } }
+    if (exited !== undefined) throw new Error(reason ?? `The Manor server stopped while starting (exit ${exited ?? 'signal'}). See ${path.join(logs, 'manor.err.log')}.`)
+    if (await manorAnswers(origin)) {
+      // Nothing is said after the start, so neither side keeps the other waiting on the channel.
+      if (child.connected) child.disconnect()
+      return { origin, child, stop: () => { child.kill('SIGTERM') } }
+    }
     // The window waits for this. A port nobody listens on yet refuses at once, and a slow
     // server is asked again only after it answered or a question timed out.
     await new Promise((resolve) => setTimeout(resolve, 20))

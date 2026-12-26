@@ -12,7 +12,7 @@ const child = (id: string, parentChatId: string, extra: Partial<SubagentSummary>
   driver: 'claude',
   model: 'claude-sonnet-5-5',
   effort: 'high',
-  agentId: 'marlow',
+  botId: 'marlow',
   turnId: `turn_${id}`,
   toolCallId: `subagent_${id}`,
   state: 'running',
@@ -35,7 +35,7 @@ const launch = (callId: string, childChatId?: string): ChatSubagent => ({
   },
   steps: [],
   turnKey: 'turn',
-  agentId: 'marlow',
+  botId: 'marlow',
 } as unknown as ChatSubagent)
 
 describe('openSubagentQuestion', () => {

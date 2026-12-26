@@ -58,8 +58,8 @@ describe('activity bundles shared by desktop and mobile', () => {
 
   it('never groups an opened run across a landed edit', () => {
     const call = (id: string, ts: number, tool: string, extra: object = {}): ThreadEvent[] => [
-      { id: `${id}-use`, ts, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: id, tool, ...extra } as ThreadEvent,
-      { id: `${id}-done`, ts: ts + 0.5, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: id, outcome: 'success' },
+      { id: `${id}-use`, ts, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: id, tool, ...extra } as ThreadEvent,
+      { id: `${id}-done`, ts: ts + 0.5, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: id, outcome: 'success' },
     ]
     const events: ThreadEvent[] = [
       ...call('a', 1, 'Read', { subject: 'a.ts', targets: ['/r/a.ts'] }),
@@ -105,7 +105,7 @@ describe('live compact status', () => {
     kind: 'turn',
     key: 'turn:1',
     turnId: 'turn-1',
-    agentId: 'smith',
+    botId: 'smith',
     asks: [],
     drafts: [],
     activities: [],
@@ -113,7 +113,7 @@ describe('live compact status', () => {
     segments: [],
     answer: [],
     tail: [],
-    live: { turnId: 'turn-1', agentId: 'smith', messages: [], state: 'running', startedAt: 1 },
+    live: { turnId: 'turn-1', botId: 'smith', messages: [], state: 'running', startedAt: 1 },
     note: { id: 'compact', ts: 1, type: 'system_note', kind: 'info', text: LIVE_COMPACT_NOTE },
   } as TurnRow
 
@@ -137,17 +137,17 @@ describe('live compact status', () => {
 
   it('leaves Compacting the only active thing: the newest call settles and the plan step pauses', () => {
     const events: ThreadEvent[] = [
-      { id: 'plan', ts: 1, type: 'todo_update', turnId: 't', agentId: 'smith', todos: [
+      { id: 'plan', ts: 1, type: 'todo_update', turnId: 't', botId: 'smith', todos: [
         { text: 'Write the plan', status: 'completed' },
         { text: 'Build V2', status: 'in_progress' },
         { text: 'Deliver V2', status: 'pending' },
       ] },
-      { id: 'edit', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'e', tool: 'Edit', subject: 'template.html', targets: ['/r/template.html'] } as ThreadEvent,
+      { id: 'edit', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'e', tool: 'Edit', subject: 'template.html', targets: ['/r/template.html'] } as ThreadEvent,
     ]
     const turnWith = (compacting: boolean) => rowsOf({
       ...emptyThread,
       events,
-      liveTurns: [{ turnId: 't', agentId: 'smith', messages: [], state: 'running', startedAt: 1, context: { compacting } }],
+      liveTurns: [{ turnId: 't', botId: 'smith', messages: [], state: 'running', startedAt: 1, context: { compacting } }],
     }).find((row): row is TurnRow => row.kind === 'turn')!
     const statuses = (turn: TurnRow) => turn.todos?.map((todo) => todo.status)
     const timelinePlan = (turn: TurnRow) => turn.segments.find((segment) => segment.kind === 'todo')
@@ -177,14 +177,14 @@ describe('live compact status', () => {
 
 describe('a provider-run helper read as a thread', () => {
   const events: ThreadEvent[] = [
-    { id: 'a', ts: 1, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'agent-1', tool: 'Agent', subagent: { title: 'Audit', prompt: 'Read the rail.' } },
-    { id: 'c', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', tool: 'Read', targets: ['RightRail.tsx'] },
-    { id: 'd', ts: 3, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', outcome: 'success' },
+    { id: 'a', ts: 1, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'agent-1', tool: 'Agent', subagent: { title: 'Audit', prompt: 'Read the rail.' } },
+    { id: 'c', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', tool: 'Read', targets: ['RightRail.tsx'] },
+    { id: 'd', ts: 3, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', outcome: 'success' },
   ]
   const helper = (more: ThreadEvent[]) => chatSubagents(rowsOf({ ...emptyThread, events: [...events, ...more] }))[0]!
 
   it('opens on its brief, then its steps, then its result, like a Manor child', () => {
-    const done = helper([{ id: 'e', ts: 4, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'agent-1', outcome: 'success', output: 'It is fine.' }])
+    const done = helper([{ id: 'e', ts: 4, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'agent-1', outcome: 'success', output: 'It is fine.' }])
     const rows = rowsOf(providerHelperThread(done, 'done'))
     expect(rows.map((row) => row.kind)).toEqual(['event', 'turn'])
     const [brief, turn] = rows
@@ -204,8 +204,8 @@ describe('a provider-run helper read as a thread', () => {
 describe('subagent steps', () => {
   it('uses the child session model and effort reported when a native helper completes', () => {
     const events: ThreadEvent[] = [
-      { id: 'a', ts: 1, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'spawn-1', tool: 'spawn_subagent', subagent: { title: 'Render hotspots' } },
-      { id: 'b', ts: 2, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'spawn-1', outcome: 'success', reportedModel: 'gpt-6-sol', reportedEffort: 'high' },
+      { id: 'a', ts: 1, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'spawn-1', tool: 'spawn_subagent', subagent: { title: 'Render hotspots' } },
+      { id: 'b', ts: 2, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'spawn-1', outcome: 'success', reportedModel: 'gpt-6-sol', reportedEffort: 'high' },
     ]
     const [subagent] = chatSubagents(rowsOf({ ...emptyThread, events }))
     expect(subagent?.step.subagent).toEqual({ title: 'Render hotspots', model: 'gpt-6-sol', effort: 'high' })
@@ -213,8 +213,8 @@ describe('subagent steps', () => {
 
   it('shows an explicitly stopped helper as stopped after replay', () => {
     const events: ThreadEvent[] = [
-      { id: 'a', ts: 1, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'codex-1', tool: 'spawn_subagent' },
-      { id: 'b', ts: 2, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'codex-1', outcome: 'stopped' },
+      { id: 'a', ts: 1, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'codex-1', tool: 'spawn_subagent' },
+      { id: 'b', ts: 2, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'codex-1', outcome: 'stopped' },
     ]
     const [subagent] = chatSubagents(rowsOf({ ...emptyThread, events }))
     expect(subagent?.step.status).toBe('stopped')
@@ -224,10 +224,10 @@ describe('subagent steps', () => {
   it('keeps a helper’s own steps on its row, out of the trace, while it works', () => {
     const events: ThreadEvent[] = [
       { id: 'u', ts: 1, type: 'user_message', text: 'Audit it.', mentions: [] },
-      { id: 'a', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'agent-1', tool: 'Agent', subject: 'Audit the rail', agentType: 'Explore' },
-      { id: 'c', ts: 3, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', tool: 'Read', targets: ['RightRail.tsx'] },
+      { id: 'a', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'agent-1', tool: 'Agent', subject: 'Audit the rail', agentType: 'Explore' },
+      { id: 'c', ts: 3, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'child-1', parentToolCallId: 'agent-1', tool: 'Read', targets: ['RightRail.tsx'] },
     ]
-    const live = { turnId: 't', agentId: 'smith', messages: [], state: 'running' as const, startedAt: 2 }
+    const live = { turnId: 't', botId: 'smith', messages: [], state: 'running' as const, startedAt: 2 }
     const rows = rowsOf({ ...emptyThread, events, liveTurns: [live] })
     const turn = rows.find((row): row is TurnRow => row.kind === 'turn')!
 
@@ -243,7 +243,7 @@ describe('subagent steps', () => {
 describe('the helpers running now', () => {
   const helper = (key: string, status: ToolStep['status'], childChatId?: string) => ({
     step: { kind: 'tool' as const, key, tool: 'delegate_task', status, startedAt: 1, toolCallId: `subagent_${key}`, ...(childChatId === undefined ? {} : { subagent: { childChatId } }) },
-    steps: [], turnKey: 't', agentId: 'smith', turnRunning: false,
+    steps: [], turnKey: 't', botId: 'smith', turnRunning: false,
   })
   const listed = (id: string, state: SubagentSummary['state']) => ({ id, state }) as SubagentSummary
 
@@ -288,36 +288,36 @@ describe('the helpers running now', () => {
 describe('waiting on background work', () => {
   const turnOf = (state: typeof emptyThread) => rowsOf(state).find((row): row is TurnRow => row.kind === 'turn')!
   const start = () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'running', startedAt: 1 }, 1)
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'running', startedAt: 1 }, 1)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'launch', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'call-a', tool: 'Agent', subject: 'Draft the figure', background: true,
+      id: 'launch', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'call-a', tool: 'Agent', subject: 'Draft the figure', background: true,
     } }, 2)
     return reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'reply', ts: 3, type: 'agent_message', turnId: 't', agentId: 'smith', messageId: 'm1', text: 'Started it.',
+      id: 'reply', ts: 3, type: 'bot_message', turnId: 't', botId: 'smith', messageId: 'm1', text: 'Started it.',
     } }, 3)
   }
 
   it('says what an answered turn waits on instead of Working, and goes back when the wait ends', () => {
     let state = start()
     expect(turnSummary(turnOf(state))).toBe('Working…')
-    state = reduceThread(state, { type: 'turn_background', chatId: 'c', turnId: 't', agentId: 'smith', agents: 3, commands: 0 }, 4)
-    expect(turnSummary(turnOf(state))).toBe('Waiting on 3 background agents…')
+    state = reduceThread(state, { type: 'turn_background', chatId: 'c', turnId: 't', botId: 'smith', agents: 3, commands: 0 }, 4)
+    expect(turnSummary(turnOf(state))).toBe('Waiting on 3 background subagents…')
     expect(isPaused(turnOf(state))).toBe(true)
-    state = reduceThread(state, { type: 'turn_background', chatId: 'c', turnId: 't', agentId: 'smith', agents: 0, commands: 0 }, 5)
+    state = reduceThread(state, { type: 'turn_background', chatId: 'c', turnId: 't', botId: 'smith', agents: 0, commands: 0 }, 5)
     expect(turnSummary(turnOf(state))).toBe('Working…')
     expect(turnOf(state).live?.background).toBeUndefined()
   })
 
   it('keeps a background command running while later calls come and go', () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'running', startedAt: 1 }, 1)
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'running', startedAt: 1 }, 1)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'build', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'call-b', tool: 'Bash', command: 'pnpm build', detail: 'pnpm build', background: true,
+      id: 'build', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'call-b', tool: 'Bash', command: 'pnpm build', detail: 'pnpm build', background: true,
     } }, 2)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'read', ts: 3, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'call-r', tool: 'Read', subject: 'a.ts',
+      id: 'read', ts: 3, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'call-r', tool: 'Read', subject: 'a.ts',
     } }, 3)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'read-done', ts: 4, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'call-r', outcome: 'success',
+      id: 'read-done', ts: 4, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'call-r', outcome: 'success',
     } }, 4)
     const turn = turnOf(state)
     const build = turn.activities.find((step) => step.kind === 'tool' && step.toolCallId === 'call-b')
@@ -329,12 +329,12 @@ describe('waiting on background work', () => {
 
   it('reads open background work as stopped once Stop ends its turn', () => {
     let state = reduceThread(start(), { type: 'event', chatId: 'c', event: {
-      id: 'build', ts: 4, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'call-b', tool: 'Bash', command: 'pnpm build', detail: 'pnpm build', background: true,
+      id: 'build', ts: 4, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'call-b', tool: 'Bash', command: 'pnpm build', detail: 'pnpm build', background: true,
     } }, 4)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'stop', ts: 5, type: 'system_note', kind: 'aborted', turnId: 't', agentId: 'smith', text: 'Stopped.',
+      id: 'stop', ts: 5, type: 'system_note', kind: 'aborted', turnId: 't', botId: 'smith', text: 'Stopped.',
     } }, 5)
-    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'aborted' }, 5)
+    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'aborted' }, 5)
     const steps = turnOf(state).activities.filter((step) => step.kind === 'tool')
     const helper = steps.find((step) => step.toolCallId === 'call-a')!
     const build = steps.find((step) => step.toolCallId === 'call-b')!
@@ -346,7 +346,7 @@ describe('waiting on background work', () => {
   it('runs the same helper row again when its agent resumes, keeping its steps', () => {
     let state = start()
     const send = (id: string, event: Record<string, unknown>) => {
-      state = reduceThread(state, { type: 'event', chatId: 'c', event: { id, ts: Number(id.slice(1)), turnId: 't', agentId: 'smith', ...event } as ThreadEvent }, 9)
+      state = reduceThread(state, { type: 'event', chatId: 'c', event: { id, ts: Number(id.slice(1)), turnId: 't', botId: 'smith', ...event } as ThreadEvent }, 9)
     }
     send('e4', { type: 'tool_use', toolCallId: 'child-read', parentToolCallId: 'call-a', tool: 'Read', subject: 'a.ts' })
     send('e5', { type: 'tool_result', toolCallId: 'call-a', outcome: 'success', output: 'First answer.' })
@@ -359,22 +359,22 @@ describe('waiting on background work', () => {
   })
 
   it('keeps a Manor child running past its turn, reading the turn as waiting until the result', () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'running', startedAt: 1 }, 1)
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'running', startedAt: 1 }, 1)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'launch', ts: 2, type: 'tool_use', turnId: 't', agentId: 'smith', toolCallId: 'subagent_1', tool: 'spawn_subagent', subject: 'Count the files',
+      id: 'launch', ts: 2, type: 'tool_use', turnId: 't', botId: 'smith', toolCallId: 'subagent_1', tool: 'spawn_subagent', subject: 'Count the files',
       subagent: { title: 'Count the files', prompt: 'Count the files.', model: 'gpt-6.1-sol', effort: 'high', driver: 'codex', childChatId: 'child-1' },
     } }, 2)
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'reply', ts: 3, type: 'agent_message', turnId: 't', agentId: 'smith', messageId: 'm1', text: 'Counting in the background.',
+      id: 'reply', ts: 3, type: 'bot_message', turnId: 't', botId: 'smith', messageId: 'm1', text: 'Counting in the background.',
     } }, 3)
-    state = reduceThread(state, { type: 'event', chatId: 'c', event: { id: 'end', ts: 4, type: 'turn_result', turnId: 't', agentId: 'smith' } }, 4)
-    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'done' }, 4)
+    state = reduceThread(state, { type: 'event', chatId: 'c', event: { id: 'end', ts: 4, type: 'turn_result', turnId: 't', botId: 'smith' } }, 4)
+    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'done' }, 4)
     expect(turnOf(state).activities.find((step) => step.kind === 'tool')).toMatchObject({ status: 'running' })
-    expect(turnSummary(turnOf(state))).toBe('Waiting on 1 background agent…')
+    expect(turnSummary(turnOf(state))).toBe('Waiting on 1 background subagent…')
     expect(chatWaitsOnBackground(rowsOf(state))).toBe(true)
 
     state = reduceThread(state, { type: 'event', chatId: 'c', event: {
-      id: 'back', ts: 9, type: 'tool_result', turnId: 't', agentId: 'smith', toolCallId: 'subagent_1', outcome: 'success', output: 'There are 4 files.',
+      id: 'back', ts: 9, type: 'tool_result', turnId: 't', botId: 'smith', toolCallId: 'subagent_1', outcome: 'success', output: 'There are 4 files.',
     } }, 9)
     expect(turnOf(state).activities.find((step) => step.kind === 'tool')).toMatchObject({ status: 'done' })
     expect(turnSummary(turnOf(state))).not.toContain('Waiting')
@@ -382,16 +382,16 @@ describe('waiting on background work', () => {
   })
 
   it('keeps a live session\'s background agent and command running past an answered turn, until each result', () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'running', startedAt: 1 }, 1)
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'running', startedAt: 1 }, 1)
     const send = (event: Record<string, unknown>) => {
-      state = reduceThread(state, { type: 'event', chatId: 'c', event: { turnId: 't', agentId: 'smith', ...event } as ThreadEvent }, Number(event.ts))
+      state = reduceThread(state, { type: 'event', chatId: 'c', event: { turnId: 't', botId: 'smith', ...event } as ThreadEvent }, Number(event.ts))
     }
     send({ id: 'agent', ts: 2, type: 'tool_use', toolCallId: 'call-agent', tool: 'Agent', subject: 'Audit the repo', background: true })
     send({ id: 'bash', ts: 3, type: 'tool_use', toolCallId: 'call-bash', tool: 'Bash', command: 'sleep 60', detail: 'sleep 60', background: true })
-    send({ id: 'reply', ts: 4, type: 'agent_message', messageId: 'm1', text: 'Both are running.' })
+    send({ id: 'reply', ts: 4, type: 'bot_message', messageId: 'm1', text: 'Both are running.' })
     send({ id: 'end', ts: 5, type: 'turn_result' })
-    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'smith', state: 'done' }, 5)
-    expect(turnSummary(turnOf(state))).toBe('Waiting on 1 background agent and 1 command…')
+    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'smith', state: 'done' }, 5)
+    expect(turnSummary(turnOf(state))).toBe('Waiting on 1 background subagent and 1 command…')
     expect(chatWaitsOnBackground(rowsOf(state))).toBe(true)
 
     send({ id: 'agent-end', ts: 9, type: 'tool_result', toolCallId: 'call-agent', outcome: 'success', output: 'Clean.' })
@@ -403,9 +403,9 @@ describe('waiting on background work', () => {
   })
 
   it('marks a row background when Codex announces it at the answer, but never reopens one that ended', () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'sage', state: 'running', startedAt: 1 }, 1)
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'sage', state: 'running', startedAt: 1 }, 1)
     const send = (event: Record<string, unknown>) => {
-      state = reduceThread(state, { type: 'event', chatId: 'c', event: { turnId: 't', agentId: 'sage', ...event } as ThreadEvent }, Number(event.ts))
+      state = reduceThread(state, { type: 'event', chatId: 'c', event: { turnId: 't', botId: 'sage', ...event } as ThreadEvent }, Number(event.ts))
     }
     send({ id: 'serve', ts: 2, type: 'tool_use', toolCallId: 'shell-1', tool: 'Bash', command: 'npm run dev', detail: 'npm run dev' })
     send({ id: 'check', ts: 3, type: 'tool_use', toolCallId: 'shell-2', tool: 'Bash', command: 'npm test', detail: 'npm test' })
@@ -413,7 +413,7 @@ describe('waiting on background work', () => {
     send({ id: 'serve-bg', ts: 5, type: 'tool_use', toolCallId: 'shell-1', tool: 'Bash', command: 'npm run dev', detail: 'npm run dev', background: true })
     send({ id: 'check-bg', ts: 6, type: 'tool_use', toolCallId: 'shell-2', tool: 'Bash', command: 'npm test', detail: 'npm test', background: true })
     send({ id: 'end', ts: 7, type: 'turn_result' })
-    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', agentId: 'sage', state: 'done' }, 7)
+    state = reduceThread(state, { type: 'turn_state', chatId: 'c', turnId: 't', botId: 'sage', state: 'done' }, 7)
     const tools = () => turnOf(state).activities.filter((step) => step.kind === 'tool')
     expect(tools().map((step) => step.kind === 'tool' && [step.toolCallId, step.status, step.background])).toEqual([
       ['shell-1', 'running', true],
@@ -424,9 +424,9 @@ describe('waiting on background work', () => {
 
   it('names a single command, and both kinds together', () => {
     const waiting = (agents: number, commands: number) => backgroundWaitLabel(turnOf(reduceThread(start(),
-      { type: 'turn_background', chatId: 'c', turnId: 't', agentId: 'smith', agents, commands }, 4)))
+      { type: 'turn_background', chatId: 'c', turnId: 't', botId: 'smith', agents, commands }, 4)))
     expect(waiting(0, 1)).toBe('Waiting on 1 background command')
-    expect(waiting(1, 2)).toBe('Waiting on 1 background agent and 2 commands')
+    expect(waiting(1, 2)).toBe('Waiting on 1 background subagent and 2 commands')
   })
 })
 
@@ -448,7 +448,7 @@ describe('the DM working indicator', () => {
   let id = 0
   const event = (partial: Partial<ThreadEvent> & { type: ThreadEvent['type'] }, at = START): ThreadEvent =>
     ({ id: `evt_${(id += 1)}`, ts: at, ...partial }) as ThreadEvent
-  const live = (startedAt = START) => [{ turnId: 't1', agentId: 'smith', messages: [], state: 'running' as const, startedAt }]
+  const live = (startedAt = START) => [{ turnId: 't1', botId: 'smith', messages: [], state: 'running' as const, startedAt }]
   const rows = (events: ThreadEvent[], liveTurns: ReturnType<typeof live> = [], pending = false) => rowsOf({
     ...emptyThread,
     events,
@@ -462,13 +462,13 @@ describe('the DM working indicator', () => {
     dmStatusLabel(dmStatus(turn === undefined ? { kind: 'sent' } : { kind: 'turn', turn }, () => ''), now)
   /** A running turn whose newest call is this one. */
   const turnWith = (call: Partial<ThreadEvent> & { tool: string }): TurnRow => rows(
-    [sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', ...call } as Partial<ThreadEvent> & { type: 'tool_use' })],
+    [sent, event({ type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId: 'c1', ...call } as Partial<ThreadEvent> & { type: 'tool_use' })],
     live(),
   ).find((row): row is TurnRow => row.kind === 'turn')!
 
   it('stands for a running turn and leaves the moment it ends', () => {
     expect(dmWorking(rows([sent], live()))?.kind).toBe('turn')
-    expect(dmWorking(rows([sent, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })]))).toBeUndefined()
+    expect(dmWorking(rows([sent, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })]))).toBeUndefined()
   })
 
   it('stands for a message no turn has picked up yet', () => {
@@ -476,45 +476,45 @@ describe('the DM working indicator', () => {
     // Once the server acknowledges it, until a turn draws its first row.
     expect(dmWorking(rows([{ ...sent, dispatchState: 'pending' } as ThreadEvent]))).toEqual({ kind: 'sent' })
     expect(dmWorking(rows([{ ...sent, dispatchState: 'started' } as ThreadEvent]))).toEqual({ kind: 'sent' })
-    const answered = [{ ...sent, dispatchState: 'started' } as ThreadEvent, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })]
+    const answered = [{ ...sent, dispatchState: 'started' } as ThreadEvent, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Done.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })]
     expect(dmWorking(rows(answered))).toBeUndefined()
   })
 
   it('goes while the turn holds for the user’s answer', () => {
-    const ask = event({ type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId: 'r1', questions: [{ id: 'q', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] } as Partial<ThreadEvent> & { type: 'user_input_request' })
+    const ask = event({ type: 'user_input_request', botId: 'smith', turnId: 't1', requestId: 'r1', questions: [{ id: 'q', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] } as Partial<ThreadEvent> & { type: 'user_input_request' })
     expect(dmWorking(rows([sent, ask], live()))).toBeUndefined()
   })
 
   it('waits on a consulted colleague only while her pair chat runs and no later turn started', () => {
-    const relay = event({ type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' })
-    const asked = [sent, event({ type: 'turn_result', agentId: 'smith', turnId: 't1' }), relay]
-    expect(dmWorking(rows(asked), new Set(['pair']))).toEqual({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' })
+    const relay = event({ type: 'bot_relay', botId: 'smith', peerBotId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' })
+    const asked = [sent, event({ type: 'turn_result', botId: 'smith', turnId: 't1' }), relay]
+    expect(dmWorking(rows(asked), new Set(['pair']))).toEqual({ kind: 'consult', botId: 'smith', peerBotId: 'iris' })
     // A restart cut the relay off without a failed marker: no spinner for dead work.
     expect(dmWorking(rows(asked), new Set())).toBeUndefined()
     // A routine's handoff expects no reply, even while the pair chat runs something else.
-    expect(dmWorking(rows([sent, event({ type: 'turn_result', agentId: 'smith', turnId: 't1' }), { ...relay, handoff: true } as ThreadEvent]), new Set(['pair']))).toBeUndefined()
-    const back = event({ type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'received' })
+    expect(dmWorking(rows([sent, event({ type: 'turn_result', botId: 'smith', turnId: 't1' }), { ...relay, handoff: true } as ThreadEvent]), new Set(['pair']))).toBeUndefined()
+    const back = event({ type: 'bot_relay', botId: 'smith', peerBotId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'received' })
     expect(dmWorking(rows([...asked, back]), new Set(['pair']))).toBeUndefined()
-    const later = [...asked, event({ type: 'user_message', text: 'Never mind', mentions: [] }), event({ type: 'agent_message', agentId: 'smith', turnId: 't2', messageId: 'm2', text: 'Ok.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't2' })]
+    const later = [...asked, event({ type: 'user_message', text: 'Never mind', mentions: [] }), event({ type: 'bot_message', botId: 'smith', turnId: 't2', messageId: 'm2', text: 'Ok.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't2' })]
     expect(dmWorking(rows(later), new Set(['pair']))).toBeUndefined()
   })
 
   it('keeps waiting when the relay landed before its own turn’s first event, and stops with that turn', () => {
-    const relay = event({ type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' })
-    const early = [sent, relay, event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Asked Iris.' }), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })]
-    expect(dmWorking(rows(early), new Set(['pair']))).toEqual({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' })
-    const stopped = [sent, relay, event({ type: 'system_note', kind: 'aborted', agentId: 'smith', turnId: 't1', text: 'Smith’s turn was stopped.' })]
+    const relay = event({ type: 'bot_relay', botId: 'smith', peerBotId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' })
+    const early = [sent, relay, event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Asked Iris.' }), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })]
+    expect(dmWorking(rows(early), new Set(['pair']))).toEqual({ kind: 'consult', botId: 'smith', peerBotId: 'iris' })
+    const stopped = [sent, relay, event({ type: 'system_note', kind: 'aborted', botId: 'smith', turnId: 't1', text: 'Smith’s turn was stopped.' })]
     expect(dmWorking(rows(stopped), new Set(['pair']))).toBeUndefined()
-    const failed = [sent, relay, event({ type: 'system_note', kind: 'error', agentId: 'smith', turnId: 't1', text: 'Smith could not answer.' })]
+    const failed = [sent, relay, event({ type: 'system_note', kind: 'error', botId: 'smith', turnId: 't1', text: 'Smith could not answer.' })]
     expect(dmWorking(rows(failed), new Set(['pair']))).toBeUndefined()
     // A recoverable error earlier in the same turn is not how it ended.
-    const recovered = [sent, event({ type: 'system_note', kind: 'error', agentId: 'smith', turnId: 't1', text: 'Draft refused.' }), event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Asked Iris.' })]
-    expect(dmWorking(rows([...recovered, relay, event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })]), new Set(['pair']))).toEqual({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' })
-    expect(dmWorking(rows([sent, relay, ...recovered.slice(1), event({ type: 'turn_result', agentId: 'smith', turnId: 't1' })]), new Set(['pair']))).toEqual({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' })
+    const recovered = [sent, event({ type: 'system_note', kind: 'error', botId: 'smith', turnId: 't1', text: 'Draft refused.' }), event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Asked Iris.' })]
+    expect(dmWorking(rows([...recovered, relay, event({ type: 'turn_result', botId: 'smith', turnId: 't1' })]), new Set(['pair']))).toEqual({ kind: 'consult', botId: 'smith', peerBotId: 'iris' })
+    expect(dmWorking(rows([sent, relay, ...recovered.slice(1), event({ type: 'turn_result', botId: 'smith', turnId: 't1' })]), new Set(['pair']))).toEqual({ kind: 'consult', botId: 'smith', peerBotId: 'iris' })
   })
 
   it('thinks first, then names the kind of work, never its arguments', () => {
-    const reading = rows([sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read', targets: ['/secret/path.ts'] })], live())
+    const reading = rows([sent, event({ type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read', targets: ['/secret/path.ts'] })], live())
     const turn = reading.find((row): row is TurnRow => row.kind === 'turn')!
     expect(dmWorkingLabel(turn, START + 1_000)).toBe('Thinking…')
     expect(dmWorkingLabel(turn, START + 10_000)).toBe('Reading…')
@@ -543,7 +543,7 @@ describe('the DM working indicator', () => {
     expect(says({ tool: 'Agent' })).toBe('Getting help…')
     expect(says({ tool: 'spawn_subagent' })).toBe('Getting help…')
     expect(says({ tool: 'mcp__manor__task_result' })).toBe('Getting help…')
-    expect(says({ tool: 'mcp__manor__message_agent' })).toBe('Getting help…')
+    expect(says({ tool: 'mcp__manor__message_bot' })).toBe('Getting help…')
     expect(says({ tool: 'Edit', targets: ['/home/memory/daily/2026-12-06.md'] })).toBe('Saving…')
     expect(says({ tool: 'mcp__manor__update_notes' })).toBe('Saving…')
     expect(says({ tool: 'mcp__mail__mail_search', detail: 'from:bank' })).toBe('Checking mail…')
@@ -567,11 +567,11 @@ describe('the DM working indicator', () => {
     const turn = turnWith({ tool: 'Read', targets: ['/repo/a.ts'] })
     const compacting = { ...turn, live: { ...turn.live!, context: { compacting: true as const } } }
     expect(dmWorkingLabel(compacting, START + 10_000)).toBe('Reading…')
-    const status = dmStatus({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' }, (id) => id === 'iris' ? 'Iris' : id)
+    const status = dmStatus({ kind: 'consult', botId: 'smith', peerBotId: 'iris' }, (id) => id === 'iris' ? 'Iris' : id)
     expect(dmStatusLabel(status, START)).toBe('Asking Iris…')
   })
 
-  it('puts the agent’s own status before the fixed words while it is fresh', () => {
+  it('puts the bot’s own status before the fixed words while it is fresh', () => {
     const turn = turnWith({ tool: 'WebSearch' })
     const named = { ...turn, live: { ...turn.live!, status: { text: 'Comparing flights', at: START + 2_000 } } }
     const status = dmStatus({ kind: 'turn', turn: named }, () => '')
@@ -587,31 +587,31 @@ describe('the DM working indicator', () => {
     expect(dmStatusLabel(dmStatus({ kind: 'turn', turn }, () => ''), START + 10_000)).toBe('Searching the web…')
   })
 
-  it('takes a status from the wire and drops it when the agent stops standing by it', () => {
-    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't1', agentId: 'smith', state: 'running', startedAt: START }, START)
+  it('takes a status from the wire and drops it when the bot stops standing by it', () => {
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't1', botId: 'smith', state: 'running', startedAt: START }, START)
     const status = { text: 'Comparing flights', at: START + 2_000 }
-    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith', status }, START + 2_000)
+    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', botId: 'smith', status }, START + 2_000)
     expect(state.liveTurns[0]?.status).toEqual(status)
-    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 'other', agentId: 'smith', status }, START)).toBe(state)
-    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith' }, START + 9_000)
+    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 'other', botId: 'smith', status }, START)).toBe(state)
+    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', botId: 'smith' }, START + 9_000)
     expect(state.liveTurns[0]).not.toHaveProperty('status')
-    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith' }, START + 9_500)).toBe(state)
+    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', botId: 'smith' }, START + 9_500)).toBe(state)
   })
 
   it('finds the status again in a snapshot, for a chat opened mid-turn', () => {
     const status = { text: 'Comparing flights', at: START + 2_000 }
-    const opened = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'c', events: [sent], usage: {}, activeTurn: { turnId: 't1', agentId: 'smith', startedAt: START, status } })
+    const opened = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'c', events: [sent], usage: {}, activeTurn: { turnId: 't1', botId: 'smith', startedAt: START, status } })
     expect(opened.threads.c?.liveTurns[0]?.status).toEqual(status)
   })
 
   it('says in the header that she waits for the user, where the indicator itself goes', () => {
-    const asking = rows([sent, event({ type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId: 'q1', questions: [{ id: 'a', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }] })], live())
+    const asking = rows([sent, event({ type: 'user_input_request', botId: 'smith', turnId: 't1', requestId: 'q1', questions: [{ id: 'a', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }] })], live())
     expect(dmWorking(asking)).toBeUndefined()
     const status = dmHeaderStatus(asking, undefined, () => '')
     expect(status).toEqual({ doing: 'Waiting for you', writing: false, waiting: true })
     expect(dmStatusLabel(status!, START + 90_000)).toBe('Waiting for you')
     expect(dmHeaderStatus(rows([sent]), undefined, () => '')).toBeUndefined()
-    const reading = rows([sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' })], live())
+    const reading = rows([sent, event({ type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' })], live())
     expect(dmHeaderStatus(reading, dmWorking(reading), () => '')?.doing).toBe('Reading…')
   })
 
@@ -696,7 +696,7 @@ describe('trace thumbnails', () => {
     expect(thumbnailStrip(images.slice(0, 1))).toEqual({ shown: images.slice(0, 1), more: 0 })
   })
 
-  const base = { turnId: 't', agentId: 'sage' }
+  const base = { turnId: 't', botId: 'sage' }
   const shot = (key: string, ts: number): ThreadEvent[] => [
     { ...base, id: key, ts, type: 'tool_use', toolCallId: key, tool: 'Read', targets: [`/x/${key}.png`], images: [{ target: `/x/${key}.png`, src: `/media/${key}` }] },
     { ...base, id: `${key}-r`, ts, type: 'tool_result', toolCallId: key, outcome: 'success' },
@@ -707,7 +707,7 @@ describe('trace thumbnails', () => {
     { ...base, id: 'd-r', ts: 5, type: 'tool_result', toolCallId: 'd', outcome: 'success' },
   ]
   const ended: ThreadEvent = { ...base, id: 'e', ts: 9, type: 'turn_result' }
-  const live = [{ turnId: 't', agentId: 'sage', messages: [], state: 'running' as const, startedAt: 1 }]
+  const live = [{ turnId: 't', botId: 'sage', messages: [], state: 'running' as const, startedAt: 1 }]
   const pictures = (events: ThreadEvent[], extra: Partial<ThreadShape> = {}, kind?: 'dm') =>
     rowsOf({ ...emptyThread, events, ...extra }, kind).flatMap((row) => row.kind === 'turn' ? [stepImages(row.activities).length] : [])
 
@@ -720,8 +720,8 @@ describe('trace thumbnails', () => {
   })
 
   // What the server stores for pictures a driver collected from the work folder at the end of the turn.
-  const collected: ThreadEvent = { ...base, id: 'c', ts: 7, type: 'agent_message', messageId: 't:attachments', text: '', images: [{ name: 'c.png', src: '/media/c' }] }
-  const said: ThreadEvent = { ...base, id: 's', ts: 6, type: 'agent_message', messageId: 's', text: 'Here is the page.' }
+  const collected: ThreadEvent = { ...base, id: 'c', ts: 7, type: 'bot_message', messageId: 't:attachments', text: '', images: [{ name: 'c.png', src: '/media/c' }] }
+  const said: ThreadEvent = { ...base, id: 's', ts: 6, type: 'bot_message', messageId: 's', text: 'Here is the page.' }
   const replies = (events: ThreadEvent[], kind?: 'dm') => rowsOf({ ...emptyThread, events }, kind).flatMap((row) => row.kind === 'turn'
     ? [row.segments.concat(row.tail).flatMap((segment) => segment.kind === 'reply' ? [`${segment.text}:${segment.images.length}`] : [])] : [])
 
@@ -771,7 +771,7 @@ describe('trace thumbnails', () => {
     expect(pictures([...other, { ...ended, id: 'oe', ts: 0, turnId: 'earlier' } as ThreadEvent, ...shot('a', 1), ...page, ended])).toEqual([1, 0])
     const steered: ThreadEvent[] = [
       ...shot('a', 1),
-      { ...base, id: 'm', ts: 2, type: 'agent_message', messageId: 'm', text: 'First look.' },
+      { ...base, id: 'm', ts: 2, type: 'bot_message', messageId: 'm', text: 'First look.' },
       { id: 'u', ts: 3, type: 'user_message', text: 'Go on.', mentions: [], steersTurnId: 't' },
       ...shot('b', 4),
       ...page,

@@ -1,9 +1,9 @@
-import type { AgentConfig, Driver, Effort } from '@manor/contracts'
+import type { BotConfig, Driver, Effort } from '@manor/contracts'
 
 /** One way to run a side job: a runtime, the model it should use there, and the driver that reaches it. */
 export interface SideAttempt {
   driver: Driver
-  runtime: AgentConfig['driver']
+  runtime: BotConfig['driver']
   model: string
   /** Only for a job whose effort differs per attempt; absent is the job's own. */
   effort?: Effort
@@ -23,8 +23,8 @@ export interface SideAttempt {
  */
 export function liveAttempts(
   preferred: readonly SideAttempt[] | (() => readonly SideAttempt[]),
-  usable: () => readonly AgentConfig['driver'][],
-  standIn: (provider: AgentConfig['driver']) => SideAttempt | undefined,
+  usable: () => readonly BotConfig['driver'][],
+  standIn: (provider: BotConfig['driver']) => SideAttempt | undefined,
 ): Iterable<SideAttempt> {
   return {
     [Symbol.iterator]: () => {

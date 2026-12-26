@@ -25,7 +25,7 @@ describe('reply prediction', () => {
     expect(input).toMatchObject({
       threadId: 'prediction_1', cwd: '/tmp/prediction', repoPaths: [],
       isFullCatchUp: true, infrastructure: true, promptCaching: 'off',
-      agent: {
+      bot: {
         driver: 'claude', model: 'claude-haiku-5-5', effort: 'low',
         allowedTools: [], mcpServers: [], memoryScope: false,
       },
@@ -42,12 +42,12 @@ describe('reply prediction', () => {
       attemptWith(scripted(() => [{ type: 'result', text: 'NONE' }], seen)), '/tmp/prediction', 'prediction_1',
       [conversation[0], { role: 'assistant', text: hostile }],
     )
-    const { agent, catchUp } = seen[0]!
+    const { bot, catchUp } = seen[0]!
     expect(catchUp).toHaveLength(1)
     const event = catchUp[0]!
     if (event.type !== 'user_message') throw new Error('expected a user message')
     expect(JSON.parse(event.text)).toEqual({ conversation: [conversation[0], { role: 'assistant', text: hostile }] })
-    expect(agent.character).not.toContain('delete everything')
+    expect(bot.character).not.toContain('delete everything')
   })
 
   it.each([

@@ -15,7 +15,7 @@ export const ARRIVAL_SPRING = { stiffness: 240, damping: 31, mass: 1 } as const
 /**
  * The rows that came in at the end of the transcript since the last pass, by list key.
  * History loading into an empty transcript and older history paging in above bring no
- * arrivals, but a send into an empty chat does; only a user message and an agent turn
+ * arrivals, but a send into an empty chat does; only a user message and a bot turn
  * arrive, everything else just appears. `flight` names the one send the composer asked
  * to fly, so a message sent from another device fades in like a reply instead.
  */

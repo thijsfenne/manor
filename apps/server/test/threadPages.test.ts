@@ -25,19 +25,19 @@ function bigThread(turns = 1_080): ThreadEvent[] {
     push({ type: 'user_message', text: text(500, turn), mentions: [], dispatchState: 'completed',
       ...(turn % 26 < 7 ? { images: [{ name: `shot-${turn}.jpg`, dataUrl: picture(100_000) }] } : {}) })
     for (let call = 0; call < 3; call += 1) {
-      push({ type: 'tool_use', agentId: 'smith', turnId, toolCallId: `${turnId}-${call}`, tool: 'Read', subject: `/tmp/${turn}-${call}.md`, detail: text(360, call) })
-      push({ type: 'tool_result', agentId: 'smith', turnId, toolCallId: `${turnId}-${call}`, tool: 'Read', outcome: 'success', subject: text(120, call) })
+      push({ type: 'tool_use', botId: 'smith', turnId, toolCallId: `${turnId}-${call}`, tool: 'Read', subject: `/tmp/${turn}-${call}.md`, detail: text(360, call) })
+      push({ type: 'tool_result', botId: 'smith', turnId, toolCallId: `${turnId}-${call}`, tool: 'Read', outcome: 'success', subject: text(120, call) })
     }
     for (let note = 0; note < 3; note += 1) push({ type: 'system_note', kind: 'info', text: text(650, note) })
-    push({ type: 'agent_message', agentId: 'smith', turnId, messageId: `${turnId}-reply`, text: text(1_600, turn) })
-    push({ type: 'turn_result', agentId: 'smith', turnId, driver: 'claude', usage: { inputTokens: 40_000, outputTokens: 1_200 }, contextTokens: 60_000 + turn,
+    push({ type: 'bot_message', botId: 'smith', turnId, messageId: `${turnId}-reply`, text: text(1_600, turn) })
+    push({ type: 'turn_result', botId: 'smith', turnId, driver: 'claude', usage: { inputTokens: 40_000, outputTokens: 1_200 }, contextTokens: 60_000 + turn,
       fileChanges: Array.from({ length: 8 }, (_, file) => ({ path: `apps/bench/${turn}/file-${file}.ts`, status: 'edited', added: 3, removed: 1, edits: [] })) })
   }
   return events
 }
 
 /** The chat module over a thread held in memory, with what goes out passed through the media links as on the socket. */
-function serving(events: ThreadEvent[], activeTurn?: { turnId: string; agentId: string; startedAt: number }) {
+function serving(events: ThreadEvent[], activeTurn?: { turnId: string; botId: string; startedAt: number }) {
   const store = {
     getChat: async () => undefined,
     loadEvents: async () => events,
@@ -54,7 +54,7 @@ function serving(events: ThreadEvent[], activeTurn?: { turnId: string; agentId: 
     activeTurn: () => activeTurn,
   } as unknown as ConstructorParameters<typeof ChatModule>[0]['orchestrator']
   const media = createChatMedia({ loadEvents: async () => events, loadDocument: async () => undefined })
-  const chat = new ChatModule({ store, orchestrator, agents: () => [], broadcast: () => {}, broadcastDirectory: async () => {}, noteThread: media.noteThread })
+  const chat = new ChatModule({ store, orchestrator, bots: () => [], broadcast: () => {}, broadcastDirectory: async () => {}, noteThread: media.noteThread })
   return async (message: Parameters<ChatModule['handle']>[0]): Promise<{ message: ServerMessage; payload: string }> => {
     let answer: ServerMessage | undefined
     await chat.handle(message, (reply) => { answer = reply }, () => {})
@@ -181,7 +181,7 @@ describe('a long thread taken newest first', () => {
 
   it('brings the running turn whole, continues a held copy, and answers a stale copy with the newest stretch', async () => {
     const events = bigThread(200)
-    const ask = serving(events, { turnId: 'turn-150', agentId: 'smith', startedAt: 1 })
+    const ask = serving(events, { turnId: 'turn-150', botId: 'smith', startedAt: 1 })
     const first = await ask({ type: 'open_chat', chatId: 'chat', newestFirst: true })
     if (first.message.type !== 'snapshot') throw new Error('expected a snapshot')
     expect(first.message.events.some((event) => 'turnId' in event && event.turnId === 'turn-150')).toBe(true)
@@ -240,7 +240,7 @@ describe('a long thread taken newest first', () => {
 
   it('brings a turn and an event larger than a stretch whole on a slow link', async () => {
     const events = bigThread(160)
-    const reply = events.findIndex((event) => event.type === 'agent_message' && event.turnId === 'turn-40')
+    const reply = events.findIndex((event) => event.type === 'bot_message' && event.turnId === 'turn-40')
     events[reply] = { ...events[reply], text: 'long reply '.repeat(300_000) } as ThreadEvent
     // A turn of many small events, together twice the size of a stretch.
     const note = events.findIndex((event) => 'turnId' in event && event.turnId === 'turn-20')

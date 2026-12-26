@@ -113,7 +113,7 @@ app.whenReady().then(async () => {
     if (await cursorCount() !== 1) throw new Error('The cursor vanished between browser actions.')
     await browser.snapshot()
     if (await cursorCount() !== 1) throw new Error('Reading the page removed the retained cursor.')
-    // Native input outside an agent action must also clear the retained cursor.
+    // Native input outside a bot action must also clear the retained cursor.
     page.sendInputEvent({ type: 'mouseDown', button: 'left', x: 400, y: 100, clickCount: 1 })
     page.sendInputEvent({ type: 'mouseUp', button: 'left', x: 400, y: 100, clickCount: 1 })
     for (let attempt = 0; attempt < 20 && await cursorCount() !== 0; attempt += 1) {
@@ -121,15 +121,15 @@ app.whenReady().then(async () => {
     }
     if (await cursorCount() !== 0) throw new Error('Human input between actions left the cursor visible.')
     await browser.click('#submit')
-    if (await cursorCount() !== 1) throw new Error('The next agent action did not restore the cursor.')
-    await browser.endAgentUse()
-    if (await cursorCount() !== 0) throw new Error('Ending agent use left the cursor visible.')
+    if (await cursorCount() !== 1) throw new Error('The next bot action did not restore the cursor.')
+    await browser.endBotUse()
+    if (await cursorCount() !== 0) throw new Error('Ending bot use left the cursor visible.')
     // Styled checkboxes: the input is clipped away or lies under the drawn box.
     for (const id of ['clipped', 'under']) {
       await browser.click(`#${id}`)
       if (!await page.executeJavaScript(`document.querySelector('#${id}').checked`)) throw new Error(`Clicking #${id} did not check it.`)
     }
-    await browser.endAgentUse()
+    await browser.endBotUse()
     await browser.press('End')
     await browser.scroll(0, 400)
     const [snapshot, screenshot] = await Promise.all([browser.snapshot(), browser.screenshot()])
@@ -168,7 +168,7 @@ app.whenReady().then(async () => {
       throw new Error(`Closing the active tab stranded the session: ${JSON.stringify(oneTab)}`)
     }
 
-    // Closing the panel parks the session; it does not end it. An agent working in a
+    // Closing the panel parks the session; it does not end it. A bot working in a
     // chat nobody is watching has to keep the same page and the same viewport.
     await browser.setVisible(false)
     const parked = await browser.screenshot()

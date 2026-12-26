@@ -96,15 +96,15 @@ describe('the screen as text', () => {
       b: '[0,0][402,874]',
       a11y: 'Manor',
       c: [
-        { b: '[1,1][2,2]', a11y: 'Agents', txt: 'Agents', selected: true },
-        { b: '[1,1][2,2]', a11y: 'Agents', selected: true },
-        { b: '[3,3][4,4]', a11y: 'Name', txt: 'Marlow', val: 'Marlow', hint: 'Your agent', enabled: false },
+        { b: '[1,1][2,2]', a11y: 'Bots', txt: 'Bots', selected: true },
+        { b: '[1,1][2,2]', a11y: 'Bots', selected: true },
+        { b: '[3,3][4,4]', a11y: 'Name', txt: 'Marlow', val: 'Marlow', hint: 'Your bot', enabled: false },
         { b: '[0,0][0,0]', a11y: 'Hidden' },
         { b: '[5,5][6,6]', a11y: 'Vertical scroll bar, 2 pages', txt: '0%' },
         { b: '[5,5][6,6]', txt: 'SSID, 3 of 3 Wi-Fi bars' },
         { b: '[5,5][6,6]', a11y: '100% battery power', txt: 'Not charging' },
       ],
-    }] }), ['"Manor" [0,0][402,874]', '"Agents" [selected] [1,1][2,2]', '"Name" text="Marlow" hint="Your agent" [disabled] [3,3][4,4]'].join('\n'))
+    }] }), ['"Manor" [0,0][402,874]', '"Bots" [selected] [1,1][2,2]', '"Name" text="Marlow" hint="Your bot" [disabled] [3,3][4,4]'].join('\n'))
   })
 })
 

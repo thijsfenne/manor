@@ -1,6 +1,6 @@
-# Browser saved-login fill by an agent
+# Browser saved-login fill by a bot
 
-An agent on a sign-in page calls `browser_fill_login`. The user gets a card in the chat, `Sign in to <site> as <username>?`, with `Fill` and `Don't fill`; only the user's Fill fills the page. The agent hears `filled` or `declined` with the site and username, or `no_saved_login` with the site, never the password.
+A bot on a sign-in page calls `browser_fill_login`. The user gets a card in the chat, `Sign in to <site> as <username>?`, with `Fill` and `Don't fill`; only the user's Fill fills the page. The bot hears `filled` or `declined` with the site and username, or `no_saved_login` with the site, never the password.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ An agent on a sign-in page calls `browser_fill_login`. The user gets a card in t
 
 ## How to get to it (user POV)
 
-- In a real turn, an agent's `browser_fill_login` call. On the spike, send `mock fill login` (or `mock fill login as <username>`) in a chat. The stub's active tab is `Albert Heijn` (`www.ah.nl`), which has the saved login `sam`; `as nobody` gives no saved login.
+- In a real turn, a bot's `browser_fill_login` call. On the spike, send `mock fill login` (or `mock fill login as <username>`) in a chat. The stub's active tab is `Albert Heijn` (`www.ah.nl`), which has the saved login `sam`; `as nobody` gives no saved login.
 
 ## Driving it with control-manor
 
@@ -25,5 +25,5 @@ Preconditions: spike launched as `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/v
 ## Gotchas
 
 - Do not run `home` or reload while a card waits: the page's socket is the desktop host, and a replaced host makes the broker refuse the approval with `The browser session changed before the action was approved.` That is the intended guard.
-- The stub renders no page. A real form filled, the reveal guard, hidden decoy fields, an early reveal, a page echoing the password (redacted, no screenshot), the username-only step and the moved-origin refusal are native; prove them with `MANOR_SMOKE_EVIDENCE_DIR=<dir> pnpm --filter @manor/desktop smoke:browser-passwords`, which also writes `agent-fill-filled-form.png`. It opens a window briefly and uses a throwaway store, never saved passwords.
+- The stub renders no page. A real form filled, the reveal guard, hidden decoy fields, an early reveal, a page echoing the password (redacted, no screenshot), the username-only step and the moved-origin refusal are native; prove them with `MANOR_SMOKE_EVIDENCE_DIR=<dir> pnpm --filter @manor/desktop smoke:browser-passwords`, which also writes `bot-fill-filled-form.png`. It opens a window briefly and uses a throwaway store, never saved passwords.
 - The phone shows this card without its options, with `This can only be approved on your Mac.`; that is not reachable from this skill.

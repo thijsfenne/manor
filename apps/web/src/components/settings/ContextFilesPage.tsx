@@ -52,10 +52,10 @@ const ESTIMATED_CHARS_PER_TOKEN = 4
 
 /** What each file is for, said on the page of a file that is not created yet. */
 const PURPOSE: Record<ContextFileName, string> = {
-  'soul.md': 'How your agents should sound and what they should care about.',
-  'rules.md': 'Standing rules for every agent.',
+  'soul.md': 'How your bots should sound and what they should care about.',
+  'rules.md': 'Standing rules for every bot.',
   'style.md': 'How your writing should read: tone, wording and formatting.',
-  'thinking.md': 'How your agents should reason and weigh a problem.',
+  'thinking.md': 'How your bots should reason and weigh a problem.',
   'user-core.md': 'Who you are and how you like to work.',
 }
 
@@ -157,7 +157,7 @@ export function ContextFilesPage({ files, notice, requestEvents, onRequest, onSa
   return (
     <SettingsPage
       title="Context files"
-      description="Agents with memory on read these in every turn."
+      description="Bots with memory on read these in every turn."
       {...(files?.root ? { onSaveShortcut: saveOpen } : {})}
     >
       {files === null ? (
@@ -168,7 +168,7 @@ export function ContextFilesPage({ files, notice, requestEvents, onRequest, onSa
           <EmptyState
             icon={FileEditIcon}
             title="No memory folder"
-            description="Agents read their standing files from your memory folder. Pick one to edit them here."
+            description="Bots read their standing files from your memory folder. Pick one to edit them here."
             action={{ label: 'Open Memory', onClick: () => openSettingsAt('memory') }}
           />
         </div>

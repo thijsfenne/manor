@@ -6,7 +6,7 @@ import type { IconSvgElement } from '@hugeicons/react'
  */
 
 /**
- * A round head glancing right: the Agents door and panel. Scaled up
+ * A round head glancing right: the Bots door and panel. Scaled up
  * from the r=9.25 original to the library's r=10 circle, so it reads as large as
  * the globe beside it.
  */
@@ -16,7 +16,7 @@ export const AiBotHeadLookingIcon: IconSvgElement = [
   ['path', { d: 'M16.05 9.3V12.55', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '2' }],
 ]
 
-/** The same head filled, for the Agents door while it is the current one. */
+/** The same head filled, for the Bots door while it is the current one. */
 export const AiBotHeadLookingSolidIcon: IconSvgElement = [
   [
     'path',
@@ -49,8 +49,8 @@ export const SessionListSolidIcon: IconSvgElement = [
   ['rect', { x: '12.5', y: '15.05', width: '8.25', height: '1.5', rx: '0.75', fill: 'currentColor', key: '3' }],
 ]
 
-/** The Agents head with a plus at its open corner: the New agent act. */
-export const AddAgentIcon: IconSvgElement = [
+/** The Bots head with a plus at its open corner: the New bot act. */
+export const AddBotIcon: IconSvgElement = [
   ['path', { d: 'M12 21.25C6.89137 21.25 2.75 17.1086 2.75 12C2.75 6.89137 6.89137 2.75 12 2.75C17.1086 2.75 21.25 6.89137 21.25 12', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '0' }],
   ['path', { d: 'M11.25 9.5V12.5', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '1' }],
   ['path', { d: 'M15.75 9.5V12.5', stroke: 'currentColor', strokeLinecap: 'round', strokeWidth: '1.5', key: '2' }],

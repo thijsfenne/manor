@@ -155,15 +155,15 @@ describe('the shared browser panel', () => {
     expect(markup).not.toContain('aria-label="Reload"')
   })
 
-  it('names the agent that has the page while its action runs', () => {
+  it('names the bot that has the page while its action runs', () => {
     const markup = panel({
-      activity: { agentId: 'sage', agentName: 'Sage' },
+      activity: { botId: 'sage', botName: 'Sage' },
     })
     expect(markup).toContain('aria-label="Sage is using the browser"')
     expect(markup).toContain('Sage')
   })
 
-  it('says nothing at all between agent actions, which is when the page is the user’s', () => {
+  it('says nothing at all between bot actions, which is when the page is the user’s', () => {
     expect(panel()).not.toContain('is using the browser')
   })
 
@@ -212,12 +212,12 @@ describe('the shared browser panel', () => {
       .not.toContain('New from the page')
   })
 
-  it('takes the page controls away for exactly the length of one agent action', () => {
+  it('takes the page controls away for exactly the length of one bot action', () => {
     const idle = panel()
     expect(control(idle, 'Address')).not.toContain('disabled=""')
     expect(control(idle, 'New tab')).not.toContain('disabled=""')
 
-    const acting = panel({ activity: { agentId: 'sage', agentName: 'Sage' } })
+    const acting = panel({ activity: { botId: 'sage', botName: 'Sage' } })
     expect(control(acting, 'Address')).toContain('disabled=""')
     expect(control(acting, 'New tab')).toContain('disabled=""')
   })
@@ -302,7 +302,7 @@ describe('browserActorLabel', () => {
   })
 
   it('names the persona, never the tool', () => {
-    expect(browserActorLabel({ agentId: 'smith', agentName: 'Smith' })).toBe(
+    expect(browserActorLabel({ botId: 'smith', botName: 'Smith' })).toBe(
       'Smith is using the browser',
     )
   })

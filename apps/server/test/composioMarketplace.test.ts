@@ -119,7 +119,7 @@ describe('connecting from the page', () => {
     await expect(createComposioConnectLink('key', 'trs_abc', 'github', 'personal', request as typeof fetch)).rejects.toThrow(/no usable/)
   })
 
-  it('follows the sign-in from waiting to Connected, and agents see the app without a restart', async () => {
+  it('follows the sign-in from waiting to Connected, and bots see the app without a restart', async () => {
     const mock = mockComposio(0)
     let market: ComposioMarketplace | undefined
     const cards = new ConnectCards({
@@ -207,7 +207,7 @@ describe('disconnecting', () => {
     expect(deletes).toEqual(['https://backend.composio.dev/api/v3.1/connected_accounts/ca_w'])
   })
 
-  it('takes the app away from agents and every open page', async () => {
+  it('takes the app away from bots and every open page', async () => {
     let connected = [{ toolkit: 'gmail', aliases: ['personal'] }, { toolkit: 'github', aliases: ['personal'] }]
     const disconnect = vi.fn(async () => {
       connected = connected.filter((entry) => entry.toolkit !== 'github')

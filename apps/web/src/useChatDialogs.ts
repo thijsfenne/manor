@@ -23,7 +23,7 @@ export interface NewChatDraft {
    * to write to: a DM has no project, so the stage has no room to ask about and the
    * picker above the composer is left out entirely.
    */
-  target: { kind: 'project'; projectId: string; mode?: ChatMode } | { kind: 'dm'; agentId: string }
+  target: { kind: 'project'; projectId: string; mode?: ChatMode } | { kind: 'dm'; botId: string }
   submitting: boolean
   previousChatId: string | null
   /**
@@ -110,7 +110,7 @@ export function emptyNewChatDraft(target: NewChatDraft['target'], singleDefault?
  * a refusal can put text back only in the draft it came from.
  */
 export function stageDraftKey(target: NewChatDraft['target']): string {
-  return target.kind === 'dm' ? `${NEW_CHAT_DRAFT_KEY}:dm:${target.agentId}` : NEW_CHAT_DRAFT_KEY
+  return target.kind === 'dm' ? `${NEW_CHAT_DRAFT_KEY}:dm:${target.botId}` : NEW_CHAT_DRAFT_KEY
 }
 
 /**
@@ -145,17 +145,17 @@ export function refusesCreate(notice: Notice | null, requestId: string | undefin
 /**
  * Why the new-chat stage cannot send, or '' when it can. Feeds the composer's
  * `canSend` and `blockedNote`, so the button and Enter share one gate. A Multiple
- * Session with no Session agent has nobody to seat, so it cannot start.
+ * Session with no Session bot has nobody to seat, so it cannot start.
  */
 export function draftBlockedNote(input: {
   live: boolean
   starting: boolean
   mode: 'single' | 'house' | undefined
-  seatedAgents: number
+  seatedBots: number
 }): string {
   if (!input.live) return 'Disconnected, sending is paused'
   if (input.starting) return 'Starting the chat…'
-  if (input.mode === 'house' && input.seatedAgents === 0) return 'Add a session agent to start a Multiple session'
+  if (input.mode === 'house' && input.seatedBots === 0) return 'Add a session bot to start a Multiple session'
   return ''
 }
 
@@ -191,7 +191,7 @@ export function resumeProjectDraft(
 }
 
 const sameStage = (a: NewChatDraft['target'], b: NewChatDraft['target']) =>
-  a.kind === 'project' ? b.kind === 'project' : b.kind === 'dm' && a.agentId === b.agentId
+  a.kind === 'project' ? b.kind === 'project' : b.kind === 'dm' && a.botId === b.botId
 
 /**
  * What the stage opens with. A create still unanswered comes back as it was left,
@@ -248,7 +248,7 @@ interface ChatDialogsInput {
   openChatId: string | null
   notice: Notice | null
   projects: readonly { id: string }[]
-  agents: readonly { id: string }[]
+  bots: readonly { id: string }[]
   /** The runtime a fresh Single stage is pinned to, which is what Auto off means there. */
   singleDefault: SingleRuntime
   /** The chat the stage is about, which may still be pending confirmation. */
@@ -282,7 +282,7 @@ export function useChatDialogs({
   openChatId,
   notice,
   projects,
-  agents,
+  bots,
   singleDefault,
   stageChatId,
   stageHasRows,
@@ -322,18 +322,18 @@ export function useChatDialogs({
   const draftTarget = newChatDraft?.target
   const draftProjectId = draftTarget?.kind === 'project' ? draftTarget.projectId : undefined
   /** The persona an unsent DM is addressed to, which is also the row the sidebar lights. */
-  const draftAgentId = draftTarget?.kind === 'dm' ? draftTarget.agentId : null
+  const draftBotId = draftTarget?.kind === 'dm' ? draftTarget.botId : null
   const draftProjectExists =
     // The home room is always there: a draft without a project never loses its room.
     draftProjectId === undefined ? false : isHomeRoom(draftProjectId) || projects.some((project) => project.id === draftProjectId)
-  const draftAgentExists =
-    draftAgentId === null ? false : agents.some((agent) => agent.id === draftAgentId)
+  const draftBotExists =
+    draftBotId === null ? false : bots.some((bot) => bot.id === draftBotId)
 
   useEffect(() => {
     if (newChatDraft === null) return
     // The thing the draft is addressed to went away (a project removed, a persona
     // deleted), so there is nothing left to send into.
-    if (!draftProjectExists && !draftAgentExists) {
+    if (!draftProjectExists && !draftBotExists) {
       setNewChatDraft(null)
       showChatRef.current()
       return
@@ -370,7 +370,7 @@ export function useChatDialogs({
   }, [
     newChatDraft,
     draftProjectExists,
-    draftAgentExists,
+    draftBotExists,
     notice,
     pendingChatId,
     openChatId,
@@ -465,9 +465,9 @@ export function useChatDialogs({
   }
 
   /** A pin picked on the new-chat stage, kept locally until the create carries it. */
-  const draftOverride = (agentId: string, override: ChatOverride) =>
+  const draftOverride = (botId: string, override: ChatOverride) =>
     setNewChatDraft((current) =>
-      current === null ? current : { ...current, overrides: withOverride(current.overrides, agentId, override) },
+      current === null ? current : { ...current, overrides: withOverride(current.overrides, botId, override) },
     )
 
   const setDraftMode = (mode: ChatMode) =>
@@ -554,7 +554,7 @@ export function useChatDialogs({
     searchOpen,
     draftTarget,
     draftProjectId,
-    draftAgentId,
+    draftBotId,
     beginDraft,
     clearDraft,
     submitDraft,

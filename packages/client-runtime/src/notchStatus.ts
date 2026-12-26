@@ -24,7 +24,7 @@ interface Standing {
 }
 
 /** The slices the status reads, all of them ones the listed-chat selectors read too. */
-export type NotchState = Pick<WorkspaceShape, 'chats' | 'projects' | 'agents' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>
+export type NotchState = Pick<WorkspaceShape, 'chats' | 'projects' | 'bots' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>
 
 export function notchStatus(state: NotchState): NotchStatus {
   const live = sessionLiveOf(state)
@@ -98,12 +98,12 @@ function groupOf(status: SessionStatus, live: { running: boolean; asking: boolea
   return status === 'working' || status === 'background' ? 'working' : null
 }
 
-/** The second thing a row says: the project a chat works in, or who is in it. A DM's title is already its agent. */
-function detailOf(state: Pick<WorkspaceShape, 'projects' | 'agents'>, chat: Chat): string {
+/** The second thing a row says: the project a chat works in, or who is in it. A DM's title is already its bot. */
+function detailOf(state: Pick<WorkspaceShape, 'projects' | 'bots'>, chat: Chat): string {
   if (chat.kind === 'dm') return ''
   if (chat.kind === 'run') return 'Routine'
   if (chat.projectId !== null) return roomName(state, chat.projectId)
-  return chat.memberIds.flatMap((id) => state.agents.find((agent) => agent.id === id)?.name ?? []).join(', ')
+  return chat.memberIds.flatMap((id) => state.bots.find((bot) => bot.id === id)?.name ?? []).join(', ')
 }
 
 const roomName = (state: Pick<WorkspaceShape, 'projects'>, projectId: string): string =>

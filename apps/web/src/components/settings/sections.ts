@@ -31,7 +31,7 @@ export type SettingsSection =
   | 'appearance'
   | 'keybindings'
   | 'voice'
-  | 'agents'
+  | 'bots'
   | 'context'
   | 'auto'
   | 'subagents'
@@ -47,10 +47,10 @@ export type SettingsSection =
   | 'storage'
   | 'about'
 
-/** Where Settings is open: a page, and on Agents the persona in the detail. */
+/** Where Settings is open: a page, and on Bots the persona in the detail. */
 export interface SettingsLocation {
   section: SettingsSection
-  agentId?: string
+  botId?: string
 }
 
 interface SectionEntry {
@@ -73,9 +73,9 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
     ],
   },
   {
-    label: 'Agents',
+    label: 'Bots',
     sections: [
-      { id: 'agents', label: 'Agents', icon: AiBotHeadLookingIcon, keywords: ['default agent', 'chief of staff', 'routing', 'agent settings', 'personas', 'new agent'] },
+      { id: 'bots', label: 'Bots', icon: AiBotHeadLookingIcon, keywords: ['default bot', 'chief of staff', 'routing', 'bot settings', 'new bot', 'agents', 'personas'] },
       { id: 'subagents', label: 'Subagents', icon: HierarchySquare02Icon, keywords: ['allowed', 'maximum concurrent subagents', 'allow subagents to delegate'] },
       { id: 'auto', label: 'Model rules', icon: MagicWand01Icon, keywords: ['rules', 'auto mode', 'subagents', 'session cards', 'provider', 'model', 'reasoning', 'fast mode'] },
     ],

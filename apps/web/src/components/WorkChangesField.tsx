@@ -3,7 +3,7 @@ import { WORK_CHANGES_LIMIT, readWorkChanges, subscribeWorkChanges, writeWorkCha
 import { ComposerEditor } from './ComposerEditor'
 import { Button } from './ui/Button'
 
-const NO_AGENTS: never[] = []
+const NO_BOTS: never[] = []
 const ignorePaste = () => undefined
 
 /**
@@ -40,8 +40,8 @@ export function WorkChangesField({ handoffId, pending, connected, autoFocus, onC
         <ComposerEditor
           value={text}
           caret={Math.min(caret, text.length)}
-          agents={NO_AGENTS}
-          skills={NO_AGENTS}
+          bots={NO_BOTS}
+          skills={NO_BOTS}
           allowBrowser={false}
           allowComputer={false}
           allowWork={false}

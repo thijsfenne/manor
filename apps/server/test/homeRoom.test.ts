@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { HOME_PROJECT_ID } from '@manor/contracts'
 import { openSqlite, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
+import { asOlderManor } from './olderDatabase.js'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -60,7 +61,7 @@ describe('the migration that retires General', () => {
     record(before, 'workHandoffs', 'work', { id: 'work', projectId: 'general', projectName: 'General' })
     record(before, 'workHandoffs', 'other', { id: 'other', projectId: 'client', projectName: 'Client' })
     // The version before 014_home_room.sql, the migration under test.
-    before.exec('PRAGMA user_version = 13')
+    asOlderManor(before, 13)
     before.close()
 
     const db = openSqlite(filename)
@@ -85,7 +86,7 @@ describe('the migration that retires General', () => {
     openSqlite(filename).close()
     const before = new DatabaseSync(filename)
     record(before, 'projects', 'general', { id: 'general', name: 'General', repoPaths: [] })
-    before.exec('PRAGMA user_version = 13')
+    asOlderManor(before, 13)
     before.close()
 
     expect(() => openSqlite(filename, { migrate: false })).toThrow('Start Manor once')
@@ -104,7 +105,7 @@ describe('the migration that retires General', () => {
     const before = new DatabaseSync(filename)
     record(before, 'projects', 'general', { id: 'general', name: 'General', repoPaths: [], threadChatId: 'thread' })
     record(before, 'chats', 'thread', { id: 'thread', kind: 'project', projectId: 'general' })
-    before.exec('PRAGMA user_version = 13')
+    asOlderManor(before, 13)
     before.close()
 
     const db = openSqlite(filename)
@@ -124,7 +125,7 @@ describe('the migration that makes Browser sessions Single', () => {
     insert.run('chats', 'single', JSON.stringify({ id: 'single', kind: 'browser', mode: 'single' }))
     insert.run('chats', 'project', JSON.stringify({ id: 'project', kind: 'project', mode: 'house' }))
     // The version before 017_single_browser_sessions.sql, the migration under test.
-    before.exec('PRAGMA user_version = 16')
+    asOlderManor(before, 16)
     before.close()
 
     const db = openSqlite(filename)

@@ -86,7 +86,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
       'messageBrief', 'onlyConsulted', 'foldedSessions', 'foldsCard', 'openAsk', 'openThreadQuestion',
       'openWorkDecisions', 'participantIds', 'personaOf', 'projectThreadFeed',
       'projectWorkHandoffs', 'railPins', 'reactionTargetOf', 'relayExchanges', 'relayMarkerAction', 'repoListingKey', 'rowHasQuoteSource', 'rowsOf',
-      'runtimeStartedAgentIds', 'sessionLiveOf', 'sessionReadyRow', 'sessionThreadOf',
+      'runtimeStartedBotIds', 'sessionLiveOf', 'sessionReadyRow', 'sessionThreadOf',
       'sitsSettled', 'sessionBranches', 'sessionEntryKey', 'stackFront', 'stackedConsultationMarkers', 'streamedMessages',
       'threadOf', 'threadQuestionAdvice', 'threadSpacing', 'threadUpdates', 'withSessionTitle',
       'workCardInView', 'workConfirmTitle', 'workDecisionCounts', 'workDecisionsShown', 'workResultActionLabels',
@@ -97,10 +97,10 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
     functions: [
       'activeImageRef', 'activeMention', 'activeSkill', 'applyImageRef', 'applyMention',
       'applySkill', 'chatFallbackTargets', 'composerRecipients', 'composerShowsRecipients', 'draftRecipients',
-      'eligibleSkills', 'insertTrigger', 'matchAgents', 'matchFiles', 'matchImageRefs',
+      'eligibleSkills', 'insertTrigger', 'matchBots', 'matchFiles', 'matchImageRefs',
       'matchSkills', 'matchesBrowserMention', 'matchesWorkMention', 'mentionSegments',
-      'parseMentions', 'remarkAgentMentions', 'remarkMessageChips', 'remarkSoftBreaks',
-      'replyFallbackTargets', 'roomAgents', 'shieldFileChips', 'shieldMessageRefs',
+      'parseMentions', 'remarkBotMentions', 'remarkMessageChips', 'remarkSoftBreaks',
+      'replyFallbackTargets', 'roomBots', 'shieldFileChips', 'shieldMessageRefs',
     ],
   },
   turnTrace: {

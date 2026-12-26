@@ -11,7 +11,7 @@ let view: ReactTestRenderer
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, clearTimeout })
-  act(() => { view = create(createElement(Panel, { active: 'agents' })) })
+  act(() => { view = create(createElement(Panel, { active: 'bots' })) })
 })
 afterEach(() => {
   act(() => view.unmount())
@@ -27,7 +27,7 @@ describe('panel content during navigation', () => {
 
   it('keeps content through an ordinary closing animation, then releases it', () => {
     act(() => view.update(createElement(Panel, { active: null })))
-    expect(view.root.findByType('aside').children).toEqual(['agents'])
+    expect(view.root.findByType('aside').children).toEqual(['bots'])
     act(() => { vi.advanceTimersByTime(RIGHT_PANEL_MOTION_MS) })
     expect(view.root.findByType('aside').children).toEqual([])
   })

@@ -1,6 +1,6 @@
 # Usage pill
 
-Every tab root (Agents, Sessions, Knowledge at the vault root, Search) carries a Liquid Glass pill at the top right of its header: Claude's ring, then Codex's, each filled to what is left of that provider's fullest window, and `+N` for every other provider that reports. Tapping it opens the `Usage` sheet with one card per connected provider, a bar per window with `N% left`, the reset time and a pace mark where even spending would put the bar.
+Every tab root (Bots, Sessions, Knowledge at the vault root, Search) carries a Liquid Glass pill at the top right of its header: Claude's ring, then Codex's, each filled to what is left of that provider's fullest window, and `+N` for every other provider that reports. Tapping it opens the `Usage` sheet with one card per connected provider, a bar per window with `N% left`, the reset time and a pace mark where even spending would put the bar.
 
 ## Sub-features
 

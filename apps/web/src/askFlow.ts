@@ -82,7 +82,7 @@ export const otherIsEmpty = (question: UserInputQuestion, draft: AskDraft): bool
  * A ticked but empty free line holds the step even when an option is picked beside
  * it. On a single choice it always did, because it is the whole answer there; on a
  * multi it would otherwise pass with the ticked row silently missing from what goes
- * out, and a row you can see ticked has to be a row the agent reads.
+ * out, and a row you can see ticked has to be a row the bot reads.
  */
 export const stepReady = (question: UserInputQuestion, draft: AskDraft): boolean =>
   !otherIsEmpty(question, draft) && answerOf(question, draft) !== null

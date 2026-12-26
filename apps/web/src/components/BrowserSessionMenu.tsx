@@ -50,7 +50,7 @@ export function BrowserSessionEmpty({ disabled, onNew }: { disabled: boolean; on
     <EmptyState
       icon={Globe02Icon}
       title="No browser session yet"
-      description="Start a session to browse with an agent beside you."
+      description="Start a session to browse with a bot beside you."
       action={{ label: 'New session', disabled, onClick: onNew }}
     />
   </div>

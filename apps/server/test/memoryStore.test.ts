@@ -52,25 +52,25 @@ describe('memoryStore', () => {
     const quiet = await store.createChat({ projectId: project.id, title: 'Nobody has answered here' })
 
     await store.appendEvent(chat.id, { type: 'user_message', text: 'both of you', mentions: ['sage', 'smith'] })
-    await store.appendEvent(chat.id, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'On it.' })
+    await store.appendEvent(chat.id, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'On it.' })
     vi.setSystemTime(new Date('2026-08-10T09:05:00Z'))
-    await store.appendEvent(chat.id, { type: 'tool_use', agentId: 'smith', turnId: 't2', toolCallId: 'c1', tool: 'Bash' })
+    await store.appendEvent(chat.id, { type: 'tool_use', botId: 'smith', turnId: 't2', toolCallId: 'c1', tool: 'Bash' })
     vi.setSystemTime(new Date('2026-08-10T09:10:00Z'))
-    await store.appendEvent(chat.id, { type: 'turn_result', agentId: 'sage', turnId: 't1' })
+    await store.appendEvent(chat.id, { type: 'turn_result', botId: 'sage', turnId: 't1' })
 
     const chats = new Map((await store.listChats()).map((entry) => [entry.id, entry]))
     // Sage spoke first and last, so she leads; the user's own message names nobody.
-    expect(chats.get(chat.id)?.agentIds).toEqual(['sage', 'smith'])
-    expect(chats.get(quiet.id)?.agentIds).toEqual([])
+    expect(chats.get(chat.id)?.botIds).toEqual(['sage', 'smith'])
+    expect(chats.get(quiet.id)?.botIds).toEqual([])
   })
 
   it('seeds one project with one chat and the roster', async () => {
     const { store, project, chat } = await seeded()
 
     expect(chat.projectId).toBe(project.id)
-    expect((await store.loadRoster()).map((agent) => agent.id)).toEqual(['marlow', 'sage', 'smith'])
+    expect((await store.loadRoster()).map((bot) => bot.id)).toEqual(['marlow', 'sage', 'smith'])
     // Exactly one chief of staff: routing picks the single isCos entry.
-    expect((await store.loadRoster()).filter((agent) => agent.isCos).map((agent) => agent.id)).toEqual(['marlow'])
+    expect((await store.loadRoster()).filter((bot) => bot.isCos).map((bot) => bot.id)).toEqual(['marlow'])
     expect(await store.loadEvents(chat.id)).toEqual([])
   })
 
@@ -89,8 +89,8 @@ describe('memoryStore', () => {
 
     const first = await store.appendEvent(chat.id, { type: 'user_message', text: 'hello', mentions: ['sage'] })
     const second = await store.appendEvent(chat.id, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'hi',
     })
@@ -168,7 +168,7 @@ describe('memoryStore', () => {
     const routine = await store.saveRoutine({
       projectId: project.id,
       chatId: null,
-      agentId: 'sage',
+      botId: 'sage',
       name: 'Doomed routine',
       prompt: 'Sweep',
       cron: '0 7 * * *',
@@ -308,7 +308,7 @@ describe('memoryStore', () => {
     const nova = { name: 'Nova', color: '#111111', character: 'You are Nova.', driver: 'mock' as const, effort: 'high' as const }
     const shape = { allowedTools: [], mcpServers: [], memoryScope: false, description: '', role: '', isCos: false }
 
-    const created = await store.saveAgent({ ...nova, ...shape })
+    const created = await store.saveBot({ ...nova, ...shape })
 
     expect(created.id).toBe('nova')
     // Absent optionals stay absent.
@@ -316,10 +316,10 @@ describe('memoryStore', () => {
     expect('avatar' in created).toBe(false)
     expect('avatarShape' in created).toBe(false)
 
-    const updated = await store.saveAgent({ ...nova, ...shape, id: 'nova', name: 'Nova the Second', model: 'opus' })
+    const updated = await store.saveBot({ ...nova, ...shape, id: 'nova', name: 'Nova the Second', model: 'opus' })
 
     expect(updated).toMatchObject({ id: 'nova', name: 'Nova the Second', model: 'opus' })
-    expect((await store.loadRoster()).map((agent) => agent.id)).toEqual(['marlow', 'sage', 'smith', 'nova'])
+    expect((await store.loadRoster()).map((bot) => bot.id)).toEqual(['marlow', 'sage', 'smith', 'nova'])
   })
 
   it('keeps chosen avatar settings and the pin, and drops them when the next save omits them', async () => {
@@ -327,15 +327,15 @@ describe('memoryStore', () => {
     const nova = { name: 'Nova', color: '#111111', character: 'You are Nova.', driver: 'mock' as const, effort: 'high' as const }
     const fields = { allowedTools: [], mcpServers: [], memoryScope: false, description: '', role: '', isCos: false }
 
-    const created = await store.saveAgent({ ...nova, ...fields, avatarShape: 'sun', avatarTone: 0.9, pinned: true, railPinned: true })
+    const created = await store.saveBot({ ...nova, ...fields, avatarShape: 'sun', avatarTone: 0.9, pinned: true, railPinned: true })
     expect(created.pinned).toBe(true)
     expect(created.railPinned).toBe(true)
     expect(created.avatarShape).toBe('sun')
     expect(created.avatarTone).toBe(0.9)
 
-    const cleared = await store.saveAgent({ ...nova, ...fields, id: 'nova' })
+    const cleared = await store.saveBot({ ...nova, ...fields, id: 'nova' })
     expect('avatarShape' in cleared).toBe(false)
-    const reloaded = (await store.loadRoster()).find((agent) => agent.id === 'nova')
+    const reloaded = (await store.loadRoster()).find((bot) => bot.id === 'nova')
     expect(reloaded).toBeDefined()
     expect('avatarShape' in (reloaded ?? {})).toBe(false)
     expect('avatarTone' in (reloaded ?? {})).toBe(false)
@@ -347,7 +347,7 @@ describe('memoryStore', () => {
     const { store } = await seeded()
 
     await expect(
-      store.saveAgent({
+      store.saveBot({
         id: 'ghost',
         name: 'Ghost',
         color: '#111111',
@@ -360,19 +360,19 @@ describe('memoryStore', () => {
         description: '',
         isCos: false,
       }),
-    ).rejects.toThrow(/unknown agent/)
+    ).rejects.toThrow(/unknown bot/)
   })
 
   it('keeps at most one chief of staff, whoever was flagged before', async () => {
     const { store } = await seeded()
-    const marlow = (await store.loadRoster()).find((agent) => agent.id === 'marlow')
+    const marlow = (await store.loadRoster()).find((bot) => bot.id === 'marlow')
     if (marlow === undefined) throw new Error('the seed roster should hold Marlow')
 
-    await store.saveAgent({ ...marlow, id: 'sage', name: 'Sage', isCos: true })
+    await store.saveBot({ ...marlow, id: 'sage', name: 'Sage', isCos: true })
 
     const roster = await store.loadRoster()
-    expect(roster.filter((agent) => agent.isCos).map((agent) => agent.id)).toEqual(['sage'])
-    expect(roster.map((agent) => agent.id)).toEqual(['marlow', 'sage', 'smith'])
+    expect(roster.filter((bot) => bot.isCos).map((bot) => bot.id)).toEqual(['sage'])
+    expect(roster.map((bot) => bot.id)).toEqual(['marlow', 'sage', 'smith'])
   })
 
   it('takes a deleted persona\'s CLI sessions with it, the way the cascade does', async () => {
@@ -383,16 +383,16 @@ describe('memoryStore', () => {
     await store.setSession(other.id, 'sage', 'session-b')
     await store.setSession(chat.id, 'smith', 'session-c')
 
-    await store.deleteAgent('sage')
+    await store.deleteBot('sage')
 
-    expect((await store.loadRoster()).map((agent) => agent.id)).toEqual(['marlow', 'smith'])
+    expect((await store.loadRoster()).map((bot) => bot.id)).toEqual(['marlow', 'smith'])
     expect(await store.getSessions(chat.id, 'sage')).toEqual([])
     expect(await sessionIdIn(store, other.id, 'sage')).toBeUndefined()
     // Somebody else's session in the same chat is none of this delete's business.
     expect(await sessionIdIn(store, chat.id, 'smith')).toBe('session-c')
   })
 
-  it('scopes session ids per chat and per agent', async () => {
+  it('scopes session ids per chat and per bot', async () => {
     const { store, project, chat } = await seeded()
     const other = await store.createChat({ projectId: project.id, title: 'Second' })
 
@@ -461,7 +461,7 @@ describe('memoryStore', () => {
     expect((await store.listChats()).filter((chat) => chat.kind === 'dm')).toHaveLength(2)
   })
 
-  it('keeps one standing chat per unordered agent pair and deletes it with either persona', async () => {
+  it('keeps one standing chat per unordered bot pair and deletes it with either persona', async () => {
     const { store } = await seeded()
 
     const first = await store.pairChatFor('smith', 'sage')
@@ -471,7 +471,7 @@ describe('memoryStore', () => {
     expect(first).toMatchObject({ kind: 'pair', projectId: null, memberIds: ['sage', 'smith'] })
     expect((await store.listChats()).filter((chat) => chat.kind === 'pair')).toHaveLength(1)
 
-    await store.deleteAgent('sage')
+    await store.deleteBot('sage')
     expect(await store.getChat(first.id)).toBeUndefined()
   })
 
@@ -523,9 +523,9 @@ describe('memoryStore', () => {
     const { store } = await seeded()
     const group = await store.createChat({ kind: 'group', memberIds: ['sage', 'smith'] })
 
-    await store.appendEvent(group.id, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Hello.' })
+    await store.appendEvent(group.id, { type: 'bot_message', botId: 'sage', turnId: 't1', text: 'Hello.' })
 
-    expect((await store.listChats()).find((chat) => chat.id === group.id)?.agentIds).toEqual(['sage', 'smith'])
+    expect((await store.listChats()).find((chat) => chat.id === group.id)?.botIds).toEqual(['sage', 'smith'])
   })
 
   it('previews the last thing said, on one line and cut short', async () => {
@@ -534,14 +534,14 @@ describe('memoryStore', () => {
 
     await store.appendEvent(chat.id, { type: 'user_message', text: 'first\n\nquestion', mentions: [] })
     await store.appendEvent(chat.id, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 't1',
       text: `  a reply that runs on ${'and on '.repeat(40)}`,
     })
     // Neither of these is what the chat is about, so neither may become its preview.
     await store.appendEvent(chat.id, { type: 'system_note', kind: 'info', text: 'a note nobody said' })
-    await store.appendEvent(chat.id, { type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'Bash' })
+    await store.appendEvent(chat.id, { type: 'tool_use', botId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'Bash' })
 
     const listed = new Map((await store.listChats()).map((entry) => [entry.id, entry]))
     const preview = listed.get(chat.id)?.lastMessagePreview ?? ''

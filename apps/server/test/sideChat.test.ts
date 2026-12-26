@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type {
-  AgentConfig,
+  BotConfig,
   AttachedMcpServer,
   Driver,
   McpServerConfig,
@@ -72,14 +72,14 @@ const REVIEW_SKILL: SkillConfig = {
   sources: ['claude'],
 }
 
-async function harness(driver: Driver, agents: readonly AgentConfig[] = cosRoster,
+async function harness(driver: Driver, bots: readonly BotConfig[] = cosRoster,
   memory: Pick<OrchestratorOptions, 'structuredMemoryRoot' | 'memoryTarget' | 'memoryRoots' | 'rankStructuredMemory' | 'interactionMcp'> = {}) {
-  const store: Store = createMemoryStore({ agents })
+  const store: Store = createMemoryStore({ bots })
   const sent: ServerMessage[] = []
   const seen: TurnInput[] = []
   const orchestrator = new Orchestrator({
     ...memory,
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [MAIL],
     skills: () => [REVIEW_SKILL],
@@ -97,8 +97,8 @@ async function harness(driver: Driver, agents: readonly AgentConfig[] = cosRoste
 
 const speakers = async (store: Store, chatId: string) =>
   (await store.loadEvents(chatId))
-    .filter((event) => event.type === 'agent_message')
-    .map((event) => ('agentId' in event ? event.agentId : ''))
+    .filter((event) => event.type === 'bot_message')
+    .map((event) => ('botId' in event ? event.botId : ''))
 
 const contextOf = (input: TurnInput | undefined): string => input?.contextBlock ?? ''
 
@@ -107,13 +107,13 @@ describe('single project sessions', () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-single-skills-'))
     try {
       const seen: TurnInput[] = []
-      const store = createMemoryStore({ agents: [] })
+      const store = createMemoryStore({ bots: [] })
       const project = await store.createProject('Skill fixture', [])
       const chat = await store.createChat({ projectId: project.id, mode: 'single' })
       if (surface === 'thread') await store.setProjectThread(project.id, chat.id)
       await store.setChatOverride(chat.id, SINGLE_CHAT_VOICE.id, { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
       const orchestrator = new Orchestrator({
-        store, agents: () => [], mcpServers: () => [], structuredMemoryRoot: root, skills: () => [REVIEW_SKILL],
+        store, bots: () => [], mcpServers: () => [], structuredMemoryRoot: root, skills: () => [REVIEW_SKILL],
         skillMcp: () => ({ attachment: skillMcpAttachment('http://127.0.0.1:1/internal/skill-file', 'capability'), revoke() {} }),
         resolveDriver: () => scripted(() => [{ type: 'result', text: 'Answered.', sessionId: 'skill-session' }], seen),
         ensureScratchDir: scratchFor, emit() {},
@@ -143,24 +143,24 @@ describe('single project sessions', () => {
     await store.setChatOverride(chat.id, SINGLE_CHAT_VOICE.id, { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' })
     await orchestrator.submitUserMessage(chat.id, 'Help me $review')
     expect(seen).toHaveLength(1)
-    expect(seen[0]).toMatchObject({ singleSession: true, agent: {
+    expect(seen[0]).toMatchObject({ singleSession: true, bot: {
       id: SINGLE_CHAT_VOICE.id, driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium',
       memoryScope: true, mentionAllowlist: [], skillIds: [],
     } })
     expect(handed(seen[0])).toContain(REVIEW_SKILL.instructions)
-    expect(seen[0]!.agent.character).toContain(MEMORY_HEADING)
-    expect(seen[0]!.agent.character).toContain('Manor writes the daily log for you')
-    expect(seen[0]!.agent.character).not.toContain(GLOBAL_MEMORY_HEADING)
-    expect(seen[0]!.agent.character).not.toContain('House style')
-    expect(seen[0]!.agent.character).not.toContain('Also in this workspace')
-    expect(seen[0]!.agent.character).not.toContain('Skills available to you')
+    expect(seen[0]!.bot.character).toContain(MEMORY_HEADING)
+    expect(seen[0]!.bot.character).toContain('Manor writes the daily log for you')
+    expect(seen[0]!.bot.character).not.toContain(GLOBAL_MEMORY_HEADING)
+    expect(seen[0]!.bot.character).not.toContain('House style')
+    expect(seen[0]!.bot.character).not.toContain('Also in this workspace')
+    expect(seen[0]!.bot.character).not.toContain('Skills available to you')
     expect(seen[0]!.mcpServers).toContainEqual(BROWSER)
     await orchestrator.submitUserMessage(chat.id, 'Continue')
     expect(seen[1]).toMatchObject({ sessionId: 'single-provider-session', isFullCatchUp: false })
-    expect(seen[1]!.agent.character).not.toContain(REVIEW_SKILL.instructions)
+    expect(seen[1]!.bot.character).not.toContain(REVIEW_SKILL.instructions)
     await store.setChatOverride(chat.id, SINGLE_CHAT_VOICE.id, { driver: 'claude', model: 'claude-opus-5', effort: 'high' })
     await orchestrator.submitUserMessage(chat.id, 'Continue on Claude')
-    expect(seen[2]).toMatchObject({ isFullCatchUp: true, agent: { driver: 'claude', model: 'claude-opus-5' } })
+    expect(seen[2]).toMatchObject({ isFullCatchUp: true, bot: { driver: 'claude', model: 'claude-opus-5' } })
     expect(seen[2]!.sessionId).toBeUndefined()
   })
 
@@ -175,17 +175,17 @@ describe('single project sessions', () => {
     await orchestrator.submitUserMessage(chat.id, '@Smith help with @Work')
     expect(seen).toHaveLength(1)
     expect(seen[0]!.repoPaths).toEqual(['/tmp/single-linked-folder'])
-    expect(seen[0]!.agent.character).not.toContain('Standing instructions')
-    expect(seen[0]!.agent.character).not.toContain('Work routing')
+    expect(seen[0]!.bot.character).not.toContain('Standing instructions')
+    expect(seen[0]!.bot.character).not.toContain('Work routing')
     const events = await store.loadEvents(chat.id)
     expect(events).toContainEqual(expect.objectContaining({ type: 'user_message', mentions: [] }))
     expect(events.map((event) => event.type).slice(0, 2)).toEqual(['user_message', 'system_note'])
-    expect(events).toContainEqual(expect.objectContaining({ type: 'system_note', text: "Single model. Mentions don't reach other agents." }))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'system_note', text: "Single model. Mentions don't reach other bots." }))
     expect(events.filter((event) => event.type === 'turn_result')).toHaveLength(1)
     expect(events.find((event) => event.type === 'turn_result')).toMatchObject({
       memoryTrace: { reads: [], summary: { status: 'not_read' } },
     })
-    expect((await store.listChats()).find((row) => row.id === chat.id)).toMatchObject({ mode: 'single', agentIds: [] })
+    expect((await store.listChats()).find((row) => row.id === chat.id)).toMatchObject({ mode: 'single', botIds: [] })
     // Once per Session: a second mention adds no second line.
     await orchestrator.submitUserMessage(chat.id, '@Sage are you there?')
     expect((await store.loadEvents(chat.id)).filter((event) => event.type === 'system_note')).toHaveLength(1)
@@ -270,7 +270,7 @@ describe('side chat routing', () => {
 
     await orchestrator.submitUserMessage(parent.id, 'who is around?')
 
-    const character = seen.at(0)?.agent.character ?? ''
+    const character = seen.at(0)?.bot.character ?? ''
     expect(character).toContain('Sage')
     expect(character).not.toContain('Aside')
   })
@@ -286,17 +286,17 @@ describe('side chat routing', () => {
 })
 
 describe('side chat context', () => {
-  it.each(['user_message', 'agent_message'] as const)('carries a selected parent %s into the side turn', async (type) => {
+  it.each(['user_message', 'bot_message'] as const)('carries a selected parent %s into the side turn', async (type) => {
     const { orchestrator, store, seen, sent, parent } = await harness(createMockDriver({ deltaDelayMs: 0 }))
-    const source = await store.appendEvent(parent.id, type === 'agent_message'
-      ? { type, agentId: 'smith', turnId: 'source_turn', text: 'First. Second.' }
+    const source = await store.appendEvent(parent.id, type === 'bot_message'
+      ? { type, botId: 'smith', turnId: 'source_turn', text: 'First. Second.' }
       : { type, text: 'First. Second.', mentions: [] })
     const side = await store.sideChatFor(parent.id)
-    const quote = { kind: 'message' as const, eventId: source.id, text: 'Second.', ...(type === 'agent_message' ? { agentId: 'smith' } : {}) }
+    const quote = { kind: 'message' as const, eventId: source.id, text: 'Second.', ...(type === 'bot_message' ? { botId: 'smith' } : {}) }
     const quotes = [quote]
 
     await orchestrator.submitUserMessage(side.id, 'Explain this', [], undefined, [], [], undefined,
-      [{ ...quote, agentId: 'sage' }])
+      [{ ...quote, botId: 'sage' }])
 
     expect((await store.loadEvents(side.id)).find((event) => event.type === 'user_message')).toMatchObject({ quotes })
     expect(seen[0]?.catchUp).toContainEqual(expect.objectContaining({ type: 'user_message', quotes }))
@@ -332,8 +332,8 @@ describe('side chat context', () => {
     const { orchestrator, store, seen, parent } = await harness(createMockDriver({ deltaDelayMs: 0 }))
     await store.appendEvent(parent.id, { type: 'user_message', text: 'What should we build first?', mentions: [] })
     await store.appendEvent(parent.id, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'The heart, not the housing.',
     })
@@ -348,8 +348,8 @@ describe('side chat context', () => {
 
     // The conversation moves on next door while the panel is open.
     await store.appendEvent(parent.id, {
-      type: 'agent_message',
-      agentId: 'smith',
+      type: 'bot_message',
+      botId: 'smith',
       turnId: 'turn_2',
       text: 'Persistence comes third.',
     })
@@ -371,8 +371,8 @@ describe('side chat context', () => {
       mentions: [],
     })
     await store.appendEvent(parent.id, {
-      type: 'agent_message',
-      agentId: 'sage',
+      type: 'bot_message',
+      botId: 'sage',
       turnId: 'turn_1',
       text: 'The parent tail.',
     })
@@ -406,14 +406,14 @@ describe('side chat context', () => {
       mentions: [],
     })
     await store.appendEvent(side.id, {
-      type: 'agent_message',
-      agentId: 'aside',
+      type: 'bot_message',
+      botId: 'aside',
       turnId: 'turn_old',
       text: 'Earlier side answer.',
     })
     await store.appendEvent(side.id, {
       type: 'turn_result',
-      agentId: 'aside',
+      botId: 'aside',
       turnId: 'turn_old',
     })
     await store.setSideSession(side.id, 'bloated-side-session', { contextEventId: parentThrough.id })
@@ -545,7 +545,7 @@ describe('what a side chat grants', () => {
 
   it('is built with no tools, no connections, no skills and no memory', async () => {
     // Nothing is stripped here any more, because nothing is put in: the voice is
-    // `sideAgentFor`, built from the chat rather than looked up in a roster that could
+    // `sideBotFor`, built from the chat rather than looked up in a roster that could
     // be edited. The registry and the skill in this harness are what a persona would
     // have picked up.
     const { orchestrator, store, seen, parent } = await harness(createMockDriver({ deltaDelayMs: 0 }))
@@ -553,11 +553,11 @@ describe('what a side chat grants', () => {
 
     await orchestrator.submitUserMessage(side.id, '$review what does he mean?')
 
-    expect(seen.at(0)?.agent.allowedTools).toEqual([])
-    expect(seen.at(0)?.agent.mcpServers).toEqual([])
+    expect(seen.at(0)?.bot.allowedTools).toEqual([])
+    expect(seen.at(0)?.bot.mcpServers).toEqual([])
     expect(seen.at(0)?.mcpServers).toBeUndefined()
-    expect(seen.at(0)?.agent.character).not.toContain(SKILLS_HEADING)
-    expect(seen.at(0)?.agent.character).not.toContain(MEMORY_HEADING)
+    expect(seen.at(0)?.bot.character).not.toContain(SKILLS_HEADING)
+    expect(seen.at(0)?.bot.character).not.toContain(MEMORY_HEADING)
     // Not recorded either: a `$` in a pasted question is somebody else's text.
     expect((await store.loadEvents(side.id)).find((event) => event.type === 'user_message')).not.toHaveProperty(
       'skillIds',
@@ -572,12 +572,12 @@ describe('what a side chat grants', () => {
     await store.setSideRuntime(side.id, 'grok-4.6', 'low')
     await orchestrator.submitUserMessage(side.id, 'and now?')
 
-    expect(seen.at(0)?.agent.model).toBe(SIDE_CHAT_DEFAULTS.model)
-    expect(seen.at(0)?.agent.effort).toBe(SIDE_CHAT_DEFAULTS.effort)
-    expect(seen.at(1)?.agent.model).toBe('grok-4.6')
-    expect(seen.at(1)?.agent.effort).toBe('low')
+    expect(seen.at(0)?.bot.model).toBe(SIDE_CHAT_DEFAULTS.model)
+    expect(seen.at(0)?.bot.effort).toBe(SIDE_CHAT_DEFAULTS.effort)
+    expect(seen.at(1)?.bot.model).toBe('grok-4.6')
+    expect(seen.at(1)?.bot.effort).toBe('low')
     // The provider follows the model rather than being picked beside it.
-    expect(seen.at(1)?.agent.driver).toBe('grok')
+    expect(seen.at(1)?.bot.driver).toBe('grok')
   })
 
   it('never hands a picture to a voice that cannot open one', async () => {
@@ -608,9 +608,9 @@ describe('what a side chat grants', () => {
     await orchestrator.submitUserMessage(side.id, 'what is he up to?')
 
     // The room still gets it, which is what makes the absence below a decision.
-    expect(seen.at(0)?.agent.character).toContain(GLOBAL_MEMORY_HEADING)
-    expect(seen.at(1)?.agent.character).not.toContain(GLOBAL_MEMORY_HEADING)
-    expect(seen.at(1)?.agent.character).not.toContain('Standing instructions for every session.')
+    expect(seen.at(0)?.bot.character).toContain(GLOBAL_MEMORY_HEADING)
+    expect(seen.at(1)?.bot.character).not.toContain(GLOBAL_MEMORY_HEADING)
+    expect(seen.at(1)?.bot.character).not.toContain('Standing instructions for every session.')
   })
 })
 
@@ -620,10 +620,10 @@ describe('a panel whose chat is deleted', () => {
     // be writing to a chat the database has already taken.
     const stops: string[] = []
     const { driver, started } = endless(stops)
-    const store: Store = createMemoryStore({ agents: cosRoster })
+    const store: Store = createMemoryStore({ bots: cosRoster })
     const seen: TurnInput[] = []
     const orchestrator = new Orchestrator({
-      agents: () => cosRoster,
+      bots: () => cosRoster,
       store,
       mcpServers: () => [],
       resolveDriver: () => recording(driver, seen),

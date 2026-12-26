@@ -83,14 +83,14 @@ async function poolHarness(cleanup: (() => void)[], timing: Timing = {}) {
   const origin = await listen(hostServer)
 
   const mount = (chatId: string, turnId: string, token = 'secret-one', hang = '0') => {
-    const capability = capabilities.issue({ chatId, agentId: 'sage', turnId, canApprove: true }, row)
+    const capability = capabilities.issue({ chatId, botId: 'sage', turnId, canApprove: true }, row)
     const pooled = pool.lease(row.id, upstream, { FAKE_TOKEN: token, FAKE_LOG: log, FAKE_HANG: hang })
     host.serve({ server: row, disabledTools: [], runtimeEnv: { [CAPABILITY_ENV]: capability } }, CAPABILITY_ENV, stdioConnectorEndpoint(pooled, brokerUrl), turnId)
     return { capability, pooled }
   }
   /** The same row as a third-party connector: a process of this turn alone. */
   const mountOwn = (chatId: string, turnId: string, options: { token?: string; cwd?: string; allowTools?: string[] } = {}) => {
-    const capability = capabilities.issue({ chatId, agentId: 'sage', turnId, canApprove: true }, row)
+    const capability = capabilities.issue({ chatId, botId: 'sage', turnId, canApprove: true }, row)
     const own = pool.turn(row.id, { ...upstream, ...(options.allowTools === undefined ? {} : { allowTools: options.allowTools }) },
       { FAKE_TOKEN: options.token ?? 'secret-one', FAKE_LOG: log, FAKE_HANG: '0' }, options.cwd ?? tmpdir())
     const { endpoint, release } = turnConnectorEndpoint(own, brokerUrl)

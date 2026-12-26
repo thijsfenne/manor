@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project } from '@manor/contracts'
 
 // The bar's groups are portal targets; inline here, so a header can be read where it lands.
 vi.mock('react-dom', async (importOriginal) => ({
@@ -38,7 +38,7 @@ const slot = (html: string, side: 'left' | 'right') => {
 }
 
 const project = { id: 'manor', name: 'Manor', repoPaths: [], icon: 'home', color: '#4fc3e8' } as unknown as Project
-const iris = { id: 'iris', name: 'Iris', role: 'Design critic', color: '#c084fc', allowedTools: [] } as unknown as AgentConfig
+const iris = { id: 'iris', name: 'Iris', role: 'Design critic', color: '#c084fc', allowedTools: [] } as unknown as BotConfig
 
 describe('the top bar groups', () => {
   it('lays one group over the whole stage outside a split', () => {
@@ -117,7 +117,7 @@ describe('the top bar groups', () => {
   it('clears the first message only under a header kept in its pane', () => {
     const column = (slot: { element: HTMLElement; focused: boolean } | null) => renderToStaticMarkup(
       <TopBarSlotContext.Provider value={slot}>
-        <Transcript rows={[]} agents={[]} skills={[]} hasSnapshot />
+        <Transcript rows={[]} bots={[]} skills={[]} hasSnapshot />
       </TopBarSlotContext.Provider>,
     )
 
@@ -135,7 +135,7 @@ describe('the top bar groups', () => {
       </TopBarSlotContext.Provider>,
     )
 
-    expect(html).toContain('aria-label="Agent settings for Iris"')
+    expect(html).toContain('aria-label="Bot settings for Iris"')
     expect(html).toContain('Design critic')
     expect(html).toContain('width:20px')
     expect(html).not.toContain('>/<')

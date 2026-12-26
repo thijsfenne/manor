@@ -15,11 +15,11 @@ describe('a routine dialog fixed to a direct message', () => {
       notify: true,
     }
 
-    expect(bindFixedRoutineTarget(draft, { kind: 'dm', chatId: 'dm_1', agentId: 'smith' })).toEqual({
+    expect(bindFixedRoutineTarget(draft, { kind: 'dm', chatId: 'dm_1', botId: 'smith' })).toEqual({
       ...draft,
       projectId: null,
       chatId: 'dm_1',
-      agentId: 'smith',
+      botId: 'smith',
       model: null,
       effort: null,
     })

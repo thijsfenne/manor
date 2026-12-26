@@ -39,7 +39,7 @@ function page() {
   const messageA = el([firstP, text('\n'), secondP], { quoteId: 'a' })
   const rowA = el([messageA])
   const status = text('2 steps')
-  const other = text('Reply from the agent.')
+  const other = text('Reply from the bot.')
   const otherP = el([other])
   const time = text('21:25')
   const rowB = el([el([status], { unselectable: true }), el([otherP], { quoteId: 'b' }), el([time])])

@@ -18,8 +18,8 @@ afterEach(() => vi.restoreAllMocks())
 
 /** The whole path with a real orchestrator: only the provider is scripted. Its second prompt is what a later turn reads. */
 async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
-  const agents = roster.map((agent) => ({ ...agent, memoryScope: memory }))
-  const store = createMemoryStore({ agents })
+  const bots = roster.map((bot) => ({ ...bot, memoryScope: memory }))
+  const store = createMemoryStore({ bots })
   const { chatId } = await seededChat(store)
   const sent: ServerMessage[] = []
   const prompts: TurnInput[] = []
@@ -30,12 +30,12 @@ async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
   let orchestrator!: Orchestrator
   const interactions = new InteractionBroker({
     request: async (context, requestId, questions) => {
-      const recorded = await orchestrator.recordUserInputRequest(context.chatId, context.agentId, context.turnId, requestId, questions)
-      notices.push(await awaitingInputNotice(store, agents, context.chatId, context.agentId, questions))
+      const recorded = await orchestrator.recordUserInputRequest(context.chatId, context.botId, context.turnId, requestId, questions)
+      notices.push(await awaitingInputNotice(store, bots, context.chatId, context.botId, questions))
       return recorded
     },
     response: (context, requestId, answers) =>
-      orchestrator.recordUserInputResponse(context.chatId, context.agentId, context.turnId, requestId, answers),
+      orchestrator.recordUserInputResponse(context.chatId, context.botId, context.turnId, requestId, answers),
   })
   // A sign-in card goes through the real page step; only the desktop's answers are scripted.
   const filled: Record<string, unknown>[] = []
@@ -52,7 +52,7 @@ async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
   }
   const secrets = new SecretRequests({
     interactions,
-    passwordPage: (context, login) => secretPasswordPage(browser as never, { sessionId: context.chatId, actor: { id: context.agentId, name: 'Sage' }, turnId: context.turnId, canApprove: true, canFillLogin: true }, login),
+    passwordPage: (context, login) => secretPasswordPage(browser as never, { sessionId: context.chatId, actor: { id: context.botId, name: 'Sage' }, turnId: context.turnId, canApprove: true, canFillLogin: true }, login),
   })
   const driver: Driver = {
     startTurn(input) {
@@ -66,7 +66,7 @@ async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
       if (prompts.length === 1) {
         // A command that does its worst: it prints the value plainly and encoded, to both streams.
         void secrets.request(
-          { chatId: input.threadId, agentId: input.agent.id, turnId: orchestrator.activeTurn(input.threadId)!.turnId, commandCwd: process.cwd() },
+          { chatId: input.threadId, botId: input.bot.id, turnId: orchestrator.activeTurn(input.threadId)!.turnId, commandCwd: process.cwd() },
           mode === 'login'
             ? { label: 'Shop sign-in', reason: 'To make the return label.', target: 'browser', login: true, username: 'sam@example.com' }
             : {
@@ -83,7 +83,7 @@ async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
     },
   }
   orchestrator = new Orchestrator({
-    agents: () => agents,
+    bots: () => bots,
     store,
     mcpServers: () => [],
     skills: () => [],
@@ -116,7 +116,7 @@ async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
     surfaces: {
       broadcast: sent,
       events: await store.loadEvents(chatId),
-      prompts: prompts.map(({ agent: _agent, ...prompt }) => prompt),
+      prompts: prompts.map(({ bot: _bot, ...prompt }) => prompt),
       dailyLog: writeDailyLog.mock.calls,
       memoryTrace: generateMemoryTrace.mock.calls,
       summary: advanceChatSummary.mock.calls,
@@ -151,7 +151,7 @@ describe('a secret value', () => {
       const text = JSON.stringify(content)
       for (const form of encoded) expect(text.includes(form), `${surface} holds the password`).toBe(false)
     }
-    // The password did reach the page, and the agent heard the username and the outcome.
+    // The password did reach the page, and the bot heard the username and the outcome.
     expect(filled).toEqual([expect.objectContaining({ step: 'fill_secret', value: SENTINEL, login: { username: 'sam@example.com', save: true } })])
     expect(JSON.stringify(surfaces.events)).toContain('Used once, saved in Manor')
     expect(JSON.stringify(surfaces.events)).toContain('sam@example.com')
@@ -159,7 +159,7 @@ describe('a secret value', () => {
   })
 
   it('shows a push only that a request waits, not its label or reason', async () => {
-    const store = createMemoryStore({ agents: roster })
+    const store = createMemoryStore({ bots: roster })
     const { chatId } = await seededChat(store)
     const questions: UserInputQuestion[] = [{
       id: 'secret',

@@ -41,7 +41,7 @@ describe('browser activity labels', () => {
     )
   })
 
-  it('names the site the agent itself last browsed, for the Browsing line', () => {
+  it('names the site the bot itself last browsed, for the Browsing line', () => {
     const helper = { ...step('mcp__browser__browser_navigate', 'https://helper.example/'), parentToolCallId: 'task_1' }
     const activities = [
       step('mcp__browser__browser_navigate', 'https://www.shop.example/login'),

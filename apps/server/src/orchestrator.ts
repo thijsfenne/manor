@@ -1,5 +1,5 @@
 import {
-  agentFitsChat,
+  botFitsChat,
   chatCommandGoal,
   chatCommandOf,
   chatCommandRefusal,
@@ -9,7 +9,7 @@ import {
   SIDE_CLEAR_FAILED_NOTE,
   contextEvents,
   hasConversation,
-  sessionFallbackAgent,
+  sessionFallbackBot,
   stallNudgeLine,
   type ChatCommand,
   type GoalClaim,
@@ -20,8 +20,8 @@ import {
   type LiveSessionInfo,
   type LiveSessionItem,
   MessageAttachmentsSchema,
-  type AgentConfig,
-  type AgentStatus,
+  type BotConfig,
+  type BotStatus,
   type BackgroundWait,
   type LiveContext,
   type TurnRuntime,
@@ -77,8 +77,8 @@ import type { SelectAutoRuntime } from './drivers/typesafeRuntime.js'
 import type { MemoryTarget } from './memoryTarget.js'
 import { DEFAULT_DELEGATION_CAP, DEFAULT_REVIEW_HOPS, DEFAULT_WAKE_CAP, WAKE_HOLD_MAX_MS } from './config.js'
 import type { DriverResolver } from './drivers/index.js'
-import { sideAgentFor } from './sideChat.js'
-import { singleAgentFor } from './singleChat.js'
+import { sideBotFor } from './sideChat.js'
+import { singleBotFor } from './singleChat.js'
 import { HOME_PROJECT_ID, SINGLE_CHAT_VOICE, parseMentions, workReopenedLine } from '@manor/contracts'
 import { explicitWorkHandoffRequest, hasWorkDestination } from './workIntent.js'
 import { createTurnContext, type TurnContext } from './turnContext.js'
@@ -98,7 +98,7 @@ import { readDocuments } from './documentExtract.js'
 import { parseSkillInvocations } from './skills/invocation.js'
 import type { WorkOrigin } from './workModule.js'
 import { threadSessions, type GuardedTurn, type ProjectThreadOrigin, type ThreadWakeMessage } from './projectThreads.js'
-import { AgentRelay, agentsNamedIn, type RelayTurnContext } from './agentRelay.js'
+import { BotRelay, botsNamedIn, type RelayTurnContext } from './botRelay.js'
 import { Subagents, type EndedChild } from './subagents.js'
 import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
@@ -144,7 +144,7 @@ export interface OrchestratorOptions {
    * persona saved between two messages is mentionable in the second one without a
    * restart.
    */
-  agents: () => readonly AgentConfig[]
+  bots: () => readonly BotConfig[]
   /**
    * The MCP registry as it stands right now, read at every use for the same reason
    * the roster is: a server edited between two messages applies to the second one.
@@ -156,7 +156,7 @@ export interface OrchestratorOptions {
    */
   builtInMcp?: (
     chatId: string,
-    agent: AgentConfig,
+    bot: BotConfig,
     turnId: string,
     canApprove: boolean,
     /** The broker session the tools drive; the chat id except in a browser session. */
@@ -170,11 +170,11 @@ export interface OrchestratorOptions {
    */
   browserRecoveryWaitMs?: number
   /** Live context for an explicit @browser target, through the existing desktop broker. */
-  browserTargetContext?: (chatId: string, agent: AgentConfig) => Promise<string>
+  browserTargetContext?: (chatId: string, bot: BotConfig) => Promise<string>
   /** Checks the desktop stop host before an explicit computer turn starts. */
   computerTargetReady?: (turnId: string) => void
   /** Tab titles and URLs for an ordinary browser session turn; never throws. */
-  browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
+  browserTabsNote?: (sessionId: string, bot: BotConfig) => Promise<string>
   /** The Ledger's latest limit readings; a project thread's turn sees them before it proposes a runtime. */
   providerUsage?: () => readonly ProviderUsage[]
   /** Providers that cannot run work now, which a project thread is not offered. */
@@ -182,17 +182,17 @@ export interface OrchestratorOptions {
   /** Driver-neutral pre-effect transport for registry connectors. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
-    context: { chatId: string; agentId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
+    context: { chatId: string; botId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
   ) => AttachedMcpServer[]
   /** Ask-user plus outbound drafts; unattended routines receive drafts but not asks. */
   interactionMcp?: (
     chatId: string,
-    agent: AgentConfig,
+    bot: BotConfig,
     turnId: string,
     allowAsk: boolean,
     permissions?: {
-      /** The provider this turn runs on; a chat pin can set it apart from `agent.driver`. */
-      driver: AgentConfig['driver']
+      /** The provider this turn runs on; a chat pin can set it apart from `bot.driver`. */
+      driver: BotConfig['driver']
       allowDraft: boolean
       allowRelay: boolean
       /** This turn may start subagents through delegate_task within the policy. */
@@ -217,7 +217,7 @@ export interface OrchestratorOptions {
        * say which of those calls this turn's capability lets through.
        */
       allowProjectFiles?: boolean
-      /** A DM or group turn of an agent with memory on: `update_notes` for its own notes file. */
+      /** A DM or group turn of a bot with memory on: `update_notes` for its own notes file. */
       allowNotes?: boolean
       allowSessionAnswer?: boolean
       allowSessionForward?: boolean
@@ -229,7 +229,7 @@ export interface OrchestratorOptions {
       allowProjectReport?: boolean
       /** The goal turn of a Session in a project with a thread: `set_session_status`. */
       allowSessionStatus?: boolean
-      /** A new agent's interview turn: `write_instructions`; absent means off. */
+      /** A new bot's interview turn: `write_instructions`; absent means off. */
       allowInstructions?: boolean
       /** A memory-off persona's attended turn: `offer_instructions_line`. */
       allowInstructionsOffer?: boolean
@@ -237,24 +237,24 @@ export interface OrchestratorOptions {
       relay?: RelayTurnContext
     },
   ) => AttachedMcpServer
-  /** Whether this stored message starts the agent's interview turn, the only turn that writes its instructions. */
-  interviewKickoff?: (agentId: string, messageId: string) => boolean
+  /** Whether this stored message starts the bot's interview turn, the only turn that writes its instructions. */
+  interviewKickoff?: (botId: string, messageId: string) => boolean
   /** The line a memory-off persona offered for its instructions in this turn, taken once for its result. */
   takeInstructionsOffer?: (turnId: string) => string | undefined
   /** The lines this turn's `update_notes` calls added and removed, taken once at its end. */
   takeNotesWrites?: (turnId: string) => { added: readonly string[]; removed: readonly string[] }
   /** Create and update this persona's own schedules, offered only in a manual DM turn. */
-  routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  routineMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** Read and draw the chat's design frames, offered on an attended turn in a Session or a DM. */
-  canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  canvasMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /**
    * Start one linked Work thread, offered to one directly addressed Chat persona and on
    * every project thread turn. A thread wake holds it with `mayPropose` false. A Session's
    * lead holds it with `fromSession`, for cards in its project's thread.
    */
-  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
   /** Read-only mymind search and visual inspection, present only on configured hosts. */
-  artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  artifactMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** Imported skills as they stand now. Attachment and invocation are resolved per turn. */
   skills?: () => readonly SkillConfig[]
   /** Narrow read-only MCP over the attached stored skill bundles for this turn. */
@@ -265,7 +265,7 @@ export interface OrchestratorOptions {
   /** Manor-owned local cache for selected and automatically discoverable skill bundles. */
   skillCacheDir?: string
   /** Best-effort host telemetry after an explicit or implicit skill activation. */
-  onSkillsUsed?: (skillIds: readonly string[], driver: AgentConfig['driver']) => void
+  onSkillsUsed?: (skillIds: readonly string[], driver: BotConfig['driver']) => void
   store: Store
   resolveDriver: DriverResolver
   /**
@@ -273,9 +273,9 @@ export interface OrchestratorOptions {
    * work it started runs. The persona's next turn attaches, Stop closes them.
    */
   liveSessions?: {
-    info(chatId: string, agentId: string): LiveSessionInfo | undefined
+    info(chatId: string, botId: string): LiveSessionInfo | undefined
     busyWork(): Map<string, LiveSessionItem[]>
-    close(chatId: string, agentId?: string): string[]
+    close(chatId: string, botId?: string): string[]
   }
   /** Empty per-chat working directory; created before the driver is called. */
   ensureScratchDir: (chatId: string) => Promise<string>
@@ -289,7 +289,7 @@ export interface OrchestratorOptions {
   /** Models turned off in Settings, Models: subagents may not run them and Auto never lands on one. */
   offModels?: () => readonly string[]
   /** Manor's tools for a child that may ask or delegate further, scoped to its turn. */
-  subagentMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
+  subagentMcp?: (chatId: string, bot: BotConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   /** Optional infrastructure work that starts only after the user message is durable. */
   onUserMessageStored?: (chatId: string, text: string) => void
   /** Best-effort shared-summary advance after a turn reaches a terminal state. */
@@ -320,7 +320,7 @@ export interface OrchestratorOptions {
   usageLimitResetAt?: (driver: UsageLimitDriver, now: number) => number | undefined
   /** How long ended children wait for running siblings; `WAKE_HOLD_MAX_MS` when unset. */
   wakeHoldMs?: number
-  /** Agent-to-agent receiver turns allowed per user message; unset, the DM agent count plus one. */
+  /** Bot-to-bot receiver turns allowed per user message; unset, the DM bot count plus one. */
   relayCap?: number
   /** Deepest receiver in one relay chain; nested consultations remain synchronous. */
   relayDepth?: number
@@ -374,7 +374,7 @@ export interface RoutineOrigin {
   routineId: string
   /** As it stood when the turn fired, so a rename does not rewrite the transcript. */
   routineName: string
-  targetAgentId: string
+  targetBotId: string
   /** Previous successful fire; failed turns deliberately do not advance it. */
   previousRunAt: number | null
   /**
@@ -402,7 +402,7 @@ export interface RoutineOrigin {
  */
 interface WakeOrigin {
   source: 'background_wake'
-  agentId: string
+  botId: string
   /** The persona's live session holds a run its CLI started on its own; this turn carries it. */
   wakeRun?: true
 }
@@ -456,7 +456,7 @@ interface MemoryLogTurn {
  * Smith's review request reaches Argus.
  */
 interface QueuedTurn {
-  agent: AgentConfig
+  bot: BotConfig
   delegated: boolean
   reviewHop?: boolean
   /** The goal owner's one continuation after it ended the chain on nothing. */
@@ -475,10 +475,10 @@ const formatNames = (names: readonly string[]): string =>
  * A pair receiver cannot make a draft card, so the asker's return turn in its own DM does,
  * without the user asking again.
  */
-export const RELAY_RETURN_DRAFT_RULE = "When the reply holds a ready-to-send mail or message for the user, prepare it now with prepare_outbound_draft so the user gets the card here without asking; the other agent cannot make one. Pass the subject, the thread metadata for a reply, and for Slack the channel id and any thread ts, from your own earlier read or from their reply. If Manor cut part of the reply, ask the user instead of drafting from it. Say a card is ready only when the call returned a draftId."
+export const RELAY_RETURN_DRAFT_RULE = "When the reply holds a ready-to-send mail or message for the user, prepare it now with prepare_outbound_draft so the user gets the card here without asking; the other bot cannot make one. Pass the subject, the thread metadata for a reply, and for Slack the channel id and any thread ts, from your own earlier read or from their reply. If Manor cut part of the reply, ask the user instead of drafting from it. Say a card is ready only when the call returned a draftId."
 
 /** Shown once per Single Session, the first time a mention there reaches nobody. */
-export const SINGLE_MENTION_NOTE = "Single model. Mentions don't reach other agents."
+export const SINGLE_MENTION_NOTE = "Single model. Mentions don't reach other bots."
 
 /** The line a chain leaves when it ends with nobody holding the next step; the user's reply picks it up. */
 const stoppedBeforeFinishing = (name: string): string => `${name} stopped before finishing. Reply to continue.`
@@ -486,11 +486,11 @@ const stoppedBeforeFinishing = (name: string): string => `${name} stopped before
 /** What a reconnecting client needs to put a running turn back on screen. */
 export interface ActiveTurnSummary {
   turnId: string
-  agentId: string
+  botId: string
   startedAt: number
   messages: { messageId: string; text: string }[]
   background?: BackgroundWait
-  status?: AgentStatus
+  status?: BotStatus
   context?: LiveContext
   runtime?: TurnRuntime
 }
@@ -501,7 +501,7 @@ export interface ActiveTurnSummary {
  * persona sees the earlier reply through its own catch-up. In a group, an invisible
  * router sends an un-mentioned message to the smallest useful member set; other open
  * chats retain the chief-of-staff fallback. A persona with a `mentionAllowlist` may
- * summon those named agents from its own reply, each at most once per user message
+ * summon those named bots from its own reply, each at most once per user message
  * and within the per-message budget. A summoned persona may call its summoner back,
  * and that pair may continue for review, fix, recheck and a last fix, against a
  * separate three-hop review budget.
@@ -520,7 +520,7 @@ export class Orchestrator {
   private readonly activeGroupRouterThreads = new Set<string>()
   private readonly turnContext: TurnContext
   private readonly turnRunner: TurnRunner
-  private readonly agentRelay: AgentRelay
+  private readonly botRelay: BotRelay
   /** Receiver DMs with a handoff take-up turn queued but not started. */
   private readonly queuedTakeUps = new Set<string>()
   /** Turns waiting out a usage limit, by chat and persona; the store is the truth, this the directory's copy. */
@@ -538,12 +538,12 @@ export class Orchestrator {
       deliver: (chatId, compose) => this.acceptReactionNotice(chatId, compose),
       ...(options.reactionSettleMs === undefined ? {} : { settleMs: options.reactionSettleMs }),
     })
-    this.turnContext = createTurnContext({ store: options.store, agents: options.agents })
-    this.agentRelay = new AgentRelay({
+    this.turnContext = createTurnContext({ store: options.store, bots: options.bots })
+    this.botRelay = new BotRelay({
       store: options.store,
-      agents: options.agents,
+      bots: options.bots,
       runtime: {
-        isActiveTurn: (chatId, agentId, turnId) => this.isActiveTurn(chatId, agentId, turnId),
+        isActiveTurn: (chatId, botId, turnId) => this.isActiveTurn(chatId, botId, turnId),
         append: async (chatId, draft) => {
           await this.append(this.runtimeFor(chatId), chatId, draft)
         },
@@ -573,12 +573,12 @@ export class Orchestrator {
       offModels: () => options.offModels?.() ?? [],
       parent: (context) => {
         const active = this.chats.get(context.chatId)?.active
-        if (active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted || active.helperWorkspace === undefined) return undefined
+        if (active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted || active.helperWorkspace === undefined) return undefined
         return active.wakes === true ? { ...active.helperWorkspace, wakes: true } : active.helperWorkspace
       },
-      ended: (chatId, agentId) => this.childEnded(chatId, agentId),
-      agentName: (agentId) => options.agents().find((agent) => agent.id === agentId)?.name ?? agentId,
-      startTurn: (input) => options.resolveDriver(input.agent).startTurn(input),
+      ended: (chatId, botId) => this.childEnded(chatId, botId),
+      botName: (botId) => options.bots().find((bot) => bot.id === botId)?.name ?? botId,
+      startTurn: (input) => options.resolveDriver(input.bot).startTurn(input),
       append: async (chatId, draft) => { await this.append(this.runtimeFor(chatId), chatId, draft) },
       emit: (message) => options.emit(message),
       changed: () => { void options.broadcastDirectory?.().catch(() => undefined) },
@@ -592,22 +592,22 @@ export class Orchestrator {
       resetAt === undefined ? undefined : {
         resetAt,
         paused: (continuation) => {
-          this.limitPauses.set(continuationKey(continuation.chatId, continuation.agentId), continuation)
+          this.limitPauses.set(continuationKey(continuation.chatId, continuation.botId), continuation)
           this.liveChanged()
         },
-        attempts: (chatId, agentId) => this.limitAttempts.get(continuationKey(chatId, agentId)) ?? 0,
+        attempts: (chatId, botId) => this.limitAttempts.get(continuationKey(chatId, botId)) ?? 0,
       },
     )
   }
 
-  /** Entry point for the turn-scoped message_agent MCP capability. */
-  messageAgent(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
-    return this.agentRelay.request(context, to, text, post)
+  /** Entry point for the turn-scoped message_bot MCP capability. */
+  messageBot(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
+    return this.botRelay.request(context, to, text, post)
   }
 
   /** Terminal turns stop any relay they still own; origin turns also release their ledger. */
-  closeAgentRelayTurn(turnId: string): void {
-    this.agentRelay.closeTurn(turnId)
+  closeBotRelayTurn(turnId: string): void {
+    this.botRelay.closeTurn(turnId)
   }
 
   /**
@@ -620,7 +620,7 @@ export class Orchestrator {
     if (active === undefined) return this.subagents.activeTurn(chatId)
     return {
       turnId: active.turnId,
-      agentId: active.agentId,
+      botId: active.botId,
       startedAt: active.startedAt,
       messages: [...active.liveMessages].map(([messageId, text]) => ({ messageId, text })),
       ...(active.background === undefined ? {} : { background: active.background }),
@@ -676,7 +676,7 @@ export class Orchestrator {
   }
 
   /**
-   * Pins (or unpins) a model/effort for one agent in one chat. The override given
+   * Pins (or unpins) a model/effort for one bot in one chat. The override given
    * replaces whatever was held; an empty one removes the pin, so choosing the
    * roster defaults back is the way out.
    *
@@ -686,21 +686,21 @@ export class Orchestrator {
    * a session touches its source. Reading the store per turn also keeps two servers
    * on one database honest, unlike the roster and registry caches.
    */
-  async setOverride(chatId: string, agentId: string, override: ChatOverride): Promise<void> {
+  async setOverride(chatId: string, botId: string, override: ChatOverride): Promise<void> {
     if (override.auto) {
       const [pins, sessions, events] = await Promise.all([
         this.options.store.loadChatOverrides(chatId),
-        this.options.store.getSessions(chatId, agentId),
+        this.options.store.getSessions(chatId, botId),
         this.options.store.loadEvents(chatId),
       ])
-      if (pins[agentId]?.autoResolved || sessions.length > 0 ||
-          this.chats.get(chatId)?.active?.agentId === agentId ||
-          events.some((event) => (event.type === 'agent_message' || event.type === 'turn_result' ||
-            (event.type === 'system_note' && event.kind !== 'info' && event.turnId !== undefined)) && event.agentId === agentId)) {
-        throw new Error('Auto mode can only be enabled before this agent’s first turn.')
+      if (pins[botId]?.autoResolved || sessions.length > 0 ||
+          this.chats.get(chatId)?.active?.botId === botId ||
+          events.some((event) => (event.type === 'bot_message' || event.type === 'turn_result' ||
+            (event.type === 'system_note' && event.kind !== 'info' && event.turnId !== undefined)) && event.botId === botId)) {
+        throw new Error('Auto mode can only be enabled before this bot’s first turn.')
       }
     }
-    await this.options.store.setChatOverride(chatId, agentId, override)
+    await this.options.store.setChatOverride(chatId, botId, override)
   }
 
   /** One chat's overrides as the wire carries them, for snapshots and broadcasts. */
@@ -829,12 +829,12 @@ export class Orchestrator {
   }
 
   /** Whose turn a `/compact` reads as. No model answers, so any voice of this room will do. */
-  private async commandOwner(room: Chat, handoff: WorkHandoff | undefined): Promise<AgentConfig> {
+  private async commandOwner(room: Chat, handoff: WorkHandoff | undefined): Promise<BotConfig> {
     if (room.mode === 'single') {
-      return singleAgentFor((await this.options.store.loadChatOverrides(room.id))[SINGLE_CHAT_VOICE.id], this.options.agents())
+      return singleBotFor((await this.options.store.loadChatOverrides(room.id))[SINGLE_CHAT_VOICE.id], this.options.bots())
     }
-    const owner = this.agentsFor([...room.memberIds, ...(handoff === undefined ? [] : [handoff.leadAgentId])])[0] ??
-      sessionFallbackAgent(this.options.agents(), room) ?? this.cos()
+    const owner = this.botsFor([...room.memberIds, ...(handoff === undefined ? [] : [handoff.leadBotId])])[0] ??
+      sessionFallbackBot(this.options.bots(), room) ?? this.cos()
     if (owner === undefined) throw new Error('This chat has nobody to run the command.')
     return owner
   }
@@ -852,20 +852,20 @@ export class Orchestrator {
     const single = room.mode === 'single'
     const lead = single
       ? await this.commandOwner(room, undefined)
-      : [this.cos(), sessionFallbackAgent(this.options.agents(), room)].find((agent) => agent !== undefined && agentFitsChat(agent, room))
+      : [this.cos(), sessionFallbackBot(this.options.bots(), room)].find((bot) => bot !== undefined && botFitsChat(bot, room))
     if (lead === undefined) throw new Error('Nobody here can lead a goal.')
     const reservation = await store.reserveWorkHandoff({
       sourceChatId: chatId,
       sourceTurnId: commandGoalTurn(randomUUID()),
       task: objective,
-      authorAgentId: lead.id,
+      authorBotId: lead.id,
       projectId: project.id,
       projectName: project.name,
       title: room.title,
-      leadAgentId: lead.id,
-      leadAgentName: lead.name,
-      supportingAgentIds: [],
-      supportingAgentNames: [],
+      leadBotId: lead.id,
+      leadBotName: lead.name,
+      supportingBotIds: [],
+      supportingBotNames: [],
     })
     const { id } = await store.finalizeWorkHandoff(reservation.handoff.id, chatId, {
       type: 'system_note', kind: 'info', text: 'Goal set.', workHandoffId: reservation.handoff.id, workHandoffPhase: 'created',
@@ -874,14 +874,14 @@ export class Orchestrator {
     await store.acceptWorkHandoff(chatId, mapping.length > 0 ? undefined : await checkoutBranches(project.repoPaths))
     const receipt = [...await store.loadEvents(chatId)].reverse().find((event) => event.type === 'system_note' && event.workHandoffId === id)
     if (receipt !== undefined) this.options.emit({ type: 'event', chatId, event: receipt })
-    const origin = { source: 'work_handoff' as const, handoffId: id, sourceChatId: chatId, authorAgentId: lead.id,
-      projectName: project.name, supportingAgentIds: [], targetAgentId: lead.id }
+    const origin = { source: 'work_handoff' as const, handoffId: id, sourceChatId: chatId, authorBotId: lead.id,
+      projectName: project.name, supportingBotIds: [], targetBotId: lead.id }
     await this.appendEvent(chat, chatId, {
       type: 'user_message', text: objective, mentions: [], source: 'work_handoff',
       ...(single ? { instruction: '[Manor] The user set this goal with /goal. Complete the task below in this session.\n\n' } : {}),
-      workHandoffId: id, workSourceChatId: chatId, workAuthorAgentId: lead.id, workAuthorAgentName: lead.name,
+      workHandoffId: id, workSourceChatId: chatId, workAuthorBotId: lead.id, workAuthorBotName: lead.name,
       workProjectName: project.name,
-      ...(single ? {} : { workSupportingAgentIds: [], workTargetLeadId: lead.id }),
+      ...(single ? {} : { workSupportingBotIds: [], workTargetLeadId: lead.id }),
     })
     this.options.onUserMessageStored?.(chatId, objective)
     await this.options.broadcastDirectory?.().catch(() => undefined)
@@ -904,7 +904,7 @@ export class Orchestrator {
     })
   }
 
-  /** A user's reaction, told to the DM agent the way their own message would go. */
+  /** A user's reaction, told to the DM bot the way their own message would go. */
   private async acceptReactionNotice(chatId: string, compose: () => Promise<ReactionNotice | undefined>): Promise<void> {
     const chat = this.runtimeFor(chatId)
     chat.inflight += 1
@@ -919,16 +919,16 @@ export class Orchestrator {
   }
 
   /**
-   * The `react` tool: the DM agent's emoji on the user's message that started its turn.
+   * The `react` tool: the DM bot's emoji on the user's message that started its turn.
    * Refused outside that turn, so it cannot reach another message or another chat.
    */
-  async recordAgentReaction(context: UserInputContext, emoji: string): Promise<void> {
+  async recordBotReaction(context: UserInputContext, emoji: string): Promise<void> {
     const active = this.chats.get(context.chatId)?.active
-    if (active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) {
+    if (active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted) {
       throw new ReactionRefusal('This turn has already ended.')
     }
     if (active.reactTarget === undefined) throw new ReactionRefusal('There is no message of the user\'s to react to in this turn.')
-    await this.reactions.setAgentReaction(context.chatId, active.reactTarget, context.agentId, emoji)
+    await this.reactions.setBotReaction(context.chatId, active.reactTarget, context.botId, emoji)
     active.reacted = true
   }
 
@@ -978,7 +978,7 @@ export class Orchestrator {
     return selected.map((quote) => {
       if (quote.kind !== 'message') return quote
       const source = events.find((event) => event.id === quote.eventId)
-      if (source === undefined || (source.type !== 'agent_message' &&
+      if (source === undefined || (source.type !== 'bot_message' &&
           !(source.type === 'user_message' && source.source === undefined))) {
         throw new Error('The quoted message is no longer available in this chat.')
       }
@@ -986,7 +986,7 @@ export class Orchestrator {
         kind: 'message',
         eventId: source.id,
         text: quote.text,
-        ...(source.type === 'agent_message' ? { agentId: source.agentId } : {}),
+        ...(source.type === 'bot_message' ? { botId: source.botId } : {}),
       }
     })
   }
@@ -1029,11 +1029,11 @@ export class Orchestrator {
     }
     const active = chat.active
     const addressedElsewhere = room !== undefined && (
-      (!isSoloRoom(room) && (parseMentions(text, this.options.agents()).some((id) => id !== active?.agentId) ||
-        (replyTo !== undefined && replyTo.agentId !== active?.agentId))) ||
+      (!isSoloRoom(room) && (parseMentions(text, this.options.bots()).some((id) => id !== active?.botId) ||
+        (replyTo !== undefined && replyTo.botId !== active?.botId))) ||
       (room.mode !== 'single' && room.kind !== 'side' && hasWorkDestination(text))
     )
-    const heldSkills = active === undefined ? [] : this.agentsFor([active.agentId])[0]?.skillIds ?? []
+    const heldSkills = active === undefined ? [] : this.botsFor([active.botId])[0]?.skillIds ?? []
     const skillIds = room?.kind === 'side' ? [] : parseSkillInvocations(text, this.options.skills?.() ?? [])
       .filter((id) => room?.mode === 'single' || heldSkills.includes(id))
     const needsNewCapabilities = room?.kind !== 'side' && (hasBrowserMention(text) || hasComputerMention(text) ||
@@ -1106,7 +1106,7 @@ export class Orchestrator {
             active.aborted = true
             handle.stop()
             // The turn itself ends as stopped; what the user needs sits under their addition.
-            const name = this.agentsFor([active.agentId])[0]?.name ?? 'The agent'
+            const name = this.botsFor([active.botId])[0]?.name ?? 'The bot'
             await this.append(chat, chatId, {
               type: 'system_note', kind: 'info', hintFor: event.id,
               text: `Saved, but ${name} may not have seen it. Resend if there's no reply.`,
@@ -1157,7 +1157,7 @@ export class Orchestrator {
   private queuedFields(room: Chat, text: string): Pick<UserMessageEvent, 'mentions' | 'skillIds'> {
     const skillIds = room.kind === 'side' ? [] : parseSkillInvocations(text, this.options.skills?.() ?? [])
     return {
-      mentions: isSoloRoom(room) ? [] : parseMentions(text, this.options.agents()),
+      mentions: isSoloRoom(room) ? [] : parseMentions(text, this.options.bots()),
       ...(skillIds.length === 0 ? {} : { skillIds }),
     }
   }
@@ -1202,7 +1202,7 @@ export class Orchestrator {
       }
     }
     const fields = { dispatchState, ...(queuedAfter === undefined ? {} : { queuedAfter }) }
-    // From the stored row: the agent's reaction may have landed on it since `event` was read.
+    // From the stored row: the bot's reaction may have landed on it since `event` was read.
     const patched = await this.options.store.patchEvent(chatId, event.id, (stored) =>
       stored.type === 'user_message' ? { ...stored, ...fields } : undefined)
     const updated = patched?.type === 'user_message' ? patched : { ...event, ...fields }
@@ -1262,9 +1262,9 @@ export class Orchestrator {
       if (chat.halted) return
       const room = await this.options.store.getChat(chatId)
       if (chat.halted || room === undefined || room.settledAt !== null) return
-      const executorId = origin.firstExecutorAgentId ?? origin.targetAgentId
-      const executor = this.options.agents().find((agent) => agent.id === executorId)
-      if (room.mode !== 'single' && (executor === undefined || !agentFitsChat(executor, room))) {
+      const executorId = origin.firstExecutorBotId ?? origin.targetBotId
+      const executor = this.options.bots().find((bot) => bot.id === executorId)
+      if (room.mode !== 'single' && (executor === undefined || !botFitsChat(executor, room))) {
         throw new Error('The first executor is no longer available for this session.')
       }
       return this.runUserMessage(chat, chatId, { text }, origin, true)
@@ -1317,7 +1317,7 @@ export class Orchestrator {
 
   /**
    * Stops the running errand in this chat and blocks remaining turns, including a
-   * queued Work kickoff. Settle uses this so Reject ends the agents without deleting
+   * queued Work kickoff. Settle uses this so Reject ends the bots without deleting
    * the thread.
    */
   stopChat(chatId: string): void {
@@ -1358,7 +1358,7 @@ export class Orchestrator {
       // A turn still preparing its inputs has no process to kill; the flag is what
       // stops it from starting one afterwards.
       chat.active.handle?.stop()
-      this.agentRelay.stopFrom(turnId)
+      this.botRelay.stopFrom(turnId)
       this.subagents.stopFromTurn(turnId)
       // Stop on a chat ends its background work too, whichever turn started it.
       this.stopBackground(chat, chatId, 'Stopped by the user.')
@@ -1370,8 +1370,8 @@ export class Orchestrator {
 
   private runRelayedTurn(input: {
     pairChat: import('@manor/contracts').Chat
-    asker: AgentConfig
-    target: AgentConfig
+    asker: BotConfig
+    target: BotConfig
     text: string
     relayId: string
     context: RelayTurnContext
@@ -1389,8 +1389,8 @@ export class Orchestrator {
         type: 'user_message',
         text: input.text,
         mentions: [],
-        source: 'agent_relay',
-        authorAgentId: input.asker.id,
+        source: 'bot_relay',
+        authorBotId: input.asker.id,
         originChatId: input.context.originChatId,
         originTurnId: input.context.originTurnId,
         relayId: input.relayId,
@@ -1408,7 +1408,7 @@ export class Orchestrator {
       return this.turnRunner.run({
         chat,
         chatId: input.pairChat.id,
-        agent: input.target,
+        bot: input.target,
         skillIds: [],
         room: input.pairChat,
         allowRoutineManagement: false,
@@ -1426,8 +1426,8 @@ export class Orchestrator {
     originChatId: string
     originTurnId: string
     relayId: string
-    asker: AgentConfig
-    target: AgentConfig
+    asker: BotConfig
+    target: BotConfig
     question: string
     answer: string
     post?: 'posted' | 'declined' | 'failed'
@@ -1439,21 +1439,21 @@ export class Orchestrator {
       if (room?.kind !== 'dm' || !room.memberIds.includes(input.asker.id)) return
       const now = Date.now()
       const { name } = input.target
-      // What the other agent wrote is its content; Manor's own failure line is not.
+      // What the other bot wrote is its content; Manor's own failure line is not.
       const fromTarget: ThreadEvent[] = input.post === 'failed' ? [] : [{
         id: `relay_return_${input.relayId}`,
         ts: now,
         type: 'user_message',
         text: input.answer,
         mentions: [],
-        source: 'agent_relay',
-        authorAgentId: input.target.id,
+        source: 'bot_relay',
+        authorBotId: input.target.id,
         originChatId: input.originChatId,
         originTurnId: input.originTurnId,
         relayId: input.relayId,
         relayDepth: 1,
       }]
-      const ending = 'Do not contact another agent or discuss this return instruction.'
+      const ending = 'Do not contact another bot or discuss this return instruction.'
       const catchUp: ThreadEvent[] = [
         ...fromTarget,
         {
@@ -1462,18 +1462,18 @@ export class Orchestrator {
           type: 'system_note',
           kind: 'info',
           text: input.post === 'posted'
-            ? `Your earlier message_agent request has ended: ${name} posted the message above in their own chat with the user, as themselves. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user in a sentence or two that it is posted there. ${ending}`
+            ? `Your earlier message_bot request has ended: ${name} posted the message above in their own chat with the user, as themselves. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user in a sentence or two that it is posted there. ${ending}`
             : input.post === 'declined'
-            ? `Your earlier message_agent request has ended: ${name} declined to post in their own chat, for the reason above, and nothing was posted there. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it was not posted and why, in your own words. ${ending}`
+            ? `Your earlier message_bot request has ended: ${name} declined to post in their own chat, for the reason above, and nothing was posted there. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it was not posted and why, in your own words. ${ending}`
             : input.post === 'failed'
-            ? `Your earlier message_agent request for a post in ${name}'s own chat failed: ${input.answer} Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it did not work and why, in your own words. ${ending}`
-            : `The reply to your earlier message_agent consultation is now ready. Your question to ${name} was ${JSON.stringify(input.question)}. Weigh the reply and continue the user's request in your own words. Use your normal tools when the reply changes what should happen next, but do not quote it verbatim in your answer, contact another agent, or discuss this return instruction. ${RELAY_RETURN_DRAFT_RULE}`,
+            ? `Your earlier message_bot request for a post in ${name}'s own chat failed: ${input.answer} Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it did not work and why, in your own words. ${ending}`
+            : `The reply to your earlier message_bot consultation is now ready. Your question to ${name} was ${JSON.stringify(input.question)}. Weigh the reply and continue the user's request in your own words. Use your normal tools when the reply changes what should happen next, but do not quote it verbatim in your answer, contact another bot, or discuss this return instruction. ${RELAY_RETURN_DRAFT_RULE}`,
         },
       ]
       await this.turnRunner.run({
         chat,
         chatId: input.originChatId,
-        agent: input.asker,
+        bot: input.asker,
         skillIds: [],
         room,
         allowRoutineManagement: true,
@@ -1489,7 +1489,7 @@ export class Orchestrator {
    * The receiver's own DM turn after a routine handed it a message. It runs unattended
    * and cannot message anyone, so a handoff never starts a second one.
    */
-  private takeUpHandoff(input: { targetDm: import('@manor/contracts').Chat; target: AgentConfig }): Promise<void> {
+  private takeUpHandoff(input: { targetDm: import('@manor/contracts').Chat; target: BotConfig }): Promise<void> {
     // A take-up still waiting in the queue will read every marker that lands before it starts.
     if (this.queuedTakeUps.has(input.targetDm.id)) return Promise.resolve()
     this.queuedTakeUps.add(input.targetDm.id)
@@ -1502,7 +1502,7 @@ export class Orchestrator {
       await this.turnRunner.run({
         chat,
         chatId: room.id,
-        agent: input.target,
+        bot: input.target,
         skillIds: [],
         room,
         allowRoutineManagement: false,
@@ -1522,8 +1522,8 @@ export class Orchestrator {
   private runRequestedPost(input: {
     targetDm: import('@manor/contracts').Chat
     pairChat: import('@manor/contracts').Chat
-    asker: AgentConfig
-    target: AgentConfig
+    asker: BotConfig
+    target: BotConfig
     text: string
     relayId: string
     askerTurnId: string
@@ -1538,9 +1538,9 @@ export class Orchestrator {
       if (input.isCancelled()) return { kind: 'stopped' }
       // Written beside the turn it starts, so the marker stands right above the message.
       await this.append(chat, room.id, {
-        type: 'agent_relay',
-        agentId: input.target.id,
-        peerAgentId: input.asker.id,
+        type: 'bot_relay',
+        botId: input.target.id,
+        peerBotId: input.asker.id,
         pairChatId: input.pairChat.id,
         turnId: input.askerTurnId,
         relayId: input.relayId,
@@ -1550,7 +1550,7 @@ export class Orchestrator {
       return this.turnRunner.run({
         chat,
         chatId: room.id,
-        agent: input.target,
+        bot: input.target,
         skillIds: [],
         room,
         allowRoutineManagement: false,
@@ -1564,27 +1564,27 @@ export class Orchestrator {
   }
 
   /** A built-in write tool may act only while the turn its capability names is live. */
-  isActiveTurn(chatId: string, agentId: string, turnId: string): boolean {
+  isActiveTurn(chatId: string, botId: string, turnId: string): boolean {
     const active = this.chats.get(chatId)?.active
-    return active?.turnId === turnId && active.agentId === agentId && !active.aborted
+    return active?.turnId === turnId && active.botId === botId && !active.aborted
   }
 
   /** Records the question before the MCP call starts waiting for an answer. */
   async recordUserInputRequest(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     requestId: string,
     questions: UserInputQuestion[],
   ): Promise<boolean> {
-    if (this.subagents.runs(chatId)) return this.subagents.recordAsk(chatId, agentId, turnId, requestId, questions)
+    if (this.subagents.runs(chatId)) return this.subagents.recordAsk(chatId, botId, turnId, requestId, questions)
     const chat = this.chats.get(chatId)
-    if (chat?.active?.turnId !== turnId || chat.active.agentId !== agentId || chat.active.aborted) return false
+    if (chat?.active?.turnId !== turnId || chat.active.botId !== botId || chat.active.aborted) return false
     chat.active.userAnswer = 'open'
     chat.active.askedQuestions = new Map(chat.active.askedQuestions).set(requestId, questions)
     await this.append(chat, chatId, {
       type: 'user_input_request',
-      agentId,
+      botId,
       turnId,
       requestId,
       questions,
@@ -1599,7 +1599,7 @@ export class Orchestrator {
    * checkout could not be measured; the goal then stays open and the user is told.
    */
   private async reachGoal(
-    chat: ChatRuntime, chatId: string, owner: AgentConfig, handoff: WorkHandoff,
+    chat: ChatRuntime, chatId: string, owner: BotConfig, handoff: WorkHandoff,
     outcome: { goalClaims?: GoalClaim[]; goalReport?: GoalReport; goalScreenshots?: readonly GoalScreenshot[] },
     events: readonly ThreadEvent[], traceNote: (text: string) => Promise<unknown>,
     /** What the card says about a change no screenshot showed, see `unprovenGoal`. */
@@ -1618,13 +1618,13 @@ export class Orchestrator {
         // it cannot read live keeps the whole record.
         changedFiles = await liveSessionFiles({ repoPaths, mapping: mappings }, recorded, completion.repos).catch(() => recorded)
       } catch {
-        await this.append(chat, chatId, { type: 'system_note', kind: 'error', agentId: owner.id,
+        await this.append(chat, chatId, { type: 'system_note', kind: 'error', botId: owner.id,
           text: `Manor could not measure the Session checkout, so this is not ready yet. Restore the checkout and reply to continue.` })
         return false
       }
       const moved = leftStartBranch(handoff.startBranches, completion.repos)
       if (moved !== undefined) {
-        await this.append(chat, chatId, { type: 'system_note', kind: 'error', agentId: owner.id, text: `${moved} Then reply to continue.` })
+        await this.append(chat, chatId, { type: 'system_note', kind: 'error', botId: owner.id, text: `${moved} Then reply to continue.` })
         return false
       }
     }
@@ -1641,7 +1641,7 @@ export class Orchestrator {
     const note = {
       type: 'system_note',
       kind: 'info',
-      agentId: owner.id,
+      botId: owner.id,
       text: `${owner.name} marked the goal reached.`,
       workGoalHandoffId: handoff.id,
       ...(outcome.goalClaims === undefined ? {} : { goalClaims: outcome.goalClaims }),
@@ -1711,7 +1711,7 @@ export class Orchestrator {
    * turn reads it: a yes adds the skills to the Session's checkout as files of this Session,
    * a no keeps Manor from offering them in this project again.
    */
-  private async answerVerifyOffer(chat: ChatRuntime, chatId: string, agentId: string, answer: ReturnType<typeof verifyOfferAnswer>): Promise<void> {
+  private async answerVerifyOffer(chat: ChatRuntime, chatId: string, botId: string, answer: ReturnType<typeof verifyOfferAnswer>): Promise<void> {
     const projectId = (await this.options.store.getChat(chatId))?.projectId
     if (answer === undefined || projectId == null || projectId === HOME_PROJECT_ID) return
     if (answer === 'declined') {
@@ -1724,11 +1724,11 @@ export class Orchestrator {
       const written = await installVerifySkills(root)
       await this.options.store.setProjectVerifySkills(projectId, answer)
       if (written.length > 0) {
-        await this.append(chat, chatId, { type: 'system_note', kind: 'info', agentId, changedFiles: written,
+        await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId, changedFiles: written,
           text: 'Manor added the verify skills to this project. They land with this Session.' })
       }
     } catch (error) {
-      await this.append(chat, chatId, { type: 'system_note', kind: 'error', agentId,
+      await this.append(chat, chatId, { type: 'system_note', kind: 'error', botId,
         text: `Manor could not add the verify skills: ${error instanceof Error ? error.message : String(error)}` })
     }
   }
@@ -1761,7 +1761,7 @@ export class Orchestrator {
   ): Promise<{ note: string } | { error: string }> {
     const live = () => {
       const active = this.chats.get(context.chatId)?.active
-      return active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted ? undefined : active
+      return active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted ? undefined : active
     }
     const ended = { error: 'This turn has already ended, so the goal was not marked reached.' }
     const active = live()
@@ -1778,7 +1778,7 @@ export class Orchestrator {
       // wake reports what background work did before it started, which no turn measured.
       const changed = held?.goalReachedAt === undefined || measured.fileChangesFailed === true || (measured.changedFiles?.length ?? 0) > 0 ||
         (active.backgroundWake === true && await this.requestChangedFiles(context.chatId, await this.requestEvents(context.chatId, held.id), held.id))
-      if (active.agentId !== SINGLE_CHAT_VOICE.id || !changed) {
+      if (active.botId !== SINGLE_CHAT_VOICE.id || !changed) {
         return { error: 'This turn changed no files in the project, so the last result still stands and there is no new one to report. Answer the user normally.' }
       }
     }
@@ -1806,7 +1806,7 @@ export class Orchestrator {
   async recordConnectRequest(context: UserInputContext, event: Extract<DraftEvent, { type: 'connect_request' }>): Promise<boolean> {
     const chat = this.chats.get(context.chatId)
     const active = chat?.active
-    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return false
+    if (chat === undefined || active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted) return false
     return (await this.appendEvent(chat, context.chatId, event)) !== undefined
   }
 
@@ -1821,7 +1821,7 @@ export class Orchestrator {
   ): Promise<'delivered' | 'held' | 'ended'> {
     const chat = this.chats.get(context.chatId)
     const active = chat?.active
-    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return 'ended'
+    if (chat === undefined || active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted) return 'ended'
     const held = active.heldFiles
     if (held !== undefined) {
       const earlier = held.findIndex((entry) => entry.path === filePath && entry.file.name === file.name)
@@ -1830,7 +1830,7 @@ export class Orchestrator {
     }
     const event = await this.appendEvent(chat, context.chatId, {
       type: 'file_delivery',
-      agentId: context.agentId,
+      botId: context.botId,
       turnId: context.turnId,
       file,
     }, [{ id: file.id, bytes }])
@@ -1846,7 +1846,7 @@ export class Orchestrator {
   async recordDesignChange(context: UserInputContext, designId: string): Promise<boolean> {
     const chat = this.chats.get(context.chatId)
     const active = chat?.active
-    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return false
+    if (chat === undefined || active?.turnId !== context.turnId || active.botId !== context.botId || active.aborted) return false
     const recorded = active.changedDesigns ??= new Set<string>()
     if (recorded.has(designId)) return true
     // Claimed before the append, so a call made meanwhile does not write a second event.
@@ -1855,7 +1855,7 @@ export class Orchestrator {
     try {
       event = await this.appendEvent(chat, context.chatId, {
         type: 'canvas_design_change',
-        agentId: context.agentId,
+        botId: context.botId,
         turnId: context.turnId,
         designId,
       })
@@ -1868,26 +1868,26 @@ export class Orchestrator {
   /** Persists the user's answer before the blocked provider process is released. */
   async recordUserInputResponse(
     chatId: string,
-    agentId: string,
+    botId: string,
     turnId: string,
     requestId: string,
     answers: UserInputAnswers,
     fromPreference?: PreferenceSource,
   ): Promise<boolean> {
-    if (this.subagents.runs(chatId)) return this.subagents.recordAnswer(chatId, agentId, turnId, requestId, answers, fromPreference)
+    if (this.subagents.runs(chatId)) return this.subagents.recordAnswer(chatId, botId, turnId, requestId, answers, fromPreference)
     const chat = this.chats.get(chatId)
-    if (chat?.active?.turnId !== turnId || chat.active.agentId !== agentId || chat.active.aborted) return false
+    if (chat?.active?.turnId !== turnId || chat.active.botId !== botId || chat.active.aborted) return false
     const asked = chat.active.askedQuestions?.get(requestId)
     chat.active.userAnswer = asked !== undefined && asked.every((question) => answers[question.id] === question.options[0]?.label)
       ? 'confirmed'
       : 'open'
     // Only the user's own answer adds files or stops the offer, never one Manor gave from a preference.
     if (fromPreference === undefined && answers[VERIFY_OFFER_ID] !== undefined) {
-      await this.answerVerifyOffer(chat, chatId, agentId, verifyOfferAnswer(asked, answers[VERIFY_OFFER_ID]))
+      await this.answerVerifyOffer(chat, chatId, botId, verifyOfferAnswer(asked, answers[VERIFY_OFFER_ID]))
     }
     await this.append(chat, chatId, {
       type: 'user_input_response',
-      agentId,
+      botId,
       turnId,
       requestId,
       answers,
@@ -1962,10 +1962,10 @@ export class Orchestrator {
    * absorbs it, and the turn's end asks for a wake only if the result stayed unread;
    * the wait for its siblings still counts from this end.
    */
-  private childEnded(chatId: string, agentId: string): void {
+  private childEnded(chatId: string, botId: string): void {
     const chat = this.chats.get(chatId)
     if (chat === undefined) return
-    this.wakeWhenReady(chat, chatId, agentId, chat.active?.agentId === agentId && chat.active.wakes === true)
+    this.wakeWhenReady(chat, chatId, botId, chat.active?.botId === botId && chat.active.wakes === true)
   }
 
   /**
@@ -1976,26 +1976,26 @@ export class Orchestrator {
    * until none of the persona's children runs. Stop, Settle and the wake cap clear it.
    * `absorbed`: the persona's own turn runs here, and its end asks for the wake.
    */
-  private wakeWhenReady(chat: ChatRuntime, chatId: string, agentId: string, absorbed = false): void {
-    const hold = chat.wakeHolds.get(agentId)
-    const running = this.subagents.wakingRunning(chatId, agentId)
-    const unread = this.subagents.unreadFor(chatId, agentId)
+  private wakeWhenReady(chat: ChatRuntime, chatId: string, botId: string, absorbed = false): void {
+    const hold = chat.wakeHolds.get(botId)
+    const running = this.subagents.wakingRunning(chatId, botId)
+    const unread = this.subagents.unreadFor(chatId, botId)
     const capped = chat.wakesSinceMessage >= (this.options.wakeCap ?? DEFAULT_WAKE_CAP)
     if (running && hold !== 'expired' && !capped && !unread.some((child) => child.state === 'failed')) {
       if (hold === undefined && unread.length > 0 && !wakeBlocked(chat)) {
         const timer = setTimeout(() => {
-          chat.wakeHolds.set(agentId, 'expired')
-          this.requestWake(chat, chatId, agentId)
+          chat.wakeHolds.set(botId, 'expired')
+          this.requestWake(chat, chatId, botId)
         }, this.options.wakeHoldMs ?? WAKE_HOLD_MAX_MS)
         timer.unref?.()
-        chat.wakeHolds.set(agentId, timer)
+        chat.wakeHolds.set(botId, timer)
       }
       return
     }
     if (absorbed) return
     if (hold !== undefined && hold !== 'expired') clearTimeout(hold)
-    if (!running || hold !== 'expired') chat.wakeHolds.delete(agentId)
-    if (unread.length > 0) this.requestWake(chat, chatId, agentId)
+    if (!running || hold !== 'expired') chat.wakeHolds.delete(botId)
+    if (unread.length > 0) this.requestWake(chat, chatId, botId)
   }
 
   /** Ends every wait of `wakeWhenReady` in this chat; a held result then waits for a turn. */
@@ -2009,11 +2009,11 @@ export class Orchestrator {
    * so the cap's check in `runWake` stops what they still run instead of waiting.
    */
   private releaseWakeHolds(chat: ChatRuntime, chatId: string, waking: string): void {
-    for (const [agentId, hold] of chat.wakeHolds) {
-      if (agentId === waking || hold === 'expired') continue
+    for (const [botId, hold] of chat.wakeHolds) {
+      if (botId === waking || hold === 'expired') continue
       clearTimeout(hold)
-      chat.wakeHolds.delete(agentId)
-      this.requestWake(chat, chatId, agentId)
+      chat.wakeHolds.delete(botId)
+      this.requestWake(chat, chatId, botId)
     }
   }
 
@@ -2021,11 +2021,11 @@ export class Orchestrator {
    * One pending wake per persona per chat, on the chat's own one-turn-at-a-time queue.
    * False when the chat takes no wake now, which a live session answers by closing.
    */
-  private requestWake(chat: ChatRuntime, chatId: string, agentId: string): boolean {
+  private requestWake(chat: ChatRuntime, chatId: string, botId: string): boolean {
     if (wakeBlocked(chat)) return false
-    if (chat.pendingWakes.has(agentId)) return true
-    chat.pendingWakes.add(agentId)
-    void this.enqueue(chat, () => this.runWake(chat, chatId, agentId)).catch(() => undefined)
+    if (chat.pendingWakes.has(botId)) return true
+    chat.pendingWakes.add(botId)
+    void this.enqueue(chat, () => this.runWake(chat, chatId, botId)).catch(() => undefined)
     return true
   }
 
@@ -2042,12 +2042,12 @@ export class Orchestrator {
       return
     }
     if (event.type === 'closed') {
-      chat?.liveEnded.delete(event.agentId)
+      chat?.liveEnded.delete(event.botId)
       return
     }
-    if (chat !== undefined) chat.liveEnded.set(event.agentId, [...(chat.liveEnded.get(event.agentId) ?? []), ...event.ended])
-    if (chat === undefined || !this.requestWake(chat, event.threadId, event.agentId)) {
-      this.options.liveSessions?.close(event.threadId, event.agentId)
+    if (chat !== undefined) chat.liveEnded.set(event.botId, [...(chat.liveEnded.get(event.botId) ?? []), ...event.ended])
+    if (chat === undefined || !this.requestWake(chat, event.threadId, event.botId)) {
+      this.options.liveSessions?.close(event.threadId, event.botId)
     }
   }
 
@@ -2074,7 +2074,7 @@ export class Orchestrator {
   /** The waiting continuations as the store holds them, read once at boot for the directory. */
   async loadLimitPauses(): Promise<void> {
     for (const pause of await this.options.store.listUsageContinuations()) {
-      this.limitPauses.set(continuationKey(pause.chatId, pause.agentId), pause)
+      this.limitPauses.set(continuationKey(pause.chatId, pause.botId), pause)
     }
     if (this.limitPauses.size > 0) this.liveChanged()
   }
@@ -2093,7 +2093,7 @@ export class Orchestrator {
       }
     }
     const gone = await this.options.store.cancelUsageContinuations(chatId).catch(() => [])
-    for (const pause of gone) this.limitAttempts.delete(continuationKey(pause.chatId, pause.agentId))
+    for (const pause of gone) this.limitAttempts.delete(continuationKey(pause.chatId, pause.botId))
     if (gone.length === 0) return false
     this.liveChanged()
     // A DM shows no stop lines; the Waiting state going away says it there.
@@ -2107,7 +2107,7 @@ export class Orchestrator {
 
   /** Whether this continuation still waits: a new message or Stop since the claim drops it. */
   limitPauseHeld(continuation: UsageContinuation): boolean {
-    return this.limitPauses.get(continuationKey(continuation.chatId, continuation.agentId))?.turnId === continuation.turnId
+    return this.limitPauses.get(continuationKey(continuation.chatId, continuation.botId))?.turnId === continuation.turnId
   }
 
   /**
@@ -2115,7 +2115,7 @@ export class Orchestrator {
    * it leaves the directory, and its attempt is what the loop guard counts from now on.
    */
   noteLimitResume(continuation: UsageContinuation): void {
-    const key = continuationKey(continuation.chatId, continuation.agentId)
+    const key = continuationKey(continuation.chatId, continuation.botId)
     this.limitPauses.delete(key)
     this.limitAttempts.set(key, continuation.attempt)
     this.liveChanged()
@@ -2128,7 +2128,7 @@ export class Orchestrator {
    * reads the stopped one from the transcript. False when the chat is gone.
    */
   async continueAfterUsageLimit(continuation: UsageContinuation): Promise<boolean> {
-    const { chatId, agentId } = continuation
+    const { chatId, botId } = continuation
     // Cancelled after the tick claimed it: nothing to continue, and nothing to hand back.
     if (!this.limitPauseHeld(continuation)) return true
     this.noteLimitResume(continuation)
@@ -2137,7 +2137,7 @@ export class Orchestrator {
     if (room === undefined || chat.discarded) return false
     const event = await this.appendEvent(chat, chatId, {
       type: 'user_message', text: '', instruction: CONTINUE_AFTER_LIMIT_INSTRUCTION, dispatchState: 'pending',
-      mentions: isSoloRoom(room) ? [] : [agentId],
+      mentions: isSoloRoom(room) ? [] : [botId],
     })
     if (event?.type !== 'user_message') return false
     chat.halted = false
@@ -2159,28 +2159,28 @@ export class Orchestrator {
       .reverse().find((row) => row.type === 'tool_use' && row.toolCallId === toolCallId)
     if (launch?.type !== 'tool_use' || launch.turnId === undefined) return
     await this.append(chat, event.threadId, {
-      type: 'tool_result', agentId: event.agentId, turnId: launch.turnId, toolCallId, outcome,
+      type: 'tool_result', botId: event.botId, turnId: launch.turnId, toolCallId, outcome,
       ...(output === undefined ? {} : { output }),
       ...(outcome === 'error' && error !== undefined ? { error } : {}),
     })
   }
 
   /** The CLI of this persona's live session asked to run and waits, paused, for its wake. */
-  private liveWakeHeld(chatId: string, agentId: string): boolean {
-    return this.options.liveSessions?.info(chatId, agentId)?.wakeHeld === true
+  private liveWakeHeld(chatId: string, botId: string): boolean {
+    return this.options.liveSessions?.info(chatId, botId)?.wakeHeld === true
   }
 
-  private async runWake(chat: ChatRuntime, chatId: string, agentId: string): Promise<void> {
+  private async runWake(chat: ChatRuntime, chatId: string, botId: string): Promise<void> {
     // Stop and Settle clear the set; a turn of this persona may also have read it all.
-    if (!chat.pendingWakes.delete(agentId) || wakeBlocked(chat)) return
+    if (!chat.pendingWakes.delete(botId) || wakeBlocked(chat)) return
     // Queued before a turn read what it was for; what ended since waits for its siblings.
-    const hold = chat.wakeHolds.get(agentId)
-    if (hold !== undefined && hold !== 'expired' && !this.liveWakeHeld(chatId, agentId) &&
-      (chat.liveEnded.get(agentId)?.length ?? 0) === 0) return
-    if (this.subagents.unreadFor(chatId, agentId).length === 0 && !this.liveWakeHeld(chatId, agentId) &&
-      (chat.liveEnded.get(agentId)?.length ?? 0) === 0) {
+    const hold = chat.wakeHolds.get(botId)
+    if (hold !== undefined && hold !== 'expired' && !this.liveWakeHeld(chatId, botId) &&
+      (chat.liveEnded.get(botId)?.length ?? 0) === 0) return
+    if (this.subagents.unreadFor(chatId, botId).length === 0 && !this.liveWakeHeld(chatId, botId) &&
+      (chat.liveEnded.get(botId)?.length ?? 0) === 0) {
       // A turn of this persona attached first and read it all, or carried the CLI's run itself.
-      chat.liveEnded.delete(agentId)
+      chat.liveEnded.delete(botId)
       return
     }
     chat.wakeRunning = true
@@ -2197,21 +2197,21 @@ export class Orchestrator {
         handoff.acceptedAt !== null && handoff.goalReachedAt === undefined
       const cap = this.options.wakeCap ?? DEFAULT_WAKE_CAP
       if (!goal && chat.wakesSinceMessage >= cap) {
-        const name = this.agentsFor([agentId])[0]?.name ?? 'The agent'
+        const name = this.botsFor([botId])[0]?.name ?? 'The bot'
         const stopped = this.stopBackground(chat, chatId, 'Stopped at the wake limit.')
         await this.append(chat, chatId, {
-          type: 'system_note', kind: 'info', agentId,
+          type: 'system_note', kind: 'info', botId,
           text: `${name} was not woken: Manor runs at most ${cap} ${cap === 1 ? 'wake' : 'wakes'} per message.${stopped.length === 0 ? '' : ` Stopped ${formatNames(stopped.map(quoted))}.`} What came back reaches ${name} with your next message.`,
         })
         return
       }
       if (!goal) chat.wakesSinceMessage += 1
-      if (!goal && chat.wakesSinceMessage >= cap) this.releaseWakeHolds(chat, chatId, agentId)
+      if (!goal && chat.wakesSinceMessage >= cap) this.releaseWakeHolds(chat, chatId, botId)
       // Read once: the CLI's own run is what this wake carries, Manor's prompt is not sent.
-      const wakeRun = this.liveWakeHeld(chatId, agentId)
-      const text = await this.foldWake(chat, chatId, agentId, true)
+      const wakeRun = this.liveWakeHeld(chatId, botId)
+      const text = await this.foldWake(chat, chatId, botId, true)
       if (text === undefined || wakeBlocked(chat)) return
-      await this.runUserMessage(chat, chatId, { text }, { source: 'background_wake', agentId, ...(wakeRun ? { wakeRun: true } : {}) }, true)
+      await this.runUserMessage(chat, chatId, { text }, { source: 'background_wake', botId, ...(wakeRun ? { wakeRun: true } : {}) }, true)
     } finally {
       chat.wakeRunning = false
     }
@@ -2221,16 +2221,16 @@ export class Orchestrator {
    * Writes what ended into the transcript just before this persona's turn reads it:
    * the row of a wake, or a pending wake folded into the turn that runs first.
    */
-  private async foldWake(chat: ChatRuntime, chatId: string, agentId: string, woken = false): Promise<string | undefined> {
-    const held = this.liveWakeHeld(chatId, agentId)
+  private async foldWake(chat: ChatRuntime, chatId: string, botId: string, woken = false): Promise<string | undefined> {
+    const held = this.liveWakeHeld(chatId, botId)
     // A wake that carries the CLI's own run sends no prompt, so Manor's own results wait
     // for the next one instead of riding along unread in a row nobody sends.
-    const items = held && woken ? [] : this.subagents.unreadFor(chatId, agentId)
+    const items = held && woken ? [] : this.subagents.unreadFor(chatId, botId)
     // A Codex session holds no run of its own: what ended there wakes through Manor's prompt.
-    const native = chat.liveEnded.get(agentId) ?? []
+    const native = chat.liveEnded.get(botId) ?? []
     if (items.length === 0 && native.length === 0 && !held) return undefined
     const text = wakePrompt(items, woken, native)
-    const live = native.length > 0 ? this.options.liveSessions?.info(chatId, agentId) : undefined
+    const live = native.length > 0 ? this.options.liveSessions?.info(chatId, botId) : undefined
     const wakeItems: WakeItem[] = [
       ...native.map((item) => ({
         toolCallId: item.toolCallId, title: item.title, state: item.state,
@@ -2244,14 +2244,14 @@ export class Orchestrator {
     const event = await this.append(chat, chatId, { type: 'user_message', text, mentions: [], source: 'background_wake', wakeItems })
     if (event === undefined) return undefined
     this.subagents.markRead(items.map((item) => item.taskId))
-    chat.liveEnded.delete(agentId)
+    chat.liveEnded.delete(botId)
     // What waited has reached the persona, so the next end starts a fresh wait.
-    const hold = chat.wakeHolds.get(agentId)
+    const hold = chat.wakeHolds.get(botId)
     if (items.length > 0 && hold !== undefined && hold !== 'expired') {
       clearTimeout(hold)
-      chat.wakeHolds.delete(agentId)
+      chat.wakeHolds.delete(botId)
       // One that ended while the row was written stays unread; its wait counts from now.
-      this.wakeWhenReady(chat, chatId, agentId, true)
+      this.wakeWhenReady(chat, chatId, botId, true)
     }
     return text
   }
@@ -2286,8 +2286,8 @@ export class Orchestrator {
   }
 
   /** The single configured chief of staff, or nobody. */
-  private cos(): AgentConfig | undefined {
-    return this.options.agents().find((agent) => agent.isCos && agent.placement !== 'session')
+  private cos(): BotConfig | undefined {
+    return this.options.bots().find((bot) => bot.isCos && bot.placement !== 'session')
   }
 
   /**
@@ -2296,21 +2296,21 @@ export class Orchestrator {
    * ambiguous, so both return nothing and the caller falls back to the chief of
    * staff. A persona since removed from the roster also returns nothing.
    */
-  private lastSoloSpeaker(events: readonly ThreadEvent[]): AgentConfig | undefined {
+  private lastSoloSpeaker(events: readonly ThreadEvent[]): BotConfig | undefined {
     const repliers = new Set<string>()
     for (const event of [...events].reverse()) {
       if (event.type === 'user_message') break
-      if (event.type === 'agent_message') repliers.add(event.agentId)
+      if (event.type === 'bot_message') repliers.add(event.botId)
     }
     if (repliers.size !== 1) return undefined
-    return this.agentsFor([...repliers])[0]
+    return this.botsFor([...repliers])[0]
   }
 
-  private agentsFor(ids: readonly string[]): AgentConfig[] {
-    const byId = new Map(this.options.agents().map((agent) => [agent.id, agent]))
+  private botsFor(ids: readonly string[]): BotConfig[] {
+    const byId = new Map(this.options.bots().map((bot) => [bot.id, bot]))
     return ids.flatMap((id) => {
-      const agent = byId.get(id)
-      return agent === undefined ? [] : [agent]
+      const bot = byId.get(id)
+      return bot === undefined ? [] : [bot]
     })
   }
 
@@ -2342,14 +2342,14 @@ export class Orchestrator {
     const single = room?.mode === 'single'
     if (single && origin !== undefined && origin.source !== 'work_handoff' && origin.source !== 'background_wake' &&
       !(origin.source === 'project_thread' && room?.kind === 'project') &&
-      !(origin.source === 'routine' && origin.targetAgentId === SINGLE_CHAT_VOICE.id && room.routineId === origin.routineId)) {
-      throw new Error('Single sessions do not accept persona turns.')
+      !(origin.source === 'routine' && origin.targetBotId === SINGLE_CHAT_VOICE.id && room.routineId === origin.routineId)) {
+      throw new Error('Single sessions do not accept bot turns.')
     }
     const workDestination = !single && origin === undefined &&
       (room?.kind === 'dm' || room?.kind === 'group' || room?.kind === 'project' || room?.kind === 'browser') &&
       hasWorkDestination(text)
     const solo = room !== undefined && isSoloRoom(room)
-    const mentions = origin !== undefined || solo ? [] : message.mentions ?? parseMentions(text, this.options.agents())
+    const mentions = origin !== undefined || solo ? [] : message.mentions ?? parseMentions(text, this.options.bots())
     // Read before the append below, so "since the user last spoke" does not count
     // the message being routed right now. Only events back to the latest completed user
     // message matter, so read a bounded tail before falling back to the whole transcript.
@@ -2404,12 +2404,12 @@ export class Orchestrator {
                 source: origin.source,
                 workHandoffId: origin.handoffId,
                 workSourceChatId: origin.sourceChatId,
-                workAuthorAgentId: origin.authorAgentId,
+                workAuthorBotId: origin.authorBotId,
                 ...(origin.projectName === undefined ? {} : { workProjectName: origin.projectName }),
-                workAuthorAgentName: this.options.agents().find((agent) => agent.id === origin.authorAgentId)?.name,
-                ...(origin.firstExecutorAgentId === undefined ? {} : { workFirstExecutorAgentId: origin.firstExecutorAgentId }),
-                workSupportingAgentIds: origin.supportingAgentIds,
-                workTargetLeadId: origin.targetAgentId,
+                workAuthorBotName: this.options.bots().find((bot) => bot.id === origin.authorBotId)?.name,
+                ...(origin.firstExecutorBotId === undefined ? {} : { workFirstExecutorBotId: origin.firstExecutorBotId }),
+                workSupportingBotIds: origin.supportingBotIds,
+                workTargetLeadId: origin.targetBotId,
               }
             : {}),
       })
@@ -2418,7 +2418,7 @@ export class Orchestrator {
       if (instruction === undefined || text !== '') this.options.onUserMessageStored?.(chatId, text)
     }
     // Said once per Session, the first time a mention there reaches nobody.
-    if (single && parseMentions(text, this.options.agents()).length > 0 &&
+    if (single && parseMentions(text, this.options.bots()).length > 0 &&
         !(await this.options.store.loadEvents(chatId)).some((event) => event.type === 'system_note' && event.text === SINGLE_MENTION_NOTE)) {
       await this.append(chat, chatId, { type: 'system_note', kind: 'info', text: SINGLE_MENTION_NOTE })
     }
@@ -2431,11 +2431,11 @@ export class Orchestrator {
     // A side chat's voice is not in `memberIds` and never will be: the row holds a
     // model, not a member. It is the only thing that speaks there, so membership is
     // not the question in that room and the filter stands down.
-    const inRoom = (agent: AgentConfig): boolean =>
-      single ? agent.id === SINGLE_CHAT_VOICE.id : room?.kind === 'side' ||
-      (room === undefined || agentFitsChat(agent, room)) && (room?.kind === 'dm'
-        ? members?.includes(agent.id) === true
-        : members === undefined || members.includes(agent.id))
+    const inRoom = (bot: BotConfig): boolean =>
+      single ? bot.id === SINGLE_CHAT_VOICE.id : room?.kind === 'side' ||
+      (room === undefined || botFitsChat(bot, room)) && (room?.kind === 'dm'
+        ? members?.includes(bot.id) === true
+        : members === undefined || members.includes(bot.id))
 
     // A Multiple Session opened from an accepted handoff carries that task as its goal
     // until the lead marks it reached or the user settles it. The handoff's lead owns the
@@ -2471,27 +2471,27 @@ export class Orchestrator {
     // In a group the chief of staff still takes it when it is in the room, and a
     // group without one leaves the pick to the router below.
     const cos = room?.kind === 'project'
-      ? this.agentsFor(handoff === undefined ? [] : [handoff.leadAgentId]).find(inRoom) ??
-        [this.cos(), sessionFallbackAgent(this.options.agents(), room)].find((agent) => agent !== undefined && inRoom(agent))
+      ? this.botsFor(handoff === undefined ? [] : [handoff.leadBotId]).find(inRoom) ??
+        [this.cos(), sessionFallbackBot(this.options.bots(), room)].find((bot) => bot !== undefined && inRoom(bot))
       : this.cos()
     const fallback =
       single
-        ? [singleAgentFor(
+        ? [singleBotFor(
           (await this.options.store.loadChatOverrides(chatId))[SINGLE_CHAT_VOICE.id],
-          this.options.agents(),
+          this.options.bots(),
         )]
         : room?.kind === 'side'
         ? // Not from the roster: a panel's voice is built from the chat's own model and
           // effort, so it exists for exactly this room and nowhere else.
-          [sideAgentFor(room)]
+          [sideBotFor(room)]
         : solo && room !== undefined
-        ? this.agentsFor(room.memberIds)
+        ? this.botsFor(room.memberIds)
         : followUp !== undefined && inRoom(followUp)
           ? [followUp]
           : cos === undefined || !inRoom(cos)
             ? []
             : [cos]
-    const ownerOf = (held: WorkHandoff) => single ? fallback[0] : this.agentsFor([held.leadAgentId]).find(inRoom)
+    const ownerOf = (held: WorkHandoff) => single ? fallback[0] : this.botsFor([held.leadBotId]).find(inRoom)
     let goalOwner = goalHandoff === undefined ? undefined : ownerOf(goalHandoff)
 
     // A routine names its persona in the row, so it is addressed rather than
@@ -2499,14 +2499,14 @@ export class Orchestrator {
     let addressed =
       origin?.source === 'background_wake'
         ? single || room?.kind === 'side'
-          ? fallback.filter((agent) => agent.id === origin.agentId)
-          : this.agentsFor([origin.agentId])
+          ? fallback.filter((bot) => bot.id === origin.botId)
+          : this.botsFor([origin.botId])
         : origin !== undefined && origin.source !== 'project_thread' && !single
-        ? this.agentsFor([origin.source === 'work_handoff' ? origin.firstExecutorAgentId ?? origin.targetAgentId : origin.targetAgentId])
+        ? this.botsFor([origin.source === 'work_handoff' ? origin.firstExecutorBotId ?? origin.targetBotId : origin.targetBotId])
         : mentions.length > 0
-          ? this.agentsFor(mentions)
+          ? this.botsFor(mentions)
           : room?.kind === 'group' && replyTo !== undefined
-            ? this.agentsFor([replyTo.agentId])
+            ? this.botsFor([replyTo.botId])
           : fallback
 
     // A group is the only room where an un-mentioned message has several legitimate
@@ -2519,11 +2519,11 @@ export class Orchestrator {
       replyTo === undefined &&
       this.options.routeGroupTurn !== undefined
     ) {
-      const groupMembers = this.agentsFor(room.memberIds).filter(inRoom)
+      const groupMembers = this.botsFor(room.memberIds).filter(inRoom)
       const groupFallback = fallback.length > 0 ? fallback : groupMembers.slice(0, 1)
       const greetingIds = groupGreetingMemberIds(text, groupMembers)
       if (greetingIds !== undefined) {
-        addressed = this.agentsFor(greetingIds)
+        addressed = this.botsFor(greetingIds)
       } else {
         const routerThreadId = groupTurnRouterThreadId(chatId)
         this.activeGroupRouterThreads.add(routerThreadId)
@@ -2533,9 +2533,9 @@ export class Orchestrator {
             message: text,
             members: groupMembers,
             transcript: groupTurnTranscript(priorEvents, groupMembers),
-            fallbackAgentIds: groupFallback.map((agent) => agent.id),
+            fallbackBotIds: groupFallback.map((bot) => bot.id),
           })
-          const routed = this.agentsFor(routedIds).filter(inRoom)
+          const routed = this.botsFor(routedIds).filter(inRoom)
           addressed = routed.length > 0 ? routed : groupFallback
         } catch {
           // Routing is auxiliary. A provider outage must not eat a message, so the old
@@ -2553,7 +2553,7 @@ export class Orchestrator {
       // Open project rooms have no member list. Keep the addressed/last-speaker/CoS
       // priority above, then select an eligible household persona if none is configured.
       const candidates = room !== undefined && isOpenRoom(room)
-        ? this.options.agents() : this.agentsFor(room?.memberIds ?? [])
+        ? this.options.bots() : this.botsFor(room?.memberIds ?? [])
       const preparer = addressed.find(inRoom) ?? candidates.find(inRoom)
       addressed = preparer === undefined ? [] : [preparer]
     }
@@ -2568,12 +2568,12 @@ export class Orchestrator {
           type: 'system_note',
           kind: 'error',
           text: origin.source === 'routine'
-            ? `The routine "${origin.routineName}" could not run: ${origin.targetAgentId} is not in this chat.`
+            ? `The routine "${origin.routineName}" could not run: ${origin.targetBotId} is not in this chat.`
             : origin.source === 'background_wake'
-              ? `${origin.agentId} could not continue after its background work ended: it is no longer in this chat.`
+              ? `${origin.botId} could not continue after its background work ended: it is no longer in this chat.`
               : origin.source === 'project_thread'
                 ? 'The project thread could not answer: its model is not set.'
-                : `The session kickoff could not run: ${origin.targetAgentId} is not in this project.`,
+                : `The session kickoff could not run: ${origin.targetBotId} is not in this project.`,
         })
         return
       }
@@ -2581,24 +2581,24 @@ export class Orchestrator {
 
     // A mention of somebody who is not in this room is not silently dropped: an
     // unanswered @Sage looks exactly like a persona that ignored you.
-    const outsiders = addressed.filter((agent) => !inRoom(agent))
-    const targets = addressed.filter((agent) => inRoom(agent))
+    const outsiders = addressed.filter((bot) => !inRoom(bot))
+    const targets = addressed.filter((bot) => inRoom(bot))
     if (outsiders.length > 0) {
       await this.append(chat, chatId, {
         type: 'system_note',
         kind: 'info',
         ...(userEventId === undefined ? {} : { hintFor: userEventId }),
-        text: `${formatNames(outsiders.map((agent) => agent.name))} ${outsiders.length === 1 ? "isn't" : "aren't"} in this chat.`,
+        text: `${formatNames(outsiders.map((bot) => bot.name))} ${outsiders.length === 1 ? "isn't" : "aren't"} in this chat.`,
       })
     }
-    // Several directly addressed agents share one instruction only when they all
+    // Several directly addressed bots share one instruction only when they all
     // hold it. The UI offers this intersection, and the server enforces the same
     // rule for a token typed by hand or sent by an older client.
     const eligibleSkillIds = skillIds.filter((skillId) =>
-      single || targets.every((agent) => (agent.skillIds ?? []).includes(skillId)),
+      single || targets.every((bot) => (bot.skillIds ?? []).includes(skillId)),
     )
-    const queue: QueuedTurn[] = targets.map((agent) => ({
-      agent,
+    const queue: QueuedTurn[] = targets.map((bot) => ({
+      bot,
       delegated: false,
       skillIds: eligibleSkillIds,
     }))
@@ -2617,7 +2617,7 @@ export class Orchestrator {
           // configuration for a problem Manor does not have yet.
           text:
             members === undefined
-              ? 'Nobody was addressed and no default agent is set, so this message stays in the chat as context.'
+              ? 'Nobody was addressed and no default bot is set, so this message stays in the chat as context.'
               : 'Nobody in this chat takes un-mentioned messages, so mention someone by name to get an answer.',
         })
       }
@@ -2636,7 +2636,7 @@ export class Orchestrator {
     const requiresWorkHandoff = briefWake || origin === undefined && (
       (workDestination && (room?.projectId != null || workProjects.length === 1)) ||
       ((room?.kind === 'dm' || room?.kind === 'group') && !workDestination &&
-        explicitWorkHandoffRequest(text, workProjects, this.options.agents()))
+        explicitWorkHandoffRequest(text, workProjects, this.options.bots()))
     )
 
     // The budget is per originating user message, not per chat and not per turn:
@@ -2651,7 +2651,7 @@ export class Orchestrator {
     let reviewBudget = reviewCap
     // Everyone who already has a turn in this errand. First summons still
     // land at most once; the review edge below is the only way back in.
-    const summoned = new Set(targets.map((agent) => agent.id))
+    const summoned = new Set(targets.map((bot) => bot.id))
     // Who first summoned whom in this errand. Direct addresses by the user have
     // no entry, so they cannot form a review edge with anyone.
     const summonerOf = new Map<string, string>()
@@ -2711,14 +2711,14 @@ export class Orchestrator {
         origin === undefined && !next.delegated && targets.length === 1 &&
         (workDestination || threadRoom || room?.kind === 'dm' || (room?.kind === 'group' && mentions.length <= 1)))
       // The woken persona's turn that carries its CLI's own run; its row is written already.
-      const wakeRun = origin?.source === 'background_wake' && origin.wakeRun === true && !ran.has(next.agent.id) &&
-        next.agent.id === origin.agentId
+      const wakeRun = origin?.source === 'background_wake' && origin.wakeRun === true && !ran.has(next.bot.id) &&
+        next.bot.id === origin.botId
       // A project thread's waiting reports and answers ride in its next turn, whatever started it.
       if (threadRoom && ran.size === 0) {
         await this.foldThreadQueue(chat, chatId, origin === undefined || (origin.source === 'project_thread' && origin.reason === 'question'))
       }
       // A pending wake runs just before its persona's next turn: that turn reads it.
-      if (chainWakes && !wakeRun) await this.foldWake(chat, chatId, next.agent.id)
+      if (chainWakes && !wakeRun) await this.foldWake(chat, chatId, next.bot.id)
       // The last await before the turn sets `chat.active`: a Stop that landed while a
       // wake prepared ends it here, and a later one aborts the turn itself.
       if (origin?.source === 'background_wake' && chat.wakeHold) break
@@ -2726,19 +2726,19 @@ export class Orchestrator {
       // this is checked after the last await before the turn starts, and once more after its note.
       if (next.stallNudge === true) {
         if (userSpoke()) continue
-        await this.append(chat, chatId, { type: 'system_note', kind: 'info', agentId: next.agent.id, text: stallNudgeLine(next.agent.name) })
+        await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId: next.bot.id, text: stallNudgeLine(next.bot.name) })
         if (userSpoke()) continue
       }
       let turnId: string | undefined
       // Bookkeeping about this turn goes into its trace; without a started turn it stays a line.
       const traceNote = (text: string) => this.append(chat, chatId, {
-        type: 'system_note', kind: 'info', agentId: next.agent.id, text,
+        type: 'system_note', kind: 'info', botId: next.bot.id, text,
         ...(turnId === undefined ? {} : { turnId, trace: true as const }),
       })
       const outcome = await this.turnRunner.run({
         chat,
         chatId,
-        agent: next.agent,
+        bot: next.bot,
         skillIds: next.skillIds,
         onStarted: (id) => { turnId = id },
         room,
@@ -2762,22 +2762,22 @@ export class Orchestrator {
         ...(chainWakes ? { wakes: true } : {}),
         ...(wakeRun ? { wakeRun: true } : {}),
         ...(origin?.source === 'background_wake' ? { backgroundWake: true as const } : {}),
-        ...(room?.kind === 'dm' && message.id !== undefined && this.options.interviewKickoff?.(next.agent.id, message.id) === true
+        ...(room?.kind === 'dm' && message.id !== undefined && this.options.interviewKickoff?.(next.bot.id, message.id) === true
           ? { instructionsInterview: true as const } : {}),
-        // In a DM the agent may react to the user's own message; a reaction notice is Manor's, not theirs.
+        // In a DM the bot may react to the user's own message; a reaction notice is Manor's, not theirs.
         ...(room?.kind !== 'dm' || origin !== undefined || next.stallNudge === true ? {}
           : message.reactionTo !== undefined ? { reactionPrompt: true as const }
             : userEventId === undefined ? {} : { reactTarget: userEventId }),
-        // Only the user's own typed message lets an agent ask a colleague to post in its own chat, and only one it names.
+        // Only the user's own typed message lets a bot ask a colleague to post in its own chat, and only one it names.
         ...(room?.kind === 'dm' && origin === undefined && next.stallNudge !== true && message.reactionTo === undefined &&
-          message.sender?.guest !== true ? { userNamed: agentsNamedIn(text, this.options.agents()) } : {}),
+          message.sender?.guest !== true ? { userNamed: botsNamedIn(text, this.options.bots()) } : {}),
       })
       if (outcome.kind === 'discarded') break
       // Any end but a failure closes the errand the loop guard counts continuations for.
-      if (outcome.kind !== 'error') this.limitAttempts.delete(continuationKey(chatId, next.agent.id))
+      if (outcome.kind !== 'error') this.limitAttempts.delete(continuationKey(chatId, next.bot.id))
       // A child that ended during the turn and was never read wakes its persona now.
-      if (chainWakes) this.wakeWhenReady(chat, chatId, next.agent.id)
-      ran.add(next.agent.id)
+      if (chainWakes) this.wakeWhenReady(chat, chatId, next.bot.id)
+      ran.add(next.bot.id)
       unpublished = outcome.kind === 'stopped' ? 'stopped' : outcome.kind === 'error' ? 'failed' : 'ended'
       // Read fresh: this chain may itself have reached the goal, or Request changes reopened it.
       if (handoff !== undefined) {
@@ -2793,7 +2793,7 @@ export class Orchestrator {
         if (held !== undefined && await this.opensNewRound(chatId, held, room?.settledAt ?? null, { reported, servesConfirm })) {
           const note = reported ? 'Files changed after the last result, so this is a new version.'
             : held.goalReachedAt === undefined ? 'Open again, because this turn changed files.'
-            : workReopenedLine(single ? undefined : this.agentsFor([held.leadAgentId])[0]?.name ?? held.leadAgentName)
+            : workReopenedLine(single ? undefined : this.botsFor([held.leadBotId])[0]?.name ?? held.leadBotName)
           const written: { reopened?: Awaited<ReturnType<Store['reopenWorkGoal']>> } = {}
           await this.appendWith(chat, chatId, async () => {
             written.reopened = await this.options.store.reopenWorkGoal(held, note) ?? written.reopened
@@ -2817,7 +2817,7 @@ export class Orchestrator {
         // stopped one goes, the personas the user mentioned by name included.
         const cancelled = queue.splice(0)
         if (cancelled.length > 0) {
-          await traceNote(`${formatNames(cancelled.map((queued) => queued.agent.name))} did not run because this turn was stopped.`)
+          await traceNote(`${formatNames(cancelled.map((queued) => queued.bot.name))} did not run because this turn was stopped.`)
         }
         continue
       }
@@ -2828,8 +2828,8 @@ export class Orchestrator {
         // without end, and a later turn could mark the goal reached over the failure.
         if (goalOwner !== undefined && !goalDone && !single) {
           const dropped = queue.splice(0)
-          if (dropped.length > 0) await traceNote(`${formatNames(dropped.map((queued) => queued.agent.name))} did not run because this turn failed.`)
-          await this.append(chat, chatId, { type: 'system_note', kind: 'info', agentId: goalOwner.id, text: stoppedBeforeFinishing(next.agent.name) })
+          if (dropped.length > 0) await traceNote(`${formatNames(dropped.map((queued) => queued.bot.name))} did not run because this turn failed.`)
+          await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId: goalOwner.id, text: stoppedBeforeFinishing(next.bot.name) })
           // A stopped chain is not restarted by a child ending. What already came back
           // stays unread and reaches its persona with the user's reply.
           const leftover = this.stopBackground(chat, chatId, 'Stopped when the chain stopped.')
@@ -2846,7 +2846,7 @@ export class Orchestrator {
 
       // Multiple requires Argus's pass. Single's significant-review threshold is prompt-owned.
       if (goalOwner !== undefined && goalHandoff !== undefined && !goalDone && outcome.goalReached === true) {
-        const reviewer = this.agentsFor([CODE_REVIEWER_ID])[0]
+        const reviewer = this.botsFor([CODE_REVIEWER_ID])[0]
         const events = await this.options.store.loadEvents(chatId)
         const unproven = await this.unprovenGoal(chatId, events, outcome.goalScreenshots ?? [], outcome.goalNotVisibleAt)
         const blocked = (single ? undefined : goalReviewBlock(events, reviewer?.name ?? 'Argus')) ?? unproven.blocked
@@ -2874,10 +2874,10 @@ export class Orchestrator {
       const stalled = !stallNudged && next.stallNudge !== true && next.goalNudge !== true && outcome.hasReply && outcome.endedOnText === true &&
         (origin === undefined || origin.source === 'work_handoff') && room?.kind !== 'side' &&
         message.reactionTo === undefined && (goalOwner === undefined || goalDone || single) &&
-        !(room?.kind === 'dm' && message.id !== undefined && this.options.interviewKickoff?.(next.agent.id, message.id) === true) &&
-        !userSpoke() && !this.subagents.wakePending(chatId, next.agent.id) &&
-        this.options.liveSessions?.info(chatId, next.agent.id) === undefined &&
-        parseMentions(outcome.text, this.options.agents()).length === 0 && announcesNextStep(outcome.text)
+        !(room?.kind === 'dm' && message.id !== undefined && this.options.interviewKickoff?.(next.bot.id, message.id) === true) &&
+        !userSpoke() && !this.subagents.wakePending(chatId, next.bot.id) &&
+        this.options.liveSessions?.info(chatId, next.bot.id) === undefined &&
+        parseMentions(outcome.text, this.options.bots()).length === 0 && announcesNextStep(outcome.text)
       const continueStalled = (): void => {
         stallNudged = true
         queue.unshift({ ...next, reviewHop: true, goalNudge: false, stallNudge: true })
@@ -2911,15 +2911,15 @@ export class Orchestrator {
       // simply not acted on.
       if (single) {
         if (origin?.source !== 'background_wake' && goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
-          !this.subagents.wakePending(chatId, next.agent.id) && this.options.liveSessions?.info(chatId, next.agent.id) === undefined) {
+          !this.subagents.wakePending(chatId, next.bot.id) && this.options.liveSessions?.info(chatId, next.bot.id) === undefined) {
           const events = await eventsAfter(this.options.store, chatId, userEventId)
           const edited = events.some((event) => 'turnId' in event && event.turnId === turnId &&
             (sessionChangedFiles([event]).length > 0 || ('fileChangesFailed' in event && event.fileChangesFailed === true)))
           if (edited && next.goalNudge !== true) {
-            queue.push({ agent: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
+            queue.push({ bot: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
             continue
           } else if (next.goalNudge === true) {
-            await traceNote(stoppedBeforeFinishing(next.agent.name))
+            await traceNote(stoppedBeforeFinishing(next.bot.name))
           }
         }
         if (stalled) continueStalled()
@@ -2933,11 +2933,11 @@ export class Orchestrator {
       // Nobody asked for a wake, so outside a goal Session its mentions summon nobody;
       // a fresh summon budget per wake would multiply the per-message one.
       if (origin?.source === 'background_wake' && goalOwner === undefined) {
-        const allowlist = next.agent.mentionAllowlist ?? []
-        const named = this.agentsFor(parseMentions(outcome.text, this.options.agents()))
-          .filter((agent) => agent.id !== next.agent.id && inRoom(agent) && allowlist.includes(agent.id))
+        const allowlist = next.bot.mentionAllowlist ?? []
+        const named = this.botsFor(parseMentions(outcome.text, this.options.bots()))
+          .filter((bot) => bot.id !== next.bot.id && inRoom(bot) && allowlist.includes(bot.id))
         if (named.length > 0) {
-          await traceNote(`${formatNames(named.map((agent) => agent.name))} ${named.length === 1 ? 'was' : 'were'} not asked: a turn after background work ends brings nobody in`)
+          await traceNote(`${formatNames(named.map((bot) => bot.name))} ${named.length === 1 ? 'was' : 'were'} not asked: a turn after background work ends brings nobody in`)
         }
         continue
       }
@@ -2946,45 +2946,45 @@ export class Orchestrator {
         if (goalDone) continue
         // Access rules stay exactly as in any shared room: own allowlist, in the
         // room, never oneself. What goes is the counting.
-        const allowlist = next.agent.mentionAllowlist ?? []
-        const handedTo = this.agentsFor(parseMentions(outcome.text, this.options.agents())).filter(
-          (agent) => agent.id !== next.agent.id && inRoom(agent) && allowlist.includes(agent.id),
+        const allowlist = next.bot.mentionAllowlist ?? []
+        const handedTo = this.botsFor(parseMentions(outcome.text, this.options.bots())).filter(
+          (bot) => bot.id !== next.bot.id && inRoom(bot) && allowlist.includes(bot.id),
         )
-        for (const agent of handedTo) {
-          if (queue.some((queued) => queued.agent.id === agent.id)) continue
-          queue.push({ agent, delegated: true, reviewHop: ran.has(agent.id), skillIds: [] })
+        for (const bot of handedTo) {
+          if (queue.some((queued) => queued.bot.id === bot.id)) continue
+          queue.push({ bot, delegated: true, reviewHop: ran.has(bot.id), skillIds: [] })
         }
         if (queue.length > 0) continue
         // Waiting on its own background work is an ending: the wake picks the chain up.
-        if (!chat.wakeHold && (this.subagents.wakePending(chatId, next.agent.id) ||
-          this.options.liveSessions?.info(chatId, next.agent.id) !== undefined)) continue
+        if (!chat.wakeHold && (this.subagents.wakePending(chatId, next.bot.id) ||
+          this.options.liveSessions?.info(chatId, next.bot.id) !== undefined)) continue
         // Nobody has the next step. A specialist's turn returns to the owner; the
         // owner gets one nudge, and a second empty ending stops the chain unreached.
         // A turn the user added to is not an empty ending, even when it was the nudge.
-        if (next.agent.id !== goalOwner.id) {
-          queue.push({ agent: goalOwner, delegated: true, reviewHop: ran.has(goalOwner.id), skillIds: [] })
+        if (next.bot.id !== goalOwner.id) {
+          queue.push({ bot: goalOwner, delegated: true, reviewHop: ran.has(goalOwner.id), skillIds: [] })
         } else if (next.goalNudge !== true || outcome.steered === true) {
-          queue.push({ agent: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
+          queue.push({ bot: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
         } else {
-          await this.append(chat, chatId, { type: 'system_note', kind: 'info', agentId: goalOwner.id, text: stoppedBeforeFinishing(goalOwner.name) })
+          await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId: goalOwner.id, text: stoppedBeforeFinishing(goalOwner.name) })
         }
         continue
       }
 
-      const allowlist = next.agent.mentionAllowlist ?? []
+      const allowlist = next.bot.mentionAllowlist ?? []
       if (allowlist.length === 0) continue
 
       // The membership filter applies to summons too, and silently: a persona
       // reaching outside the room is the persona's mistake, not the user's, and a
       // note about it would be Manor explaining its own plumbing to the user.
-      const mentioned = this.agentsFor(parseMentions(outcome.text, this.options.agents())).filter(
-        (agent) =>
-          agent.id !== next.agent.id &&
-          inRoom(agent) &&
-          allowlist.includes(agent.id),
+      const mentioned = this.botsFor(parseMentions(outcome.text, this.options.bots())).filter(
+        (bot) =>
+          bot.id !== next.bot.id &&
+          inRoom(bot) &&
+          allowlist.includes(bot.id),
       )
-      const skippedFirst: AgentConfig[] = []
-      const skippedReview: AgentConfig[] = []
+      const skippedFirst: BotConfig[] = []
+      const skippedReview: BotConfig[] = []
       // Lock the pair before any enqueue from this reply, so a reviewer who
       // writes "@Wren @Smith" in the same breath cannot sneak Wren in ahead
       // of the callback that starts the loop. Pending delegated turns that
@@ -2993,58 +2993,58 @@ export class Orchestrator {
       // turns the user addressed themselves.
       if (reviewPair === undefined) {
         const starter = mentioned.find(
-          (agent) =>
-            summoned.has(agent.id) &&
-            alongReviewEdge(next.agent.id, agent.id) &&
+          (bot) =>
+            summoned.has(bot.id) &&
+            alongReviewEdge(next.bot.id, bot.id) &&
             reviewBudget > 0,
         )
         if (starter !== undefined) {
-          reviewPair = { a: next.agent.id, b: starter.id }
+          reviewPair = { a: next.bot.id, b: starter.id }
           const pair = new Set([reviewPair.a, reviewPair.b])
           for (let index = queue.length - 1; index >= 0; index -= 1) {
             const queued = queue[index]
-            if (queued === undefined || !queued.delegated || pair.has(queued.agent.id)) continue
+            if (queued === undefined || !queued.delegated || pair.has(queued.bot.id)) continue
             queue.splice(index, 1)
           }
         }
       }
-      for (const agent of mentioned) {
-        if (!summoned.has(agent.id)) {
-          const pairCallsReviewer = agent.id === CODE_REVIEWER_ID &&
-            (next.agent.id === reviewPair?.a || next.agent.id === reviewPair?.b)
+      for (const bot of mentioned) {
+        if (!summoned.has(bot.id)) {
+          const pairCallsReviewer = bot.id === CODE_REVIEWER_ID &&
+            (next.bot.id === reviewPair?.a || next.bot.id === reviewPair?.b)
           if (reviewPair !== undefined && !pairCallsReviewer) continue
           if (budget > 0) {
-            queue.push({ agent, delegated: true, skillIds: [] })
-            summoned.add(agent.id)
-            summonerOf.set(agent.id, next.agent.id)
+            queue.push({ bot, delegated: true, skillIds: [] })
+            summoned.add(bot.id)
+            summonerOf.set(bot.id, next.bot.id)
             budget -= 1
           } else {
-            skippedFirst.push(agent)
+            skippedFirst.push(bot)
           }
           continue
         }
-        if (!alongReviewEdge(next.agent.id, agent.id)) continue
-        if (!isLockedPair(next.agent.id, agent.id)) continue
+        if (!alongReviewEdge(next.bot.id, bot.id)) continue
+        if (!isLockedPair(next.bot.id, bot.id)) continue
         if (reviewBudget > 0) {
-          queue.push({ agent, delegated: true, reviewHop: true, skillIds: [] })
+          queue.push({ bot, delegated: true, reviewHop: true, skillIds: [] })
           reviewBudget -= 1
         } else {
-          skippedReview.push(agent)
+          skippedReview.push(bot)
         }
       }
       if (skippedFirst.length > 0) {
-        await traceNote(`${formatNames(skippedFirst.map((agent) => agent.name))} ${skippedFirst.length === 1 ? 'was' : 'were'} not asked: delegated turn limit (${cap}) reached`)
+        await traceNote(`${formatNames(skippedFirst.map((bot) => bot.name))} ${skippedFirst.length === 1 ? 'was' : 'were'} not asked: delegated turn limit (${cap}) reached`)
       }
       if (skippedReview.length > 0) {
         // The review loop ran out with a callback still wanted. When that ends the chain,
         // the user is the one who can continue it; otherwise it is only this turn's bookkeeping.
         if (queue.length === 0) {
           await this.append(chat, chatId, {
-            type: 'system_note', kind: 'info', agentId: next.agent.id,
-            text: `${next.agent.name} stopped after ${reviewCap} review ${reviewCap === 1 ? 'round' : 'rounds'}. Reply to continue.`,
+            type: 'system_note', kind: 'info', botId: next.bot.id,
+            text: `${next.bot.name} stopped after ${reviewCap} review ${reviewCap === 1 ? 'round' : 'rounds'}. Reply to continue.`,
           })
         } else {
-          await traceNote(`${formatNames(skippedReview.map((agent) => agent.name))} ${skippedReview.length === 1 ? 'was' : 'were'} not asked back: review round limit (${reviewCap}) reached`)
+          await traceNote(`${formatNames(skippedReview.map((bot) => bot.name))} ${skippedReview.length === 1 ? 'was' : 'were'} not asked back: review round limit (${reviewCap}) reached`)
         }
       }
     }

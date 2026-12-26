@@ -13,7 +13,7 @@ const routine = {
   id: 'r1',
   projectId: 'p1',
   chatId: null,
-  agentId: 'smith',
+  botId: 'smith',
   name: 'Morning brief',
   description: 'Summarises what changed overnight.',
   prompt: 'What changed overnight?',
@@ -83,7 +83,7 @@ describe('UserMessageEventSchema', () => {
 
 describe('TurnResultEventSchema', () => {
   it('persists a DM routine publication outcome while keeping older results valid', () => {
-    const base = { id: 'result_1', ts: 3, type: 'turn_result', agentId: 'sage', turnId: 'turn_1' }
+    const base = { id: 'result_1', ts: 3, type: 'turn_result', botId: 'sage', turnId: 'turn_1' }
 
     expect(ThreadEventSchema.parse({ ...base, routineOutcome: 'quiet' })).toMatchObject({
       routineOutcome: 'quiet',
@@ -133,7 +133,7 @@ describe('RoutineDraftSchema', () => {
   it('creates without an id and updates with one', () => {
     const draft = {
       projectId: 'p1',
-      agentId: 'smith',
+      botId: 'smith',
       name: 'Morning brief',
       description: '',
       prompt: 'What changed overnight?',
@@ -148,7 +148,7 @@ describe('RoutineDraftSchema', () => {
   it('carries none of the fields the scheduler owns', () => {
     const parsed = RoutineDraftSchema.parse({
       projectId: 'p1',
-      agentId: 'smith',
+      botId: 'smith',
       name: 'Morning brief',
       prompt: 'What changed overnight?',
       cron: '0 7 * * 1-5',
@@ -169,7 +169,7 @@ describe('RoutineDraftSchema', () => {
     expect(parsed).toEqual({
       projectId: 'p1',
       chatId: null,
-      agentId: 'smith',
+      botId: 'smith',
       name: 'Morning brief',
       description: '',
       prompt: 'What changed overnight?',
@@ -195,7 +195,7 @@ describe('the routine messages', () => {
         routine: {
           projectId: 'p1',
           chatId: null,
-          agentId: 'smith',
+          botId: 'smith',
           name: 'Morning brief',
           description: '',
           prompt: 'What changed overnight?',
@@ -258,12 +258,12 @@ describe('the routine messages', () => {
   })
 })
 
-describe('single-agent routine destinations', () => {
+describe('single-bot routine destinations', () => {
   it('allows no project only for single runs, on both request and response', () => {
-    const single = { ...routine, agentId: '__single__', projectId: null }
+    const single = { ...routine, botId: '__single__', projectId: null }
     expect(RoutineDraftSchema.safeParse(single).success).toBe(true)
     expect(RoutineSchema.safeParse(single).success).toBe(true)
-    expect(RoutineDraftSchema.safeParse({ ...single, agentId: 'smith' }).success).toBe(false)
+    expect(RoutineDraftSchema.safeParse({ ...single, botId: 'smith' }).success).toBe(false)
     expect(RoutineDraftSchema.safeParse({ ...single, chatId: 'dm-1' }).success).toBe(false)
   })
 })

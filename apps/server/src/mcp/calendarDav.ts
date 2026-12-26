@@ -64,7 +64,7 @@ const aborting = (signal?: AbortSignal): { fetchOptions?: RequestInit } => signa
 
 /**
  * tsdav errors can quote raw requests and responses, so none of their text reaches
- * the agent: only which step failed and, at most, a three-digit HTTP status.
+ * the bot: only which step failed and, at most, a three-digit HTTP status.
  */
 export function safeCalDavError(step: string, error: unknown): Error {
   const text = error instanceof Error ? error.message : ''

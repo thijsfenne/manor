@@ -308,7 +308,7 @@ describe('caps hold at the store boundary', () => {
       id: 'e1',
       ts: 1,
       type: 'tool_use',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 't1',
       tool: 'Edit',
       edits,
@@ -341,7 +341,7 @@ describe('caps hold at the store boundary', () => {
       id: 'e1',
       ts: 1,
       type: 'reasoning',
-      agentId: 'sage',
+      botId: 'sage',
       turnId: 't1',
       text: 'y'.repeat(REASONING_LIMIT),
     })

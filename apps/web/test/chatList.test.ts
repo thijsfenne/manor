@@ -1,4 +1,4 @@
-import { CURRENT_CHECKOUT, ClientMessageSchema, type AgentConfig, type Chat } from '@manor/contracts'
+import { CURRENT_CHECKOUT, ClientMessageSchema, type BotConfig, type Chat } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   chatList,
@@ -10,10 +10,10 @@ import { sidebarViewForChat, sidebarViewFrom } from '../src/useSidebar'
 import { createChatMessage } from '@manor/client-runtime/commands'
 import { addAttention, consumeAttention } from '../src/useWorkspace'
 
-const agent = (id: string, name: string): AgentConfig =>
-  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
+const bot = (id: string, name: string): BotConfig =>
+  ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as BotConfig
 
-const ROSTER = [agent('jeeves', 'Jeeves'), agent('sage', 'Sage'), agent('smith', 'Smith')]
+const ROSTER = [bot('jeeves', 'Jeeves'), bot('sage', 'Sage'), bot('smith', 'Smith')]
 
 const chat = (chat: Partial<Chat> & Pick<Chat, 'id' | 'lastMessageAt'>): Chat => ({
   projectId: null,
@@ -27,7 +27,7 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id' | 'lastMessageAt'>): Chat =>
   title: chat.id,
   createdAt: chat.lastMessageAt,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   checkout: CURRENT_CHECKOUT,
   ...chat,
   archivedAt: chat.archivedAt ?? null,
@@ -35,7 +35,7 @@ const chat = (chat: Partial<Chat> & Pick<Chat, 'id' | 'lastMessageAt'>): Chat =>
 
 const workspace = (chats: Chat[], extra: Partial<WorkspaceState> = {}): WorkspaceState => ({
   ...emptyWorkspace,
-  agents: ROSTER,
+  bots: ROSTER,
   hasRoster: true,
   hasDirectory: true,
   chats,
@@ -71,7 +71,7 @@ describe('the sidebar chat list', () => {
     expect(rows[0]).toMatchObject({
       key: 'dm:sage',
       kind: 'dm',
-      agentId: 'sage',
+      botId: 'sage',
       title: 'Sage',
       preview: 'Ik kijk ernaar',
       lastMessageAt: 300,
@@ -97,7 +97,7 @@ describe('the sidebar chat list', () => {
     )
 
     expect(rows.map((row) => row.title)).toEqual(['Release crew', 'Smith', 'Jeeves', 'Sage'])
-    expect(rows[0]).toMatchObject({ kind: 'group', agentId: null, agentIds: ['sage', 'smith'] })
+    expect(rows[0]).toMatchObject({ kind: 'group', botId: null, botIds: ['sage', 'smith'] })
     expect(rows.some((row) => row.chat?.id === 'proj')).toBe(false)
   })
 
@@ -195,7 +195,7 @@ describe('the DM that is created by its first send', () => {
     expect(overrides).toEqual({ __single__: single, sage: { model: 'opus' } })
   })
   it('sends a dm create with no project and exactly one member', () => {
-    const message = createChatMessage({ kind: 'dm', agentId: 'sage' }, { text: 'hoi', images: [] })
+    const message = createChatMessage({ kind: 'dm', botId: 'sage' }, { text: 'hoi', images: [] })
 
     expect(message).toEqual({
       type: 'create_chat',

@@ -31,11 +31,11 @@ async function session() {
   git('add', '.')
   git('commit', '-qm', 'Initial')
 
-  const store = createMemoryStore({ agents: roster })
+  const store = createMemoryStore({ bots: roster })
   const { projectId } = await seededChat(store)
   const seen: TurnInput[] = []
   const calls: ({ note: string } | { error: string })[] = []
-  let live = { chatId: '', agentId: '', turnId: '' }
+  let live = { chatId: '', botId: '', turnId: '' }
   let round = 0
   let reportOnWake = false
   let readOnly = false
@@ -101,20 +101,20 @@ async function session() {
   }
   const driver: Driver = { startTurn: (input) => ({ events: play(input), stop: () => undefined }) }
   const orchestrator: Orchestrator = new Orchestrator({
-    agents: () => roster, store, mcpServers: () => [], skills: () => [], resolveDriver: () => driver,
+    bots: () => roster, store, mcpServers: () => [], skills: () => [], resolveDriver: () => driver,
     ensureScratchDir: scratchFor, emit: () => undefined,
-    interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => {
-      live = { chatId, agentId: agent.id, turnId }
+    interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => {
+      live = { chatId, botId: bot.id, turnId }
       return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true })
     },
   })
-  const module = new WorkModule({ store, agents: () => roster, orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined })
+  const module = new WorkModule({ store, bots: () => roster, orchestrator, broadcast: () => undefined, broadcastDirectory: async () => undefined })
 
   await store.updateProject(projectId, 'Manor', [root])
   const source = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
   const { handoff } = await store.reserveWorkHandoff({
     sourceChatId: source.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor', title: 'Fix the bug',
-    task: 'Fix the bug.', authorAgentId: 'sage', leadAgentId: 'smith', leadAgentName: 'Smith', supportingAgentIds: [], supportingAgentNames: [],
+    task: 'Fix the bug.', authorBotId: 'sage', leadBotId: 'smith', leadBotName: 'Smith', supportingBotIds: [], supportingBotNames: [],
   })
   const { workChatId } = await store.materializeWorkHandoff(handoff.id, { driver: 'claude', model: 'claude-opus-5', effort: 'high' })
   chatId = workChatId!

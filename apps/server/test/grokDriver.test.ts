@@ -5,11 +5,11 @@ import { appendFile, chmod, lstat, mkdir, readFile, readlink, symlink, utimes, w
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import { setGrokModels, type AgentConfig, type AttachedMcpServer, type RuntimeEvent, type TurnInput } from '@manor/contracts'
+import { setGrokModels, type BotConfig, type AttachedMcpServer, type RuntimeEvent, type TurnInput } from '@manor/contracts'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
-import { singleAgentFor } from '../src/singleChat.js'
+import { singleBotFor } from '../src/singleChat.js'
 import { RESUME_FAILURE_PREFIX, isResumeFailure } from '../src/drivers/resumeFailure.js'
 import { TurnIdleGate } from '../src/drivers/turnTimers.js'
 import {
@@ -28,7 +28,7 @@ import {
   type GrokSpawnFn,
 } from '../src/drivers/grokDriver.js'
 
-const sage: AgentConfig = {
+const sage: BotConfig = {
   id: 'sage',
   name: 'Sage',
   color: '#6FA8A0',
@@ -44,7 +44,7 @@ const sage: AgentConfig = {
   isCos: false,
 }
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   ...sage,
   id: 'smith',
   name: 'Smith',
@@ -89,13 +89,13 @@ afterAll(() => {
 // A test that changes a home folder variable gets it back afterwards, so it cannot unset it for the next test.
 afterEach(() => vi.unstubAllEnvs())
 
-const turnInput = (agent: AgentConfig, overrides: Partial<TurnInput> = {}): TurnInput => ({
-  agent,
+const turnInput = (bot: BotConfig, overrides: Partial<TurnInput> = {}): TurnInput => ({
+  bot,
   threadId: 'main',
   cwd: scratch,
   repoPaths: [],
   catchUp: [
-    { id: 'evt_1', ts: 1, type: 'user_message', text: 'Say hello.', mentions: [agent.id] },
+    { id: 'evt_1', ts: 1, type: 'user_message', text: 'Say hello.', mentions: [bot.id] },
   ],
   isFullCatchUp: true,
   ...overrides,
@@ -108,13 +108,13 @@ const valueAfter = (args: readonly string[], flag: string): string | undefined =
 
 describe('buildGrokArgs', () => {
   it('enables native helpers only for single sessions and maps their tool names', () => {
-    const agent = singleAgentFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' })
-    const args = buildGrokArgs(turnInput(agent, { singleSession: true }))
+    const bot = singleBotFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' })
+    const args = buildGrokArgs(turnInput(bot, { singleSession: true }))
     expect(args).not.toContain('--no-subagents')
     expect(args).toContain('--no-memory')
     expect(valueAfter(args, '--tools')?.split(',')).toContain('task')
     expect(valueAfter(args, '--tools')?.split(',')).not.toContain('Agent')
-    expect(buildGrokArgs(turnInput(agent))).toContain('--no-subagents')
+    expect(buildGrokArgs(turnInput(bot))).toContain('--no-subagents')
   })
 
   it('uses stdin, the persona override and the subscription-safe headless stream', () => {
@@ -167,7 +167,7 @@ describe('buildGrokArgs', () => {
   it('runs another brand by the CLI\'s own id, at the strongest level it has up to the chosen one', () => {
     setGrokModels([{ value: 'grok:claude-opus-5-5', label: 'Claude Opus 5.5', efforts: ['low', 'high', 'max'] }, { value: 'grok:muse-wonder-1.0', label: 'Muse Wonder', efforts: ['high'] }])
     try {
-      const on = (model: string, effort: AgentConfig['effort']) => {
+      const on = (model: string, effort: BotConfig['effort']) => {
         const args = buildGrokArgs(turnInput({ ...sage, model, effort }))
         return [valueAfter(args, '--model'), valueAfter(args, '--reasoning-effort')]
       }
@@ -205,8 +205,8 @@ describe('buildGrokArgs', () => {
   })
 
   it('maps web capabilities to Grok web tools rather than the MCP gateway', () => {
-    const webAgent = { ...sage, allowedTools: ['WebSearch', 'WebFetch'] }
-    const args = buildGrokArgs(turnInput(webAgent))
+    const webBot = { ...sage, allowedTools: ['WebSearch', 'WebFetch'] }
+    const args = buildGrokArgs(turnInput(webBot))
 
     expect(valueAfter(args, '--tools')?.split(',')).toEqual([
       'read_file',
@@ -222,8 +222,8 @@ describe('buildGrokArgs', () => {
   })
 
   it('adds Read when Edit is selected because Grok requires the pair', () => {
-    const editAgent = { ...sage, allowedTools: ['Edit'] }
-    const args = buildGrokArgs(turnInput(editAgent))
+    const editBot = { ...sage, allowedTools: ['Edit'] }
+    const args = buildGrokArgs(turnInput(editBot))
 
     expect(valueAfter(args, '--tools')?.split(',')).toEqual(['read_file', 'search_replace'])
     expect(valueAfter(args, '--disallowed-tools')?.split(',')).toEqual(['search_tool', 'use_tool'])
@@ -446,7 +446,7 @@ describe('the Grok login', () => {
     const command = path.join(home, 'grok')
     await writeFile(command, `#!/bin/sh\n[ "$*" = logout ] || exit 2\n${script}\n`)
     await chmod(command, 0o755)
-    return { home, command, driver: createGrokDriver({ agents: () => [], command }) }
+    return { home, command, driver: createGrokDriver({ bots: () => [], command }) }
   }
 
   it('signs out through the CLI\'s own logout and leaves no copy of the login behind', async () => {
@@ -463,7 +463,7 @@ describe('the Grok login', () => {
   it('drops the other brands with the account, also after a logout in Terminal', async () => {
     const { home, command } = await house('exit 0')
     const write = vi.fn()
-    const driver = createGrokDriver({ agents: () => [], command, models: { write } })
+    const driver = createGrokDriver({ bots: () => [], command, models: { write } })
     await driver.describeAccount?.()
     expect(write).not.toHaveBeenCalled()
     await writeFile(path.join(home, '.grok', 'auth.json'), '{}')
@@ -531,7 +531,7 @@ async function run(options: {
     markSpawned = resolve
   })
   const driver = (options.driverFactory ?? createGrokDriver)({
-    agents: () => [sage, smith],
+    bots: () => [sage, smith],
     timeoutMs: 5_000,
     spawnFn: (_command, args, spawnOptions) => {
       seen = { args: [...args], cwd: spawnOptions.cwd, env: spawnOptions.env }
@@ -582,7 +582,7 @@ it('fails the turn when child stdin breaks without crashing the process', async 
 
 it('fails a synchronous E2BIG spawn and clears its idle clock', async () => {
   const driver = createGrokDriver({
-    agents: () => [sage], timeoutMs: 1_000,
+    bots: () => [sage], timeoutMs: 1_000,
     spawnFn: () => { throw Object.assign(new Error('argument list too long'), { code: 'E2BIG' }) },
   })
   const events = await drain(driver.startTurn(turnInput(sage)).events)
@@ -672,7 +672,7 @@ describe('createGrokDriver', () => {
       JSON.stringify({ type: 'assistant', message: { id: 'msg_0', model, content: [{ type: 'text', text: 'Hello' }] } }),
       JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', session_id: 'grok-session' }),
     ]
-    const ran = async (model: string) => (await run({ input: { agent: { ...sage, model: 'grok:claude-opus-5-5' } }, stdoutLines: served(model) })).events.at(-1)
+    const ran = async (model: string) => (await run({ input: { bot: { ...sage, model: 'grok:claude-opus-5-5' } }, stdoutLines: served(model) })).events.at(-1)
     expect(await ran('claude-opus-5-5')).toMatchObject({ type: 'result', reportedModel: 'grok:claude-opus-5-5' })
     expect(await ran('grok-4.7')).toMatchObject({ type: 'result', reportedModel: 'grok-4.7' })
   })
@@ -680,7 +680,7 @@ describe('createGrokDriver', () => {
   it('delivers 4.5 context through its file and refreshes only changed resumes', async () => {
     let nextSpawn: GrokSpawnFn | undefined
     const sharedDriver = createGrokDriver({
-      agents: () => [sage],
+      bots: () => [sage],
       timeoutMs: 5_000,
       spawnFn: (...args) => {
         if (nextSpawn === undefined) throw new Error('Missing test spawn')
@@ -696,32 +696,32 @@ describe('createGrokDriver', () => {
     const resume = { sessionId: 'grok-session', isFullCatchUp: false }
     const stdoutLines = success
 
-    const fresh = await run({ driverFactory, input: { agent: original }, stdoutLines })
+    const fresh = await run({ driverFactory, input: { bot: original }, stdoutLines })
     expect(await readFile(path.join(fresh.cwd, 'AGENTS.md'), 'utf8')).toBe(`${original.character}\n`)
     expect(fresh.stdin).not.toContain(original.character)
     expect(fresh.args).not.toContain('--system-prompt-override')
 
-    const changed = await run({ driverFactory, input: { ...resume, agent: updated, contextBlock: 'Side chat context.' }, stdoutLines })
+    const changed = await run({ driverFactory, input: { ...resume, bot: updated, contextBlock: 'Side chat context.' }, stdoutLines })
     expect(changed.stdin).toContain(updated.character)
     expect(changed.stdin).toContain('Side chat context.')
     expect(changed.stdin).not.toContain(original.character)
-    const unchanged = await run({ driverFactory, input: { ...resume, agent: updated }, stdoutLines })
+    const unchanged = await run({ driverFactory, input: { ...resume, bot: updated }, stdoutLines })
     expect(unchanged.stdin).not.toContain(updated.character)
 
     await run({
-      driverFactory, input: { ...resume, agent: original },
+      driverFactory, input: { ...resume, bot: original },
       stdoutLines: [success[0] ?? '', JSON.stringify({ type: 'result', subtype: 'error', is_error: true, result: 'Failed' })],
     })
-    const restored = await run({ driverFactory, input: { ...resume, agent: updated }, stdoutLines })
+    const restored = await run({ driverFactory, input: { ...resume, bot: updated }, stdoutLines })
     expect(restored.stdin).toContain(updated.character)
 
-    const native = await run({ driverFactory, input: { ...resume, agent: { ...updated, model: 'grok-4.6' } }, stdoutLines })
+    const native = await run({ driverFactory, input: { ...resume, bot: { ...updated, model: 'grok-4.6' } }, stdoutLines })
     expect(await readFile(path.join(native.cwd, 'AGENTS.md'), 'utf8')).toBe('')
     expect(native.stdin).toContain(updated.character)
     expect(valueAfter(native.args, '--system-prompt-override')).toBe(updated.character)
-    const nativeUnchanged = await run({ driverFactory, input: { ...resume, agent: { ...updated, model: 'grok-4.6' } }, stdoutLines })
+    const nativeUnchanged = await run({ driverFactory, input: { ...resume, bot: { ...updated, model: 'grok-4.6' } }, stdoutLines })
     expect(nativeUnchanged.stdin).not.toContain(updated.character)
-    const switchedBack = await run({ driverFactory, input: { ...resume, agent: updated }, stdoutLines })
+    const switchedBack = await run({ driverFactory, input: { ...resume, bot: updated }, stdoutLines })
     expect(switchedBack.stdin).toContain(updated.character)
   })
 
@@ -777,7 +777,7 @@ describe('createGrokDriver', () => {
     } })
     expect(grokAssistantLineFinished(child)).toBe(false)
     const { stdin, events } = await run({
-      input: { singleSession: true, agent: singleAgentFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' }) },
+      input: { singleSession: true, bot: singleBotFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' }) },
       stdoutLines: [child, ...success],
     })
     expect(stdin).not.toContain(HOUSE_STYLE_HEADING)
@@ -790,7 +790,7 @@ describe('createGrokDriver', () => {
       content: [{ type: 'tool_use', id: 'child-read', name: 'read_file', input: { path: 'parser.ts' } }],
     } })
     const { events } = await run({
-      input: { singleSession: true, agent: singleAgentFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' }) },
+      input: { singleSession: true, bot: singleBotFor({ driver: 'grok', model: 'grok-4.6', effort: 'high' }) },
       stdoutLines: [childTool, ...success],
     })
     expect(events).toContainEqual(expect.objectContaining({
@@ -1020,7 +1020,7 @@ describe('createGrokDriver', () => {
       onSpawn = resolve
     })
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1060,7 +1060,7 @@ describe('createGrokDriver', () => {
     const child = new FakeChild()
     let spawned = false
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         spawned = true
         return child
@@ -1087,7 +1087,7 @@ describe('createGrokDriver', () => {
     await mkdir(path.dirname(eventsFile), { recursive: true })
     await writeFile(eventsFile, '')
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1130,7 +1130,7 @@ describe('createGrokDriver', () => {
       onSpawn = resolve
     })
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1195,7 +1195,7 @@ describe('createGrokDriver', () => {
       onSpawn = resolve
     })
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1248,7 +1248,7 @@ describe('createGrokDriver', () => {
       onSpawn = resolve
     })
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1290,7 +1290,7 @@ describe('createGrokDriver', () => {
       onSpawn = resolve
     })
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1332,7 +1332,7 @@ describe('createGrokDriver', () => {
     await mkdir(path.dirname(eventsFile), { recursive: true })
     await writeFile(eventsFile, '{"ts":"2026-08-19T08:00:00.000Z","type":"turn_ended","outcome":"completed"}\n')
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1380,7 +1380,7 @@ describe('createGrokDriver', () => {
     await mkdir(path.dirname(eventsFile), { recursive: true })
     await writeFile(eventsFile, '{"ts":"2026-08-19T09:29:47.906Z","type":"turn_ended","outcome":"completed"}\n')
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () => {
         onSpawn()
         return child
@@ -1430,7 +1430,7 @@ describe('createGrokDriver', () => {
       ].join('\n') + '\n',
     )
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () =>
         spawn(
           'bash',
@@ -1504,7 +1504,7 @@ describe('createGrokDriver', () => {
       ].join('\n') + '\n',
     )
     const driver = createGrokDriver({
-      agents: () => [sage, smith],
+      bots: () => [sage, smith],
       spawnFn: () =>
         spawn(
           'bash',

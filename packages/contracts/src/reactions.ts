@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 
 /**
- * Emoji reactions in a DM (2026-11-26). The user reacts to an agent's message, the agent
+ * Emoji reactions in a DM (2026-11-26). The user reacts to a bot's message, the bot
  * reacts to the user's message that started its turn. Each message holds at most one
  * reaction, from the one other party, stored on the message itself and rewritten in place.
  */
@@ -39,14 +39,14 @@ export const ReactionEmojiSchema = z.string().refine(isReactionEmoji, 'a reactio
 export const MessageReactionSchema = z.object({
   emoji: ReactionEmojiSchema,
   at: z.number(),
-  /** On a user message: the agent that reacted. Absent on an agent message, where the user reacted. */
-  agentId: z.string().optional(),
+  /** On a user message: the bot that reacted. Absent on a bot message, where the user reacted. */
+  botId: z.string().optional(),
   /** A user reaction the model has been told of, by its own turn, a steer or a context line. */
   seen: z.literal(true).optional(),
 })
 export type MessageReaction = z.infer<typeof MessageReactionSchema>
 
-/** The user's reaction that a model-only message reports to the agent. */
+/** The user's reaction that a model-only message reports to the bot. */
 export const ReactionPromptSchema = z.object({ eventId: z.string(), emoji: ReactionEmojiSchema })
 
 /** The first characters of a message, on one line, for the model's reaction notice. */

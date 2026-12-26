@@ -45,7 +45,7 @@ const chat: Chat = {
   createdAt: 1,
   lastMessageAt: 1,
   settledAt: null,
-  agentIds: [],
+  botIds: [],
   archivedAt: null,
   checkout: CURRENT_CHECKOUT,
 }

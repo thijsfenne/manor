@@ -149,7 +149,7 @@ interface AutoRulesPageProps {
 
 /**
  * The model rules as a form: which runtime does which kind of work. Auto and the Session
- * cards a project thread or an agent proposes each match an assignment against these
+ * cards a project thread or a bot proposes each match an assignment against these
  * descriptions. Reachable on a host without Auto too, because the cards need no classifier.
  *
  * A save replaces the file whole, which is why an unread file disables both Save and
@@ -227,7 +227,7 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
   return (
     <SettingsPage
       title="Model rules"
-      description={`${hostAuto ? 'Auto and Session cards' : 'Session cards'} pick the rule that fits the work and use its model. Subagents stay on their agent’s own provider. The rules apply to every project.`}
+      description={`${hostAuto ? 'Auto and Session cards' : 'Session cards'} pick the rule that fits the work and use its model. Subagents stay on their bot’s own provider. The rules apply to every project.`}
       onSaveShortcut={save}
     >
       {rules === null ? (

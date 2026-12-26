@@ -80,7 +80,7 @@ describe('McpHttpHost', () => {
     const host = new McpHttpHost(origin)
 
     const mount = (chatId: string, turnId: string) => {
-      const token = capabilities.issue({ chatId, agentId: 'sage', turnId, canApprove: true }, config)
+      const token = capabilities.issue({ chatId, botId: 'sage', turnId, canApprove: true }, config)
       const attached: AttachedMcpServer = { server: config, disabledTools: [], runtimeEnv: { [CAPABILITY_ENV]: token } }
       const served = host.serve(attached, CAPABILITY_ENV, connectorEndpoint(new HttpConnector(effectProxyUpstream(attached), brokerUrl, () => undefined)), turnId)
       return { token, url: served.server.url! }

@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CanvasDesignDraft, CanvasDesignPlace, CanvasDesignRow, CanvasFolderRow, StoredCanvasDesign } from '../store.js'
 
 export const CANVAS_DESIGNS_PER_CHAT = 30
-/** Designs made in no chat. No agent lists them unless they sit in a folder, so the cap only keeps the overview drawable. */
+/** Designs made in no chat. No bot lists them unless they sit in a folder, so the cap only keeps the overview drawable. */
 export const CANVAS_DESIGNS_WITHOUT_CHAT = 200
 export const CANVAS_REVISIONS_KEPT = 20
 export const CANVAS_REMOVED_KEPT = 10
@@ -14,7 +14,7 @@ const CURRENT_DESIGNS = `FROM canvas_designs d JOIN canvas_design_revisions r
   ON r.seq = COALESCE(d.head_seq, (SELECT MAX(seq) FROM canvas_design_revisions WHERE design_id = d.id))
   WHERE d.removed_at IS NULL`
 
-const ROW_COLUMNS = `d.id, d.title, d.chat_id, d.folder_id, r.seq, r.frames, r.saved_at, r.agent_id,
+const ROW_COLUMNS = `d.id, d.title, d.chat_id, d.folder_id, r.seq, r.frames, r.saved_at, r.bot_id,
   (SELECT MAX(saved_at) FROM canvas_design_revisions WHERE design_id = d.id) AS changed_at,
   EXISTS (SELECT 1 FROM canvas_design_revisions o WHERE o.design_id = d.id AND o.seq < r.seq) AS undo,
   EXISTS (SELECT 1 FROM canvas_design_revisions n WHERE n.design_id = d.id AND n.seq > r.seq) AS redo`
@@ -25,7 +25,7 @@ function rowOf(row: Record<string, unknown>): CanvasDesignRow {
   return {
     id: String(row.id), title: String(row.title), chatId: text(row.chat_id), folderId: text(row.folder_id),
     revision: Number(row.seq), frames: String(row.frames), savedAt: String(row.changed_at ?? row.saved_at),
-    agentId: String(row.agent_id), undo: Number(row.undo) === 1, redo: Number(row.redo) === 1,
+    botId: String(row.bot_id), undo: Number(row.undo) === 1, redo: Number(row.redo) === 1,
   }
 }
 
@@ -54,7 +54,7 @@ export class SqliteCanvas {
    * Saves a design as its newest revision. A new id needs `place`: the chat it is made in and
    * the folder and name it starts with. Throws for a removed design and past a cap.
    */
-  save(design: CanvasDesignDraft, by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }): void {
+  save(design: CanvasDesignDraft, by: { turnId: string; botId: string }, place?: { chatId: string | null; folderId: string | null; title: string }): void {
     const now = new Date().toISOString()
     const held = this.db.prepare('SELECT removed_at, head_seq FROM canvas_designs WHERE id = ?').get(design.id)
     if (held !== undefined && held.removed_at !== null) throw new Error(`Design ${design.id} was removed.`)
@@ -74,8 +74,8 @@ export class SqliteCanvas {
     }
     // Deleted first, so this turn's revision takes the highest `seq` and reads as current.
     this.db.prepare('DELETE FROM canvas_design_revisions WHERE design_id = ? AND turn_id = ?').run(design.id, by.turnId)
-    this.db.prepare(`INSERT INTO canvas_design_revisions(design_id, turn_id, agent_id, frames, body, saved_at)
-      VALUES (?, ?, ?, ?, ?, ?)`).run(design.id, by.turnId, by.agentId, design.frames, design.body, now)
+    this.db.prepare(`INSERT INTO canvas_design_revisions(design_id, turn_id, bot_id, frames, body, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(design.id, by.turnId, by.botId, design.frames, design.body, now)
     this.db.prepare(`DELETE FROM canvas_design_revisions WHERE design_id = ? AND seq NOT IN
       (SELECT seq FROM canvas_design_revisions WHERE design_id = ? ORDER BY seq DESC LIMIT ?)`).run(design.id, design.id, CANVAS_REVISIONS_KEPT)
   }

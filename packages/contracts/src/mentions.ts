@@ -32,7 +32,7 @@ export interface MentionSpan {
 
 /**
  * Persona mention spans in `text`, roster-blind. Callers resolve handles against
- * the agents they care about; this function only finds the spans.
+ * the bots they care about; this function only finds the spans.
  */
 export function mentionSpans(text: string): MentionSpan[] {
   const spans: MentionSpan[] = []
@@ -54,21 +54,21 @@ export function hasComputerMention(text: string): boolean {
 }
 
 /**
- * Agent ids for the personas mentioned in a user message, in order of first
+ * Bot ids for the personas mentioned in a user message, in order of first
  * appearance and deduplicated. Matching is on the display name, case-insensitive,
  * so "@sage" and "@Sage" are the same persona. Unknown handles are ignored, which
  * is also what keeps an email address from summoning anybody.
  */
 export function parseMentions(
   text: string,
-  agents: readonly { id: string; name: string }[],
+  bots: readonly { id: string; name: string }[],
 ): string[] {
-  const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent.id]))
+  const byName = new Map(bots.map((bot) => [bot.name.toLowerCase(), bot.id]))
   const found: string[] = []
   for (const span of mentionSpans(text)) {
     if (span.handle.toLowerCase() === 'browser' || span.handle.toLowerCase() === 'computer') continue
-    const agentId = byName.get(span.handle.toLowerCase())
-    if (agentId !== undefined && !found.includes(agentId)) found.push(agentId)
+    const botId = byName.get(span.handle.toLowerCase())
+    if (botId !== undefined && !found.includes(botId)) found.push(botId)
   }
   return found
 }
@@ -77,11 +77,11 @@ export function parseMentions(
  * Whether `next` names a persona that `previous` did not. Lets a composer react to a
  * fresh tag without re-firing on every edit around a tag that was already there.
  */
-export function addsAgentMention(
+export function addsBotMention(
   previous: string,
   next: string,
-  agents: readonly { id: string; name: string }[],
+  bots: readonly { id: string; name: string }[],
 ): boolean {
-  const before = parseMentions(previous, agents)
-  return parseMentions(next, agents).some((id) => !before.includes(id))
+  const before = parseMentions(previous, bots)
+  return parseMentions(next, bots).some((id) => !before.includes(id))
 }

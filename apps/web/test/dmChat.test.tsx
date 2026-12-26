@@ -1,4 +1,4 @@
-import { lostConnectionNote, type AgentConfig, type ThreadEvent } from '@manor/contracts'
+import { lostConnectionNote, type BotConfig, type ThreadEvent } from '@manor/contracts'
 import { dmBubbleTints } from '@manor/client-runtime/avatar-bubble'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -10,7 +10,7 @@ import { emptyThread, rowsOf, type LiveTurn, type PendingMessage } from '../src/
  * indicator at the foot, and nothing about a turn that was stopped or broke off.
  */
 
-const smith: AgentConfig = {
+const smith: BotConfig = {
   id: 'smith',
   name: 'Smith',
   color: '#D08A3E',
@@ -24,7 +24,7 @@ const smith: AgentConfig = {
   role: 'Engineer',
   isCos: false,
 }
-const iris: AgentConfig = { ...smith, id: 'iris', name: 'Iris', color: '#8A5EA8' }
+const iris: BotConfig = { ...smith, id: 'iris', name: 'Iris', color: '#8A5EA8' }
 
 const { own: OWN, other: OTHER } = dmBubbleTints(smith, true)!
 
@@ -44,12 +44,12 @@ const render = (
   renderToStaticMarkup(
     <Transcript
       rows={rowsOf({ ...emptyThread, events, liveTurns, pending, hasSnapshot: true }, dm ? 'dm' : 'project')}
-      agents={[smith, iris]}
+      bots={[smith, iris]}
       skills={[]}
       hasSnapshot
       bubbleReplies={dm}
-      dmAgentId="smith"
-      onOpenAgentRelay={() => undefined}
+      dmBotId="smith"
+      onOpenRelay={() => undefined}
       {...(runningChatIds === undefined ? {} : { runningChatIds })}
       userBubbleTint={OWN}
       otherBubbleTint={OTHER}
@@ -93,9 +93,9 @@ describe('a stopped or broken DM turn', () => {
   it('leaves out the half sentence a stop cut off, which a Session keeps', () => {
     const events = [
       sent,
-      event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'First whole message.' }, NOW - 9_000),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm2', text: 'Half a sent', interrupted: true }, NOW - 8_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'smith', turnId: 't1', text: 'Smith’s turn was stopped.' }, NOW - 8_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'First whole message.' }, NOW - 9_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm2', text: 'Half a sent', interrupted: true }, NOW - 8_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'smith', turnId: 't1', text: 'Smith’s turn was stopped.' }, NOW - 8_000),
     ]
     const dm = render(events)
     expect(dm).toContain('First whole message.')
@@ -108,8 +108,8 @@ describe('a stopped or broken DM turn', () => {
   it('shows no failure line, keeping the reason inside the trace', () => {
     const events = [
       sent,
-      event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Let me check.' }, NOW - 9_000),
-      event({ type: 'system_note', kind: 'error', agentId: 'smith', turnId: 't1', text: 'Smith could not answer: provider failed' }, NOW - 8_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Let me check.' }, NOW - 9_000),
+      event({ type: 'system_note', kind: 'error', botId: 'smith', turnId: 't1', text: 'Smith could not answer: provider failed' }, NOW - 8_000),
     ]
     const dm = render(events)
     expect(dm).toContain('Let me check.')
@@ -129,8 +129,8 @@ describe('a stopped or broken DM turn', () => {
   it('draws nothing for a broken turn that finished no message', () => {
     const dm = render([
       sent,
-      event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' }, NOW - 9_000),
-      event({ type: 'system_note', kind: 'aborted', agentId: 'smith', turnId: 't1', text: 'Smith lost its connection.' }, NOW - 8_000),
+      event({ type: 'tool_use', botId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' }, NOW - 9_000),
+      event({ type: 'system_note', kind: 'aborted', botId: 'smith', turnId: 't1', text: 'Smith lost its connection.' }, NOW - 8_000),
     ])
     expect(dm).not.toContain('lost its connection')
     expect(dm).not.toContain('Worked for')
@@ -149,13 +149,13 @@ describe('the DM working indicator', () => {
   })
 
   it('stays under a message sent while she works, and goes once she asks a question', () => {
-    const running: LiveTurn[] = [{ turnId: 't1', agentId: 'smith', messages: [], state: 'running', startedAt: NOW - 1_000 }]
+    const running: LiveTurn[] = [{ turnId: 't1', botId: 'smith', messages: [], state: 'running', startedAt: NOW - 1_000 }]
     const more = event({ type: 'user_message', text: 'And the logs too', mentions: [] }, NOW - 500)
     const html = render([sent, more], { liveTurns: running })
     expect(html.indexOf('And the logs too')).toBeLessThan(html.indexOf('data-dm-working'))
 
     const ask = event({
-      type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId: 'r1',
+      type: 'user_input_request', botId: 'smith', turnId: 't1', requestId: 'r1',
       questions: [{ id: 'q', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }],
     } as Partial<ThreadEvent> & { type: 'user_input_request' }, NOW - 200)
     expect(render([sent, ask], { liveTurns: running })).not.toContain('data-dm-working')
@@ -164,9 +164,9 @@ describe('the DM working indicator', () => {
   it('waits for a consulted colleague under the Messaged marker', () => {
     const events = [
       sent,
-      event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'I will ask Iris.' }, NOW - 9_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 't1' }, NOW - 8_500),
-      event({ type: 'agent_relay', agentId: 'smith', peerAgentId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' }, NOW - 8_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'I will ask Iris.' }, NOW - 9_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 't1' }, NOW - 8_500),
+      event({ type: 'bot_relay', botId: 'smith', peerBotId: 'iris', pairChatId: 'pair', turnId: 't1', relayId: 'r1', phase: 'sent' }, NOW - 8_000),
     ]
     const html = render(events, { runningChatIds: new Set(['pair']) })
     expect(html).toContain('Messaged')
@@ -180,8 +180,8 @@ describe('DM time stamps', () => {
   it('stamps the first message and each exchange after an hour’s pause', () => {
     const html = render([
       event({ type: 'user_message', text: 'Morning', mentions: [] }, NOW - 3 * 3_600_000),
-      event({ type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Hi.' }, NOW - 3 * 3_600_000 + 5_000),
-      event({ type: 'turn_result', agentId: 'smith', turnId: 't1' }, NOW - 3 * 3_600_000 + 6_000),
+      event({ type: 'bot_message', botId: 'smith', turnId: 't1', messageId: 'm1', text: 'Hi.' }, NOW - 3 * 3_600_000 + 5_000),
+      event({ type: 'turn_result', botId: 'smith', turnId: 't1' }, NOW - 3 * 3_600_000 + 6_000),
       event({ type: 'user_message', text: 'Later', mentions: [] }, NOW - 60_000),
     ])
     const stamps = html.match(/>(Today|Yesterday) \d\d:\d\d</g) ?? []

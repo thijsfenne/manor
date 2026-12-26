@@ -11,7 +11,7 @@ import {
   Undo02Icon,
 } from '@hugeicons/core-free-icons'
 import type { Variants } from 'motion/react'
-import type { AgentConfig, PlanProgress } from '@manor/contracts'
+import type { BotConfig, PlanProgress } from '@manor/contracts'
 import { isArchiveExpired, type Inbox, type InboxChat, type SubagentGroup } from '../../state'
 import { ProjectBadge } from '../ProjectBadge'
 import { relativeTime } from '../../relativeTime'
@@ -52,7 +52,7 @@ export function inboxRowMotionClass(motion: RowMotion | null, chatId: string): s
 interface InboxViewProps {
   inbox: Inbox
   /** The household, for resolving the faces in a thread from the ids the chat carries. */
-  agents: AgentConfig[]
+  bots: BotConfig[]
   mobile?: boolean
   /** False until the first directory lands, so "empty" is never guessed. */
   hasDirectory: boolean
@@ -89,7 +89,7 @@ interface InboxViewProps {
  */
 export function InboxView({
   inbox,
-  agents,
+  bots,
   mobile = false,
   hasDirectory,
   showChatSelection,
@@ -233,7 +233,7 @@ export function InboxView({
             <Fragment key={entry.chat.id}>
             <LiveRow
               entry={entry}
-              agents={agents}
+              bots={bots}
               selected={lit(entry)}
               marked={entry.chat.id === markedChatId}
               helpers={group?.children.length}
@@ -277,7 +277,7 @@ export function InboxView({
             <QuietRow
               key={entry.chat.id}
               entry={entry}
-              agents={agents}
+              bots={bots}
               selected={lit(entry)}
               marked={entry.chat.id === markedChatId}
               now={now}
@@ -312,7 +312,7 @@ export function InboxView({
             <QuietRow
               key={entry.chat.id}
               entry={entry}
-              agents={agents}
+              bots={bots}
               selected={showChatSelection && entry.selected && activeSubagents?.[entry.chat.id] === undefined}
               now={now}
               onArm={onArm}
@@ -405,7 +405,7 @@ function QuietSection({
 
 interface RowProps {
   entry: InboxChat
-  agents: AgentConfig[]
+  bots: BotConfig[]
   selected: boolean
   /** True when this row is the one carrying the sidebar's travelling fill. */
   marked?: boolean
@@ -474,7 +474,7 @@ export const inboxRowMenu = (
  */
 export const LiveRow = memo(function LiveRow({
   entry,
-  agents,
+  bots,
   selected,
   marked = false,
   motionClass,
@@ -587,7 +587,7 @@ export const LiveRow = memo(function LiveRow({
           )}
           {helpers === undefined ? null : <SubagentDisclosure rowKey={chat.id} title={chat.title} count={helpers} />}
           <span className="min-w-0 flex-1" />
-          <SessionMark chat={chat} agents={agents} onOpen={() => onOpen(chat.id)} />
+          <SessionMark chat={chat} bots={bots} onOpen={() => onOpen(chat.id)} />
         </div>
       </div>
 
@@ -617,7 +617,7 @@ export const LiveRow = memo(function LiveRow({
  */
 export const QuietRow = memo(function QuietRow({
   entry,
-  agents,
+  bots,
   selected,
   marked = false,
   now,
@@ -715,8 +715,8 @@ export const QuietRow = memo(function QuietRow({
           projectLetters={entry.projectLetters}
           projectColor={entry.projectColor}
           noProject={entry.noProject}
-          agentIds={chat.agentIds}
-          agents={agents}
+          botIds={chat.botIds}
+          bots={bots}
           lastMessageAt={chat.lastMessageAt}
           {...(chat.mode === 'single' && chat.singleOverride !== undefined ? { single: chat.singleOverride } : {})}
           actions={

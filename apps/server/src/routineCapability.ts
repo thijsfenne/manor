@@ -32,7 +32,7 @@ export class RoutineCapabilities {
     capability.calls += 1
     return {
       chatId: capability.chatId,
-      agentId: capability.agentId,
+      botId: capability.botId,
       turnId: capability.turnId,
     }
   }

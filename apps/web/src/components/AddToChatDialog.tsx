@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { BubbleChatIcon, SentIcon } from '@hugeicons/core-free-icons'
-import type { AgentConfig, Chat, PageContextAttachment } from '@manor/contracts'
+import type { BotConfig, Chat, PageContextAttachment } from '@manor/contracts'
 import { NEW_CHAT_DRAFT_KEY } from '../composerDrafts'
 import { cosOf } from '../persona'
 import { markLetters } from '../projectAppearance'
@@ -38,44 +38,44 @@ export function newSessionTarget({ staged, canStart, creating }: {
 }
 
 /**
- * Every agent's DM, the default agent first. A DM that does not exist yet is offered
+ * Every bot's DM, the default bot first. A DM that does not exist yet is offered
  * under its draft's slot, so what is staged there is waiting when the DM opens.
  */
-export function agentTargets({ agents, chats, staged, creating }: {
-  agents: readonly AgentConfig[]
+export function botTargets({ bots, chats, staged, creating }: {
+  bots: readonly BotConfig[]
   chats: readonly Chat[]
   staged: Staged
   creating: boolean
 }): ChatDestination[] {
-  const dm = (agent: AgentConfig): ChatDestination => {
-    const chat = chats.find((entry) => entry.kind === 'dm' && entry.memberIds[0] === agent.id)
-    const id = chat?.id ?? stageDraftKey({ kind: 'dm', agentId: agent.id })
+  const dm = (bot: BotConfig): ChatDestination => {
+    const chat = chats.find((entry) => entry.kind === 'dm' && entry.memberIds[0] === bot.id)
+    const id = chat?.id ?? stageDraftKey({ kind: 'dm', botId: bot.id })
     return {
-      id, kind: chat === undefined ? 'new' : 'chat', label: agent.name, owner: { agent }, usedIds: stagedIds(staged, id),
+      id, kind: chat === undefined ? 'new' : 'chat', label: bot.name, owner: { bot }, usedIds: stagedIds(staged, id),
       ...(chat === undefined && creating ? { unavailable: 'A chat is still being started' } : {}),
     }
   }
-  // An agent that works only inside Sessions has no DM to be written to.
-  const messageable = agents.filter((agent) => agent.placement !== 'session')
+  // A bot that works only inside Sessions has no DM to be written to.
+  const messageable = bots.filter((bot) => bot.placement !== 'session')
   const first = cosOf(messageable)
-  return [...(first === null ? [] : [first]), ...messageable.filter((agent) => agent !== first)].map(dm)
+  return [...(first === null ? [] : [first]), ...messageable.filter((bot) => bot !== first)].map(dm)
 }
 
 /** What a row is, read out after its name. */
 const roomWord = (target: ChatDestination) =>
-  target.owner === undefined ? undefined : 'agent' in target.owner ? 'direct message' : 'project chat'
+  target.owner === undefined ? undefined : 'bot' in target.owner ? 'direct message' : 'project chat'
 
-/** An agent's face, a project's icon, or the glyph for a new or any other chat, in one column. */
+/** A bot's face, a project's icon, or the glyph for a new or any other chat, in one column. */
 function TargetMark({ target, dim }: { target: ChatDestination; dim: boolean }) {
   const owner = target.owner
   return (
-    <span aria-hidden="true" data-mark={owner === undefined ? target.kind : 'agent' in owner ? 'agent' : 'project'}
+    <span aria-hidden="true" data-mark={owner === undefined ? target.kind : 'bot' in owner ? 'bot' : 'project'}
       className={`grid w-[22px] flex-none place-items-center ${dim ? 'opacity-45' : ''}`}>
       {owner === undefined ? (
         <Icon icon={target.kind === 'new' ? SentIcon : BubbleChatIcon} size={16} className="text-muted" />
-      ) : 'agent' in owner ? (
-        <Avatar name={owner.agent.name} color={owner.agent.color} src={owner.agent.avatar} shape={owner.agent.avatarShape}
-          tone={owner.agent.avatarTone} finish={owner.agent.avatarFinish} size={22} />
+      ) : 'bot' in owner ? (
+        <Avatar name={owner.bot.name} color={owner.bot.color} src={owner.bot.avatar} shape={owner.bot.avatarShape}
+          tone={owner.bot.avatarTone} finish={owner.bot.avatarFinish} size={22} />
       ) : (
         <ProjectMark icon={owner.project.icon} color={owner.project.color} src={owner.project.repoIconSrc}
           letters={markLetters(owner.project)} size={18} />

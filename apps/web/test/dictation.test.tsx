@@ -195,7 +195,7 @@ describe('dictation states', () => {
 
 describe('the composer microphone', () => {
   const html = (props: { touchMode?: boolean } = {}) =>
-    renderToStaticMarkup(<Composer agents={[]} onSend={() => true} canSend blockedNote="" {...props} />)
+    renderToStaticMarkup(<Composer bots={[]} onSend={() => true} canSend blockedNote="" {...props} />)
 
   it('is absent without the desktop bridge and in touch mode', () => {
     expect(html()).not.toContain('Dictate')
@@ -220,7 +220,7 @@ describe('the composer microphone', () => {
     const sent: string[] = []
     let tree!: ReactTestRenderer
     act(() => {
-      tree = create(<Composer agents={[]} draftKey="dictate" onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />)
+      tree = create(<Composer bots={[]} draftKey="dictate" onSend={(text) => { sent.push(text); return true }} canSend blockedNote="" />)
     })
     await act(() => tree.root.findByProps({ title: 'Dictate' }).props.onClick())
     await act(() => tree.root.findByProps({ title: 'Insert dictation' }).props.onClick())

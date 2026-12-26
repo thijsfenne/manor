@@ -4,7 +4,7 @@ import {
   autoRequested,
   defaultSingleRuntime,
   driverForModel,
-  type AgentConfig,
+  type BotConfig,
   type ChatOverride,
   type RoutineDraft,
   type SingleRuntime,
@@ -16,7 +16,7 @@ export const singleRuntimeRequired = (override: ChatOverride | undefined): boole
 
 export function singleRoutineRuntime(routine: RoutineDraft) {
   if (routine.chatId !== null) {
-    throw new Error('A single-agent routine creates its own runs and cannot target a direct message.')
+    throw new Error('A single-bot routine creates its own runs and cannot target a direct message.')
   }
   return singleRuntime({
     driver: driverForModel(routine.model ?? ''),
@@ -36,21 +36,21 @@ export function singleRuntime(override: ChatOverride | undefined) {
   return runtime
 }
 
-export function singleAgentFor(
+export function singleBotFor(
   override: ChatOverride | undefined,
-  agents: readonly AgentConfig[] = [],
-): AgentConfig {
+  bots: readonly BotConfig[] = [],
+): BotConfig {
   const parsed = SingleRuntimeSchema.safeParse(override)
   if (parsed.success && driverForModel(parsed.data.model) === parsed.data.driver) {
-    return buildSingleAgent(parsed.data)
+    return buildSingleBot(parsed.data)
   }
   if (singleRuntimeRequired(override)) {
     throw new Error('Choose a provider, model and effort for this session.')
   }
-  return buildSingleAgent(defaultSingleRuntime(agents))
+  return buildSingleBot(defaultSingleRuntime(bots))
 }
 
-function buildSingleAgent(runtime: SingleRuntime): AgentConfig {
+function buildSingleBot(runtime: SingleRuntime): BotConfig {
   return {
     ...SINGLE_CHAT_VOICE,
     driver: runtime.driver,
@@ -60,7 +60,7 @@ function buildSingleAgent(runtime: SingleRuntime): AgentConfig {
     color: '',
     character: [
       'Help the user with their request. This is a single session without Manor personas, with access to the user’s memory.',
-      'Do not summon Manor personas or use agent messaging. Agent mentions in quoted text are ordinary text.',
+      'Do not summon Manor personas or use bot messaging. Bot mentions in quoted text are ordinary text.',
       'For a Session handoff, the user’s accepted Single mode takes precedence over persona assignments in the kickoff. Carry out the substantive task and keep its constraints; instructions to start as, delegate to, or confirm a proposed Manor persona do not apply. Judge completion against the task in Single mode, and report the actual runtime honestly. Never claim a proposed persona ran or a check passed without evidence.',
       'Skills selected by the user are supplied for this turn. Follow their instructions when relevant to the request.',
     ].join('\n'),

@@ -1,8 +1,8 @@
-import { DEFAULT_USER_PROFILE, type AgentDraft, type ProviderConnection } from '@manor/contracts'
+import { DEFAULT_USER_PROFILE, type BotDraft, type ProviderConnection } from '@manor/contracts'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { Onboarding, type OnboardingProps } from '../src/components/onboarding/Onboarding'
-import { firstAgentDraft, firstAgentToCreate, usableProviders } from '../src/components/onboarding/firstAgent'
+import { firstBotDraft, firstBotToCreate, usableProviders } from '../src/components/onboarding/firstBot'
 
 vi.mock('motion/react', () => ({
   motion: { div: ({ initial: _initial, animate: _animate, transition: _transition, ...rest }: Record<string, unknown>) => <div {...rest} /> },
@@ -16,17 +16,17 @@ vi.mock('../src/components/Avatar', () => ({ Avatar: ({ name }: { name: string }
 const row = (provider: ProviderConnection['provider'], state: ProviderConnection['state']): ProviderConnection =>
   ({ provider, installed: state !== 'install', version: '1.0.0', signedIn: state === 'ready' ? true : state === 'attention' ? null : false, state, canSignIn: state !== 'install', canInstall: false })
 
-describe('the first agent', () => {
+describe('the first bot', () => {
   it('runs on the first provider that is ready, takes every unaddressed message, and has no name yet', () => {
     const connections = [row('claude', 'sign_in'), row('grok', 'ready'), row('codex', 'ready')]
     expect(usableProviders(connections)).toEqual(['codex', 'grok'])
     // Installed but silent about its login still counts, behind the ones that are signed in.
     expect(usableProviders([row('claude', 'attention'), row('grok', 'ready'), row('codex', 'install')])).toEqual(['grok', 'claude'])
-    expect(firstAgentDraft([], 'codex')).toMatchObject({ name: '', role: '', driver: 'codex', isCos: true, memoryScope: true })
+    expect(firstBotDraft([], 'codex')).toMatchObject({ name: '', role: '', driver: 'codex', isCos: true, memoryScope: true })
   })
 
   it('starts with instructions from its name, and a blank job routes as the catch-all', () => {
-    const created = firstAgentToCreate({ ...firstAgentDraft([], 'claude'), name: ' Iris ' })
+    const created = firstBotToCreate({ ...firstBotDraft([], 'claude'), name: ' Iris ' })
     expect(created).toMatchObject({ name: 'Iris', description: 'Takes anything not addressed to someone specific.' })
     expect(created.character).toContain('You are Iris')
     expect(created.character).toContain('Every message that is not addressed to someone else comes to you.')
@@ -38,14 +38,14 @@ describe('onboarding', () => {
   const props = (over: Partial<OnboardingProps> = {}): OnboardingProps => ({
     profile: DEFAULT_USER_PROFILE,
     connections: [row('claude', 'install'), row('codex', 'sign_in')],
-    agents: [],
+    bots: [],
     requestEvents: { subscribe: () => () => undefined },
     onSaveProfile: vi.fn(() => true),
     onCheckProviders: vi.fn(() => true),
     onInstall: vi.fn(),
     onSignIn: vi.fn(),
     onCancelSignIn: vi.fn(),
-    onSaveAgent: vi.fn(() => true),
+    onSaveBot: vi.fn(() => true),
     ...over,
   })
   const button = (page: ReactTestRenderer, label: string) => {
@@ -54,7 +54,7 @@ describe('onboarding', () => {
     return found
   }
 
-  it('asks for a name, waits for one provider, and creates the agent the user named', async () => {
+  it('asks for a name, waits for one provider, and creates the bot the user named', async () => {
     const first = props()
     let page!: ReactTestRenderer
     await act(async () => { page = create(<Onboarding {...first} />) })
@@ -77,18 +77,18 @@ describe('onboarding', () => {
     await act(async () => { page.update(<Onboarding {...signedIn} />) })
     act(() => button(page, 'Continue').props.onClick())
 
-    // The agent's name is the user's to invent: nothing is created until there is one.
+    // The bot's name is the user's to invent: nothing is created until there is one.
     const submit = () => page.root.findByType('form').props.onSubmit({ preventDefault: () => undefined })
-    expect(button(page, 'Create agent').props.disabled).toBe(true)
+    expect(button(page, 'Create bot').props.disabled).toBe(true)
     act(() => submit())
-    expect(first.onSaveAgent).not.toHaveBeenCalled()
+    expect(first.onSaveBot).not.toHaveBeenCalled()
     // Four things only: a face, a name, a job and a model. No Role field any more.
     const nameField = page.root.findAllByType('input').find((node) => node.props.type !== 'color')
     expect(nameField?.props.value).toBe('')
     act(() => nameField?.props.onChange({ target: { value: 'Iris' } }))
     act(() => page.root.findByType('textarea').props.onChange({ target: { value: 'Research and reading lists.' } }))
     act(() => submit())
-    const [draft] = (first.onSaveAgent as ReturnType<typeof vi.fn>).mock.calls[0] as [AgentDraft, string]
+    const [draft] = (first.onSaveBot as ReturnType<typeof vi.fn>).mock.calls[0] as [BotDraft, string]
     expect(draft).toMatchObject({ name: 'Iris', role: '', description: 'Research and reading lists.', driver: 'codex', isCos: true, memoryScope: true })
     expect(draft.character).toContain('You are Iris')
     expect(draft.character).toContain('Research and reading lists.')
@@ -106,7 +106,7 @@ describe('onboarding', () => {
     act(() => button(page, 'Continue').props.onClick())
     act(() => page.root.findAllByType('input').find((node) => node.props.type !== 'color')?.props.onChange({ target: { value: 'Iris' } }))
     act(() => page.root.findByType('form').props.onSubmit({ preventDefault: () => undefined }))
-    const [draft] = (silent.onSaveAgent as ReturnType<typeof vi.fn>).mock.calls[0] as [AgentDraft, string]
+    const [draft] = (silent.onSaveBot as ReturnType<typeof vi.fn>).mock.calls[0] as [BotDraft, string]
     expect(draft.driver).toBe('grok')
   })
 

@@ -192,7 +192,7 @@ class Element {
   contains(other: unknown) { return other === this }
 }
 
-describe('BrowserTab agent input', () => {
+describe('BrowserTab bot input', () => {
   let tab: BrowserTab
   let contents: Electron.WebContents
   let element: Element
@@ -245,7 +245,7 @@ describe('BrowserTab agent input', () => {
     })
   })
 
-  afterEach(async () => { await tab.endAgentUse(); vi.useRealTimers() })
+  afterEach(async () => { await tab.endBotUse(); vi.useRealTimers() })
 
   const humanKey = (contents: EventEmitter) => contents.emit('before-input-event', {}, { type: 'keyDown', key: 'x' })
 
@@ -341,8 +341,8 @@ describe('BrowserTab agent input', () => {
     const changing = withBrowserLayout(contents, async () => { await held })
     const work = vi.fn(async () => {})
     const next = withBrowserInput(contents, work)
-    const result = expect(next).rejects.toThrow('Browser agent use stopped')
-    await tab.endAgentUse()
+    const result = expect(next).rejects.toThrow('Browser bot use stopped')
+    await tab.endBotUse()
     release()
     await Promise.all([changing, result])
     expect(work).not.toHaveBeenCalled()
@@ -355,7 +355,7 @@ describe('BrowserTab agent input', () => {
     const changing = withBrowserLayout(contents, async () => { await held })
     const work = vi.fn(async () => {})
     const next = withBrowserInput(contents, work)
-    const result = expect(next).rejects.toThrow('Browser agent use stopped')
+    const result = expect(next).rejects.toThrow('Browser bot use stopped')
     humanKey(contents)
     release()
     await Promise.all([changing, result])
@@ -702,7 +702,7 @@ describe('BrowserTab agent input', () => {
   const cursorClears = () => send.mock.calls.filter(([method, params]) =>
     method === 'Runtime.evaluate' && /, null\)$/.test(String(params?.expression)))
 
-  it('retains the same cursor between actions and removes it when the agent ends', async () => {
+  it('retains the same cursor between actions and removes it when the bot ends', async () => {
     for (let i = 0; i < 2; i += 1) {
       const clicking = tab.click('#submit')
       await vi.runAllTimersAsync()
@@ -710,12 +710,12 @@ describe('BrowserTab agent input', () => {
     }
     expect(cursorClears()).toHaveLength(0)
     expect(send.mock.calls.filter(([method]) => method === 'Page.createIsolatedWorld')).toHaveLength(1)
-    await tab.endAgentUse()
+    await tab.endBotUse()
     expect(cursorClears()).toHaveLength(1)
     expect(contents.listenerCount('before-mouse-event')).toBe(0)
   })
 
-  it.each(['missing target', 'CDP failure'])('retains the cursor after %s until the agent ends', async (failure) => {
+  it.each(['missing target', 'CDP failure'])('retains the cursor after %s until the bot ends', async (failure) => {
     const clicking = tab.click('#submit')
     await vi.runAllTimersAsync()
     await clicking
@@ -733,12 +733,12 @@ describe('BrowserTab agent input', () => {
     await vi.runAllTimersAsync()
     await expect(retry).resolves.toMatchObject({ selector: '#submit' })
     expect(send.mock.calls.filter(([method]) => method === 'Page.createIsolatedWorld')).toHaveLength(1)
-    await tab.endAgentUse()
+    await tab.endBotUse()
     expect(cursorClears()).toHaveLength(1)
     expect(contents.listenerCount('before-mouse-event')).toBe(0)
   })
 
-  it('clears on a human click between actions and permits the next agent action', async () => {
+  it('clears on a human click between actions and permits the next bot action', async () => {
     const clicking = tab.click('#submit')
     await vi.runAllTimersAsync()
     await clicking
@@ -755,10 +755,10 @@ describe('BrowserTab agent input', () => {
     const dispatch = send.getMockImplementation()!
     send.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
       const result = await dispatch(method, params)
-      if (params?.type === 'mousePressed') await tab.endAgentUse()
+      if (params?.type === 'mousePressed') await tab.endBotUse()
       return result
     })
-    await expect(tab.click('#submit')).rejects.toThrow('Browser agent use stopped')
+    await expect(tab.click('#submit')).rejects.toThrow('Browser bot use stopped')
     expect(cursorClears()).toHaveLength(1)
     expect(send).toHaveBeenCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', x: -1, y: -1 }))
   })
@@ -877,12 +877,12 @@ describe('BrowserTab agent input', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('does not insert agent text after a human takes over the focused field', async () => {
+  it('does not insert bot text after a human takes over the focused field', async () => {
     send.mockImplementationOnce(async () => {
       contents.emit('before-mouse-event', {}, { type: 'mouseDown', button: 'left', x: 30, y: 50 })
       return { result: { value: true } }
     })
-    await expect(tab.type('#name', 'agent')).rejects.toThrow('interrupted by human input')
+    await expect(tab.type('#name', 'bot')).rejects.toThrow('interrupted by human input')
     expect(send).toHaveBeenCalledTimes(1)
   })
 
@@ -900,7 +900,7 @@ describe('BrowserTab agent input', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('interrupts a pending navigation, then permits a fresh agent action', async () => {
+  it('interrupts a pending navigation, then permits a fresh bot action', async () => {
     const retainedLoadListeners = contents.listenerCount('did-finish-load')
     send.mockImplementationOnce(async () => { humanKey(contents); return {} })
     await expect(tab.navigate('https://example.com/next')).rejects.toThrow('interrupted by human input')
@@ -1100,7 +1100,7 @@ describe('BrowserTab on a page sealed by a secret card', () => {
       sealed: (contents: unknown) => sealed.has(contents),
       sealedOrigin: (contents: unknown) => sealed.has(contents) ? 'https://example.com' : undefined,
       unseal: (contents: unknown) => { sealed.delete(contents) },
-      agentFillSecret: filled,
+      botFillSecret: filled,
     }
     vi.spyOn(view.webContents, 'getURL').mockImplementation(() => secretUrl)
     vi.spyOn(view.webContents, 'getTitle').mockImplementation(() => 'sentinel title')

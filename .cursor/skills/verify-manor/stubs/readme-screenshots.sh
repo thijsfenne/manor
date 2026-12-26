@@ -46,9 +46,9 @@ q click --role button --name "New session" --exact; q wait-settle
 q click --role button --name "Don't work in a project" --exact
 send "Compare the three offsite venues for the team day in March. Keep it to price, travel time and the catch."
 q screenshot --path $OUT/standalone-session.png
-# One exchange per agent, so every chat row carries a last-message line
-q click --role button --name Agents --exact --within navigation
-dm() { q click --role button --name "$1" --within navigation --within-name "Agents navigation"; q wait-settle; send "$2"; }
+# One exchange per bot, so every chat row carries a last-message line
+q click --role button --name Bots --exact --within navigation
+dm() { q click --role button --name "$1" --within navigation --within-name "Bots navigation"; q wait-settle; send "$2"; }
 dm "Luca" "Find a train to Antwerp on Friday morning, back on Sunday."
 dm "Theo" "How much did we spend on software this quarter?"
 dm "Ada" "Tighten the newsletter intro, it rambles."
@@ -60,6 +60,6 @@ dm "Juno" "Move my 3pm call with the printer to tomorrow."
 q click --role button --name "Marlow Chief of staff"; q wait-settle
 send "Plan my week. The client workshop is on Thursday and I want two mornings for deep work."
 send "Yes, and keep Wednesday afternoon free."
-q screenshot --path $OUT/agent-dm.png
+q screenshot --path $OUT/bot-dm.png
 rm -f $OUT/*.preview.png
 echo "Wrote $OUT"

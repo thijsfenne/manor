@@ -154,7 +154,7 @@ export function startTurnTimers(timeouts: TurnTimeouts, expire: (message: string
   return { touch, pause, resume, clear }
 }
 
-const idleKey = (chatId: string, agentId: string) => `${chatId}\0${agentId}`
+const idleKey = (chatId: string, botId: string) => `${chatId}\0${botId}`
 
 /**
  * Lets the ask-user wait pause the driver that is blocked on it, without the
@@ -164,8 +164,8 @@ export class TurnIdleGate {
   private readonly clocks = new Map<string, TurnTimers>()
   private readonly holds = new Map<string, number>()
 
-  attach(chatId: string, agentId: string, timers: TurnTimers): () => void {
-    const key = idleKey(chatId, agentId)
+  attach(chatId: string, botId: string, timers: TurnTimers): () => void {
+    const key = idleKey(chatId, botId)
     this.clocks.set(key, timers)
     if ((this.holds.get(key) ?? 0) > 0) timers.pause()
     return () => {
@@ -173,20 +173,20 @@ export class TurnIdleGate {
     }
   }
 
-  hold(chatId: string, agentId: string): void {
-    const key = idleKey(chatId, agentId)
+  hold(chatId: string, botId: string): void {
+    const key = idleKey(chatId, botId)
     const next = (this.holds.get(key) ?? 0) + 1
     this.holds.set(key, next)
     if (next === 1) this.clocks.get(key)?.pause()
   }
 
   /** True while ask-user (or any other hold) is keeping this turn's idle clock paused. */
-  held(chatId: string, agentId: string): boolean {
-    return (this.holds.get(idleKey(chatId, agentId)) ?? 0) > 0
+  held(chatId: string, botId: string): boolean {
+    return (this.holds.get(idleKey(chatId, botId)) ?? 0) > 0
   }
 
-  release(chatId: string, agentId: string): void {
-    const key = idleKey(chatId, agentId)
+  release(chatId: string, botId: string): void {
+    const key = idleKey(chatId, botId)
     const current = this.holds.get(key) ?? 0
     if (current <= 1) {
       this.holds.delete(key)
@@ -230,11 +230,11 @@ export function watchInFlightTools(timers: TurnTimers): {
 export function bindIdleClock(
   gate: TurnIdleGate | undefined,
   chatId: string,
-  agentId: string,
+  botId: string,
   timers: TurnTimers,
 ): TurnTimers {
   if (gate === undefined) return timers
-  const detach = gate.attach(chatId, agentId, timers)
+  const detach = gate.attach(chatId, botId, timers)
   return {
     ...timers,
     clear: () => {

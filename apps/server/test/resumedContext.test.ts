@@ -8,7 +8,7 @@ const preferences: VolatileBlock = { key: 'preferences', text: '[Manor] Project 
 const retrieved: VolatileBlock = { key: 'structured-retrieved', text: '[Manor] Memory files retrieved:\nEVIDENCE' }
 
 const input = (blocks: VolatileBlock[], sessionId?: string, character = sage.character): TurnInput => ({
-  agent: { ...sage, character },
+  bot: { ...sage, character },
   threadId: 'thread',
   cwd: '/tmp/manor-scratch/thread',
   repoPaths: [],
@@ -42,7 +42,7 @@ describe('a persona edited while its process lives', () => {
   it('sends the edited persona once in the message, and again after a compaction', async () => {
     const context = createResumedContext({ retainsCharacter: false })
     const first = input([notes])
-    const startedWith = characterDigest(first.agent)
+    const startedWith = characterDigest(first.bot)
     await run(context, first)
     expect(await run(context, input([notes], 's1'), startedWith)).toBe('')
     const edited = input([notes], 's1', 'You are Sage, and you answer in rhyme.')
@@ -56,7 +56,7 @@ describe('a persona edited while its process lives', () => {
 
   it('sends it again after the CLI compacted its own history during a turn', async () => {
     const context = createResumedContext({ retainsCharacter: false })
-    const startedWith = characterDigest(input([]).agent)
+    const startedWith = characterDigest(input([]).bot)
     const edited = input([notes], 's1', 'You are Sage, and you answer in rhyme.')
     await run(context, edited, startedWith)
     await run(context, edited, startedWith, handle([
@@ -69,7 +69,7 @@ describe('a persona edited while its process lives', () => {
 
   it('sends it again when the turn that carried it never answered, and when the edit is undone', async () => {
     const context = createResumedContext({ retainsCharacter: false })
-    const startedWith = characterDigest(input([]).agent)
+    const startedWith = characterDigest(input([]).bot)
     await run(context, input([]))
     const edited = input([], 's1', 'You are Sage, and you answer in rhyme.')
     await run(context, edited, startedWith, handle([]))

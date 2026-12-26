@@ -337,7 +337,7 @@ describe('the stdio effect proxy', () => {
     const dump = path.join(mkdtempSync(path.join(os.tmpdir(), 'manor-effect-')), 'env')
     const capabilities = new EffectCapabilities()
     capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
+      { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1', canApprove: true },
       {
         id: 'mail',
         name: 'mail',

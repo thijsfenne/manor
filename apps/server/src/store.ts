@@ -1,8 +1,8 @@
 import type { NoteAges } from './noteMarkers.js'
 import type { UsageContinuation } from './usageContinuation.js'
 import type {
-  AgentConfig,
-  AgentDraft,
+  BotConfig,
+  BotDraft,
   Chat,
   ChatKind,
   ChatMode,
@@ -103,7 +103,7 @@ export interface TriggerEvent extends TriggerEventDraft {
  */
 export interface CanvasDesignRow {
   id: string; title: string; chatId: string | null; folderId: string | null
-  revision: number; frames: string; savedAt: string; agentId: string; undo: boolean; redo: boolean
+  revision: number; frames: string; savedAt: string; botId: string; undo: boolean; redo: boolean
 }
 /** Every live design is listed with its chat and folder; the alias names the overview's use. */
 export type CanvasDesignPlace = CanvasDesignRow
@@ -134,9 +134,9 @@ export type OutboundThreadDecision =
  * another CLI by a chat pin or by a roster edit, and neither knows about this row.
  * A pair holds one per provider, so moving back finds the conversation it left.
  */
-export interface AgentSession {
+export interface BotSession {
   sessionId: string
-  driver?: AgentConfig['driver']
+  driver?: BotConfig['driver']
   /** Last canonical event included when this provider session was first seeded. */
   seededThroughEventId?: string
   /** Side chats also seed from their parent transcript through this event. */
@@ -151,7 +151,7 @@ export interface ChatSummary {
 }
 
 /** Household rows whose out-of-process writes must invalidate server state. */
-export type HouseholdResource = 'agents' | 'routines'
+export type HouseholdResource = 'bots' | 'routines'
 
 export type SetupStep = 'computer-connector'
 
@@ -263,7 +263,7 @@ export interface Store {
    */
   createChat(draft: ChatDraft): Promise<Chat>
   /** The one standing channel for an unordered pair, created lazily and race-safe. */
-  pairChatFor(firstAgentId: string, secondAgentId: string): Promise<Chat>
+  pairChatFor(firstBotId: string, secondBotId: string): Promise<Chat>
   /**
    * The side chat hanging off this one, created on first ask. Get-or-create rather
    * than create, and for the same reason a DM is: the rail item opens it lazily, and
@@ -293,7 +293,7 @@ export interface Store {
    * the same write that changes the pick, so a stored session always belongs to the
    * provider the current model runs on.
    */
-  getSideSession(chatId: string): Promise<(AgentSession & { contextEventId?: string }) | undefined>
+  getSideSession(chatId: string): Promise<(BotSession & { contextEventId?: string }) | undefined>
   /**
    * Stores that session and its moving parent cursor plus fixed seed cursors together.
    * A cursor without its session is a claim about a conversation nothing holds.
@@ -467,16 +467,16 @@ export interface Store {
    */
   retryWorkCompletion(handoffId: string, requestEventId: string, request: string, confirmRequest: ConfirmRequest, from?: 'blocked' | 'pending'): Promise<{ handoff: WorkHandoff; event: Extract<ThreadEvent, { type: 'user_message' }> }>
   /** The configured personas. Manor has one roster, shared by every chat. */
-  loadRoster(): Promise<AgentConfig[]>
+  loadRoster(): Promise<BotConfig[]>
   /**
    * Inserts a persona when the draft has no id, updates the named one when it has.
    * The draft is expected to be checked already (`ManorService` does that): the store
    * writes it. A draft with `isCos` clears the flag on every other persona in the
    * same write, because at most one chief of staff is an invariant, not a convention.
    */
-  saveAgent(draft: AgentDraft): Promise<AgentConfig>
+  saveBot(draft: BotDraft): Promise<BotConfig>
   /** Removes a persona and its CLI sessions with it. */
-  deleteAgent(agentId: string): Promise<void>
+  deleteBot(botId: string): Promise<void>
   /** The MCP registry. One list for the household; personas attach from it. */
   listMcpServers(): Promise<McpServerConfig[]>
   /**
@@ -530,7 +530,7 @@ export interface Store {
     chatId: string,
     request: { after: string; count: number; from?: string; since?: EventSync; maxBytes?: number },
   ): Promise<{ events: readonly ThreadEvent[]; replaced: readonly ThreadEvent[]; older: boolean; sync: EventSync } | undefined>
-  /** Cumulative per-agent usage for one chat without loading full event payloads. */
+  /** Cumulative per-bot usage for one chat without loading full event payloads. */
   loadChatUsage(chatId: string): Promise<Record<string, Usage>>
   /** Event ids and image counts for user messages carrying images, without loading text. */
   loadUserImageRefs(chatId: string): Promise<readonly { eventId: string; count: number }[]>
@@ -562,7 +562,7 @@ export interface Store {
   /** Removes and answers every continuation due at `now`, in one write, so two servers never both take one. */
   claimDueUsageContinuations(now: number): Promise<UsageContinuation[]>
   /** Removes and answers this chat's continuations, or only this persona's there. */
-  cancelUsageContinuations(chatId: string, agentId?: string): Promise<UsageContinuation[]>
+  cancelUsageContinuations(chatId: string, botId?: string): Promise<UsageContinuation[]>
   /**
    * The thread with where its rewrites stand, read in one go so the two agree.
    * `rewritten` names the events rewritten in place after `since`; it is absent when
@@ -606,7 +606,7 @@ export interface Store {
    * the folder and the name it starts with. A second save in the same turn replaces that
    * turn's revision. Throws for a removed design, an unknown folder and past a cap.
    */
-  saveCanvasDesign(design: CanvasDesignDraft, by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }): Promise<void>
+  saveCanvasDesign(design: CanvasDesignDraft, by: { turnId: string; botId: string }, place?: { chatId: string | null; folderId: string | null; title: string }): Promise<void>
   /** Hides a design and keeps its revisions; false when no live design had that id. */
   removeCanvasDesign(designId: string): Promise<boolean>
   /**
@@ -670,7 +670,7 @@ export interface Store {
    * world before a chat could pin a provider at all.
    *
    */
-  getSessions(chatId: string, agentId: string): Promise<AgentSession[]>
+  getSessions(chatId: string, botId: string): Promise<BotSession[]>
   /**
    * Stores the CLI session under the provider that minted it, with the event through
    * which its initial canonical context was seeded, replacing only that provider's
@@ -680,16 +680,16 @@ export interface Store {
    */
   setSession(
     chatId: string,
-    agentId: string,
+    botId: string,
     sessionId: string,
-    meta?: { driver?: AgentConfig['driver']; seededThroughEventId?: string },
+    meta?: { driver?: BotConfig['driver']; seededThroughEventId?: string },
   ): Promise<void>
   /**
    * Drops one provider's session for this pair, or every provider's when `driver` is
    * omitted. A dead or rolled-over session names its provider; a change that makes
    * everything the pair was told stale (its folders moved) omits it.
    */
-  clearSession(chatId: string, agentId: string, driver?: AgentConfig['driver']): Promise<void>
+  clearSession(chatId: string, botId: string, driver?: BotConfig['driver']): Promise<void>
   /**
    * Drops every persona's session in each of these chats, in one write. The
    * per-pair loop it replaces was up to 360 round trips over a table of 84 rows.
@@ -697,7 +697,7 @@ export interface Store {
    */
   clearSessions(chatIds: readonly string[]): Promise<void>
   /**
-   * This chat's provider/model/effort pins, keyed by agent id. An absent key, and an absent
+   * This chat's provider/model/effort pins, keyed by bot id. An absent key, and an absent
    * field within one, means the persona's own configured value; the result is the
    * whole set, which is also the shape the wire and the snapshot carry.
    */
@@ -707,7 +707,7 @@ export interface Store {
    * nothing in it removes the pin, which is how picking the roster values back is
    * the way out. Throws for a chat or a persona that does not exist.
    */
-  setChatOverride(chatId: string, agentId: string, override: ChatOverride): Promise<void>
+  setChatOverride(chatId: string, botId: string, override: ChatOverride): Promise<void>
   /**
    * This chat's worktree mapping. Empty is current checkout. Rows mean the chat is
    * isolated; `Chat.checkout` is derived from this, never stored on the chat row.
@@ -924,18 +924,18 @@ export interface WorkHandoffDraft {
   task?: string
   summary?: string
   kickoff?: string
-  authorAgentId?: string
+  authorBotId?: string
   sourceChatId: string
   sourceTurnId: string
   assignmentKey?: string
   projectId: string
   projectName: string
   title: string
-  leadAgentId: string
-  leadAgentName: string
-  firstExecutor?: { agentId: string; agentName: string }
-  supportingAgentIds: readonly string[]
-  supportingAgentNames: readonly string[]
+  leadBotId: string
+  leadBotName: string
+  firstExecutor?: { botId: string; botName: string }
+  supportingBotIds: readonly string[]
+  supportingBotNames: readonly string[]
   /** The proposal's number when it replaces a pending one with the same key; absent is 1. */
   revision?: number
   proposedRuntime?: WorkHandoff['proposedRuntime']
@@ -1031,7 +1031,7 @@ export function checkChatDraft(draft: ChatDraft): CheckedChatDraft {
     if (projectId !== null) throw new Error(`a ${kind} chat belongs to no project`)
     if (kind === 'dm' && memberIds.length !== 1) throw new Error('a direct chat has exactly one member')
     if (kind === 'group' && memberIds.length < 2) throw new Error('a group chat needs at least two members')
-    if (kind === 'pair' && memberIds.length !== 2) throw new Error('an agent pair has exactly two distinct members')
+    if (kind === 'pair' && memberIds.length !== 2) throw new Error('a bot pair has exactly two distinct members')
     if (kind === 'side' && memberIds.length > 0) throw new Error('a side chat holds a model, not members')
     if (kind === 'browser' && memberIds.length > 0) throw new Error('a browser session derives its participants and takes no members')
   }
@@ -1062,7 +1062,7 @@ export interface CheckedRoutineDraft {
   id?: string
   projectId: string | null
   chatId: string | null
-  agentId: string
+  botId: string
   name: string
   description: string
   prompt: string
@@ -1092,20 +1092,20 @@ export function checkRoutineDraft(
   now: number,
   existing?: Pick<Routine, 'runAt' | 'endState' | 'endedAt'>,
 ): CheckedRoutineDraft {
-  if (draft.agentId === SINGLE_CHAT_VOICE.id) singleRoutineRuntime(draft)
+  if (draft.botId === SINGLE_CHAT_VOICE.id) singleRoutineRuntime(draft)
   const name = draft.name.trim()
   const description = (draft.description ?? '').trim()
   const prompt = draft.prompt.trim()
   if (name.length === 0) throw new Error('a routine needs a name')
   if (description.length > 500) throw new Error('a routine description can be at most 500 characters')
   if (prompt.length === 0) throw new Error('a routine needs a prompt')
-  if (draft.agentId !== SINGLE_CHAT_VOICE.id && (draft.projectId === null) === (draft.chatId === null)) {
+  if (draft.botId !== SINGLE_CHAT_VOICE.id && (draft.projectId === null) === (draft.chatId === null)) {
     throw new Error('a routine needs exactly one target: a project or a direct message')
   }
   const runAt = draft.runAt ?? null
   const lateUntil = runAt === null ? null : (draft.lateUntil ?? null)
   const action = draft.action ?? 'run'
-  if (action === 'remind' && (draft.chatId === null || draft.agentId === SINGLE_CHAT_VOICE.id)) {
+  if (action === 'remind' && (draft.chatId === null || draft.botId === SINGLE_CHAT_VOICE.id)) {
     throw new Error('a reminder is posted in a direct message, so it needs a DM target')
   }
   const timezone = checkTimezone(draft.timezone)
@@ -1125,9 +1125,9 @@ export function checkRoutineDraft(
     ...(draft.id === undefined ? {} : { id: draft.id }),
     // A Single task always has a room. Without a project that is the home room, so
     // "No project" means the memory system for a task as it does for a Session.
-    projectId: draft.projectId ?? (draft.agentId === SINGLE_CHAT_VOICE.id ? HOME_PROJECT_ID : null),
+    projectId: draft.projectId ?? (draft.botId === SINGLE_CHAT_VOICE.id ? HOME_PROJECT_ID : null),
     chatId: draft.chatId,
-    agentId: draft.agentId,
+    botId: draft.botId,
     name,
     description,
     prompt,
@@ -1205,7 +1205,7 @@ export function isLaterEventId(candidate: string, current: string): boolean {
 }
 
 /** What a name slugs down to when nothing alphanumeric survives it. */
-const ID_FALLBACK = 'agent'
+const ID_FALLBACK = 'bot'
 
 /**
  * The id a new persona gets: its name, lowercased, with runs of anything else turned
@@ -1215,7 +1215,7 @@ const ID_FALLBACK = 'agent'
  * because its CLI sessions key on it: renaming a persona must not orphan its CLI
  * sessions, so a rename never comes back through here.
  */
-export function deriveAgentId(name: string, taken: readonly string[]): string {
+export function deriveBotId(name: string, taken: readonly string[]): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')

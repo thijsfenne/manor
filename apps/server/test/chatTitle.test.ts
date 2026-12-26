@@ -1,4 +1,4 @@
-import { CHAT_TITLE_DEFAULTS, DEFAULT_HOUSE_SETTINGS, type AgentConfig, type Driver, type TurnInput } from '@manor/contracts'
+import { CHAT_TITLE_DEFAULTS, DEFAULT_HOUSE_SETTINGS, type BotConfig, type Driver, type TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   CHAT_TITLE_FALLBACK_MODEL,
@@ -24,7 +24,7 @@ describe('chat titles', () => {
 
     await expect(generate('chat_1', 'Maak de sidebar projectgericht')).resolves.toBe('Sidebar project navigation')
     expect(seen).toHaveLength(1)
-    expect(seen[0]?.agent).toMatchObject({
+    expect(seen[0]?.bot).toMatchObject({
       id: 'manor-title-writer',
       driver: 'claude',
       model: 'claude-sonnet-5-5',
@@ -54,8 +54,8 @@ describe('chat titles', () => {
     await expect(generate('chat_1', '@Marlow Kun je een projectplan maken voor Manor?')).resolves.toBe(
       'Projectplan voor Manor',
     )
-    expect(seen.map((input) => input.agent.model)).toEqual([CHAT_TITLE_DEFAULTS.model, CHAT_TITLE_FALLBACK_MODEL])
-    expect(seen[1]?.agent).toMatchObject({ driver: 'codex', model: 'gpt-6-luna', allowedTools: [], memoryScope: false })
+    expect(seen.map((input) => input.bot.model)).toEqual([CHAT_TITLE_DEFAULTS.model, CHAT_TITLE_FALLBACK_MODEL])
+    expect(seen[1]?.bot).toMatchObject({ driver: 'codex', model: 'gpt-6-luna', allowedTools: [], memoryScope: false })
   })
 
   it('moves on when a provider exits cleanly without saying anything', async () => {
@@ -149,7 +149,7 @@ describe('chatTitleAttempts', () => {
     const answering = scripted(() => [{ type: 'result', text: 'Projectplan' }], seen)
     const failing = scripted(() => [{ type: 'error', message: 'provider unavailable' }], seen)
     let settings = DEFAULT_HOUSE_SETTINGS
-    let able: AgentConfig['driver'][] = ['claude', 'codex', 'grok']
+    let able: BotConfig['driver'][] = ['claude', 'codex', 'grok']
     const generate = createChatTitleGenerator({
       attempts: liveAttempts(
         () => chatTitleAttempts(settings, (runtime) => (runtime === 'grok' ? failing : answering)),
@@ -158,7 +158,7 @@ describe('chatTitleAttempts', () => {
       ),
       ensureScratchDir: () => Promise.resolve('/tmp/title'),
     })
-    const ran = () => seen.splice(0).map(({ agent }) => `${agent.model}:${agent.effort}`)
+    const ran = () => seen.splice(0).map(({ bot }) => `${bot.model}:${bot.effort}`)
 
     await generate('chat_1', 'Maak een projectplan')
     expect(ran()).toEqual(['claude-sonnet-5-5:medium'])

@@ -9,7 +9,7 @@ import { previewOf } from '../store.js'
  * chat by; a DM never shows it.
  */
 export function previewLine(event: ThreadEvent): string | null | undefined {
-  if (event.type === 'agent_message') return event.interrupted === true ? undefined : previewOf(event.text) || null
+  if (event.type === 'bot_message') return event.interrupted === true ? undefined : previewOf(event.text) || null
   if (event.type !== 'user_message' || event.source === 'background_wake' || isModelOnlyMessage(event)) return undefined
   return previewOf(withSessionTitles(withQuoteExcerpts(splitUserMessage(event).visible, event.quotes), event.sessions)) || undefined
 }
