@@ -205,7 +205,8 @@ function stretches(parts: readonly Part[]): Run[] {
     }
   }
   return found.filter((points) => points.length > 5).map((whole) => {
-    const from = joint(whole, whole);
+    // A stretch this short is a tip, not a way round: its first points reach its own end, which would meet itself.
+    const from = whole.length > OVERLAP * 2 ? joint(whole, whole) : -1;
     const closed = from >= 0;
     const points = closed ? whole.slice(from) : whole;
     const count = points.length;

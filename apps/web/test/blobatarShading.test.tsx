@@ -189,6 +189,28 @@ describe('what a finish draws along the outline', () => {
     for (const edge of ['line', 'glint'] as const) expect(edgePath(edge, droplet).match(/M/g), edge).toHaveLength(1)
   })
 
+  // The sun's rays are placed by the name, and on these some stand out by only a short tip.
+  const SHORT_TIPS = ['p20', 'p27', 'p47']
+
+  it.each(BLOB_SHAPES.map(({ id }) => id))('draws the %s in every finish at every size', (shape) => {
+    for (const name of ['Wren', ...SHORT_TIPS]) for (const shading of [undefined, ...FINISHES]) for (const size of SIZES) {
+      const face = blobatar(name, { shape, shading, size, traits: BLOB_FACE_TRAITS })
+      const paths = [...face.matchAll(/ d="([^"]*)"/g)].map((match) => match[1]!)
+      expect(paths.length).toBeGreaterThan(0)
+      // Glass on a head may hold no streak, so a path can be empty, but never broken.
+      for (const d of paths) expect(d, `${name} ${shading} ${size}`).toMatch(/^(M-?[\d.]+[ ,]-?[\d.]+[-MLHVQCZ\d., ]*)?$/)
+    }
+  })
+
+  it('draws a short tip of the sun whole, not as a loop of its last few points', () => {
+    // On Marlow the loop had one point more, so it drew a wrong line rather than throwing.
+    for (const name of ['Marlow', ...SHORT_TIPS]) {
+      const line = edgePath('line', parts(blobatar(name, { shading: 'clay', shape: 'sun', traits: BLOB_FACE_TRAITS })))
+      expect(line, name).not.toBe('')
+      expect(line, name).not.toContain('Z')
+    }
+  })
+
   it('leaves out the stretch of a part that lies inside another', () => {
     const [left, right] = [{ cx: 40, cy: 50, r: 20 }, { cx: 60, cy: 50, r: 20 }]
     const points = [...edgePath('line', [left, right]).matchAll(/([\d.]+) ([\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])] as const)
