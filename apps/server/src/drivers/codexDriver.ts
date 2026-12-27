@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -677,6 +678,8 @@ export class CodexStreamParser {
   parentIdle = false
   /** A main-thread turn starts, whether the prompt's, a wake's or a steered addition's. */
   onMainTurn: (() => void) | undefined
+  /** Codex put a message into the model's next request; a steered one names the id Manor gave it. */
+  onUserMessage: ((clientId: string) => void) | undefined
   private lastTodoSnapshot: string | undefined
   private usage: Usage | undefined
   private contextTokens: number | undefined
@@ -987,6 +990,11 @@ export class CodexStreamParser {
         if (!isRecord(item)) return []
         const itemType = asString(item['type'])
         if (itemType === 'contextCompaction') return this.compaction('start')
+        if (itemType === 'userMessage') {
+          const clientId = asString(item['clientId'])
+          if (clientId !== undefined && !foreignThread) this.onUserMessage?.(clientId)
+          return []
+        }
         if (itemType === 'sleep') {
           // Codex waiting on purpose, for hours on Persistent. The open row keeps the idle
           // clock paused and reads as Waiting, the way a shell `sleep` does.
@@ -1366,6 +1374,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
     live.set(key, proc)
     proc.reserve = undefined
     proc.parser.onMainTurn = undefined
+    proc.parser.onUserMessage = undefined
     const wakeIfEnded = () => {
       const ended = proc.parser.takeEnded()
       if (ended.length === 0) return
@@ -1570,6 +1579,8 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
       /** The request carrying this turn's prompt (or compaction): id 2 on a fresh process. */
       let turnStartId: number | undefined = attaching === undefined ? 2 : undefined
       const pendingSteering = new Map<number, (result: 'accepted' | 'refused' | 'uncertain') => void>()
+      /** Additions the model has not read yet, by the message id Manor gave them. */
+      const unreadSteering = new Map<string, () => void>()
       const claimedRolloutPatches = new Set<string>()
       /**
        * The main turn answered while helpers or shell commands it started still run,
@@ -2018,6 +2029,10 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
         resume: () => { if (!idleWaitingOnBackground) clock.resume() },
       })
       const toolIdle = watchInFlightTools(timers)
+      parser.onUserMessage = (clientId) => {
+        unreadSteering.get(clientId)?.()
+        unreadSteering.delete(clientId)
+      }
       parser.onMainTurn = () => {
         if (!idleWaitingOnBackground) return
         idleWaitingOnBackground = false
@@ -2180,7 +2195,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
 
       return {
         events: queue,
-        async steer(event) {
+        async steer(event, onRead) {
           if (compacting || stopped || settled || sawTerminalLine || parser.sessionId === undefined || parser.turnId === undefined) return 'refused'
           const imagePaths = await materialiseImages(input.cwd, [event])
           // A wake the driver just started is the turn this addition joins. Answering one
@@ -2193,8 +2208,14 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
             ...catchUpStyle(input),
           })
           // Between the turns of a hold `turn/steer` has no turn to join, so the addition starts one.
-          if (holding && parser.parentIdle) return await startMainTurn(text, imagePaths) ? 'accepted' : 'refused'
+          if (holding && parser.parentIdle) {
+            if (!await startMainTurn(text, imagePaths)) return 'refused'
+            onRead?.()
+            return 'accepted'
+          }
           const id = nextRequestId()
+          const clientUserMessageId = randomUUID()
+          if (onRead !== undefined) unreadSteering.set(clientUserMessageId, onRead)
           return new Promise((resolve) => {
             const timer = setTimeout(() => settle('uncertain'), options.steeringTimeoutMs ?? 10_000)
             const settle = (result: 'accepted' | 'refused' | 'uncertain') => {
@@ -2206,7 +2227,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
             pendingSteering.set(id, settle)
             try {
               writeRpc({ id, method: 'turn/steer', params: {
-                threadId: parser.sessionId, expectedTurnId,
+                threadId: parser.sessionId, expectedTurnId, clientUserMessageId,
                 input: [
                   { type: 'text', text, text_elements: [] },
                   ...imagePaths.map((imagePath) => ({ type: 'localImage', path: imagePath })),

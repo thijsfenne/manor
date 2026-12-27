@@ -2081,7 +2081,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
 
       return {
         events: queue,
-        async steer(event) {
+        async steer(event, onRead) {
           if (!steerable || proc === undefined || !proc.reportsCommands || !proc.inputOpen || !promptWritten ||
             stopped || settled || sawTerminalLine) return 'refused'
           const uuid = randomUUID()
@@ -2092,6 +2092,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
             const settle = (delivery: 'accepted' | 'uncertain') => {
               clearTimeout(timer)
               steerAcks.delete(uuid)
+              if (delivery === 'accepted') onRead?.()
               resolve(delivery)
             }
             steerAcks.set(uuid, { received: () => clearTimeout(timer), settle })

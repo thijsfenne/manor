@@ -103,7 +103,7 @@ export class RuntimeDiagnostics {
       stage,
       observe(handle: TurnHandle): TurnHandle {
         return {
-          ...(handle.steer === undefined ? {} : { steer: (event) => handle.steer!(event) }),
+          ...(handle.steer === undefined ? {} : { steer: (event, onRead) => handle.steer!(event, onRead) }),
           stop() { if (report.outcome === 'running') report.outcome = 'stopped'; handle.stop() },
           events: (async function* () {
             try {

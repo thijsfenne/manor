@@ -6646,8 +6646,10 @@ export interface TurnHandle {
   /**
    * Adds a message to the running answer: the user's addition, or Manor's own note.
    * Refused means no delivery; uncertain must never be automatically replayed.
+   * `onRead` runs once the model has the message in a request, which accepted does not
+   * promise. A driver that cannot tell never calls it.
    */
-  steer?(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>): Promise<'accepted' | 'refused' | 'uncertain'>
+  steer?(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, onRead?: () => void): Promise<'accepted' | 'refused' | 'uncertain'>
   // Kill the underlying process; the driver must then end the stream.
   stop(): void
 }

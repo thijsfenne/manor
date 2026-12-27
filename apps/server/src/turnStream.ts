@@ -88,7 +88,7 @@ export interface TurnStream {
   consume(
     handle: TurnHandle,
     messageNamespace: string,
-    onProviderActivity?: () => void,
+    onProviderActivity?: (event: RuntimeEvent) => void,
     memoryPaths?: { roots: readonly string[]; cwd: string },
     deferMessages?: boolean,
     isSuperseded?: () => boolean,
@@ -151,7 +151,7 @@ export function createTurnStream({
     async consume(
       handle: TurnHandle,
       messageNamespace: string,
-      onProviderActivity?: () => void,
+      onProviderActivity?: (event: RuntimeEvent) => void,
       memoryPaths?: { roots: readonly string[]; cwd: string },
       deferMessages = false,
       isSuperseded?: () => boolean,
@@ -222,7 +222,7 @@ export function createTurnStream({
         for await (const event of handle.events) {
           if (isSuperseded?.() === true) continue
           if (finishedByTool) continue
-          if (event.type !== 'error') onProviderActivity?.()
+          if (event.type !== 'error') onProviderActivity?.(event)
           switch (event.type) {
             case 'delta':
               streamed += event.text

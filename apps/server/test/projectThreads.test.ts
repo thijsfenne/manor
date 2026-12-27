@@ -2587,7 +2587,7 @@ describe('project thread turns', () => {
     expect(stored).not.toHaveProperty('dispatchState')
     expect(stored).not.toHaveProperty('source')
     if (steering === 'native') {
-      expect(steer).toHaveBeenCalledExactlyOnceWith(stored)
+      expect(steer).toHaveBeenCalledExactlyOnceWith(stored, expect.any(Function))
       expect(gate.forChat(session.id)).toHaveLength(1)
       gate.forChat(session.id)[0]!.finish()
     } else {

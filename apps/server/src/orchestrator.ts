@@ -1095,10 +1095,10 @@ export class Orchestrator {
           return
         }
         // Marked before delivery: the provider may act on the addition before its ack.
-        active.steered = true
+        active.additions += 1
         const handle = active.handle
         if (handle?.steer !== undefined && !needsNewCapabilities) {
-          const delivery = await handle.steer(event).catch(() => 'uncertain' as const)
+          const delivery = await handle.steer(event, () => { active.additionsRead += 1 }).catch(() => 'uncertain' as const)
           if (delivery === 'accepted') {
             // As on a restart: an open card no longer holds the turn once this attempt ends.
             this.options.openQuestions?.supersede(active.turnId)
@@ -1773,6 +1773,8 @@ export class Orchestrator {
     const ended = { error: 'This turn has already ended, so the goal was not marked reached.' }
     const active = live()
     if (active === undefined) return ended
+    // Read at the call: an addition that reaches the model while this measures came too late for it.
+    const sawAdditions = active.additionsRead
     // The turn's own edits have no turn_result yet; the checkout measurement names them.
     const measured: { changedFiles?: string[]; fileChangesFailed?: true } =
       await active.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
@@ -1798,6 +1800,7 @@ export class Orchestrator {
       active.goalOpen = true
       active.singleGoal = true
     }
+    active.goalSawAdditions = sawAdditions
     active.goalClaims = claims
     active.goalReport = report
     active.goalScreenshots = screenshots
@@ -2298,6 +2301,7 @@ export class Orchestrator {
   /** Stop, Settle, the wake cap and a reached goal: children stop and nothing wakes. */
   private stopBackground(chat: ChatRuntime, chatId: string, reason: string): string[] {
     chat.wakeHold = true
+    delete chat.resultOwed
     chat.pendingWakes.clear()
     this.clearWakeHolds(chat)
     chat.liveEnded.clear()
@@ -2845,6 +2849,7 @@ export class Orchestrator {
       }
 
       if (outcome.kind !== 'answered') {
+        delete chat.resultOwed
         // A failure ends the goal chain, turns already queued included: a provider
         // that keeps failing would otherwise loop the owner through re-summons
         // without end, and a later turn could mark the goal reached over the failure.
@@ -2933,15 +2938,20 @@ export class Orchestrator {
       // in Manor to spend the delegation budget. The mentions in this reply are
       // simply not acted on.
       if (single) {
-        if (origin?.source !== 'background_wake' && goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
+        if (outcome.goalVoided === true && goalOwner !== undefined && !goalDone && !chat.wakeHold) chat.resultOwed = true
+        // A wake asks for no result of its own, only for one an addition voided before it.
+        if ((origin?.source !== 'background_wake' || chat.resultOwed === true || next.goalNudge === true) &&
+          goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
           !this.subagents.wakePending(chatId, next.bot.id) && this.options.liveSessions?.info(chatId, next.bot.id) === undefined) {
           const events = await eventsAfter(this.options.store, chatId, userEventId)
           const edited = events.some((event) => 'turnId' in event && event.turnId === turnId &&
             (sessionChangedFiles([event]).length > 0 || ('fileChangesFailed' in event && event.fileChangesFailed === true)))
-          if (edited && next.goalNudge !== true) {
+          // A request that ends on nothing is not repeated, unless an addition voided its result.
+          if (outcome.goalVoided === true || (next.goalNudge !== true && (chat.resultOwed === true || edited))) {
             queue.push({ bot: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
             continue
           } else if (next.goalNudge === true) {
+            delete chat.resultOwed
             await traceNote(stoppedBeforeFinishing(next.bot.name))
           }
         }
