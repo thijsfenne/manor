@@ -33,6 +33,9 @@ function replacePictures(value: string, change: (picture: string) => string) {
   return value.replace(PICTURE_OR_STRING, (match, _quote, picture: string | undefined) => (picture === undefined ? match : change(picture)))
 }
 
+/** The length of a CSS value without its inline pictures, which `CANVAS_LIMITS.styleChars` does not count. */
+export const styleLength = (value: string) => replacePictures(value, () => ' ').length
+
 const CSS_FUNCTIONS = new Set([
   'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark',
   'calc', 'min', 'max', 'clamp', 'var',

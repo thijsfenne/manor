@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { importHtml } from './importHtml'
 import { CANVAS_LIMITS } from './model'
 import { parseLayerTree } from './parseLayerTree'
 
@@ -30,6 +31,13 @@ describe('parseLayerTree', () => {
     ['an orphan', tree({ a, b, c: { ...b, id: 'c' } }), 'no root reaches'],
   ])('refuses %s', (_name, value, reason) => {
     expect(() => parseLayerTree(value)).toThrow(reason)
+  })
+
+  it('does not count an inline picture as style, as the importer does not', () => {
+    const picture = `url("data:image/png;base64,${'A'.repeat(CANVAS_LIMITS.styleChars)}")`
+    const { tree: imported } = importHtml(`<div style='background-image: ${picture}'>x</div>`)
+    expect(JSON.stringify(imported)).toContain('AAAA')
+    expect(parseLayerTree(imported)).toEqual(imported)
   })
 
   it('refuses a tree over the depth, count or byte budget', () => {

@@ -50,11 +50,15 @@ function flattenMarkdown(text: string, everyLine = false): string {
   // Markdown autolinks use angle brackets too. Flatten those before removing HTML,
   // otherwise `<https://…>` looks like a tag and loses the URL with the brackets.
   let out = text.replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1')
-  out = out.replace(/<\/?[^>\n]+>/g, '')
+  out = out.replace(HTML_TAG, '')
   out = everyLine ? out.replace(FENCE_LINE, '').replace(LINE_MARKER_EVERY, '') : out.replace(LINE_MARKER, '')
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement)
   return out
 }
+
+// Only the tags a reply formats with. An address, a comparison, `<branch>` in a command
+// and `Promise<string>` stand in the same brackets, and those are words.
+const HTML_TAG = /<\/?(?:a|b|blockquote|br|code|del|details|div|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|small|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|u|ul)(?:\s[^<>\n]*)?\/?>|<!--.*?-->/gi
 
 // Whatever opens a line: heading hashes, a quote arrow, a bullet or a number. Only at
 // a line's start, because "1." halfway through a sentence is prose.
@@ -64,9 +68,11 @@ const FENCE_LINE = /^[ \t]{0,3}(?:```|~~~)[^\n]*$/gm
 
 const RULES: readonly (readonly [RegExp, string])[] = [
   // A link keeps its label and drops its target, which in a bot's reply is a
-  // machine-length absolute path and the least readable thing in the line. The
-  // second rule is the same link with its closing paren cut off by the 120-char
+  // machine-length absolute path and the least readable thing in the line. A
+  // target in angle brackets may hold a parenthesis of its own, so it goes first. The
+  // last rule is the same link with its closing paren cut off by the 120-char
   // preview limit, which is how most of them arrive.
+  [/!?\[([^\]]*)\]\(<[^>\n]*>[^)]*\)/g, '$1'],
   [/!?\[([^\]]*)\]\([^)]*\)/g, '$1'],
   [/!?\[([^\]]*)\]\([^)]*$/, '$1'],
   [/`{1,3}([^`]+)`{1,3}/g, '$1'],
