@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { BotConfig, RuntimeEvent, TurnInput } from '@manor/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { claudeUsageLimit, codexUsageLimit } from '../src/drivers/usageLimit.js'
 import { Orchestrator, type RoutineOrigin } from '../src/orchestrator.js'
 import { resumeRoutine, runRoutineNow, tickRoutines } from '../src/routineScheduler.js'
@@ -13,7 +13,9 @@ import { unterminatedTurns } from '../src/turnSweep.js'
 import {
   CONTINUE_AFTER_LIMIT_INSTRUCTION,
   CONTINUE_MARGIN_MS,
+  continueAtFor,
   MAX_LIMIT_CONTINUATIONS,
+  nextAttempt,
   tickUsageContinuations,
   type UsageContinuation,
 } from '../src/usageContinuation.js'
@@ -185,7 +187,7 @@ describe('a chat turn that hits the usage limit', () => {
     expect(await store.listUsageContinuations()).toEqual([expect.objectContaining({ resetsAt: resetAt })])
   })
 
-  it(`stops waiting after ${MAX_LIMIT_CONTINUATIONS} stops in a row: the loop guard`, async () => {
+  it(`stops waiting after ${MAX_LIMIT_CONTINUATIONS} stops on the same reset: the loop guard`, async () => {
     const store = createMemoryStore({ bots })
     const { chatId } = await seededChat(store)
     const seen: TurnInput[] = []
@@ -204,6 +206,67 @@ describe('a chat turn that hits the usage limit', () => {
     expect(await store.listUsageContinuations()).toEqual([])
     const events = await store.loadEvents(chatId)
     expect(events.filter((event) => event.type === 'system_note' && event.kind === 'error')).toHaveLength(1)
+  })
+
+  it('goes on through any number of windows, as long as each reset is a later one', async () => {
+    const store = createMemoryStore({ bots })
+    const { chatId } = await seededChat(store)
+    const seen: TurnInput[] = []
+    const windows = MAX_LIMIT_CONTINUATIONS * 3
+    const start = Date.now()
+    const orchestrator = orchestratorOver(store, limitedDriver(windows, () => start + (seen.length + 1) * 5 * HOUR, seen))
+
+    await orchestrator.submitUserMessage(chatId, '@Sage draft the plan')
+    for (let round = 1; round <= windows; round += 1) {
+      const [pause] = await store.listUsageContinuations()
+      expect(pause).toMatchObject({ attempt: 1 })
+      expect(await tickAt(store, orchestrator, pause!.continueAt)).toBe(1)
+      await until(() => seen.length === round + 1 && orchestrator.isIdle(chatId) === (round === windows), `window ${round}`)
+    }
+    const events = await store.loadEvents(chatId)
+    expect(events.filter((event) => event.type === 'system_note' && event.kind === 'error')).toEqual([])
+    expect(events.some((event) => event.type === 'bot_message' && event.text === 'Finished after the reset.')).toBe(true)
+  })
+
+  it('waits longer each time the provider refuses again on the same reset', () => {
+    const [resetsAt, now] = [1_000_000, 1_500_000]
+    const stop = (attempt: number) => ({ attempt, resetsAt })
+    expect(nextAttempt(undefined, resetsAt)).toBe(1)
+    expect(nextAttempt(stop(1), resetsAt + 60_000)).toBe(2)
+    expect(nextAttempt(stop(3), resetsAt + 5 * HOUR)).toBe(1)
+    expect([1, 2, 3].map((attempt) => (continueAtFor(resetsAt, now, attempt)! - now) / 60_000)).toEqual([2, 5, 15])
+  })
+
+  it('closes the loop guard on the clock time a provider names, which never says the day', () => {
+    const reset = Date.parse('2026-12-21T12:20:00+01:00')
+    const refusals = [
+      (now: number) => claudeUsageLimit("You've hit your session limit · resets 12:20pm (Europe/Amsterdam)", now),
+      (now: number) => codexUsageLimit(`Try again at ${new Date(reset).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`, 'usageLimitExceeded', now),
+    ]
+    for (const refuse of refusals) {
+      let last: { attempt: number; resetsAt: number } | undefined
+      let now = reset - HOUR
+      const waits: number[] = []
+      for (;;) {
+        const resetsAt = refuse(now)!.resetsAt!
+        last = { attempt: nextAttempt(last, resetsAt), resetsAt }
+        if (last.attempt > MAX_LIMIT_CONTINUATIONS || waits.length > 9) break
+        now = continueAtFor(resetsAt, now, last.attempt)! + 60_000
+        waits.push((now - reset) / 60_000)
+      }
+      expect(waits).toEqual([3, 9, 25])
+    }
+  })
+
+  it('counts a chat that waits for the reset as busy until Stop cancels it', async () => {
+    const store = createMemoryStore({ bots })
+    const { chatId } = await seededChat(store)
+    const orchestrator = orchestratorOver(store, limitedDriver(1, () => Date.now() + HOUR, []))
+    await orchestrator.submitUserMessage(chatId, '@Sage draft the plan')
+    expect(orchestrator.isIdle(chatId)).toBe(false)
+    orchestrator.stopChat(chatId)
+    expect(orchestrator.isIdle(chatId)).toBe(true)
+    await vi.waitFor(async () => expect(await store.listUsageContinuations()).toEqual([]))
   })
 
   it('does not wait when nothing runs the continuation tick', async () => {

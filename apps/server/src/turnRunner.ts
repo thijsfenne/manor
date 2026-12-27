@@ -133,7 +133,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { continueAtFor, isUsageLimitDriver, MAX_LIMIT_CONTINUATIONS, pausedNote, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
+import { continueAtFor, isUsageLimitDriver, MAX_LIMIT_CONTINUATIONS, nextAttempt, pausedNote, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
 
 /**
  * The files native edits name for the project thread guard: an edit whose path, as the
@@ -483,19 +483,24 @@ export interface UsageLimitPause {
   resetAt: (driver: UsageLimitDriver, now: number) => number | undefined
   /** A continuation was stored. */
   paused: (continuation: UsageContinuation) => void
-  /** Continuations already run in a row for this persona in this chat, for the loop guard. */
-  attempts: (chatId: string, botId: string) => number
+  /** The continuation this persona ran last in this chat without finishing, for the loop guard. */
+  last: (chatId: string, botId: string) => UsageContinuation | undefined
+  /** The continuation that waits for this persona now; the next pause takes its place. */
+  waiting: (chatId: string, botId: string) => UsageContinuation | undefined
 }
 
 /**
  * Turns that may wait for a reset. Anything another bot or a tool waits on right now
  * (a consultation, a relay, a summoned review) answers with its failure instead, and a
- * side chat or an interview has no errand to come back to.
+ * side chat or an interview has no errand to come back to. The turns Manor adds to an
+ * errand of its own (the goal's owner carrying on, a stall continuation) are marked as
+ * review hops, but nobody waits on those.
  */
 const waitsOutLimit = (turn: TurnRequest): boolean =>
   turn.room?.kind !== 'side' && turn.room?.kind !== 'pair' && turn.room?.kind !== 'subagent' &&
   turn.relayContext === undefined && turn.relayReturn === undefined && turn.relayHandoff !== true &&
-  turn.relayPost === undefined && turn.reviewHop !== true && turn.instructionsInterview !== true
+  turn.relayPost === undefined && turn.instructionsInterview !== true &&
+  (turn.reviewHop !== true || turn.stallNudge === true || turn.goal?.owner.id === turn.bot.id)
 
 export const sumUsage = (previous: Usage | undefined, next: Usage | undefined): Usage | undefined => {
   if (next === undefined) return previous
@@ -2668,14 +2673,21 @@ export class TurnRunner {
     const { chat, chatId, bot } = turn
     if (pause === undefined || !isUsageLimitDriver(driver) || !waitsOutLimit(turn)) return false
     const now = Date.now()
-    const attempt = pause.attempts(chatId, bot.id) + 1
-    if (attempt > MAX_LIMIT_CONTINUATIONS) return false
     const resetsAt = limit.resetsAt ?? pause.resetAt(driver, now)
-    const continueAt = continueAtFor(resetsAt, now)
-    if (resetsAt === undefined || continueAt === undefined) return false
+    if (resetsAt === undefined) return false
+    const attempt = nextAttempt(pause.last(chatId, bot.id), resetsAt)
+    const continueAt = continueAtFor(resetsAt, now, attempt)
+    if (attempt > MAX_LIMIT_CONTINUATIONS || continueAt === undefined) return false
+    // A wake that takes the place of the user's own paused turn, or of a brief without its
+    // card, continues for both, so with what that one may do. A brief that already has its card must not be asked for another one.
+    const waiting = pause.waiting(chatId, bot.id)
+    const reason = waiting !== undefined && (waiting.wake === undefined || waiting.wake === 'brief') ? waiting.wake
+      : turn.projectThread?.reason === 'brief' && await this.options.store.workHandoffForSourceTurn(chatId, state.turnId) !== undefined ? 'result'
+      : turn.projectThread?.reason
     const continuation: UsageContinuation = {
       chatId, botId: bot.id, driver, turnId: state.turnId, resetsAt, continueAt, attempt, createdAt: now,
       ...(turn.routineId === undefined ? {} : { routineId: turn.routineId }),
+      ...(reason === undefined || reason === 'user' ? {} : { wake: reason === 'wake' ? 'result' as const : reason }),
     }
     try {
       await this.options.store.saveUsageContinuation(continuation)

@@ -2923,8 +2923,8 @@ export const SystemNoteEventSchema = z.object({
   // runs next. A `user_message` naming this note in `threadDelivered` carried it.
   threadPending: z.string().max(20_000).optional(),
   // About a work thread (2026-12-26). `card`: draw this version of its goal card here, in
-  // its own chat. `door`: draw its row here, in the project thread. `line`: `text` is one
-  // quiet line, such as a Session it added or dropped. A client built before this field
+  // its own chat. `door`: draw its row here, in the project thread. `line`: `text` is
+  // for the thread's own context only, such as a Session it added or dropped. A client built before this field
   // shows `text`.
   workThread: z.object({
     id: z.string(),
@@ -4203,10 +4203,6 @@ export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadBotId'>): boo
 // approves its goal once; within that goal it starts and tracks its own Sessions. The
 // server owns every guard below, the thread's prompt only explains them.
 
-/** Most Sessions a work thread has running at once, extra ones included. */
-export const WORK_THREAD_CAP = 3
-/** No new Session starts on a provider with this share of a subscription limit left, or less. */
-export const WORK_THREAD_MIN_LEFT = 25
 /** Sessions the thread may add by itself before it has to hear from the user again. */
 export const WORK_THREAD_EXTRA_CAP = 3
 /** Sessions one work thread may hold, dropped ones included. */
@@ -4251,7 +4247,7 @@ export const WorkThreadItemSchema = WorkThreadPlanItemSchema.extend({
   handoffId: z.string().optional(),
   // Why an extra or dropped Session is there or gone, in the thread's own words.
   why: z.string().max(300).optional(),
-  // It could start but for its provider: too little left, or a limit Manor cannot read.
+  // It could start but for its provider's limit, which is spent until `resetsAt`. `unread` is in older rows only.
   held: z.object({ reason: z.enum(['limit', 'unread']), at: z.number(), resetsAt: z.number().optional() }).optional(),
   error: z.string().max(500).optional(),
   // Which start this is: a failed one the user wants again gets a new Session.
@@ -4303,7 +4299,7 @@ export const workThreadOf = (threads: readonly WorkThread[] | undefined, chatId:
   threads?.find((thread) => thread.chatId === chatId)
 
 /**
- * Where one Session of a work thread stands, for the server's slots and dependencies and
+ * Where one Session of a work thread stands, for the server's dependencies and
  * the clients' counts alike. `closed` is a started Session the user settled, archived or
  * deleted without confirming it, which counts as dropped.
  */

@@ -12,8 +12,11 @@ export interface UsageLimitStop {
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
-/** A clock reading that is a little late still means today's moment, not tomorrow's. */
-const LATE_READING_MS = 5 * 60_000
+/**
+ * A clock reading this late still means today's moment, not tomorrow's. Longer than all
+ * retries on one reset take together, or a repeated refusal would read as a new window.
+ */
+const LATE_READING_MS = 30 * 60_000
 
 /** The Mac's own zone: Codex names its reset in local time without saying which zone. */
 const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone

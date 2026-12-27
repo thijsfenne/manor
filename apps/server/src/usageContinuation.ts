@@ -1,4 +1,5 @@
 import { PROVIDER_NAME } from '@manor/contracts'
+import type { ProjectThreadReason } from './projectThreads.js'
 
 /**
  * A turn the plan's usage limit stopped, waiting to continue after the reset.
@@ -18,8 +19,10 @@ export interface UsageContinuation {
   /** When it continues: the reset plus a small margin. */
   continueAt: number
   routineId?: string
-  /** 1 for the first stop of this errand, counting stops that happened in a continuation. */
+  /** 1 for the first stop on this reset, counting a continuation the provider refused again on the same one. */
   attempt: number
+  /** What woke the project thread for this turn, so it continues without the user's own permissions. */
+  wake?: ProjectThreadReason
   createdAt: number
 }
 
@@ -31,18 +34,29 @@ export const isUsageLimitDriver = (driver: string): driver is UsageLimitDriver =
 
 /** A provider's clock may turn a little after the moment it named. */
 export const CONTINUE_MARGIN_MS = 2 * 60_000
+/** How long to wait after the reset, by how often the provider refused on that same reset. */
+const RETRY_MARGINS_MS = [CONTINUE_MARGIN_MS, 5 * 60_000, 15 * 60_000]
+/** A reset this much later than the last one is a new window, not the same refusal again. */
+const NEW_WINDOW_MS = 30 * 60_000
 /** A weekly limit is the longest a plan names; a later moment is a misreading. */
 export const MAX_LIMIT_WAIT_MS = 8 * 24 * 60 * 60_000
-/** Stops in a row before Manor stops waiting and lets the turn fail: the loop guard. */
+/**
+ * Refusals on one and the same reset before the turn fails: the loop guard. A window that
+ * was spent again resets later, so work that outlasts many windows is never cut off.
+ */
 export const MAX_LIMIT_CONTINUATIONS = 3
+
+/** Which refusal on this reset the next stop is, after the continuation that ran last. */
+export const nextAttempt = (last: Pick<UsageContinuation, 'attempt' | 'resetsAt'> | undefined, resetsAt: number): number =>
+  last === undefined || resetsAt - last.resetsAt > NEW_WINDOW_MS ? 1 : last.attempt + 1
 
 /** The key one continuation is stored under. Never a NUL separator: SQLite cuts text there. */
 export const continuationKey = (chatId: string, botId: string): string => JSON.stringify([chatId, botId])
 
 /** When to continue after a reset, or undefined when the moment cannot be what the provider meant. */
-export function continueAtFor(resetsAt: number | undefined, now: number): number | undefined {
+export function continueAtFor(resetsAt: number | undefined, now: number, attempt = 1): number | undefined {
   if (resetsAt === undefined || !Number.isFinite(resetsAt) || resetsAt - now > MAX_LIMIT_WAIT_MS) return undefined
-  return Math.max(resetsAt, now) + CONTINUE_MARGIN_MS
+  return Math.max(resetsAt, now) + (RETRY_MARGINS_MS[attempt - 1] ?? RETRY_MARGINS_MS.at(-1)!)
 }
 
 /** A moment in the Mac's own time, the way the chat reads it: `14:22`, `tomorrow at 03:05`. */

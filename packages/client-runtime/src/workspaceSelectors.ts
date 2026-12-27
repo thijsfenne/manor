@@ -776,21 +776,18 @@ export function workThreadOverview(state: OverviewState, thread: WorkThread, liv
       case 'failed': return { ...row, status: 'waiting', mark: 'failed', state: 'failed', waiting: true, line: item.error ?? 'Did not start' }
       case 'dropped':
       case 'closed': return { ...row, status: 'settled', mark: 'rejected', state: 'dropped', line: item.why ?? '' }
-      default: return item.held === undefined ? { ...row, line: thread.stoppedAt === undefined ? afterLine(thread, item) : 'Stopped' } : { ...row, state: 'waiting', line: heldLine(item.held.reason) }
+      default: return item.held === undefined ? { ...row, line: thread.stoppedAt === undefined ? afterLine(thread, item) : 'Stopped' } : { ...row, state: 'waiting', line: 'Waits for the subscription limit' }
     }
   })
   return { thread, chat, rows, asks: threadAsks(state, thread, chat), done }
 }
 
-/** What a planned Session waits on: the first one before it, else a free place. */
+/** What a planned Session waits on: the ones before it, else just its turn. */
 function afterLine(thread: WorkThread, item: WorkThreadPlanItem): string {
   const titles = new Map([...(thread.proposal?.items ?? []), ...thread.items].map((entry) => [entry.key, entry.title]))
   const first = item.after.flatMap((key) => titles.get(key) ?? [])
   return first.length === 0 ? 'Planned' : `After ${first.join(', ')}`
 }
-
-const heldLine = (reason: 'limit' | 'unread'): string =>
-  reason === 'limit' ? 'Waits for the subscription limit' : 'Waits for a new limit reading'
 
 /** The user's move in the thread itself. Not a Session, so its row leads to the thread (`threadCardKey`). */
 function threadAsks(state: OverviewState, thread: WorkThread, chat: Chat): SessionOverviewRow | null {

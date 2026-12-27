@@ -732,7 +732,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         if (project.threadChatId !== undefined) pendingWork.add(project.threadChatId)
       }
       // Nor is an open work thread, or a Session it still counts: settling one by its age
-      // would read as the user closing it, and free its slot.
+      // would read as the user closing it.
       const openThreads = new Set([...workThreads.values()].filter(isOpenWorkThread).map((thread) => thread.chatId))
       for (const chatId of openThreads) pendingWork.add(chatId)
       for (const handoff of workHandoffs.values()) {

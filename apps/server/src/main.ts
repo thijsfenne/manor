@@ -1082,7 +1082,6 @@ async function main(): Promise<void> {
     browserTargetContext: (chatId, bot) => browserTargetContext(browser, chatId, { id: bot.id, name: bot.name }),
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, bot) => browserTabsNote(browser, sessionId, { id: bot.id, name: bot.name }),
-    refreshProviderUsage: (provider) => usage.refresh(provider),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
     // Only the server that runs unattended work waits out a usage limit, since only
     // its tick continues the turn after the reset. Elsewhere the stop stays a failure.

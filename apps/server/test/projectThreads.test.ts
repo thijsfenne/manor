@@ -2194,6 +2194,69 @@ describe('project thread turns', () => {
     expect(t.seen[2]?.volatileBlocks?.find((block) => block.key === 'sessions')?.text).toContain('"Performance": 0/0 Sessions confirmed or dropped')
   })
 
+  it('continues a wake the usage limit stopped as a wake, without what only the user\'s message allows', async () => {
+    const resetsAt = Date.now() + 3_600_000
+    let stopped = false
+    const t = await turns({
+      startTurn: () => ({
+        events: (async function* () {
+          if (!stopped) { stopped = true; yield { type: 'error' as const, message: 'Limit.', usageLimit: { resetsAt } }; return }
+          yield { type: 'result' as const, text: 'Noted.' }
+        })(),
+        stop: () => undefined,
+      }),
+    }, undefined, { usageLimitResetAt: () => undefined })
+    await t.orchestrator.wakeProjectThread(t.thread.id, { source: 'project_thread', reason: 'result' }, async () => ({ instruction: 'News.', delivered: [] }))
+    const [pause] = await t.store.claimDueUsageContinuations(resetsAt + 3_600_000)
+    expect(pause).toMatchObject({ chatId: t.thread.id, wake: 'result' })
+    await t.orchestrator.continueAfterUsageLimit(pause!)
+    await until(() => t.seen.length === 2 && t.orchestrator.isIdle(t.thread.id), 'the continued wake')
+    expect(t.grants.map(({ mayPropose, mayForward }) => ({ mayPropose, mayForward }))).toEqual([
+      { mayPropose: false, mayForward: false }, { mayPropose: false, mayForward: false },
+    ])
+  })
+
+  it('keeps the user\'s permissions when a wake runs into the limit after the user\'s own turn did', async () => {
+    const resetsAt = Date.now() + 3_600_000
+    let stops = 2
+    const t = await turns({
+      startTurn: () => ({
+        events: (async function* () {
+          if (stops-- > 0) { yield { type: 'error' as const, message: 'Limit.', usageLimit: { resetsAt } }; return }
+          yield { type: 'result' as const, text: 'Noted.' }
+        })(),
+        stop: () => undefined,
+      }),
+    }, undefined, { usageLimitResetAt: () => undefined })
+    await t.orchestrator.submitUserMessage(t.thread.id, 'Start the review.')
+    await t.orchestrator.wakeProjectThread(t.thread.id, { source: 'project_thread', reason: 'result' }, async () => ({ instruction: 'News.', delivered: [] }))
+    const [pause] = await t.store.claimDueUsageContinuations(resetsAt + 3_600_000)
+    expect(pause?.wake).toBeUndefined()
+    await t.orchestrator.continueAfterUsageLimit(pause!)
+    await until(() => t.seen.length === 3 && t.orchestrator.isIdle(t.thread.id), 'the continued turn')
+    expect(t.grants.map(({ mayPropose }) => mayPropose)).toEqual([true, false, true])
+  })
+
+  it('does not ask a brief for a second card when the limit came after the first', async () => {
+    const resetsAt = Date.now() + 3_600_000
+    const t = await turns({
+      startTurn: () => ({
+        events: (async function* () { yield { type: 'error' as const, message: 'Limit.', usageLimit: { resetsAt } } })(),
+        stop: () => undefined,
+      }),
+    }, undefined, { usageLimitResetAt: () => undefined })
+    const wake = (reason: 'brief' | 'result') => t.orchestrator.wakeProjectThread(t.thread.id, { source: 'project_thread', reason }, async () => ({ instruction: 'News.', delivered: [] }))
+    await wake('brief')
+    // Another wake that hits the same limit leaves the brief its card to make.
+    await wake('result')
+    const [pause] = await t.store.claimDueUsageContinuations(resetsAt + 3_600_000)
+    expect(pause?.wake).toBe('brief')
+    // The continued turn makes the card and is stopped again.
+    vi.spyOn(t.store, 'workHandoffForSourceTurn').mockResolvedValue({ id: 'card' } as never)
+    await t.orchestrator.continueAfterUsageLimit(pause!)
+    await vi.waitFor(async () => expect((await t.store.listUsageContinuations())[0]?.wake).toBe('result'))
+  })
+
   it('keeps preferences in the prompt as the session began, and sends a changed file as a replacing block', async () => {
     const t = await turns()
     const original = await readFile(t.paths.preferences, 'utf8')

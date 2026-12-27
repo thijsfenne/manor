@@ -37,14 +37,16 @@ type ThreadRowsState = Pick<WorkspaceShape, 'workThreads' | 'projects' | 'chats'
 
 /**
  * The rows a work thread adds to a chat. Its notes hold the words for the thread's own
- * context; here the goal note becomes the card and the project thread's note the row. A
- * version that was replaced, and the row of a rejected thread, are gone.
+ * context; here the goal note becomes the card and the project thread's note the row. The
+ * other notes are not drawn, since the Sessions list shows what they say. A version that
+ * was replaced, and the row of a rejected thread, are gone.
  */
 export function withWorkThreads(rows: readonly Row[], state: ThreadRowsState, chatId: string): Row[] {
   if (state.workThreads.length === 0) return rows as Row[]
   const shown = rows.flatMap((row): Row[] => {
     const note = row.kind === 'event' && row.event.type === 'system_note' ? row.event.workThread : undefined
-    if (note === undefined || note.as === 'line') return [row]
+    if (note === undefined) return [row]
+    if (note.as === 'line') return []
     const thread = state.workThreads.find((entry) => entry.id === note.id)
     if (thread === undefined || thread.state === 'rejected') return []
     if (note.as === 'door') return [doorRow(state, thread, row.key)]

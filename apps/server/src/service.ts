@@ -148,8 +148,6 @@ export interface ManorServiceOptions {
   browserTabsNote?: (sessionId: string, bot: BotConfig) => Promise<string>
   /** The Ledger's latest limit readings, for a project thread's turn. */
   providerUsage?: () => readonly ProviderUsage[]
-  /** Asks for a fresh reading, for a work thread that wants to start a Session on it. */
-  refreshProviderUsage?: (provider: ProviderUsage['provider']) => void
   /** See `OrchestratorOptions.usageLimitResetAt`: set where unattended work runs. */
   usageLimitResetAt?: OrchestratorOptions['usageLimitResetAt']
   /** Providers that cannot run work now, for a project thread's turn. */
@@ -611,8 +609,7 @@ export class ManorService {
       store: options.store,
       bots: options.bots,
       offModels: () => this.settings.disabledModels,
-      ...(options.providerUsage === undefined || options.refreshProviderUsage === undefined ? {}
-        : { usage: { read: options.providerUsage, refresh: options.refreshProviderUsage } }),
+      ...(options.providerUsage === undefined ? {} : { usage: options.providerUsage }),
       isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
       startSession: (start) => this.workModule.startApproved(start),
       stopChat: (chatId) => this.orchestrator.stopChat(chatId, 'Stopped with its work thread.'),
