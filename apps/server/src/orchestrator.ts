@@ -108,7 +108,7 @@ import { CODE_REVIEWER_ID, changedAfterResult, decidesRequest, goalReviewBlock, 
 import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from './goalEvidence.js'
 import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer, visibleOnlyFolders } from './verifySkills.js'
 import { checkoutBranches, leftStartBranch, prepareWorkCompletion, secretFilesLine } from './workCompletion.js'
-import { liveSessionFiles } from './sessionGit.js'
+import { liveSessionFiles, unmeasuredFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
 import { eventsAfter, newestEvents } from './chatTail.js'
@@ -1620,9 +1620,10 @@ export class Orchestrator {
       const mappings = await this.options.store.loadChatWorktrees(chatId)
       const repoPaths = effectiveRepoPaths(project?.repoPaths ?? [], mappings)
       try {
-        const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events)])]
+        const hidden = await unmeasuredFiles(events, repoPaths, mappings)
+        const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events), ...hidden.files])]
         completion = { ...await prepareWorkCompletion(repoPaths, recorded, mappings), status: 'ready' as const, completedAt: undefined }
-        leftOut = await secretFilesLine(mappings)
+        leftOut = [await secretFilesLine(mappings), hidden.line].filter((line) => line !== undefined).join(' ') || undefined
         // The result counts what differs now, not every file a turn once wrote; a checkout
         // it cannot read live keeps the whole record.
         changedFiles = await liveSessionFiles({ repoPaths, mapping: mappings }, recorded, completion.repos).catch(() => recorded)

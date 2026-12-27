@@ -7877,6 +7877,67 @@ describe('Orchestrator, Single goal Sessions', () => {
     }
   })
 
+  it.each(['worktree', 'shared checkout'])('never drops a turn that changed more than 500 files from the approval in a %s', async (kind) => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'manor-single-wide-'))
+    const tree = mkdtempSync(path.join(os.tmpdir(), 'manor-single-wide-tree-'))
+    try {
+      const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).trim()
+      git(root, 'init', '-q', '-b', 'main')
+      git(root, 'config', 'user.name', 'Test')
+      git(root, 'config', 'user.email', 'test@example.test')
+      await writeFile(path.join(root, 'app.ts'), 'before\n')
+      git(root, 'add', '.')
+      git(root, 'commit', '-qm', 'Initial')
+      const worktree = path.join(tree, 'Manor')
+      git(root, 'worktree', 'add', '-q', '-b', 'manor/wide', worktree)
+      const folder = kind === 'worktree' ? worktree : root
+      const wide = Array.from({ length: 501 }, (_, at) => `file${String(at).padStart(3, '0')}.ts`)
+      const edit = (toolCallId: string, names: string[]) => [
+        { type: 'tool_use' as const, toolCallId, tool: 'Edit', edits: names.map((name) => ({ path: path.join(folder, name), before: '', after: 'made' })) },
+        { type: 'tool_result' as const, toolCallId, outcome: 'success' as const },
+      ]
+      const h = await singleHarness(async (input) => {
+        const last = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
+        const text = last?.type === 'user_message' ? last.text : ''
+        if (text === 'Report it.') {
+          await checkRan(h.store, h.turn())
+          await h.orchestrator.recordGoalClaims(h.turn(), [{ claim: 'Fixed.', level: 'ran', ref: 'pnpm test' }], { result: 'Fixed.' })
+          return reached('Done.')
+        }
+        if (text === 'One more.') {
+          await writeFile(path.join(folder, 'app.ts'), 'after\n')
+          return [...edit('one', ['app.ts']), { type: 'result', text: 'Edited.', sessionId: 's' }]
+        }
+        await Promise.all(wide.map((name) => writeFile(path.join(folder, name), 'made\n')))
+        return [...edit('wide', wide.slice(0, 20)), { type: 'tool_use', toolCallId: 'names', tool: 'Shell', command: `touch ${wide.join(' ')}` },
+          { type: 'tool_result', toolCallId: 'names', outcome: 'success' }, { type: 'result', text: 'Edited.', sessionId: 's' }]
+      })
+      await h.store.updateProject(h.projectId, 'Manor', [root])
+      const { chatId } = await acceptedSingle(h.store, h.projectId)
+      if (kind === 'worktree') await h.store.replaceChatWorktrees(chatId, [{ sourcePath: root, worktreePath: worktree, branch: 'manor/wide', createdAt: 1 }])
+
+      await h.orchestrator.submitUserMessage(chatId, 'Fix it.')
+      expect((await h.store.loadEvents(chatId)).find((event) => event.type === 'turn_result')).toMatchObject({ fileChangesFailed: true })
+      await h.orchestrator.submitUserMessage(chatId, 'One more.')
+      await h.orchestrator.submitUserMessage(chatId, 'Report it.')
+      const ready = (await h.store.workHandoffForTarget(chatId))!
+      expect(ready.goalReachedAt).toEqual(expect.any(Number))
+      const approved = ready.goalCompletion?.repos.flatMap((repo) => repo.files).sort()
+      if (kind === 'worktree') {
+        expect(approved).toEqual(['app.ts', ...wide])
+        expect(ready.goalChangedFiles).toHaveLength(502)
+        expect(ready.goalReport?.limitations).toBeUndefined()
+      } else {
+        // Other chats write here too, so Manor cannot take what it did not measure.
+        expect(approved).toEqual(['app.ts'])
+        expect(ready.goalReport?.limitations).toBe('Not every changed file could be measured, so some may not be included.')
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+      await rm(tree, { recursive: true, force: true })
+    }
+  })
+
   it('leaves a Single Session opened without a handoff ungoaled, with the plan rule all the same', async () => {
     const h = await singleHarness(() => [{ type: 'result', text: 'Answered.', sessionId: 's' }])
     const chat = await h.store.createChat({ projectId: h.projectId, mode: 'single' })

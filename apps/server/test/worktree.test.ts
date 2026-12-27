@@ -1020,6 +1020,91 @@ describe('sweepWorktrees', () => {
     expect(readFileSync(path.join(dest, 'wip.ts'), 'utf8')).toBe('only copy\n')
   })
 
+  it('leaves a worktree Git refuses to remove in place: a locked one, or one with submodules', async () => {
+    const source = repo('manor-wt-refused-')
+    const library = repo('manor-wt-library-')
+    const worktreesRoot = temp('manor-wt-root-')
+    const orphan = async (chatId: string) => {
+      const made = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId, repoPaths: [source] })
+      if (!made.ok) throw new Error('expected a worktree')
+      return made.mapping[0]!.worktreePath
+    }
+    const locked = await orphan('locked')
+    git(source, 'worktree', 'lock', '--reason', 'in use', locked)
+    const nested = await orphan('nested')
+    git(nested, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library, 'library')
+    git(nested, 'commit', '--quiet', '-m', 'Add library')
+    // Work only this folder holds, which a plain delete would take along.
+    git(path.join(nested, 'library'), 'commit', '--quiet', '--allow-empty', '-m', 'Only here')
+    git(nested, 'commit', '--quiet', '-am', 'Move library')
+
+    expect((await sweepWorktrees({ worktreesRoot, liveChatIds: [] })).directoriesRemoved).toBe(0)
+    for (const dest of [locked, nested]) {
+      expect(await treeStatus(dest)).toBe('clean')
+      expect(await removeWorktree(source, dest)).toMatchObject({ ok: false, dirty: false })
+      expect(existsSync(path.join(dest, 'README.md'))).toBe(true)
+    }
+  })
+
+  it.each([false, true])('keeps commits made on a detached HEAD reachable when the worktree goes (force: %s)', async (force) => {
+    const source = repo('manor-wt-detached-')
+    const worktreesRoot = temp('manor-wt-root-')
+    const made = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId: 'dead', repoPaths: [source] })
+    if (!made.ok) throw new Error('expected a worktree')
+    const dest = made.mapping[0]!.worktreePath
+    git(dest, 'checkout', '--quiet', '--detach')
+    git(dest, 'commit', '--quiet', '--allow-empty', '-m', 'Only on the detached HEAD')
+    const commit = git(dest, 'rev-parse', 'HEAD')
+
+    expect(await removeWorktree(source, dest, { force })).toEqual({ ok: true })
+    expect(existsSync(dest)).toBe(false)
+    expect(git(source, 'branch', '--format=%(refname:short)', '--contains', commit)).toBe(`manor/kept-${commit.slice(0, 8)}`)
+  })
+
+  it('protects them too when the linked folder keeps its Git directory elsewhere, as a submodule does', async () => {
+    const holder = temp('manor-wt-gitdir-')
+    const source = path.join(holder, 'linked')
+    git(holder, 'clone', '--quiet', '--separate-git-dir', path.join(holder, 'store'), repo('manor-wt-origin-'), source)
+    const worktreesRoot = temp('manor-wt-root-')
+    const orphan = async (chatId: string) => {
+      const made = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId, repoPaths: [source] })
+      if (!made.ok) throw new Error('expected a worktree')
+      return made.mapping[0]!.worktreePath
+    }
+    const locked = await orphan('locked')
+    git(source, 'worktree', 'lock', locked)
+    const detached = await orphan('detached')
+    git(detached, 'checkout', '--quiet', '--detach')
+    git(detached, 'commit', '--quiet', '--allow-empty', '-m', 'Only on the detached HEAD')
+    const commit = git(detached, 'rev-parse', 'HEAD')
+
+    expect((await sweepWorktrees({ worktreesRoot, liveChatIds: [] })).directoriesRemoved).toBe(1)
+    expect(existsSync(path.join(locked, 'README.md'))).toBe(true)
+    expect(git(source, 'branch', '--format=%(refname:short)', '--contains', commit)).toBe(`manor/kept-${commit.slice(0, 8)}`)
+  })
+
+  it('lets force discard a worktree whose HEAD cannot be read, which has no commit to keep', async () => {
+    const source = repo('manor-wt-broken-')
+    const made = await attachWorktrees({ worktreesRoot: temp('manor-wt-root-'), projectId: 'project_1', chatId: 'dead', repoPaths: [source] })
+    if (!made.ok) throw new Error('expected a worktree')
+    const dest = made.mapping[0]!.worktreePath
+    writeFileSync(path.join(git(dest, 'rev-parse', '--absolute-git-dir'), 'HEAD'), `${'1'.repeat(40)}\n`)
+    expect(await removeWorktree(source, dest)).toMatchObject({ ok: false })
+    expect(await removeWorktree(source, dest, { force: true })).toEqual({ ok: true })
+    expect(existsSync(dest)).toBe(false)
+  })
+
+  it('makes no branch for a detached HEAD whose commit a branch already holds', async () => {
+    const source = repo('manor-wt-detached-')
+    const worktreesRoot = temp('manor-wt-root-')
+    const made = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId: 'dead', repoPaths: [source] })
+    if (!made.ok) throw new Error('expected a worktree')
+    git(made.mapping[0]!.worktreePath, 'checkout', '--quiet', '--detach')
+    const before = git(source, 'branch', '--format=%(refname:short)')
+    expect((await sweepWorktrees({ worktreesRoot, liveChatIds: [] })).directoriesRemoved).toBe(1)
+    expect(git(source, 'branch', '--format=%(refname:short)')).toBe(before)
+  })
+
   it('leaves an unreadable orphan in place', async () => {
     const worktreesRoot = temp('manor-wt-root-')
     const junk = path.join(worktreesRoot, 'project_1', 'dead', sourceKey('/tmp/not-a-repo'), 'not-a-repo')
