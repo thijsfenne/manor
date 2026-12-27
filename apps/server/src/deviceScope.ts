@@ -77,7 +77,8 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
     case 'link_titles':
       return direct ? message : undefined
     case 'host_capabilities':
-      return { type: 'host_capabilities', externalBrowser: null }
+      // The version stays: a client that reads none takes this server for one too old to talk to.
+      return { type: 'host_capabilities', externalBrowser: null, wire: message.wire }
     case 'roster':
       return { type: 'roster', bots: message.bots.filter((bot) => bot.id === scope.botId) }
     case 'directory': {
