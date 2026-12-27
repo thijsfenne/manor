@@ -687,6 +687,10 @@ export class WorkThreads {
       if (item.state === 'dropped') return { session: item.title, state: 'dropped' }
       if (item.state !== 'planned' && item.state !== 'failed') throw new Error(`${quoted(item.title)} has started. Only the user ends a started Session.`)
       await this.patchItem(thread.id, item.key, ({ held: _held, ...rest }) => ({ ...rest, state: 'dropped', why: input.why }))
+      // What waited for it now waits for what it waited for itself.
+      for (const row of thread.items.filter((row) => row.after.includes(item.key))) {
+        await this.patchItem(thread.id, row.key, (held) => ({ ...held, after: [...new Set(held.after.flatMap((key) => key === item.key ? item.after : [key]))] }))
+      }
       await this.line(thread, `Dropped ${quoted(item.title)}: ${sentence(input.why)}`)
       await this.options.broadcastDirectory().catch(() => undefined)
       return { session: item.title, state: 'dropped', next: 'Say in one short sentence that you dropped it and why.' }

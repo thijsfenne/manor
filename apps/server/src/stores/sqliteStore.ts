@@ -227,7 +227,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     }
     for (const [handoffId, handoff] of workHandoffs) {
       if (handoff.sourceChatId === chatId) {
-        workHandoffs.delete(handoffId)
+        const session = handoff.acceptedAt === null || handoff.workChatId === chatId ? null : handoff.workChatId
+        // An accepted Session outlives the chat that proposed it, result and Confirm included:
+        // it becomes its own source, as a goal set with `/goal` is.
+        if (session !== null && chats.has(session)) workHandoffs.set(handoffId, { ...handoff, sourceChatId: session })
+        else workHandoffs.delete(handoffId)
       }
       else if (handoff.workChatId === chatId) {
         workHandoffs.set(handoffId, {

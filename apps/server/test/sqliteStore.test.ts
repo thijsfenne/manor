@@ -1071,6 +1071,32 @@ describe('durable Work proposals', () => {
     expect((await store.workHandoffForTarget(target))?.unsettledAt).toEqual(expect.any(Number))
   })
 
+  it.each(['deleted', 'expired'] as const)('keeps the result of an accepted Session when the chat that proposed it is %s', async (how) => {
+    const { store } = fixture()
+    const project = (await store.listProjects())[0]!
+    const source = await store.createChat({ kind: 'project', projectId: project.id })
+    const { handoff } = await store.reserveWorkHandoff({
+      sourceChatId: source.id, sourceTurnId: 'turn_1', projectId: project.id, projectName: project.name, title: 'Session', task: 'Do it.',
+      leadBotId: sage.id, leadBotName: sage.name, supportingBotIds: [], supportingBotNames: [],
+    })
+    await store.finalizeWorkHandoff(handoff.id, null, { type: 'system_note', kind: 'info', text: 'Proposed.', workHandoffId: handoff.id, workHandoffPhase: 'created' })
+    const target = (await store.materializeWorkHandoff(handoff.id)).workChatId!
+    await store.acceptWorkHandoff(target)
+    if (how === 'deleted') await store.deleteChat(source.id)
+    else {
+      await store.setChatArchived(source.id, true)
+      expect(await store.deleteExpiredArchivedChats(Date.now() + 1)).toEqual([source.id])
+    }
+    await store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Ready.', goalReport: { result: 'Done.' } })
+    const ready = (await store.workHandoffForTarget(target))!
+    expect(ready.goalReport?.result).toBe('Done.')
+    await store.reviseWorkGoal(handoff.id, ready.version, 'Again.')
+    await store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Ready.', goalReport: { result: 'Better.' } })
+    expect(await store.confirmWorkGoal(handoff.id, (await store.getWorkHandoff(handoff.id))!.version)).toBe(true)
+    await store.deleteChat(target)
+    expect(await store.getWorkHandoff(handoff.id)).toBeUndefined()
+  })
+
   it('drops the screenshots of a replaced result only, on a new result and once for older ones', async () => {
     const { store, filename } = fixture()
     const proposal = await pendingProposal(store)

@@ -1005,6 +1005,21 @@ describe('sweepWorktrees', () => {
     expect(existsSync(dirty.mapping[0]!.worktreePath)).toBe(true)
   })
 
+  it('sees new files a repository hides from git status', async () => {
+    const source = repo('manor-wt-hidden-')
+    const worktreesRoot = temp('manor-wt-root-')
+    const orphan = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId: 'dead', repoPaths: [source] })
+    if (!orphan.ok) throw new Error('expected a worktree')
+    const dest = orphan.mapping[0]!.worktreePath
+    git(source, 'config', 'status.showUntrackedFiles', 'no')
+    writeFileSync(path.join(dest, 'wip.ts'), 'only copy\n')
+
+    expect(await treeStatus(dest)).toBe('dirty')
+    expect((await sweepWorktrees({ worktreesRoot, liveChatIds: [] })).directoriesRemoved).toBe(0)
+    expect(await removeWorktree(source, dest)).toMatchObject({ ok: false, dirty: true })
+    expect(readFileSync(path.join(dest, 'wip.ts'), 'utf8')).toBe('only copy\n')
+  })
+
   it('leaves an unreadable orphan in place', async () => {
     const worktreesRoot = temp('manor-wt-root-')
     const junk = path.join(worktreesRoot, 'project_1', 'dead', sourceKey('/tmp/not-a-repo'), 'not-a-repo')

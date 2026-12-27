@@ -8,6 +8,7 @@ import type { ThreadEvent, WorkCompletion, WorkHandoff } from '@manor/contracts'
 import type { ChatWorktree } from './store.js'
 import { captureTurnTree } from './turnFileSnapshots.js'
 import { gitBinary } from './gitBinary.js'
+import { sensitiveGitPathspecs } from './repoFiles.js'
 
 const run = promisify(execFile)
 function gitEnv(): NodeJS.ProcessEnv {
@@ -73,20 +74,24 @@ export async function prepareWorkCompletion(
       const name = path.relative(root, file)
       return name.length > 0 && name !== '..' && !name.startsWith(`..${path.sep}`) && !path.isAbsolute(name) ? [name] : []
     }))]
-    if (relative.length === 0) continue
+    const mapping = mappings.find((row) => row.real === root)
+    // Turns do not record every file, so a worktree with commits of its own is read all the same.
+    if (relative.length === 0 && (mapping === undefined || (await ownCommitsSince(root, mapping.branch, mapping.createdAt)).size === 0)) continue
     const branch = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
-    const before = await git(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
+    const head = await git(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
     const tree = await captureTurnTree(root)
     const paths = literals(relative)
-    const tracked = before === '' ? '' : await git(root, ['ls-tree', '-r', '--name-only', '-z', before, '--', ...paths])
+    const tracked = head === '' ? '' : await git(root, ['ls-tree', '-r', '--name-only', '-z', head, '--', ...paths])
     const committable = new Set((tracked + '\0' + await git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...paths])).split('\0'))
     // Without --no-renames a moved file lists only its new path, and the old one stays behind on the branch.
-    const changed = new Set(before === '' ? relative : (await git(root, ['diff', '--no-renames', '--name-only', '-z', before, tree, '--', ...paths])).split('\0'))
+    const changed = new Set(head === '' ? relative : (await git(root, ['diff', '--no-renames', '--name-only', '-z', head, tree, '--', ...paths])).split('\0'))
     relative = relative.filter((file) => committable.has(file) && changed.has(file))
+    // Uncommitted work is approved from HEAD, and its merge takes the earlier commits along.
+    const committed = relative.length > 0 || mapping === undefined || head === '' ? undefined : await committedWork(root, branch, mapping, head, tree)
+    if (committed !== undefined) relative = committed.files
     if (relative.length === 0) continue
-    const mapping = mappings.find((row) => row.real === root)
     // sourcePath marks a Session-owned worktree; without it the checkout is shared with other chats.
-    repos.push({ path: root, branch, before, tree, files: relative,
+    repos.push({ path: root, branch, before: committed?.before ?? head, tree, files: relative,
       ...(mapping === undefined ? {} : {
         sourcePath: mapping.sourcePath, sourceHead: await git(mapping.sourcePath, ['rev-parse', 'HEAD']),
         ...(mergeInto === undefined ? {} : { mergeInto }),
@@ -97,6 +102,51 @@ export async function prepareWorkCompletion(
     operation: repos.length === 0 ? 'none' : mergeInto === undefined ? 'commit' : 'merge', repos,
     ...(repos.length === 0 ? { completedAt: Date.now() } : {}),
   }
+}
+
+/**
+ * The approval of a worktree Session that committed all its work itself: the files its
+ * commits leave changed, from the commit before the first one the linked folder's branch
+ * lacks. When one of those files was edited again, only the edits, from HEAD: with an
+ * older version inside the approval, Git could take that one for the approved work.
+ * Undefined when it committed nothing, or when nothing proves who did.
+ */
+async function committedWork(root: string, branch: string, row: ChatWorktree, head: string, tree: string): Promise<{ before: string; files: string[] } | undefined> {
+  const home = await git(row.sourcePath, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')
+  if (home === '' || row.createdAt <= 0) return undefined
+  const own = await ownCommitsSince(root, branch, row.createdAt)
+  if (own.size === 0) return undefined
+  const commits = names(await git(root, ['rev-list', '--reverse', '--topo-order', '-z', 'HEAD', '--not', `refs/heads/${home}`])).filter((hash) => own.has(hash))
+  const before = commits[0] === undefined ? '' : await repoHead(root, `${commits[0]}^`)
+  if (before === '') return undefined
+  const touched = new Set<string>()
+  for (const hash of commits) {
+    for (const file of await gitPaths(root, ['diff-tree', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', hash])) touched.add(file)
+  }
+  const changedSince = async (from: string) =>
+    (await gitPaths(root, ['diff', '--no-renames', '--name-only', '-z', from, tree])).filter((file) => touched.has(file))
+  const edited = await changedSince(head)
+  return edited.length > 0 ? { before: head, files: edited } : { before, files: await changedSince(before) }
+}
+
+/** The approved files the branch does not hold yet: what is left to commit. */
+export async function uncommittedFiles(repo: ApprovedRepo): Promise<string[]> {
+  const head = await repoHead(repo.path)
+  return head === '' ? repo.files : gitPaths(repo.path, ['diff', '--no-renames', '--name-only', '-z', head, repo.tree, '--', ...literals(repo.files)])
+}
+
+/**
+ * The card's line for uncommitted files Manor leaves out because their name says they may
+ * hold a secret (`.env.example` too). Names only: their contents are never read. Only a
+ * Session's own worktree is asked, since a shared checkout cannot say who changed them.
+ */
+export async function secretFilesLine(worktrees: readonly ChatWorktree[]): Promise<string | undefined> {
+  const files = (await Promise.all(worktrees.map((row) =>
+    gitPaths(row.worktreePath, ['status', '--porcelain', '--no-renames', '--untracked-files=all', '-z', '--', ...sensitiveGitPathspecs()]),
+  ))).flat().map((line) => line.slice(3))
+  if (files.length === 0) return undefined
+  const shown = files.slice(0, 3).join(', ')
+  return `Not included: ${files.length > 3 ? `${shown} and ${files.length - 3} more` : shown}.`
 }
 
 type StartBranches = NonNullable<WorkHandoff['startBranches']>
@@ -157,8 +207,8 @@ export async function assertSameWorkResult(ready: WorkCompletion, current: WorkC
 
 type ApprovedRepo = WorkCompletion['repos'][number]
 
-/** A repo's HEAD commit, or '' on a branch with none yet. */
-export const repoHead = (repo: string) => git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')
+/** A repo's HEAD commit, or another one it names; '' when there is none. */
+export const repoHead = (repo: string, commit = 'HEAD') => git(repo, ['rev-parse', '--verify', '--quiet', commit]).catch(() => '')
 
 /**
  * Whether a repo still holds what Confirm approved, read right before Manor commits it:

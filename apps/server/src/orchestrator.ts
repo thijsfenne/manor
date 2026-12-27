@@ -107,7 +107,7 @@ import { lostConnectionNote, type RecoveryInputs } from './turnSweep.js'
 import { CODE_REVIEWER_ID, changedAfterResult, decidesRequest, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
 import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from './goalEvidence.js'
 import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer, visibleOnlyFolders } from './verifySkills.js'
-import { checkoutBranches, leftStartBranch, prepareWorkCompletion } from './workCompletion.js'
+import { checkoutBranches, leftStartBranch, prepareWorkCompletion, secretFilesLine } from './workCompletion.js'
 import { liveSessionFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
@@ -1614,6 +1614,7 @@ export class Orchestrator {
   ): Promise<boolean> {
     let completion
     let changedFiles: string[] | undefined
+    let leftOut: string | undefined
     if (outcome.goalReport !== undefined) {
       const project = await this.options.store.getProject(handoff.projectId)
       const mappings = await this.options.store.loadChatWorktrees(chatId)
@@ -1621,6 +1622,7 @@ export class Orchestrator {
       try {
         const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events)])]
         completion = { ...await prepareWorkCompletion(repoPaths, recorded, mappings), status: 'ready' as const, completedAt: undefined }
+        leftOut = await secretFilesLine(mappings)
         // The result counts what differs now, not every file a turn once wrote; a checkout
         // it cannot read live keeps the whole record.
         changedFiles = await liveSessionFiles({ repoPaths, mapping: mappings }, recorded, completion.repos).catch(() => recorded)
@@ -1640,9 +1642,10 @@ export class Orchestrator {
     const shots = outcome.goalReport === undefined ? [] : (outcome.goalScreenshots ?? []).map(({ bytes, takenAt: _, ...shot }) => ({
       evidence: { id: `evidence_${randomUUID()}`, ...shot }, bytes,
     }))
+    const lead = [offScreen, leftOut].filter((line) => line !== undefined).join(' ').slice(0, 300)
     const report = outcome.goalReport === undefined ? undefined : {
       ...outcome.goalReport,
-      ...(offScreen === undefined ? {} : { limitations: offScreenLimitation(outcome.goalReport.limitations, offScreen) }),
+      ...(lead.length === 0 ? {} : { limitations: offScreenLimitation(outcome.goalReport.limitations, lead) }),
       ...(shots.length === 0 ? {} : { evidence: shots.map((shot) => shot.evidence) }),
     }
     const note = {

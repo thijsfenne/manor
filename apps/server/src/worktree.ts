@@ -211,7 +211,8 @@ export async function treeStatus(dir: string): Promise<TreeStatus> {
   } catch {
     return 'missing'
   }
-  const result = await git(dir, ['status', '--porcelain'])
+  // Explicit, so a repo-local `status.showUntrackedFiles=no` cannot hide new files.
+  const result = await git(dir, ['status', '--porcelain', '--untracked-files=all'])
   if (!result.ok) return 'unknown'
   return result.stdout.length > 0 ? 'dirty' : 'clean'
 }
@@ -815,7 +816,7 @@ export async function removeWorktree(
   if (source !== undefined) {
     const args = force
       ? ['worktree', 'remove', '--force', worktreePath]
-      : ['worktree', 'remove', worktreePath]
+      : ['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', worktreePath]
     const removed = await git(source, args)
     if (removed.ok) {
       await rmIfPresent(worktreePath)

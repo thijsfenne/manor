@@ -218,8 +218,8 @@ export function mergeFixture() {
       })
       const files = Object.keys(edits).map((file) => path.join(worktree, file))
       /** Publishes the result again, as a later `goal_reached` does. */
-      const reach = async (message: GoalCommit | null) => {
-        const completion = { ...await prepareWorkCompletion([worktree], files, worktrees, 'main'), status: 'ready' as const, completedAt: undefined }
+      const reach = async (message: GoalCommit | null, rows = worktrees) => {
+        const completion = { ...await prepareWorkCompletion([worktree], files, rows, 'main'), status: 'ready' as const, completedAt: undefined }
         await h.store.reachWorkGoal(proposal.workHandoffId, { type: 'system_note', kind: 'info', text: 'Ready.', workGoalHandoffId: proposal.workHandoffId,
           goalReport: { result: 'Done.', ...(message === null ? {} : { commit: message }) }, goalCompletion: completion })
       }

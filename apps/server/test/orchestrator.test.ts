@@ -7850,6 +7850,7 @@ describe('Orchestrator, Single goal Sessions', () => {
         // A typecheck without noEmit: compiled output beside the source, and a build into an ignored folder.
         await writeFile(path.join(worktree, 'app.ts'), 'after\n')
         await writeFile(path.join(worktree, 'app.js'), 'emitted\n')
+        await writeFile(path.join(worktree, '.env.example'), 'EXAMPLE_KEY=\n')
         await mkdir(path.join(worktree, 'dist'), { recursive: true })
         await writeFile(path.join(worktree, 'dist', 'out.js'), 'built\n')
         return [{ type: 'result', text: 'Edited.', sessionId: 's' }]
@@ -7868,6 +7869,8 @@ describe('Orchestrator, Single goal Sessions', () => {
       expect(ready.goalReachedAt).toEqual(expect.any(Number))
       expect(ready.goalChangedFiles).toEqual([path.join(worktree, 'app.ts')])
       expect(ready.goalCompletion?.repos.flatMap((repo) => repo.files)).toEqual(['app.ts'])
+      // Manor never takes a file that may hold a secret, so the card names it.
+      expect(ready.goalReport?.limitations).toBe('Not included: .env.example.')
     } finally {
       await rm(root, { recursive: true, force: true })
       await rm(tree, { recursive: true, force: true })

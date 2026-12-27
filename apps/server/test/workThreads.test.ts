@@ -397,6 +397,20 @@ describe('Sessions on the fly', () => {
     await expect(t.threads.drop(await t.turn(false), { session: 'a', why: 'x' })).rejects.toThrow('has started')
   })
 
+  it('lets a Session wait for what a dropped one waited for', async () => {
+    const t = await setup()
+    const files = ['src/x.ts']
+    await t.plan([session('a', { files }), session('b', { after: ['a'], files }), session('c', { after: ['b'], files })])
+    await t.accept()
+    await t.threads.drop(await t.turn(false), { session: 'b', why: 'Not needed.' })
+    await t.threads.tick()
+    expect(await t.phases()).toEqual({ a: 'running', b: 'dropped', c: 'planned' })
+    expect((await t.thread()).items.at(-1)?.after).toEqual(['a'])
+    await t.ready('a')
+    await t.confirm('a')
+    expect(await t.phases()).toEqual({ a: 'confirmed', b: 'dropped', c: 'running' })
+  })
+
   it('needs real words of the goal', () => {
     expect(servesGoal(GOAL, '“uses less memory”')).toBe(true)
     expect(servesGoal(GOAL, 'memory')).toBe(false)

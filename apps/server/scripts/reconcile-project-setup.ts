@@ -22,7 +22,8 @@ const structuredRoot = path.resolve(memoryTarget.dailyDir, '..', 'structured')
 // Dry-run is the default. No provider turn or archive cleanup runs through this tool.
 const dryRun = !process.argv.includes('--apply')
 const allowIndexAdditions = process.argv.includes('--allow-index-additions')
-const store = createSqliteStore({ filename: database })
+// Beside a running Manor: never the one to migrate the database under it.
+const store = createSqliteStore({ filename: database, migrate: false })
 const threads = new ProjectThreads({
   store,
   structuredRoot,
