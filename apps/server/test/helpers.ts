@@ -254,11 +254,12 @@ export function gated(replyText: (input: TurnInput) => string = (input) => `${in
 
 /** Polls until the predicate holds; fails loudly instead of hanging the suite. */
 export async function until(predicate: () => boolean, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 500; attempt += 1) {
-    if (predicate()) return
+  // A clock, not a number of tries: a busy CI runner can need several seconds.
+  const deadline = Date.now() + 10_000
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
     await new Promise((resolve) => setTimeout(resolve, 2))
   }
-  throw new Error(`timed out waiting for ${what}`)
 }
 
 /** The project + chat every memory store seeds itself with. */

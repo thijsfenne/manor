@@ -53,7 +53,7 @@ const PART = [
   '1. one', '2. two', '', '> a quote', '> over two lines', '', '![plan](https://example.com/plan.png)', '',
   '```ts', 'const value = 1', '', 'const other = 2', '```', '', 'A closing line.', '',
 ]
-const REPLY = Array.from({ length: 7 }, () => PART).flat().slice(0, 200).join('\n')
+const REPLY = [...PART, ...PART].join('\n')
 
 describe('a streamed reply', () => {
   it('draws only the block that grows', () => {
@@ -66,7 +66,8 @@ describe('a streamed reply', () => {
   })
 
   it('looks at every step as if it was drawn at once', () => {
-    for (let end = 40; end < REPLY.length + 40; end += 40) {
+    // Each step draws the whole reply again, so the text is short and the steps are small.
+    for (let end = 12; end < REPLY.length + 12; end += 12) {
       const text = REPLY.slice(0, end)
       show(text)
       expect(host.innerHTML).toBe(drawnAtOnce(text))

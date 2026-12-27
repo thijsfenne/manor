@@ -14,9 +14,25 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Server tests that need macOS: Apple's own tools, or scripts that refuse another system.
+  # They run on the Mac runner and are left out on Linux.
+  MAC_TESTS: >-
+    test/apfsClone.test.ts
+    test/backupSqlite.test.ts
+    test/install-backup-agent.test.ts
+    test/install-stable-agent.test.ts
+    test/manorNodeToolchain.test.ts
+    test/memoryRecorder.test.ts
+    test/pdfPreview.test.ts
+
 jobs:
   server:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -24,12 +40,35 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Server tests import client-runtime sources, so the server needs the full workspace too.
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @manor/contracts typecheck
-      - run: pnpm --filter @manor/server typecheck
-      - run: pnpm --filter @manor/contracts test
-      - run: pnpm --filter @manor/server test
+      - if: matrix.shard == 2
+        run: pnpm --filter @manor/contracts --filter @manor/server typecheck
+      - if: matrix.shard == 2
+        run: pnpm --filter @manor/contracts test
+      # Tests commit in repositories of their own. Git makes up an author on a Mac, not here.
+      - run: sudo git config --system user.name ci && sudo git config --system user.email ci@localhost
+      - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} $(printf -- '--exclude %s ' $MAC_TESTS)
+
+  # Main and tags run every server test on a Mac, in three parts. A pull request runs only the
+  # tests that need one. Intel, because jobs for Apple silicon often wait 15 minutes and then fail.
+  server-mac:
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # The server, the workspace packages it depends on, and web for the TypeScript that the
+      # commit hook's tests load from it. The phone app's packages are most of the workspace and
+      # slow to link on a Mac runner.
+      - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
+      - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ github.event_name == 'pull_request' && env.MAC_TESTS || '' }}
 
   clients:
     runs-on: ubuntu-latest
@@ -46,5 +85,38 @@ jobs:
       # High and critical fail. Advisories with no patched release are ignored by GHSA in pnpm-workspace.yaml.
       - run: pnpm audit --audit-level=high
       - run: pnpm --filter @manor/canvas --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile typecheck
-      - run: pnpm --filter @manor/canvas --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile --if-present test
+      - run: pnpm --no-sort --filter @manor/canvas --filter @manor/client-runtime --filter @manor/desktop --filter @manor/mobile test
       - run: pnpm --filter @manor/web build
+
+  # The web suite takes longer than everything else in clients together.
+  web:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # React Compiler results, each stored under a hash of all it was made from, so an old one is
+      # never used for changed code. Only main saves them; a pull request starts from main's.
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            apps/web/node_modules/.cache/react-compiler
+            apps/web/node_modules/.cache/compiler-check
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm --filter @manor/web exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: |
+            apps/web/node_modules/.cache/react-compiler
+            apps/web/node_modules/.cache/compiler-check
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}

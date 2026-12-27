@@ -140,7 +140,9 @@ describe('chat media', () => {
     expect((await fetch(`${origin}${src(stored[2]!)}?preview=1`)).status).toBe(404)
     expect(drawn).toHaveLength(1)
     // The link is signed like the file itself.
-    expect((await fetch(`${origin}${src(stored[0]!).slice(0, -1)}x?preview=1`)).status).toBe(404)
+    const link = src(stored[0]!)
+    const forged = `${link.slice(0, -1)}${link.endsWith('x') ? 'y' : 'x'}`
+    expect((await fetch(`${origin}${forged}?preview=1`)).status).toBe(404)
     // The first bytes of a text file come as a range, so a card never reads the whole file.
     const head = await fetch(`${origin}${src(stored[1]!)}`, { headers: { range: 'bytes=0-2' } })
     expect(head.status).toBe(206)
