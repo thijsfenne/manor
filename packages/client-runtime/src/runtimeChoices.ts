@@ -380,8 +380,13 @@ export function withEffort(bot: BotConfig, override: ChatOverride, value: Effort
   }
 }
 
-/** What a pick never changes: the Auto marker, and where this chat was on its other providers. */
-const carried = ({ autoResolved, lastOn }: ChatOverride): Pick<ChatOverride, 'autoResolved' | 'lastOn'> => ({
+/**
+ * What a pick never changes: Auto switched off, the Auto marker, and where this chat was
+ * on its other providers. Without the first, picking her own settings back leaves an empty
+ * override, which reads as Auto on.
+ */
+const carried = ({ auto, autoResolved, lastOn }: ChatOverride): Pick<ChatOverride, 'auto' | 'autoResolved' | 'lastOn'> => ({
+  ...(auto === false ? { auto } : {}),
   ...(autoResolved ? { autoResolved } : {}),
   ...(lastOn === undefined ? {} : { lastOn }),
 })

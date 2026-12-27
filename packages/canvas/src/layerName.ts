@@ -6,7 +6,7 @@ const LABELS: Readonly<Record<string, string>> = {
 }
 
 /** Tags whose words run on with the words around them; any other element sets its words apart. */
-const INLINE = new Set(['a', 'b', 'code', 'em', 'i', 'label', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u'])
+export const INLINE_TAGS: ReadonlySet<string> = new Set(['a', 'b', 'code', 'em', 'i', 'label', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u'])
 
 const TEXT_CHARS = 1000
 
@@ -35,7 +35,7 @@ export function nameLayer(tree: CanvasLayerTree, id: string) {
     if (layer.kind === 'text') return layer.text
     if (layer.tag === 'br') return ' '
     const inner = layer.children.map(words).join('')
-    return INLINE.has(layer.tag) ? inner : ` ${inner} `
+    return INLINE_TAGS.has(layer.tag) ? inner : ` ${inner} `
   }
 
   const found = find(tree.roots, false)

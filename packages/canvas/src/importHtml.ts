@@ -1,4 +1,5 @@
 import { defaultTreeAdapter, html as spec, parse, type DefaultTreeAdapterTypes } from 'parse5'
+import { INLINE_TAGS } from './layerName'
 import { CANVAS_LIMITS, type CanvasLayer, type CanvasLayerTree } from './model'
 import { layerTagKind, sanitizeAttributes, sanitizeStyle } from './sanitize'
 
@@ -9,6 +10,8 @@ const REMOVED_TAGS = new Set([
 ])
 
 const INDENTATION = /^[ \t\f]*[\n\r][ \t\n\r\f]*$/
+/** A flex or grid parent spaces its children itself and never draws the white space between them. */
+const SPACES_CHILDREN = /(?:^|;)\s*display:\s*(?:inline-)?(?:flex|grid)\b/i
 const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const MAX_DROPPED = 100
 
@@ -42,6 +45,9 @@ function parseDocument(source: string) {
 function attributesOf(element: DefaultTreeAdapterTypes.Element) {
   return Object.fromEntries(element.attrs.map((attr) => [attr.prefix ? `${attr.prefix}:${attr.name}` : attr.name, attr.value]))
 }
+
+const isInline = (node: DefaultTreeAdapterTypes.ChildNode | undefined) =>
+  node !== undefined && defaultTreeAdapter.isElementNode(node) && INLINE_TAGS.has(node.tagName)
 
 const removedReason = (tag: string) => (tag === 'style' ? '<style>: styles must be inline on each element' : `<${tag}>: not available in a frame`)
 
@@ -81,12 +87,17 @@ export function importHtml(html: string, options: { newId?: () => string } = {})
     return id
   }
 
-  function importNodes(nodes: readonly DefaultTreeAdapterTypes.ChildNode[], depth: number, inSvg: boolean, inPre: boolean) {
+  function importNodes(nodes: readonly DefaultTreeAdapterTypes.ChildNode[], depth: number, inSvg: boolean, inPre: boolean, parentStyle: string) {
     const ids: string[] = []
-    for (const node of nodes) {
+    for (const [index, node] of nodes.entries()) {
       if (defaultTreeAdapter.isTextNode(node)) {
-        const text = node.value
-        if (inSvg || (!inPre && INDENTATION.test(text))) continue
+        if (inSvg) continue
+        let text = node.value
+        if (!inPre && INDENTATION.test(text)) {
+          // Between two inline elements a browser draws a line break as the space between words.
+          if (!isInline(nodes[index - 1]) || !isInline(nodes[index + 1]) || SPACES_CHILDREN.test(parentStyle)) continue
+          text = ' '
+        }
         if (text.length > CANVAS_LIMITS.textChars) throw new Error(`A text in the HTML is longer than ${CANVAS_LIMITS.textChars} characters.`)
         ids.push(addLayer(depth, (id) => ({ id, kind: 'text', text })))
       } else if (defaultTreeAdapter.isElementNode(node)) {
@@ -108,7 +119,7 @@ export function importHtml(html: string, options: { newId?: () => string } = {})
         // The children are filled in after the parent exists, which keeps layers in document order.
         const children: string[] = []
         ids.push(addLayer(depth, (id) => ({ id, kind: 'element', tag, attrs: sanitized.attrs, children })))
-        for (const child of importNodes(node.childNodes, depth + 1, isSvg, inPre || tag === 'pre')) children.push(child)
+        for (const child of importNodes(node.childNodes, depth + 1, isSvg, inPre || tag === 'pre', sanitized.attrs.style ?? '')) children.push(child)
       }
     }
     return ids
@@ -122,7 +133,7 @@ export function importHtml(html: string, options: { newId?: () => string } = {})
       const body = sanitizeStyle(attributesOf(part).style ?? '')
       frameStyle = body.style
       drop(body.dropped)
-      roots = importNodes(part.childNodes, 1, false, false)
+      roots = importNodes(part.childNodes, 1, false, false, frameStyle)
     } else if (part.tagName === 'head') {
       // The parser moves a leading <style> or <script> of a fragment here; none of it is drawn.
       drop(part.childNodes.filter((node) => defaultTreeAdapter.isElementNode(node)).map((node) => removedReason(node.tagName)))

@@ -1,5 +1,5 @@
 import { CANVAS_LIMITS, type CanvasLayer, type CanvasLayerTree } from './model'
-import { layerTagKind } from './sanitize'
+import { layerTagKind, styleLength } from './sanitize'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -23,7 +23,7 @@ function parseLayer(key: string, value: unknown): CanvasLayer {
   if (typeof value.tag !== 'string' || layerTagKind(value.tag) === null) throw new Error(`Layer ${key} has a tag a frame may not hold.`)
   const attrs = value.attrs
   if (!isRecord(attrs) || !Object.values(attrs).every((item) => typeof item === 'string')) throw new Error(`The attributes of layer ${key} are not all text.`)
-  if (typeof attrs.style === 'string' && attrs.style.length > CANVAS_LIMITS.styleChars) throw new Error(`The style of layer ${key} is longer than ${CANVAS_LIMITS.styleChars} characters.`)
+  if (typeof attrs.style === 'string' && styleLength(attrs.style) > CANVAS_LIMITS.styleChars) throw new Error(`The style of layer ${key} is longer than ${CANVAS_LIMITS.styleChars} characters.`)
   if (!isStringArray(value.children)) throw new Error(`The children of layer ${key} are not a list of ids.`)
   return { id: key, kind: 'element', tag: value.tag, attrs: Object.fromEntries(Object.entries(attrs).map(([name, item]) => [name, String(item)])), children: [...value.children] }
 }

@@ -61,6 +61,19 @@ describe('importHtml', () => {
     expect(outline(tree)).toEqual([['div', ['b', 'a'], ' ', ['i', 'b']]])
   })
 
+  it('keeps one space where a line break stands between two inline elements', () => {
+    expect(outline(load('<p>\n  <b>Hello</b>\n  <i>world</i>\n</p>').tree)).toEqual([['p', ['b', 'Hello'], ' ', ['i', 'world']]])
+    expect(outline(load('<b>Hello</b>\n<i>world</i>').tree)).toEqual([['b', 'Hello'], ' ', ['i', 'world']])
+  })
+
+  it('drops a line break a browser would not draw as a space', () => {
+    expect(outline(load('<div>\n<div>a</div>\n<b>b</b>\n</div>').tree)).toEqual([['div', ['div', 'a'], ['b', 'b']]])
+    for (const display of ['flex', 'inline-flex', 'grid']) {
+      expect(outline(load(`<div style="gap: 8px; display: ${display}"><b>a</b>\n<i>b</i></div>`).tree)).toEqual([['div', ['b', 'a'], ['i', 'b']]])
+    }
+    expect(outline(load('<body style="display: flex"><b>a</b>\n<i>b</i></body>').tree)).toEqual([['b', 'a'], ['i', 'b']])
+  })
+
   it('keeps all text inside pre', () => {
     const { tree } = load('<pre><b>a</b>\n  <b>b</b></pre>')
     expect(outline(tree)).toEqual([['pre', ['b', 'a'], '\n  ', ['b', 'b']]])
