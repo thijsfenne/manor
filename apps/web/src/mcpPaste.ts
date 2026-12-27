@@ -243,3 +243,18 @@ export function pasteNote(outcome: McpPasteOutcome): string | undefined {
   }
   return parts.length === 0 ? undefined : parts.join(' ')
 }
+
+/** Arguments as one line of text; one that a plain split would break is quoted. */
+export const argsText = (args: readonly string[]): string =>
+  args.map((arg) => arg === '' || arg.startsWith('"') || /\s/.test(arg) ? JSON.stringify(arg) : arg).join(' ')
+
+/** The line back as arguments: split on spaces, except inside "quotes". */
+export const argsOf = (text: string): string[] =>
+  (text.match(/"(?:[^"\\]|\\.)*"(?=\s|$)|\S+/g) ?? []).map((token) => {
+    if (!token.startsWith('"')) return token
+    try {
+      return JSON.parse(token) as string
+    } catch {
+      return token
+    }
+  })

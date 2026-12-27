@@ -7,6 +7,7 @@ import type { ServerMessage } from '@manor/contracts'
 import { copyText } from '../../clipboard'
 import { toast } from '../../notices'
 import { changeRuns, sessionDiffView, withoutWhitespaceChanges, type ChangeRun, type DiffViewFile } from '../../diffView'
+import { LOST_ANSWER } from '../../lostConnection'
 import { useRequest } from '../../useRequest'
 import { sendWorkChanges } from '../../workChanges'
 import { workResultActionLabels, type WorkResult } from '../../state'
@@ -412,7 +413,7 @@ function WaitingBar({ goal, actions, excluded }: { goal: WaitingGoal; actions: W
       cancel()
       setError(SESSION_CONNECTION_LOST)
     }
-    if (actions.connected) setError((current) => current === SESSION_CONNECTION_LOST ? null : current)
+    if (actions.connected) setError((current) => current === SESSION_CONNECTION_LOST || current === LOST_ANSWER ? null : current)
   }, [actions.connected, pending, cancel])
   const confirm = () => {
     setError(null)

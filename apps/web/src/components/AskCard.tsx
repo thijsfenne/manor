@@ -16,11 +16,13 @@ import { accentStyle } from '../accent'
 import {
   EMPTY_DRAFT,
   askKeyAction,
+  askProgress,
   hasOther,
   isMulti,
   isPicked,
   mayLeave,
   otherIndexOf,
+  ownsAskKey,
   payloadOf,
   pick,
   rowCount,
@@ -51,6 +53,8 @@ const askInputClass =
 const ADVANCE_MS = 160
 
 interface AskCardProps {
+  /** Keeps what is filled in under this id, for a card another chat or question takes off the screen. */
+  requestId?: string
   questions: readonly UserInputQuestion[]
   /** The persona whose turn is blocked on this. The step chip wears her colour. */
   accent: string
@@ -84,14 +88,16 @@ interface AskCardProps {
  * question, the cross passes the rest: both send, because a card that merely disappeared
  * would leave the turn hanging forever.
  */
-export function AskCard({ questions, accent, connected = true, more = 0, onSubmit, advice, onCancel }: AskCardProps) {
-  const [step, setStep] = useState(0)
-  const [draft, setDraft] = useState<AskDraft>(EMPTY_DRAFT)
-  const [skipped, setSkipped] = useState<string[]>([])
+export function AskCard({ requestId, questions, accent, connected = true, more = 0, onSubmit, advice, onCancel }: AskCardProps) {
+  const [kept] = useState(() => requestId === undefined ? undefined : askProgress.get(requestId))
+  const [step, setStep] = useState(kept?.step ?? 0)
+  const [draft, setDraft] = useState<AskDraft>(kept?.draft ?? EMPTY_DRAFT)
+  const [skipped, setSkipped] = useState<string[]>(kept?.skipped ?? [])
   const [collapsed, setCollapsed] = useState(false)
   const [failed, setFailed] = useState(false)
   const [sent, setSent] = useState(false)
   const [back, setBack] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
   const otherRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [bodyHeight, setBodyHeight] = useState<number | null>(null)
@@ -107,6 +113,12 @@ export function AskCard({ questions, accent, connected = true, more = 0, onSubmi
   // close without one, which stays usable after a send so a refused one can still go.
   const locked = sent || !connected
   const ready = question !== undefined && !locked && stepReady(question, draft)
+
+  useEffect(() => {
+    if (requestId === undefined) return
+    if (sent) askProgress.delete(requestId)
+    else askProgress.set(requestId, { step, draft, skipped })
+  }, [requestId, step, draft, skipped, sent])
 
   const clearAdvance = () => {
     if (advanceRef.current === null) return
@@ -245,7 +257,7 @@ export function AskCard({ questions, accent, connected = true, more = 0, onSubmi
         ready,
         rows: rowCount(question),
       })
-      if (action === null) return
+      if (action === null || cardRef.current === null || !ownsAskKey(cardRef.current, event)) return
       event.preventDefault()
       if (action.kind === 'next') onNext()
       else choose(action.index)
@@ -263,6 +275,8 @@ export function AskCard({ questions, accent, connected = true, more = 0, onSubmi
 
   return (
     <div
+      ref={cardRef}
+      data-ask-card=""
       className={`flex w-full min-w-0 flex-col rounded-2xl ${SIDE_SURFACE}`}
       style={accentStyle(accent)}
       role="group"
@@ -528,56 +542,60 @@ export function AskDock({
   const own = openAsk(rows)
   // A thread-started session's question is answered in the thread; the session only says so.
   const routed = own !== null && routedToThread !== undefined
-  const ask = changeAnswer !== null
-    ? {
-        requestId: `change:${changeAnswer.noteId}`,
-        botId: changeAnswer.answer.botId,
-        more: 0,
-        questions: changeAnswer.answer.questions.map((question) => {
-          const given = changeAnswer.answer.answers[question.id]
-          return { ...question, header: `${changeAnswer.answer.title}, Manor chose ${given === undefined ? 'nothing' : userInputAnswerText(given)}` }
-        }),
-        // Kept questions, and ones given Manor's own answer again, stay as they were;
-        // when that is every one, nothing changes and nothing is sent.
-        onSubmit: (answers: UserInputAnswers) => {
-          const changed = Object.fromEntries(Object.entries(answers).filter(([id, value]) => {
-            const given = changeAnswer.answer.answers[id]
-            return !isSkippedAnswer(value) && (given === undefined || userInputAnswerText(value) !== userInputAnswerText(given))
-          }))
-          if (Object.keys(changed).length === 0) {
-            changeAnswer.onCancel()
-            return true
-          }
-          return changeAnswer.onSubmit(changed)
-        },
-        onCancel: changeAnswer.onCancel,
+  const change = changeAnswer === null ? null : {
+    requestId: `change:${changeAnswer.noteId}`,
+    botId: changeAnswer.answer.botId,
+    more: 0,
+    questions: changeAnswer.answer.questions.map((question) => {
+      const given = changeAnswer.answer.answers[question.id]
+      return { ...question, header: `${changeAnswer.answer.title}, Manor chose ${given === undefined ? 'nothing' : userInputAnswerText(given)}` }
+    }),
+    // Kept questions, and ones given Manor's own answer again, stay as they were;
+    // when that is every one, nothing changes and nothing is sent.
+    onSubmit: (answers: UserInputAnswers) => {
+      const changed = Object.fromEntries(Object.entries(answers).filter(([id, value]) => {
+        const given = changeAnswer.answer.answers[id]
+        return !isSkippedAnswer(value) && (given === undefined || userInputAnswerText(value) !== userInputAnswerText(given))
+      }))
+      if (Object.keys(changed).length === 0) {
+        changeAnswer.onCancel()
+        return true
       }
-    : own !== null && !routed
-      ? { ...own, onSubmit: (answers: UserInputAnswers) => onAnswer?.(own.requestId, answers) ?? false }
-    : threadQuestion !== null && onAnswerThread !== undefined
-      ? {
-          requestId: threadQuestion.requestId,
-          botId: threadQuestion.botId,
-          more: threadQuestion.more,
-          // The session's title heads every question, so the card says who is asking.
-          questions: threadQuestion.questions.map((question) => ({ ...question, header: `${threadQuestion.title} asks` })),
-          onSubmit: (answers: UserInputAnswers) => onAnswerThread(threadQuestion.sessionChatId, threadQuestion.requestId, answers),
-        }
-      : subagentQuestion !== null && onAnswerThread !== undefined
-        ? {
-            requestId: subagentQuestion.requestId,
-            botId: SUBAGENT_VOICE.id,
-            more: subagentQuestion.more,
-            questions: subagentQuestion.questions.map((question) => ({ ...question, header: `${subagentQuestion.title} asks` })),
-            onSubmit: (answers: UserInputAnswers) => onAnswerThread(subagentQuestion.childChatId, subagentQuestion.requestId, answers),
-          }
-        : null
+      return changeAnswer.onSubmit(changed)
+    },
+    onCancel: changeAnswer.onCancel,
+  }
+  const waiting = [
+    ...(own !== null && !routed ? [{ ...own, onSubmit: (answers: UserInputAnswers) => onAnswer?.(own.requestId, answers) ?? false }] : []),
+    ...(threadQuestion !== null && onAnswerThread !== undefined ? [{
+      requestId: threadQuestion.requestId,
+      botId: threadQuestion.botId,
+      more: threadQuestion.more,
+      // The session's title heads every question, so the card says who is asking.
+      questions: threadQuestion.questions.map((question) => ({ ...question, header: `${threadQuestion.title} asks` })),
+      onSubmit: (answers: UserInputAnswers) => onAnswerThread(threadQuestion.sessionChatId, threadQuestion.requestId, answers),
+    }] : []),
+    ...(subagentQuestion !== null && onAnswerThread !== undefined ? [{
+      requestId: subagentQuestion.requestId,
+      botId: SUBAGENT_VOICE.id,
+      more: subagentQuestion.more,
+      questions: subagentQuestion.questions.map((question) => ({ ...question, header: `${subagentQuestion.title} asks` })),
+      onSubmit: (answers: UserInputAnswers) => onAnswerThread(subagentQuestion.childChatId, subagentQuestion.requestId, answers),
+    }] : []),
+  ]
+  // The question on screen stays until it is answered: one from another source queues
+  // behind it, however it ranks, instead of taking the card from under the user's hands.
+  const [heldId, setHeldId] = useState<string | null>(null)
+  const next = waiting.find((question) => question.requestId === heldId) ?? waiting[0] ?? null
+  if (next !== null && next.requestId !== heldId) setHeldId(next.requestId)
+  const more = waiting.reduce((count, question) => count + question.more + 1, -1)
+  const ask = change ?? (next === null ? null : { ...next, more })
   // A secret card keeps its own header: it names the value, and the card says who asks.
-  const secret = changeAnswer !== null
+  const secret = change !== null || next === null
     ? null
-    : own !== null && !routed
+    : next.requestId === own?.requestId
       ? secretAsk(own.questions[0], chatId, personaOf(bots, own.botId).name)
-      : own === null ? secretAsk(threadQuestion?.questions[0], threadQuestion?.sessionChatId, threadQuestion?.title) : null
+      : next.requestId === threadQuestion?.requestId ? secretAsk(threadQuestion.questions[0], threadQuestion.sessionChatId, threadQuestion.title) : null
   // The thread's advice goes only on its own question's card, never on a chat's own ask.
   const advice = ask !== null && ask.requestId === threadQuestion?.requestId ? threadAdvice?.get(ask.requestId) : undefined
   if (routed) {
@@ -610,6 +628,7 @@ export function AskDock({
             />
           ) : <AskCard
             key={ask.requestId}
+            {...(changeAnswer === null ? { requestId: ask.requestId } : {})}
             questions={ask.questions}
             accent={personaOf(bots, ask.botId).color}
             connected={connected}

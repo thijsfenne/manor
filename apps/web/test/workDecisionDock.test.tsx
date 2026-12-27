@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WorkDecisionDock } from '../src/components/WorkDecisionDock'
+import { LOST_ANSWER, lostAnswer } from '../src/lostConnection'
+import type { RequestResponse } from '../src/useRequest'
 import type { WorkHandoffRow } from '../src/state'
 
 const ready: WorkHandoffRow = {
@@ -55,6 +57,31 @@ describe('the bar in a Session', () => {
       <WorkDecisionDock rows={[{ ...report, session: 'working' }]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
         resultActions={actions} footerRef={footerRef} onReveal={() => undefined} />)
     expect(markup).toBe('')
+  })
+})
+
+describe('a Confirm whose connection dropped', () => {
+  it('takes the line off the row once Manor is back', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    const listeners = new Set<(response: RequestResponse) => boolean | void>()
+    let sentAs = ''
+    const live = { ...actions, requestEvents: { subscribe: (listener: (response: RequestResponse) => boolean | void) => { listeners.add(listener); return () => { listeners.delete(listener) } } },
+      accept: (_handoffId: string, _mergeInto?: string, _version?: number, requestId?: string) => { sentAs = requestId!; return true } }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    const show = (connected: boolean) => root.render(
+      <WorkDecisionDock rows={[ready]} inView={new Set()} bots={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+        resultActions={{ ...live, connected }} footerRef={footerRef} onReveal={() => undefined} />)
+    act(() => show(true))
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label^="Confirm"]')!.click())
+    expect(sentAs).not.toBe('')
+    act(() => { for (const listener of listeners) listener(lostAnswer(sentAs)); show(false) })
+    expect(host.textContent).toContain(LOST_ANSWER)
+    act(() => show(true))
+    expect(host.textContent).not.toContain(LOST_ANSWER)
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
   })
 })
 

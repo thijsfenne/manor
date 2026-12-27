@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BotConfig, BotDraft } from '@manor/contracts'
 import { PROVIDERS } from '../../runtimes'
 import { useRequest, type RequestEvents } from '../../useRequest'
+import { useAskToDiscard } from '../DiscardModal'
 import { Modal } from '../Modal'
 import { Button } from '../ui/Button'
 import { draftToCreate, newBotDraft } from './newBot'
@@ -26,6 +27,7 @@ export function NewBotDialog({ bots, session = false, requestEvents, onSaveBot, 
   const [draft, setDraft] = useState(() => session
     ? { ...newBotDraft(bots), placement: 'session' as const, isCos: false, pinned: false, railPinned: false }
     : newBotDraft(bots))
+  const [opened] = useState(draft)
   const [error, setError] = useState<string | null>(null)
   // The roster and the ack race; the bot opens once both have landed.
   const before = useRef<ReadonlySet<string> | null>(null)
@@ -54,8 +56,12 @@ export function NewBotDialog({ bots, session = false, requestEvents, onSaveBot, 
   }
 
   const busy = pending || acked
+  const changed = !busy && JSON.stringify(draft) !== JSON.stringify(opened)
+  const { leave, question } = useAskToDiscard(changed, 'This bot is not created yet. Leaving drops what you filled in.', onClose)
   return (
-    <Modal title={session ? 'New Session bot' : 'New bot'} onClose={onClose}>
+    <>
+    {question}
+    <Modal title={session ? 'New Session bot' : 'New bot'} onClose={leave}>
       <form className="contents" onSubmit={(event) => { event.preventDefault(); create() }}>
         <NewBotFields draft={draft} providers={PROVIDER_ORDER} disabled={busy} onChange={(next) => { setError(null); setDraft(next) }} />
         {error === null ? null : <p className="m-0 text-label text-danger" role="alert">{error}</p>}
@@ -68,5 +74,6 @@ export function NewBotDialog({ bots, session = false, requestEvents, onSaveBot, 
         </div>
       </form>
     </Modal>
+    </>
   )
 }

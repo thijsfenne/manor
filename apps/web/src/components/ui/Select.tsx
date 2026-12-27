@@ -125,6 +125,7 @@ export function Select<T extends string>({
   useDismiss(open && (!visible || contentHeight > 0), close, {
     within: [triggerRef, popupRef],
     layoutMoved: true,
+    anchor: triggerRef,
   })
 
   // Scroll only the list. `scrollIntoView` walks every ancestor, including the

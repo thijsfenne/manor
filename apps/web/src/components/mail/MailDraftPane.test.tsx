@@ -56,7 +56,10 @@ const pane = () => (
     }}
     onClose={() => { calls.close += 1 }}
     onStart={(instruction, current) => { calls.start.push([instruction, current]); return true }}
-    onStop={() => { calls.stop += 1 }}
+    onStop={() => {
+      calls.stop += 1
+      reply = { ...reply, stopped: state.draft?.draftId }
+    }}
     onSend={(to, cc, body) => { calls.send.push([to, cc, body]) }} />
 )
 function show(next: Partial<MailDraftsState>) {
@@ -152,6 +155,18 @@ describe('MailDraftPane', () => {
     show({ draft: draft('error', '', 'd2', 'Avery wrote no draft.') })
     expect(text()).toBe('Kept text.')
     expect(host((node) => node.props.role === 'alert')[0]!.children).toEqual(['Avery wrote no draft.'])
+  })
+
+  it('keeps the reply when a new version was cut short halfway', () => {
+    show({ draft: draft('done', 'My whole reply.') })
+    show({ draft: draft('streaming', 'Dear', 'd2') })
+    act(() => (composer.props!.onStop as () => void)())
+    show({ draft: draft('done', 'Dear', 'd2') })
+    expect(text()).toBe('My whole reply.')
+
+    show({ draft: draft('streaming', 'Hi R', 'd3') })
+    show({ draft: draft('error', 'Hi R', 'd3', 'Avery stopped answering.') })
+    expect(text()).toBe('My whole reply.')
   })
 
   it('keeps the text when a new version was stopped before it wrote anything', () => {

@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { ExternalLinkProvider } from '../src/components/ExternalLink'
 import { TurnActivity } from '../src/components/TurnActivity'
@@ -44,5 +45,23 @@ describe('the Browsing line', () => {
 
   it('stays away where the chat has no Browser panel, such as the web app', () => {
     expect(render()).not.toContain('Browsing shop.example')
+  })
+
+  it('folds the steps away under the line when the user closes the trace', () => {
+    vi.stubGlobal('getComputedStyle', () => ({ display: 'block', rowGap: '0' }))
+    const node = { offsetHeight: 120, style: { removeProperty: () => {} }, animate: () => ({ cancel: () => {}, stop: () => {}, finished: Promise.resolve() }) }
+    const view = (open: boolean, id: number) => (
+      <ExternalLinkProvider open={vi.fn()} chatId="chat_1" showBrowser={vi.fn()}>
+        <TurnActivity turn={turn} persona={{ name: 'Sage', color: '#6FA8A0' }} bots={[]} open={open} foldToggle={{ id, from: 120, opens: open }} />
+      </ExternalLinkProvider>
+    )
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(view(true, 1), { createNodeMock: () => node }) })
+    const rows = () => tree.root.findAllByType('ol')[0]!.children.length
+    const opened = rows()
+    act(() => tree.update(view(false, 2)))
+    expect(rows()).toBeLessThan(opened)
+    act(() => tree.unmount())
+    vi.unstubAllGlobals()
   })
 })

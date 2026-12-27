@@ -88,7 +88,7 @@ export function StripTab({
   }, [held])
   const placement = usePopupPlacement({ open: menuOpen, triggerRef: trigger, maxHeight: 240, minHeight: 80, minWidth: 156 })
   useDismiss(menuOpen, () => setMenuOpen(false), {
-    within: [trigger, popup], layoutMoved: true, contextMenu: true,
+    within: [trigger, popup], layoutMoved: true, anchor: trigger, contextMenu: true,
     onEscape: () => { setMenuOpen(false); trigger.current?.querySelector('button')?.focus() },
   })
   // A tab opened past the strip's edge is scrolled to, so the one you are on is always in view.

@@ -38,9 +38,13 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   const [position, setPosition] = useState({ x, y })
   const reduce = useReducedMotion() ?? false
 
+  /** What was right-clicked, under the menu. */
+  const clicked = useRef<Element | null>(null)
+
   useLayoutEffect(() => {
     const menu = menuRef.current
     if (menu === null) return
+    clicked.current = document.elementsFromPoint?.(x, y).find((element) => !menu.contains(element)) ?? null
     // Layout size, not the bounding rect: the entry animation starts scaled down, and
     // a scaled rect would place a window-tall menu past the bottom edge.
     const bounds = { width: menu.offsetWidth, height: menu.offsetHeight }
@@ -54,6 +58,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
   useDismiss(true, onClose, {
     within: [menuRef],
     layoutMoved: true,
+    anchor: clicked,
     escape: true,
     windowBlur: true,
     contextMenu: true,

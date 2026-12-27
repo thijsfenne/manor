@@ -3,6 +3,9 @@ import type { RequestEvents, RequestResponse } from '../useRequest'
 /** How long a canvas request waits for the server's answer before it is given up. */
 const ANSWER_TIMEOUT_MS = 15_000
 
+/** No answer came, or nothing left at all: the request may be tried again, unlike one the server refused. */
+export class UnansweredError extends Error {}
+
 /**
  * One canvas request from send to its own answer. `read` picks the value out of the answer
  * that carries this request's id; a notice with that id rejects with its text, and the
@@ -35,11 +38,11 @@ export function canvasRequest<Value>(
     })
     const timer = setTimeout(() => {
       stop()
-      reject(new Error(words.unanswered))
+      reject(new UnansweredError(words.unanswered))
     }, ANSWER_TIMEOUT_MS)
     if (!send(requestId)) {
       settle()
-      reject(new Error(words.offline))
+      reject(new UnansweredError(words.offline))
     }
   })
 }

@@ -1,4 +1,5 @@
 import { editorMemory, type RenameRequest } from './knowledgeDrafts'
+import { nextAttempt, wroteItself, type SaveAttempt } from '../../unsavedText'
 import { buildNoteIndex, resolveNote } from '@manor/client-runtime/vault-notes'
 import { insideVaultEntry, movedVaultPath } from '@manor/client-runtime/state'
 import { quoteFromNote } from '@manor/client-runtime/message-quotes'
@@ -240,7 +241,9 @@ export function KnowledgePanel({
     reading: false,
     live: false,
   })
-  const pendingSave = useRef<{ path: string; text: string } | null>(null)
+  /** The revision the last save here replaced, which a read still under way can bring back. */
+  const savedOver = useRef<string | null>(draftKey === null ? null : editorMemory.get(draftKey)?.savedOver ?? null)
+  const pendingSave = useRef<SaveAttempt | null>(draftKey === null ? null : editorMemory.get(draftKey)?.attempt ?? null)
   const consumedRename = useRef(vault.rename?.result?.status === 'renamed' ? vault.rename.requestId : null)
   const consumedDelete = useRef(vault.deleted?.requestId ?? null)
   const consumedMove = useRef(vault.moved?.requestId ?? null)
@@ -342,7 +345,7 @@ export function KnowledgePanel({
   useEffect(() => {
     if (draftKey === null) return
     if (editor === null) editorMemory.delete(draftKey)
-    else editorMemory.set(draftKey, { editor, fresh, renameRequest })
+    else editorMemory.set(draftKey, { editor, fresh, renameRequest, savedOver: savedOver.current })
   }, [draftKey, editor, fresh, renameRequest])
 
   useEffect(() => {
@@ -350,6 +353,11 @@ export function KnowledgePanel({
     const revision = result.revision ?? null
     if (lastNoteRead.current === undefined) {
       lastNoteRead.current = revision
+      // A remembered editor can be behind this read: the note was edited elsewhere while its
+      // chat was away. A read the last save here wrote over is the older one.
+      if (revision !== null && revision === savedOver.current) return
+      setEditor((current) => current === null || current.path !== path || current.base === revision || current.text !== (current.disk ?? '')
+        ? current : { ...current, text: result.content, disk: result.content, base: revision })
       return
     }
     if (revision === lastNoteRead.current) return
@@ -448,8 +456,7 @@ export function KnowledgePanel({
   const save = useCallback(
     (base: string | null) => {
       if (editor === null || !live || saving || isGone || (renameRequest?.phase === 'sent' || renameRequest?.phase === 'retry')) return false
-      const attempt = { path: editor.path, text: editor.text }
-      pendingSave.current = attempt
+      pendingSave.current = nextAttempt(editor.path, editor.text, pendingSave.current)
       const sent = onSave(editor.path, editor.text, base)
       if (!sent) pendingSave.current = null
       return sent
@@ -541,6 +548,7 @@ export function KnowledgePanel({
     if (attempt === null || attempt.path !== editor.path) return
     pendingSave.current = null
     const revision = writeResult.revision
+    savedOver.current = editor.base
     setEditor((current) => (current === null ? null : { ...current, disk: attempt.text, base: revision }))
     if (fresh !== null) {
       setFresh(null)
@@ -562,15 +570,49 @@ export function KnowledgePanel({
 
   useEffect(() => {
     if (writeResult?.status !== 'rejected' && writeResult?.status !== 'stale') return
+    const attempt = pendingSave.current
     pendingSave.current = null
-    if (writeResult.status === 'rejected') setPendingAction(null)
-  }, [writeResult])
+    if (writeResult.status === 'rejected') {
+      setPendingAction(null)
+      return
+    }
+    if (!wroteItself(writeResult.content, attempt)) return
+    const { content, revision } = writeResult
+    setEditor((current) => current === null || current.path !== attempt?.path ? current : { ...current, disk: content, base: revision })
+    onClearWrite()
+  }, [writeResult, onClearWrite])
 
+  // Also with a way out waiting: its save can have lost its answer, or been refused as a
+  // conflict the user has since typed past.
   useEffect(() => {
-    if (!dirty || editor === null || saving || conflict !== null || rejected !== null || pendingAction !== null) return
+    if (!dirty || editor === null || saving || conflict !== null || rejected !== null) return
     const timer = window.setTimeout(() => save(editor.base), NOTE_AUTOSAVE_MS)
     return () => window.clearTimeout(timer)
-  }, [dirty, editor, saving, conflict, rejected, pendingAction, save])
+  }, [dirty, editor, saving, conflict, rejected, save])
+
+  // Nothing is left to save, as after "Reload theirs", so the way out goes on.
+  useEffect(() => {
+    if (pendingAction === null || dirty || saving || conflict !== null || rejected !== null) return
+    setPendingAction(null)
+    take(pendingAction)
+  }, [pendingAction, dirty, saving, conflict, rejected, take])
+
+  // Leaving for another view, or quitting, must not wait for the autosave. The draft stays
+  // in memory with what was sent, so the panel can place the answer when it is back.
+  const flush = useRef(() => {})
+  flush.current = () => {
+    if (dirty && editor !== null && conflict === null && rejected === null) save(editor.base)
+    const kept = draftKey === null ? undefined : editorMemory.get(draftKey)
+    if (draftKey !== null && kept !== undefined) editorMemory.set(draftKey, { ...kept, attempt: pendingSave.current })
+  }
+  useEffect(() => {
+    const leaving = () => flush.current()
+    window.addEventListener('pagehide', leaving)
+    return () => {
+      window.removeEventListener('pagehide', leaving)
+      leaving()
+    }
+  }, [])
 
   useEffect(() => {
     if (renameRequest?.phase === 'retry') {

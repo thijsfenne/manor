@@ -56,6 +56,7 @@ import { desktopBrowser, desktopComputer, desktopNotch, desktopNotify, desktopPr
 import { BrowserCursorLifecycle } from './browserCursorLifecycle'
 import { canvasPictureAnswer } from './canvas/framePicture'
 import { doneCount, eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
+import { forgetLostSaves, lostAnswer } from './lostConnection'
 import { noticeStore, toast } from './notices'
 import { createThreadOpener, type ThreadOpener } from '@manor/client-runtime/thread-opener'
 import { openThreadDiskCache } from './threadDiskCache'
@@ -185,6 +186,8 @@ export interface Manor {
   findInChat: (chatId: string, query: string, requestId: string) => boolean
   /** Direct replies for request-scoped UI lifecycles; broadcasts remain workspace state. */
   requestEvents: RequestEvents
+  /** Whether a chat made by this request may take the stage: not once the user has left the draft it came from. */
+  mayLandRef: { current: (requestId: string) => boolean }
   requestPrediction: RequestPrediction
   /**
    * Which bot, if any, holds each chat's shared browser this instant. Host-local
@@ -364,7 +367,7 @@ export interface Manor {
    */
   setChatMembers: (chatId: string, memberIds: string[]) => boolean
   deleteProject: (projectId: string, requestId: string) => boolean
-  deleteChat: (chatId: string) => void
+  deleteChat: (chatId: string) => boolean
   /** Moves a project chat into or out of its project archive. */
   setChatArchived: (chatId: string, archived: boolean) => boolean
   /**
@@ -629,6 +632,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const requestListeners = useRef(new Set<(response: RequestResponse) => boolean | void>())
   const workAcceptance = useRef(createWorkAcceptance())
   const overrideRequests = useRef(new Map<string, string>())
+  const mayLandRef = useRef<(requestId: string) => boolean>(() => true)
   const requestEventsRef = useRef<RequestEvents | null>(null)
   if (requestEventsRef.current === null) {
     requestEventsRef.current = {
@@ -636,6 +640,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         requestListeners.current.add(listener)
         return () => requestListeners.current.delete(listener)
       },
+      waiting: new Set(),
     }
   }
   /**
@@ -886,6 +891,27 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     const browserCursors = new BrowserCursorLifecycle(desktopBrowser, (chatId) => {
       setBrowserUse((current) => omit(current, chatId))
     }, (chatId) => chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'browser' ? BROWSER_HOME_SESSION_ID : chatId)
+    /** Hands a refusal to whatever asked. True when it is shown there, so nothing else need show it. */
+    const refusedInPlace = (parsed: Extract<ServerMessage, { type: 'notice' }>): boolean => {
+      const { requestId } = parsed
+      if (requestId === undefined) return false
+      // A refusal is shown where it was asked; the confirmation is simply not owed.
+      ackToasts.current.delete(requestId)
+      if (refusalToasts.current.delete(requestId)) {
+        toast.error(parsed.text)
+        return true
+      }
+      const chatId = overrideRequests.current.get(requestId)
+      if (chatId !== undefined) {
+        overrideRequests.current.delete(requestId)
+        setWorkspace((current) => settleChatOverride(current, chatId, requestId))
+      }
+      const response: RequestResponse = { ...parsed, requestId }
+      let inPlace = false
+      for (const listener of requestListeners.current) if (listener(response) === true) inPlace = true
+      // Shown where it was asked, as a refused Undo is on its own line: no toast as well.
+      return inPlace
+    }
     const connection = createWorkspaceConnection({
       url,
       auth: {
@@ -944,6 +970,11 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         // An answer cannot come over a closed socket, so nothing waiting for one is owed.
         ackToasts.current.clear()
         refusalToasts.current.clear()
+        setWorkspace(forgetLostSaves)
+        for (const requestId of [...requestEventsRef.current!.waiting!]) {
+          const lost = lostAnswer(requestId)
+          if (!refusedInPlace(lost)) framesRef.current?.push(lost)
+        }
       },
       onInvalidMessage: () => console.warn('manor: server message failed the contract'),
       onMessage: (parsed) => {
@@ -996,25 +1027,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           for (const listener of requestListeners.current) listener(parsed)
           return
         }
-        if (parsed.type === 'notice' && parsed.requestId !== undefined) {
-          const requestId = parsed.requestId
-          // A refusal is shown where it was asked; the confirmation is simply not owed.
-          ackToasts.current.delete(requestId)
-          if (refusalToasts.current.delete(requestId)) {
-            toast.error(parsed.text)
-            return
-          }
-          const chatId = overrideRequests.current.get(requestId)
-          if (chatId !== undefined) {
-            overrideRequests.current.delete(requestId)
-            setWorkspace((current) => settleChatOverride(current, chatId, requestId))
-          }
-          const response: RequestResponse = { ...parsed, requestId }
-          let inPlace = false
-          for (const listener of requestListeners.current) if (listener(response) === true) inPlace = true
-          // Shown where it was asked, as a refused Undo is on its own line: no toast as well.
-          if (inPlace) return
-        }
+        if (parsed.type === 'notice' && refusedInPlace(parsed)) return
         if (parsed.type === 'browser_tool_request') {
           // The request and its result bracket exactly the moment the page is not
           // The user's, which is the same moment the desktop host holds its input.
@@ -1108,6 +1121,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
             setCreatedBrowserSession(parsed.chatId)
             return
           }
+          // Its row is in the list by now; the chat the user went to stays where it is.
+          if (parsed.requestId !== undefined && !mayLandRef.current(parsed.requestId)) return
           setWorkspace((current) => selectChat(current, parsed.chatId))
           send(openChatRequest(parsed.chatId, undefined, false))
           return
@@ -1668,7 +1683,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
-  const deleteChat = useCallback((chatId: string) => void send({ type: 'delete_chat', chatId }), [send])
+  const deleteChat = useCallback((chatId: string) => send({ type: 'delete_chat', chatId }), [send])
 
   const setChatArchived = useCallback(
     (chatId: string, archived: boolean) => {
@@ -1926,6 +1941,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     live: store,
     status,
     requestEvents: requestEventsRef.current,
+    mayLandRef,
     requestPrediction,
     getProjectMemory,
     getChatSummary,

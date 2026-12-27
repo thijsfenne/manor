@@ -49,6 +49,22 @@ export function sendAfter(events: RequestEvents, outstanding: string | null, sen
   })
 }
 
+/**
+ * Edits a closed panel could not send because the connection was down, by bot. They keep
+ * trying on their own; a panel opened again meanwhile takes them back, so a late one
+ * never lands over a newer edit.
+ */
+const unsent = new Map<string, { draft: BotDraft; timer: number }>()
+const UNSENT_RETRY_MS = 5_000
+
+function saveOnceBack(botId: string, draft: BotDraft, save: () => boolean) {
+  if (save()) {
+    unsent.delete(botId)
+    return
+  }
+  unsent.set(botId, { draft, timer: window.setTimeout(() => saveOnceBack(botId, draft, save), UNSENT_RETRY_MS) })
+}
+
 /** The rules answered here, because sending an empty name to be told it is empty is a round trip for nothing. */
 function heldBy(draft: BotDraft): string | null {
   if (draft.name.trim() === '') return 'Not saved yet: a bot needs a name.'
@@ -71,13 +87,13 @@ export function useBotAutosave(
   onSave: (draft: BotDraft, requestId: string) => boolean,
 ) {
   const { start, cancel } = useRequest(requestEvents)
-  const [draft, setDraft] = useState(() => draftOf(bot))
-  const [state, setState] = useState<SaveState>({ kind: 'saved' })
+  const [draft, setDraft] = useState(() => unsent.get(bot.id)?.draft ?? draftOf(bot))
+  const [state, setState] = useState<SaveState>(() => unsent.has(bot.id) ? { kind: 'failed', text: OFFLINE } : { kind: 'saved' })
   const latest = useRef(draft)
   // An edit not sent yet; a save on the wire; what that save said.
-  const dirty = useRef(false)
+  const dirty = useRef(state.kind === 'failed')
   const inFlight = useRef(false)
-  const sent = useRef(key(draft))
+  const sent = useRef(key(draftOf(bot)))
   const timer = useRef<number | undefined>(undefined)
   const outstanding = useRef<string | null>(null)
 
@@ -141,6 +157,12 @@ export function useBotAutosave(
   }, [incoming])
 
   useEffect(() => {
+    // This panel holds them now, and sends them below.
+    window.clearTimeout(unsent.get(bot.id)?.timer)
+    unsent.delete(bot.id)
+  }, [])
+
+  useEffect(() => {
     if (status !== 'live') {
       if (!inFlight.current) return
       cancel()
@@ -160,7 +182,8 @@ export function useBotAutosave(
     if (!dirty.current || heldBy(latest.current) !== null) return
     const payload = cleanDraft(latest.current)
     const save = onSaveRef.current
-    sendAfter(requestEvents, inFlight.current ? outstanding.current : null, () => save(payload, crypto.randomUUID()))
+    sendAfter(requestEvents, inFlight.current ? outstanding.current : null,
+      () => saveOnceBack(bot.id, payload, () => save(payload, crypto.randomUUID())))
     // Runs once, on close; the request events outlive the panel.
   }, [])
 

@@ -25,6 +25,7 @@ import {
 } from 'react'
 import { copyText } from '../clipboard'
 import { toast } from '../notices'
+import { nextAttempt, wroteItself, type SaveAttempt } from '../unsavedText'
 import { activeTab, closeTab, moveTab, openInActive, openInNew, pruneTabs, selectTab, useCloseTabKey, useStoredTabs } from '../contentTabs'
 import { FILES_TREE_WIDTH } from '../useFilesPanel'
 import type { RepoFileWrite } from '../state'
@@ -64,6 +65,12 @@ interface Editor {
   /** The revision that text is based on, sent as the save's precondition. */
   base: string
 }
+
+/**
+ * Text not known to be on disk when its file left the screen: another file opened from the
+ * chat, another view, a dropped connection. Per chat and path, for as long as the window lives.
+ */
+export const fileDrafts = new Map<string, { editor: Editor; attempt: SaveAttempt | null }>()
 
 /** An action held until the current draft has reached disk. */
 type PendingAction =
@@ -138,7 +145,7 @@ export function RepoFilesPanel({
   const [markdownView, setMarkdownView] = useState<'source' | 'read'>('read')
   const [treeHidden, setTreeHidden] = useCollapsed(memoryKey, 'files-tree')
   const [compactTree, setCompactTree] = useState(false)
-  const pendingSave = useRef<{ path: string; text: string } | null>(null)
+  const pendingSave = useRef<SaveAttempt | null>(null)
   // Without a chat to keep them under, the tabs last as long as the panel.
   const [fileTabs, changeFileTabs] = useStoredTabs(memoryKey === undefined ? null : `${FILE_TABS_KEY}:${memoryKey}`)
   const activeFileTab = activeTab(fileTabs)
@@ -190,14 +197,30 @@ export function RepoFilesPanel({
   const save = useCallback(
     (base: string) => {
       if (editor === null || !canEdit || saving) return false
-      const attempt = { path: editor.path, text: editor.text }
-      pendingSave.current = attempt
+      pendingSave.current = nextAttempt(editor.path, editor.text, pendingSave.current)
       const sent = onSave(editor.path, editor.text, base)
       if (!sent) pendingSave.current = null
       return sent
     },
     [editor, canEdit, saving, onSave],
   )
+
+  const draftKey = (path: string) => `${memoryKey ?? ''}\0${path}`
+  /** Sends unsaved text off with its file and holds it until the file is back on screen. */
+  const keepDraft = useRef(() => {})
+  keepDraft.current = () => {
+    if (editor === null || !dirty) return
+    if (conflict === null && rejected === null) save(editor.base)
+    fileDrafts.set(draftKey(editor.path), { editor, attempt: pendingSave.current })
+  }
+  useEffect(() => {
+    const leaving = () => keepDraft.current()
+    window.addEventListener('pagehide', leaving)
+    return () => {
+      window.removeEventListener('pagehide', leaving)
+      leaving()
+    }
+  }, [])
 
   /** Every route out waits for its autosave, so a quick file switch cannot drop a final keystroke. */
   const leave = useCallback(
@@ -297,22 +320,44 @@ export function RepoFilesPanel({
   // A readable, safely revisioned file opens as an editor immediately. Clean buffers
   // follow external disk changes; typed text remains sovereign until its save answers.
   useEffect(() => {
-    if (selectedPath === null) {
+    if (editor !== null && editor.path !== selectedPath) {
+      keepDraft.current()
+      pendingSave.current = null
+      setPendingAction(null)
       setEditor(null)
+    }
+    if (selectedPath === null || !editable || result?.status !== 'ready' || result.revision === undefined) return
+    const { content, revision } = result
+    const kept = fileDrafts.get(draftKey(selectedPath))
+    if (editor?.path !== selectedPath && kept !== undefined) {
+      fileDrafts.delete(draftKey(selectedPath))
+      pendingSave.current = kept.attempt
+      setEditor(kept.editor)
       return
     }
-    if (!editable || result?.status !== 'ready' || result.revision === undefined) return
-    const revision = result.revision
     setEditor((current) => {
       if (current?.path !== selectedPath) {
-        return { path: selectedPath, text: result.content, disk: result.content, base: revision }
+        return { path: selectedPath, text: content, disk: content, base: revision }
       }
-      if (current.text === current.disk && current.disk !== result.content) {
-        return { ...current, text: result.content, disk: result.content, base: revision }
+      if (current.text === current.disk && current.disk !== content) {
+        return { ...current, text: content, disk: content, base: revision }
       }
       return current
     })
+    // Keyed on the file and its read; the editor is read as it stands then.
   }, [editable, result, selectedPath])
+
+  // A kept draft whose save landed after its file left the screen is on disk: held any
+  // longer it would come back later as old text against a newer file.
+  useEffect(() => {
+    if (write?.result?.status !== 'saved' || write.path === selectedPath) return
+    const kept = fileDrafts.get(draftKey(write.path))
+    const attempt = kept?.attempt ?? null
+    // With an earlier save still unanswered, this may be the answer to that older text.
+    if (kept === undefined || attempt === null || attempt.text !== kept.editor.text || attempt.earlier !== undefined) return
+    fileDrafts.delete(draftKey(write.path))
+    // Keyed on the answer alone: on a file switch `write` can still hold an earlier one.
+  }, [write])
 
   // The answer to a save, and the only thing that may move the editor's idea of what
   // is on disk. A conflict deliberately does not: the text stays exactly as typed
@@ -337,15 +382,31 @@ export function RepoFilesPanel({
 
   useEffect(() => {
     if (writeResult?.status !== 'rejected' && writeResult?.status !== 'stale') return
+    const attempt = pendingSave.current
     pendingSave.current = null
-    if (writeResult.status === 'rejected') setPendingAction(null)
-  }, [writeResult])
+    if (writeResult.status === 'rejected') {
+      setPendingAction(null)
+      return
+    }
+    if (!wroteItself(writeResult.content, attempt)) return
+    const { content, revision } = writeResult
+    setEditor((current) => current === null || current.path !== attempt?.path ? current : { ...current, disk: content, base: revision })
+    onClearWrite()
+  }, [writeResult, onClearWrite])
 
+  // Nothing is left to save, so the way out goes on.
   useEffect(() => {
-    if (!dirty || editor === null || saving || conflict !== null || rejected !== null || pendingAction !== null) return
+    if (pendingAction === null || dirty || saving || conflict !== null || rejected !== null) return
+    setPendingAction(null)
+    take(pendingAction)
+  }, [pendingAction, dirty, saving, conflict, rejected, take])
+
+  // Also with a way out waiting: its save can have lost its answer, or been refused.
+  useEffect(() => {
+    if (!dirty || editor === null || saving || conflict !== null || rejected !== null) return
     const timer = window.setTimeout(() => save(editor.base), REPO_FILE_AUTOSAVE_MS)
     return () => window.clearTimeout(timer)
-  }, [dirty, editor, saving, conflict, rejected, pendingAction, save])
+  }, [dirty, editor, saving, conflict, rejected, save])
 
   // ⌘S belongs to the focused thread's panel, whichever of its controls has focus.
   // Knowledge binds it too; only the focused pane's listener is armed.

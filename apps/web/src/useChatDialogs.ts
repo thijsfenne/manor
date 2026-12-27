@@ -244,6 +244,8 @@ interface ChatDialogsInput {
   ) => boolean
   /** Answers to requests, where the create's ack or refusal arrives by its id. */
   requestEvents: RequestEvents
+  /** Asked when a created chat arrives, which can be long after its draft was left. */
+  mayLandRef: MutableRefObject<(requestId: string) => boolean>
   pendingChatId: string | null
   openChatId: string | null
   notice: Notice | null
@@ -278,6 +280,7 @@ export function useChatDialogs({
   dismissNotice,
   createChat,
   requestEvents,
+  mayLandRef,
   pendingChatId,
   openChatId,
   notice,
@@ -396,6 +399,11 @@ export function useChatDialogs({
   const inFlightRef = useRef<NewChatDraft | null>(null)
   const stageRef = useRef(newChatDraft)
   stageRef.current = newChatDraft
+  /** Every create sent from the stage. One whose draft is no longer on it stays in the list. */
+  const stageCreates = useRef(new Set<string>())
+  useEffect(() => {
+    mayLandRef.current = (requestId) => !stageCreates.current.has(requestId) || stageRef.current?.requestId === requestId
+  }, [mayLandRef])
 
   // Read through refs so `beginDraft` stays stable for the memoised sidebar.
   const projectsRef = useRef(projects)
@@ -458,6 +466,7 @@ export function useChatDialogs({
         requestId,
         travelFrom: draftBoxRef.current?.getBoundingClientRect().top ?? null,
       }
+      stageCreates.current.add(requestId)
       inFlightRef.current = sending
       setNewChatDraft(sending)
     }

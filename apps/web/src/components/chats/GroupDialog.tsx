@@ -26,8 +26,8 @@ interface GroupDialogProps {
   requestEvents?: RequestEvents
   /** Members as they should now read, plus the name for a create. */
   onSubmit: (memberIds: string[], name: string, requestId?: string) => boolean
-  /** Edit only. Deleting removes the group and its transcript. */
-  onDelete?: () => void
+  /** Edit only. Deleting removes the group and its transcript; false when it could not be sent. */
+  onDelete?: () => boolean
   onClose: () => void
 }
 
@@ -41,6 +41,7 @@ const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
  */
 export function GroupDialog({ mode, bots, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onDelete, onClose }: GroupDialogProps) {
   const [armed, setArmed] = useState(false)
+  const [deleteUnsent, setDeleteUnsent] = useState(false)
   return (
     <>
       <Modal title={mode === 'create' ? 'New group' : `Members of ${title ?? 'this group'}`} onClose={onClose}>
@@ -51,6 +52,7 @@ export function GroupDialog({ mode, bots, members, title, notice = null, request
           title={title}
           notice={notice}
           requestEvents={requestEvents}
+          deleteUnsent={deleteUnsent}
           onSubmit={onSubmit}
           {...(onDelete === undefined ? {} : { onAskDelete: () => setArmed(true) })}
           onClose={onClose}
@@ -62,7 +64,7 @@ export function GroupDialog({ mode, bots, members, title, notice = null, request
           title={`Delete “${title ?? 'this group'}”?`}
           onConfirm={() => {
             setArmed(false)
-            onDelete()
+            setDeleteUnsent(!onDelete())
           }}
           onCancel={() => setArmed(false)}
         >
@@ -76,12 +78,15 @@ export function GroupDialog({ mode, bots, members, title, notice = null, request
 type GroupDialogContentProps = Omit<GroupDialogProps, 'onDelete'> & {
   /** Edit only. Opens the delete question, which the dialog itself owns. */
   onAskDelete?: () => void
+  /** The delete just asked for could not be sent. */
+  deleteUnsent?: boolean
 }
 
 /** The form inside the portal, separate so its destructive footer is testable without a DOM. */
-export function GroupDialogContent({ mode, bots, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onAskDelete, onClose }: GroupDialogContentProps) {
+export function GroupDialogContent({ mode, bots, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onAskDelete, deleteUnsent = false, onClose }: GroupDialogContentProps) {
   const [picked, setPicked] = useState<string[]>(members)
   const [name, setName] = useState('')
+  const [offline, setOffline] = useState(false)
   const request = useRequest(requestEvents)
   const selectableBots = bots.filter((bot) =>
     bot.placement !== 'session' || members.includes(bot.id))
@@ -99,13 +104,13 @@ export function GroupDialogContent({ mode, bots, members, title, notice = null, 
   const submit = () => {
     if (!canSubmit) return
     if (mode === 'edit') {
-      onSubmit(picked, name.trim())
+      setOffline(!onSubmit(picked, name.trim()))
       return
     }
-    request.start(
+    setOffline(!request.start(
       (requestId) => onSubmit(picked, name.trim(), requestId),
       { onAck: onClose },
-    )
+    ))
   }
 
   return (
@@ -191,7 +196,9 @@ export function GroupDialogContent({ mode, bots, members, title, notice = null, 
         </span>
       </section>
 
-      {notice === null ? null : <RequestNotice notice={notice} />}
+      {notice !== null ? <RequestNotice notice={notice} />
+        : offline || deleteUnsent ? <p className="m-0 text-label text-danger" role="status">Nothing was sent, the connection is down. Try again once it is back.</p>
+        : null}
 
       <ModalFooter>
         <div className="flex items-center gap-2 pt-0.5">

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { SessionRepo } from '@manor/contracts'
 import { splitPath } from '../../diffView'
 import { FileMark } from '../fileMark'
+import { useAskToDiscard } from '../DiscardModal'
 import { Modal } from '../Modal'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
@@ -43,8 +44,13 @@ export function CommitDialog({ repo, initial, pending, error, connected, onClose
     return next
   })
 
+  const typed = !pending && message.trim() !== (initial?.message ?? '').trim()
+  const { leave, question } = useAskToDiscard(typed, 'This commit message is not used yet. Leaving drops it.', onClose)
+
   return (
-    <Modal title="Commit" subtitle={`${repo.label}, ${repo.branch ?? 'not on a branch'}`} onClose={onClose}>
+    <>
+    {question}
+    <Modal title="Commit" subtitle={`${repo.label}, ${repo.branch ?? 'not on a branch'}`} onClose={leave}>
       <label className="flex flex-col gap-1.5">
         <span className="text-label text-muted">Message</span>
         <textarea
@@ -105,5 +111,6 @@ export function CommitDialog({ repo, initial, pending, error, connected, onClose
         </Button>
       </div>
     </Modal>
+    </>
   )
 }

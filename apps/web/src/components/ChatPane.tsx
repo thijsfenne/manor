@@ -575,6 +575,14 @@ export function ChatPane({
     listRepoFiles(projectId, chatId)
   }, [projectId, chatId, repoKey, status, listRepoFiles])
 
+  // And again once a turn ends, so a file a bot just made is in Files, its search and its links.
+  const working = runningTurnIds.length > 0
+  const wasWorking = useRef(false)
+  useEffect(() => {
+    if (wasWorking.current && !working && projectId !== undefined && status === 'live') listRepoFiles(projectId, chatId)
+    wasWorking.current = working
+  }, [working])
+
   // The runtime row under the box, and the box itself, outside the footer's ternary: there
   // they would share one cache block with the ask dock, which takes the rows a token changes.
   // A DM has no row: its model is its bot's own, set in Bot settings beside the chat.

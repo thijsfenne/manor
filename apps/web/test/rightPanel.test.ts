@@ -251,6 +251,7 @@ describe('shortcuts on a chat whose panels are out of sight', () => {
 
   it('leaves the panels alone on Cmd+B while blocked and toggles them again once not', () => {
     let keydown: ((event: unknown) => void) | undefined
+    vi.stubGlobal('document', { querySelector: () => null })
     vi.stubGlobal('window', {
       localStorage: { getItem: () => null, setItem: vi.fn() },
       addEventListener: (type: string, handler: (event: unknown) => void) => { if (type === 'keydown') keydown = handler },

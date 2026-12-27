@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BotConfig, Chat, Project, Routine } from '@manor/contracts'
 import type { WorkspaceView } from './components/Sidebar'
+import { modalOpen } from './modalOpen'
 import { desktopNotify } from './desktopBrowser'
 import { inboxSettleLanding, isHomeRoom, type InboxChat } from './state'
 import { landingChat, LEFT_ON_NEW_SESSION, sidebarViewForChat, type SidebarView } from './useSidebar'
@@ -604,7 +605,7 @@ export function useWorkspaceNav({
       if (shortcut === null) return
       // Dialogs claim their own shortcuts first; a key a control already spent is
       // not the workspace's to spend again behind it.
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || modalOpen()) return
       if (shortcut === 'back' && viewHistory.canBack) {
         event.preventDefault()
         goBack()

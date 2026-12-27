@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntaxHighlighting } from '@codemirror/language'
 import { sourceLanguage } from '@manor/client-runtime/languages'
-import { EditorState, type Extension } from '@codemirror/state'
+import { Annotation, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { languageSupport, sourceHighlighter } from './sourceSyntax'
@@ -43,6 +43,9 @@ export function typingElsewhere(document: Document): boolean {
 export function lineBreakOf(text: string): '\r\n' | '\n' {
   return text.includes('\r\n') && !/(^|[^\r])\n/.test(text) ? '\r\n' : '\n'
 }
+
+/** Marks text that came in from the caller, which is never reported back as an edit. */
+const fromOutside = Annotation.define<boolean>()
 
 /**
  * The editing surface, shared by the vault and the repo files panel. CodeMirror
@@ -87,7 +90,7 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
           // ⌘F's marks; a find bar around the editor drives them.
           editorFind,
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) emit.current?.(update.state.doc.sliceString(0, update.state.doc.length, lineBreak.current))
+            if (update.docChanged && !update.transactions.every((entry) => entry.annotation(fromOutside) === true)) emit.current?.(update.state.doc.sliceString(0, update.state.doc.length, lineBreak.current))
           }),
         ],
       }),
@@ -110,7 +113,7 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
     // though the next save writes those endings.
     lineBreak.current = lineBreakOf(text)
     if (editor.state.doc.toString() === text.replace(/\r\n?/g, '\n')) return
-    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } })
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, annotations: fromOutside.of(true) })
   }, [text])
 
   return <div ref={host} className={className} />

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import type { McpHostStatus, McpServerConfig, McpServerDraft } from '@manor/contracts'
 import { connectorCost, formatTokens } from '../../mcp'
-import { parseMcpPaste, pasteNote } from '../../mcpPaste'
+import { argsOf, argsText, parseMcpPaste, pasteNote } from '../../mcpPaste'
 import { ConfirmModal } from '../Confirm'
+import { useAskToDiscard } from '../DiscardModal'
 import { Modal, ModalFooter } from '../Modal'
 import type { Notice } from '../../state'
 import { Button } from '../ui/Button'
@@ -51,7 +52,8 @@ export function McpServerDialog({
   onClose,
 }: McpServerDialogProps) {
   const [draft, setDraft] = useState(initial)
-  const [args, setArgs] = useState(() => initial.args.join(' '))
+  const [opened, setOpened] = useState(initial)
+  const [args, setArgs] = useState(() => argsText(initial.args))
   const [envKeys, setEnvKeys] = useState(() => initial.envKeys)
   const [problem, setProblem] = useState<string | null>(null)
   const [armed, setArmed] = useState(false)
@@ -87,7 +89,9 @@ export function McpServerDialog({
     // Composio verification rotates only its server-owned session URL. Keep every
     // form edit around it, while ensuring Save can never revive the previous URL.
     verificationStarted.current = false
-    setDraft((current) => ({ ...current, url: saved.url ?? '' }))
+    const rotate = (current: McpServerDraft) => ({ ...current, url: saved.url ?? '' })
+    setDraft(rotate)
+    setOpened(rotate)
     setProblem(null)
     onDismissNotice()
   }, [saved, onDismissNotice])
@@ -127,7 +131,7 @@ export function McpServerDialog({
     // A bare server object carries no name, and overwriting one the user already
     // typed with an empty string would be the paste box eating their work.
     setDraft((current) => ({ ...current, ...filled, name: filled.name || current.name }))
-    setArgs(filled.args.join(' '))
+    setArgs(argsText(filled.args))
     setEnvKeys(filled.envKeys)
     setPaste('')
     setProblem(null)
@@ -139,15 +143,20 @@ export function McpServerDialog({
     setProblem(null)
     const server: McpServerDraft = {
       ...draft,
-      args: args.split(/\s+/).filter((arg) => arg.length > 0),
+      args: argsOf(args),
       envKeys: envKeys.map((key) => key.trim()).filter((key) => key.length > 0),
     }
     if (!onSave(server)) setProblem(OFFLINE)
   }
 
+  const changed = args !== argsText(initial.args)
+    || JSON.stringify([draft, envKeys]) !== JSON.stringify([opened, initial.envKeys])
+  const { leave, question } = useAskToDiscard(changed && !busy, 'This server has edits that are not saved yet. Leaving drops them.', onClose)
+
   return (
     <>
-      <Modal title={existing ? `Edit ${initial.name}` : 'New MCP server'} width="wide" onClose={onClose}>
+      {question}
+      <Modal title={existing ? `Edit ${initial.name}` : 'New MCP server'} width="wide" onClose={leave}>
         {existing ? null : (
           <FormField
             label="Paste a config"
@@ -240,7 +249,7 @@ export function McpServerDialog({
           />
         </FormField>
 
-        <FormField label="Arguments" optional hint="Separated by spaces.">
+        <FormField label="Arguments" optional hint='Separated by spaces. Put "quotes" around one that has a space in it.'>
           <input
             className={`${formInputClass} font-mono`}
             value={args}

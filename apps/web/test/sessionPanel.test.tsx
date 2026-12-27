@@ -5,6 +5,8 @@ import { setWorkChangesOpen } from '@manor/client-runtime/work-proposals'
 import { chatRailItems } from '../src/components/RightRail'
 import { DiffPanel } from '../src/components/session/DiffPanel'
 import { WorkChangesField } from '../src/components/WorkChangesField'
+import { LOST_ANSWER, lostAnswer } from '../src/lostConnection'
+import type { RequestResponse } from '../src/useRequest'
 import { SESSION_CONNECTION_LOST, SessionSections, type SessionGitResult } from '../src/components/session/SessionSections'
 import { useSessionGitToast, type SessionCommits } from '../src/components/session/SessionGitToast'
 import { CommitDialog } from '../src/components/session/CommitDialog'
@@ -108,6 +110,48 @@ describe('a Session action whose answer is lost with the connection', () => {
     act(() => view!.update(<DiffPanel {...props} />))
     expect(button('Confirm').props.disabled).toBe(false)
     expect(props.actions.accept).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a request the dropped connection itself refused', () => {
+  let view: ReactTestRenderer | undefined
+  afterEach(() => { act(() => view?.unmount()); view = undefined })
+  const listeners = new Set<(response: RequestResponse) => boolean | void>()
+  const waiting = new Set<string>()
+  const requestEvents = { waiting, subscribe: (listener: (response: RequestResponse) => boolean | void) => { listeners.add(listener); return () => { listeners.delete(listener) } } }
+  const drop = () => { for (const id of [...waiting]) for (const listener of listeners) listener(lostAnswer(id)) }
+  const shown = () => JSON.stringify(view!.toJSON())
+  const press = (label: string) => act(() => view!.root.findAllByType(Button).find((found) => found.props.children === label)!.props.onClick())
+
+  it('takes the line off Push once Manor is back', () => {
+    const props = {
+      repo: { type: 'session_repo' as const, chatId: 'chat', waiting: false, changes: { files: 0, added: 0, removed: 0 },
+        repos: [{ root: '/repo', label: 'repo', branch: 'main', ahead: 1, pushTarget: 'origin/main', uncommitted: [] }] },
+      diffOpen: false, diffBlocked: false, running: false, connected: true, commits: [], commitFailures: undefined, requestEvents,
+      onToggleDiff: () => {}, onRetry: () => {}, onCommit: () => true, onPush: () => true, openApps: [], onOpenFolder: () => {},
+    }
+    act(() => { view = create(<SessionSections {...props} />) })
+    press('Push 1')
+    act(() => { drop(); view!.update(<SessionSections {...props} connected={false} />) })
+    expect(shown()).toContain(LOST_ANSWER)
+    act(() => view!.update(<SessionSections {...props} />))
+    expect(shown()).not.toContain(LOST_ANSWER)
+  })
+
+  it('takes the line off Confirm in the diff header once Manor is back', () => {
+    const props = {
+      hasSession: true, scope: { kind: 'session' as const }, turns: [], onScope: () => {},
+      sessionDiff: { type: 'session_diff' as const, chatId: 'chat', waiting: true, ignoreWhitespace: true, files: [], partial: false },
+      onRead: () => {}, turnFiles: undefined, goal: { handoffId: 'h', version: 1 },
+      actions: { connected: true, requestEvents, accept: () => true, revise: () => true, retry: () => true, askCheckout: () => {} },
+      width: 720, overlay: false, revealed: true, resizing: false, resizeProps: {}, onClose: () => {},
+    }
+    act(() => { view = create(<DiffPanel {...props} />) })
+    press('Confirm')
+    act(() => { drop(); view!.update(<DiffPanel {...props} actions={{ ...props.actions, connected: false }} />) })
+    expect(shown()).toContain(LOST_ANSWER)
+    act(() => view!.update(<DiffPanel {...props} />))
+    expect(shown()).not.toContain(LOST_ANSWER)
   })
 })
 
