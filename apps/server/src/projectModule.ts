@@ -23,6 +23,7 @@ import type { ChatWorktree, Store } from './store.js'
 import { notesRows, shortNoteId } from './noteMarkers.js'
 import { projectThreadPaths, readThreadFile, threadFilePath } from './projectFiles.js'
 import { scratchDirectoryName } from './scratch.js'
+import { setLru } from './setLru.js'
 import { cleanScratchFolder } from './scratchCleanup.js'
 import { subagentDirectory } from './subagents.js'
 import {
@@ -48,6 +49,9 @@ import {
 const CHECKOUT_BUSY = 'Manor cannot change the checkout while this chat has a turn queued or running.'
 const CHECKOUT_FROZEN =
   'This chat already has a checkout. Start a new chat to work in a different worktree, or discard this one.'
+
+/** How many `create_chat` request ids stay remembered; a retry follows its first try within a few creates. */
+const REMEMBERED_CREATES = 100
 
 const sameFolders = (before: readonly string[], after: readonly string[]): boolean =>
   before.length === after.length && before.every((path, index) => path === after[index])
@@ -84,7 +88,8 @@ type ProjectRuntime = Pick<
   'activeTurn' | 'backgroundChatIds' | 'backgroundWork' | 'runningTurnId' | 'discard' | 'runExclusive' | 'setOverride' | 'subagents' | 'tryRunExclusive'
 >
 
-type OpeningMessage = NonNullable<Extract<ClientMessage, { type: 'create_chat' }>['openingMessage']>
+type CreateChatMessage = Extract<ClientMessage, { type: 'create_chat' }>
+type OpeningMessage = NonNullable<CreateChatMessage['openingMessage']>
 
 interface ProjectModuleOptions {
   /** Models turned off in Settings; a side chat on the default never starts on one. */
@@ -141,6 +146,12 @@ export class ProjectModule {
   private directorySent = 0
   private pendingBroadcast: Promise<void> | null = null
   private addingFolder: Promise<unknown> = Promise.resolve()
+  /**
+   * The chat each recent `create_chat` made, by request id, so one sent again after a lost
+   * confirmation finds it. Undefined is a create that failed. Held in memory only: a retry
+   * after a server restart makes a second chat.
+   */
+  private readonly createdChats = new Map<string, Promise<string | undefined>>()
 
   constructor(private readonly options: ProjectModuleOptions) {}
 
@@ -350,6 +361,48 @@ export class ProjectModule {
   }
 
   async handle(message: ProjectMessage, context: ProjectReplyContext): Promise<void> {
+    if (message.type === 'create_chat' && context.requestId !== undefined) {
+      return this.createChatOnce(message, context, context.requestId)
+    }
+    return this.run(message, context)
+  }
+
+  /** Answers a repeated request id with the chat it already made, also while that one is still being made. */
+  private async createChatOnce(message: CreateChatMessage, context: ProjectReplyContext, requestId: string): Promise<void> {
+    const { store } = this.options
+    for (let earlier; (earlier = this.createdChats.get(requestId)) !== undefined;) {
+      const chatId = await earlier
+      if (chatId !== undefined && (await store.getChat(chatId)) !== undefined) {
+        context.reply({ type: 'chat_created', chatId, requestId })
+        context.ack()
+        return
+      }
+      // It failed, or its chat was deleted since. The first retry to see that makes the chat.
+      if (this.createdChats.get(requestId) === earlier) this.createdChats.delete(requestId)
+    }
+    let settle: (chatId?: string) => void = () => undefined
+    setLru(this.createdChats, requestId, new Promise((resolve) => { settle = resolve }), REMEMBERED_CREATES)
+    let madeId: string | undefined
+    try {
+      await this.run(message, {
+        ...context,
+        reply: (response) => {
+          if (response.type === 'chat_created') settle(madeId = response.chatId)
+          context.reply(response)
+        },
+      })
+    } catch (error: unknown) {
+      // The chat stands but its opening message was refused, so a retry must send it again.
+      if (madeId !== undefined && !(await store.loadEvents(madeId)).some((event) => event.type === 'user_message')) {
+        this.createdChats.delete(requestId)
+      }
+      throw error
+    } finally {
+      settle()
+    }
+  }
+
+  private async run(message: ProjectMessage, context: ProjectReplyContext): Promise<void> {
     const { store } = this.options
     const { reply, send, ack, requestId } = context
     switch (message.type) {

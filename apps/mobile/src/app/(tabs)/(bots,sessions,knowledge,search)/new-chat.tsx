@@ -62,6 +62,7 @@ import { useWorkspace, useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
+import { newChatRequestId, type SentNewChat } from '@/lib/newChatRequest'
 import { MAC_ANSWER_WAIT_MS, sendWaitLine, useAnswersLost } from '@/lib/sendWait'
 
 type Stage = 'projects' | 'folders' | 'draft'
@@ -110,6 +111,7 @@ function NewChatFlow() {
   const [singleRuntimeOpen, setSingleRuntimeOpen] = useState(false)
   const [manualPath, setManualPath] = useState('')
   const [pendingChatRequestId, setPendingChatRequestId] = useState<string | null>(null)
+  const lastSent = useRef<SentNewChat | null>(null)
   const [pendingProjectRequestId, setPendingProjectRequestId] = useState<string | null>(null)
   const [chatError, setChatError] = useState<string | null>(null)
   const [folderError, setFolderError] = useState<string | null>(null)
@@ -241,8 +243,8 @@ function NewChatFlow() {
     closeDirs()
   }, [clearCreatedProject, closeDirs, confirmedProjectRequest])
 
-  // The form stays locked while the Mac has not confirmed, since another Send would make a
-  // second Session; after a while the line under it says the Mac is late, not lost.
+  // The form stays locked while the Mac has not confirmed, since a Send after an edit would
+  // make a second Session; after a while the line under it says the Mac is late, not lost.
   const [waitedOutChatRequest, setWaitedOutChatRequest] = useState<string | null>(null)
   useEffect(() => {
     if (pendingChatRequestId === null) return
@@ -299,10 +301,13 @@ function NewChatFlow() {
 
   const startChat = (text: string) => {
     if (selectedProjectId === '' || status !== 'live') return
-    const requestId = `mobile-chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
     setChatError(null)
     const pins = withOverride(overrides, SINGLE_CHAT_VOICE.id, singleOverride)
+    const form = { projectId: selectedProjectId, mode, text, images, files: textFiles, pins }
+    const requestId = newChatRequestId(lastSent.current, form, workspace.notice?.requestId)
     if (createChat({ kind: 'project', projectId: selectedProjectId, mode }, { text, images, files: textFiles }, pins, requestId)) {
+      lastSent.current = { requestId, form }
+      setWaitedOutChatRequest(null)
       setPendingChatRequestId(requestId)
     } else {
       setChatError('Manor could not send the request to your Mac.')

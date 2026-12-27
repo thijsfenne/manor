@@ -1290,6 +1290,109 @@ describe('ManorService', () => {
     expect(broadcast.some((message) => message.type === 'event' && message.chatId === chat?.id)).toBe(true)
   })
 
+  describe('a create_chat sent again after a lost confirmation', () => {
+    const setup = async (wrap: (store: Store) => Partial<Store> = () => ({})) => {
+      const base = createMemoryStore({ bots: roster })
+      const project = await base.createProject('Retried creates')
+      const seen: TurnInput[] = []
+      const { manor } = service({ ...base, ...wrap(base) }, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
+      const create = async (requestId?: string, text = '@Sage start once') => {
+        const replies: ServerMessage[] = []
+        await manor.handle({
+          type: 'create_chat', projectId: project.id, openingMessage: { text }, ...(requestId === undefined ? {} : { requestId }),
+        }, (message) => replies.push(message))
+        return replies
+      }
+      const chats = async () => (await base.listChats()).filter((chat) => chat.projectId === project.id)
+      return { base, seen, create, chats }
+    }
+    const confirmed = (chatId: string | undefined, requestId: string) => [
+      { type: 'chat_created', chatId, requestId },
+      { type: 'ack', requestId },
+    ]
+
+    it('answers with the chat already made and runs the opening message once', async () => {
+      const { base, seen, create, chats } = await setup()
+      const first = await create('retry-1')
+      const second = await create('retry-1')
+      const made = await chats()
+      expect(made).toHaveLength(1)
+      expect(first).toEqual(confirmed(made[0]?.id, 'retry-1'))
+      expect(second).toEqual(first)
+      expect((await base.loadEvents(made[0]!.id)).filter((event) => event.type === 'user_message')).toHaveLength(1)
+      expect(seen).toHaveLength(1)
+    })
+
+    it('waits for a first request that is still being handled', async () => {
+      let release = () => undefined as void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const { seen, create, chats } = await setup((base) => ({
+        createChat: async (draft) => { await held; return base.createChat(draft) },
+      }))
+      const both = [create('retry-1'), create('retry-1')]
+      release()
+      const [first, second] = await Promise.all(both)
+      const made = await chats()
+      expect(made).toHaveLength(1)
+      expect(first).toEqual(confirmed(made[0]?.id, 'retry-1'))
+      expect(second).toEqual(first)
+      expect(seen).toHaveLength(1)
+    })
+
+    it('tries again after a create that failed, also for a retry that was already waiting', async () => {
+      let refusals = 1
+      const { seen, create, chats } = await setup((base) => ({
+        createChat: async (draft) => {
+          if (refusals-- > 0) throw new Error('disk refused')
+          return base.createChat(draft)
+        },
+      }))
+      const [first, second] = await Promise.all([create('retry-1'), create('retry-1')])
+      expect(first).toEqual([expect.objectContaining({ type: 'notice', kind: 'error', requestId: 'retry-1' })])
+      const made = await chats()
+      expect(made).toHaveLength(1)
+      expect(second).toEqual(confirmed(made[0]?.id, 'retry-1'))
+      expect(await create('retry-1')).toEqual(second)
+      expect(seen).toHaveLength(1)
+    })
+
+    it('does not take a refused opening message for a delivered one', async () => {
+      let refusals = 1
+      const { base, seen, create } = await setup((base) => ({
+        getChat: async (chatId) => {
+          if (refusals-- > 0) throw new Error('disk refused')
+          return base.getChat(chatId)
+        },
+      }))
+      await expect(create('retry-1')).rejects.toThrow('disk refused')
+      const created = (await create('retry-1')).find((message) => message.type === 'chat_created')
+      if (created?.type !== 'chat_created') throw new Error('missing chat')
+      expect((await base.loadEvents(created.chatId)).some((event) => event.type === 'user_message')).toBe(true)
+      expect(seen).toHaveLength(1)
+    })
+
+    it('makes a new chat when the first one was deleted since', async () => {
+      const { base, create, chats } = await setup()
+      await create('retry-1')
+      const [deleted] = await chats()
+      await base.deleteChat(deleted!.id)
+      const again = await create('retry-1')
+      const made = await chats()
+      expect(made).toHaveLength(1)
+      expect(again).toEqual(confirmed(made[0]?.id, 'retry-1'))
+    })
+
+    it('makes a chat per request without an id or with another one', async () => {
+      const { seen, create, chats } = await setup()
+      await create()
+      await create()
+      await create('retry-1')
+      await create('retry-2')
+      expect(await chats()).toHaveLength(4)
+      expect(seen).toHaveLength(4)
+    })
+  })
+
   it('acknowledges the creator\'s exact chat when another client creates in the same project', async () => {
     const store = createMemoryStore({ bots: roster })
     const project = await store.createProject('Concurrent creates')
