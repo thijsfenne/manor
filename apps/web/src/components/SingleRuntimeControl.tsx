@@ -27,6 +27,8 @@ interface SingleRuntimeControlProps {
   /** The runtime marked Default: what a new Session starts on, unless the room starts elsewhere. */
   standard?: SingleRuntime
   disabled: boolean
+  /** Which way the menu opens, see `RuntimeMenu`. */
+  drop?: 'up' | 'down' | 'auto'
   onChange: (override: ChatOverride) => void
 }
 
@@ -36,6 +38,7 @@ export function SingleRuntimeControl({
   fallback,
   standard,
   disabled,
+  drop,
   onChange,
 }: SingleRuntimeControlProps) {
   const sessionStart = runtimeOn(NEW_SINGLE_CHAT_DEFAULT, useOffModels())
@@ -68,6 +71,7 @@ export function SingleRuntimeControl({
       allowPersistent
       defaults={{ driver, model, effort: fallback.effort }}
       title="Provider, model, reasoning and speed for this chat"
+      {...(drop === undefined ? {} : { drop })}
       onChange={select}
     />
   )

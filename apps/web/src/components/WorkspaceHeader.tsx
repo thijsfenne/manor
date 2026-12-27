@@ -13,12 +13,12 @@ import {
 } from '@hugeicons/core-free-icons'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { BotConfig, Project } from '@manor/contracts'
+import type { BotConfig, Project, ProjectIcon } from '@manor/contracts'
 import { connectionLabel } from '@manor/client-runtime/connection'
 import type { ConnectionStatus } from '../useWorkspace'
 import { isHomeRoom } from '../state'
 import { ProjectMark } from './ProjectMark'
-import { markLetters } from '../projectAppearance'
+import { markLetters, projectIcon } from '../projectAppearance'
 import { Avatar } from './Avatar'
 import { Icon } from './Icon'
 import { IconButton } from './ui/IconButton'
@@ -39,6 +39,8 @@ interface WorkspaceHeaderProps {
    * title, with no badge, since the badge would only repeat the name beside it.
    */
   projectThread?: boolean
+  /** A work thread in a project: the project leads as the way back, then the theme's own icon before the title. */
+  workThread?: { icon: ProjectIcon; onOpenProject?: () => void }
   section?: 'plugins' | 'routines' | 'knowledge' | 'reminders' | 'mail' | 'artifacts' | 'design' | 'usage'
   /** A compact control that changes the named section, kept beside that section title. */
   accessory?: ReactNode
@@ -228,6 +230,7 @@ function Crumb({
   pairPersonas,
   project,
   projectThread = false,
+  workThread,
   section,
   accessory,
   accessoryGrow = false,
@@ -264,6 +267,33 @@ function Crumb({
         {accessory === undefined ? null : (
           <div className={accessoryGrow ? 'ml-1 min-w-0 flex-1' : 'ml-1 flex-none'}>{accessory}</div>
         )}
+      </>
+    )
+  }
+  if (workThread !== undefined && project !== undefined) {
+    const mark = (
+      <>
+        <ProjectMark icon={project.icon} color={project.color} src={project.repoIconSrc} letters={markLetters(project)} size={compact ? 16 : 18} />
+        <span className="min-w-0 truncate text-[14px] font-medium">{project.name}</span>
+      </>
+    )
+    return (
+      <>
+        {workThread.onOpenProject === undefined ? (
+          <span className="flex min-w-9 shrink-[1000] items-center gap-2 text-muted">{mark}</span>
+        ) : (
+          <button
+            type="button"
+            className="pointer-events-auto -mx-1.5 flex min-w-9 shrink-[1000] cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left text-muted [font:inherit] hover:bg-surface-2 hover:text-text"
+            aria-label={`Open project thread ${project.name}`}
+            onClick={workThread.onOpenProject}
+          >
+            {mark}
+          </button>
+        )}
+        <span aria-hidden="true" className="flex-none text-[17px] font-medium text-dim/55">/</span>
+        <Icon icon={projectIcon(workThread.icon)} size={compact ? 16 : 18} className="flex-none text-muted" />
+        <span className={`min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] ${titleTone}`}>{title}</span>
       </>
     )
   }

@@ -58,6 +58,7 @@ import {
   type ListedState,
   type QuietWorkspace,
   type ThreadState,
+  type WorkThreadAction,
   type WorkspaceState,
 } from '@manor/client-runtime/state'
 import {
@@ -152,6 +153,8 @@ export interface WorkspaceActions {
   /** Accepts Work and resolves after the server confirms preparation and kickoff. */
   acceptWorkHandoff: (handoffId: string, options: WorkAcceptanceOptions) => Promise<string>
   rejectWorkHandoff: (handoffId: string) => boolean
+  /** Accepts, rejects, stops, resumes or settles a work thread; resolves once the server did it. */
+  actOnWorkThread: (action: WorkThreadAction) => Promise<void>
   /** Accepts a reported result; resolves on the server's ack and rejects with its notice. */
   acceptWorkResult: (handoffId: string, mergeInto: string | undefined, version: number) => Promise<void>
   /** Sends feedback on a reported result, with any pasted pictures, back to the same Session. */
@@ -836,6 +839,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [send],
   )
 
+  const actOnWorkThread = useCallback(
+    (action: WorkThreadAction) => workAcceptance.current.workThread(send, requestId('work-thread'), action),
+    [send],
+  )
+
   const forget = useCallback(() => forgetMacRegistration({
     signingOutRef,
     pushTokenRef,
@@ -1005,6 +1013,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setChatSettled,
       acceptWorkHandoff,
       rejectWorkHandoff,
+      actOnWorkThread,
       acceptWorkResult,
       reviseWorkResult,
       retryWorkResult,
@@ -1050,7 +1059,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       listArtifacts,
       loadMoreArtifacts,
     }),
-    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, prefetchChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveBot],
+    [acceptWorkHandoff, actOnWorkThread, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, prefetchChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveBot],
   )
 
   const created = useMemo<WorkspaceCreated>(

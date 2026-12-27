@@ -244,7 +244,7 @@ import { createSimulatorHost, liveSimulatorDeps, type SimulatorHost } from './si
 import { createSimulatorProxy } from './simulatorProxy.js'
 import { RemindersSource, remindersBinaries } from './reminders.js'
 import { OPEN_LOOPS_LIST, OPEN_LOOPS_POLL_MS, OpenLoopsSync } from './openLoopsSync.js'
-import { WorkToolInputSchema } from './workTool.js'
+import { WORK_TOOL_INPUTS, WORK_TOOL_NAME, isWorkToolName, type WorkToolCall } from './workTool.js'
 import {
   createWorkOutcomeGenerator,
   generateFallbackWorkOutcome,
@@ -1003,7 +1003,10 @@ async function main(): Promise<void> {
           antigravity: { readProviderUsage: async () => mockAntigravityUsage(Date.now()) },
         }
       : drivers.byProvider,
-    broadcast: send,
+    broadcast: (message) => {
+      send(message)
+      service.providerUsageRead()
+    },
     history: new ProviderUsageHistory(store.db),
     onSubscription: (provider, subscription) => providerConnections.noteSubscription(provider, subscription),
   })
@@ -1079,6 +1082,7 @@ async function main(): Promise<void> {
     browserTargetContext: (chatId, bot) => browserTargetContext(browser, chatId, { id: bot.id, name: bot.name }),
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, bot) => browserTabsNote(browser, sessionId, { id: bot.id, name: bot.name }),
+    refreshProviderUsage: (provider) => usage.refresh(provider),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
     // Only the server that runs unattended work waits out a usage limit, since only
     // its tick continues the turn after the reset. Elsewhere the stop stays a failure.
@@ -1183,9 +1187,10 @@ async function main(): Promise<void> {
       canvasCapabilities.issue({ chatId, botId: bot.id, turnId }),
     ), CANVAS_BROKER_CAPABILITY_ENV, canvasMcpServer, turnId),
     canvasPicture: (frame) => canvasPictures.picture(frame),
-    workMcp: (chatId, bot, turnId, mayPropose = true, fromSession = false) => serveBuiltIn(workMcpAttachment(
+    workMcp: (chatId, bot, turnId, mayPropose = true, fromSession = false, room) => serveBuiltIn(workMcpAttachment(
       workBrokerUrl,
       workCapabilities.issue({ chatId, botId: bot.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }), ...(fromSession ? { fromSession: true as const } : {}) }),
+      room,
     ), WORK_BROKER_CAPABILITY_ENV, workMcpServer, turnId),
     generateWorkOutcome,
     ...(writeCommitMessage === undefined ? {} : { writeCommitMessage }),
@@ -1751,7 +1756,7 @@ async function main(): Promise<void> {
       void handleCanvasToolRequest(request, response, service, canvasCapabilities)
       return
     }
-    if (request.url === '/internal/work-tool') {
+    if (request.url === '/internal/work-tool' || request.url?.startsWith('/internal/work-tool?') === true) {
       void handleWorkToolRequest(request, response, service, workCapabilities)
       return
     }
@@ -3035,6 +3040,9 @@ async function handleCanvasToolRequest(
   }
 }
 
+/** A plan carries a brief per Session. */
+const WORK_TOOL_BODY_MAX = 1024 * 1024
+
 async function handleWorkToolRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -3046,12 +3054,15 @@ async function handleWorkToolRequest(
     return
   }
   try {
-    const parsed = WorkToolInputSchema.safeParse(await readJsonBody(request))
+    const tool = new URL(request.url ?? '', 'http://localhost').searchParams.get('tool') ?? WORK_TOOL_NAME
+    if (!isWorkToolName(tool)) throw new Error('Unknown session tool.')
+    const parsed = WORK_TOOL_INPUTS[tool].safeParse(await readJsonBody(request, WORK_TOOL_BODY_MAX))
     if (!parsed.success) throw new Error('Invalid session handoff fields.')
     const provided = Array.isArray(request.headers['x-manor-work-capability'])
       ? request.headers['x-manor-work-capability'][0]
       : request.headers['x-manor-work-capability']
-    const result = await service.useWorkTool(capabilities.take(provided, parsed.data.assignmentKey), parsed.data)
+    const call = { tool, input: parsed.data } as WorkToolCall
+    const result = await service.useWorkTool(capabilities.take(provided, call.tool === WORK_TOOL_NAME ? call.input.assignmentKey : undefined), call)
     json(response, 200, { result })
   } catch (error: unknown) {
     if (error instanceof InvalidWorkCapabilityError) {

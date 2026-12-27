@@ -1,0 +1,265 @@
+import type { Chat, Project, SingleRuntime, ThreadEvent, WorkHandoff, WorkThread, WorkThreadItem, WorkThreadPlan } from '@manor/contracts'
+import { describe, expect, it } from 'vitest'
+import { notchStatus } from './notchStatus'
+import { eventNotices } from './notices'
+import { groupedOverview, matchEntry, sectionCount, type GroupedOverview, type SessionEntry } from './sessionGroups'
+import { projectThreadFeed, type Row } from './transcriptState'
+import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
+import { inbox, projectSessionOverview, projectThreads, sessionsDot, sessionThreadOf, waitingOnYou } from './workspaceSelectors'
+import { decideGoal, pickGoalRuntime, planAfter, readGoalDraft, runningWorkThread, shownPlan, withWorkThreads, type WorkThreadAction } from './workThreads'
+
+const opus: SingleRuntime = { driver: 'claude', model: 'claude-opus-5-6', effort: 'medium' }
+const project: Project = { id: 'p1', name: 'Garden', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project', threadChatId: 'room' }
+const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
+  id, projectId: project.id, kind: 'project', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
+  memberIds: [], botIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null }, mode: 'single', singleDriver: 'claude', ...extra,
+})
+const handoff = (id: string, extra: Partial<WorkHandoff> = {}): WorkHandoff => ({
+  id: `h:${id}`, sourceChatId: 'work', sourceTurnId: 't', workChatId: id, projectId: project.id, projectName: project.name,
+  title: id, leadBotId: 'manor-single', leadBotName: 'Manor', supportingBotIds: [], supportingBotNames: [],
+  acceptedAt: 1, state: 'active', result: null, resultAt: null, version: 1, createdAt: 1, ...extra,
+})
+const item = (key: string, extra: Partial<WorkThreadItem> = {}): WorkThreadItem => ({
+  key, title: key, summary: '', after: [], runtime: opus, origin: 'plan', state: 'planned', attempt: 1, ...extra,
+})
+const started = (key: string): WorkThreadItem => item(key, { state: 'started', handoffId: `h:${key}` })
+const plan = (revision: number, keys: string[]): WorkThreadPlan => ({ revision, goal: 'Make it quick.', items: keys.map((key) => item(key)) })
+const thread = (extra: Partial<WorkThread> = {}): WorkThread => ({
+  id: 'wt', projectId: project.id, chatId: 'work', sourceChatId: 'room', title: 'Performance', icon: 'rocket', state: 'active',
+  createdAt: 1, approved: plan(1, ['a', 'b', 'c']), items: [], extrasSinceUser: 0, ...extra,
+})
+
+const reached = { goalReachedAt: 3, goalReport: { result: 'Done.' } }
+const confirmed = { ...reached, goalConfirmedAt: 4, goalCompletion: { status: 'complete' as const, operation: 'none' as const, repos: [] } }
+
+interface Setup { workThreads?: WorkThread[]; chats?: Chat[]; handoffs?: WorkHandoff[]; running?: string[]; asking?: string[] }
+
+function workspace({ workThreads = [thread()], chats = [], handoffs = [], running = [], asking = [] }: Setup): WorkspaceState {
+  const state = reduce(emptyWorkspace, {
+    type: 'directory', projects: [project], chats: [chat('room'), chat('work', { title: 'Performance' }), ...chats],
+    workHandoffs: handoffs, workThreads, awaitingInput: Object.fromEntries(asking.map((id) => [id, [`ask:${id}`]])),
+  })
+  return running.reduce((next, id) => reduce(next, { type: 'turn_state', chatId: id, turnId: `turn:${id}`, botId: 'manor-single', state: 'running', startedAt: 1 }), state)
+}
+
+const name = (entry: SessionEntry): string => entry.kind === 'group'
+  ? `[${entry.group.title}: ${entry.group.children.map((row) => `${row.title}=${row.state}`).join(', ')}]`
+  : `${entry.row.title}=${entry.row.state}${entry.from === undefined ? '' : ` (${entry.from.title})`}`
+const places = (grouped: GroupedOverview) =>
+  Object.fromEntries(Object.entries(grouped).flatMap(([id, entries]) => entries.length === 0 ? [] : [[id, entries.map(name)]]))
+const placed = (setup: Setup) => places(groupedOverview(projectSessionOverview(workspace(setup), 'room')))
+
+describe('where a work thread stands in the project lists', () => {
+  const three = [started('a'), started('b'), started('c')]
+  const chats = [chat('a'), chat('b'), chat('c')]
+  const handoffs = [handoff('a'), handoff('b'), handoff('c')]
+
+  it('keeps the whole group in Working in the plan order while one runs, and lifts out who needs the user', () => {
+    const setup = { workThreads: [thread({ items: [...three, item('d')] })], chats, handoffs: [handoff('a', reached), handoff('b'), handoff('c')], running: ['b', 'c'], asking: ['c'] }
+    expect(placed(setup)).toEqual({
+      waiting: expect.arrayContaining(['a=ready (Performance)', 'c=question (Performance)']),
+      working: ['[Performance: a=ready, b=working, c=question, d=planned]'],
+    })
+    const grouped = groupedOverview(projectSessionOverview(workspace(setup), 'room'))
+    expect(sectionCount('waiting', grouped.waiting)).toBe(2)
+    expect(sectionCount('working', grouped.working)).toBe(1)
+    expect(grouped.waiting.every((entry) => entry.kind === 'session' && entry.from?.icon === 'rocket')).toBe(true)
+  })
+
+  it('moves the whole group to Needs you once nothing runs, without rows beside it', () => {
+    const setup = { workThreads: [thread({ items: [item('d'), ...three] })], chats, handoffs: [handoff('a', confirmed), handoff('b', reached), handoff('c', reached)] }
+    expect(placed(setup)).toEqual({ waiting: ['[Performance: b=ready, c=ready, d=planned, a=done]'] })
+    expect(sectionCount('waiting', groupedOverview(projectSessionOverview(workspace(setup), 'room')).waiting)).toBe(2)
+  })
+
+  it('stands in Needs you with its plan while the goal awaits approval, and leaves when it is rejected', () => {
+    const waits = { state: 'proposed' as const, approved: undefined, proposal: plan(1, ['a', 'b']) }
+    expect(placed({ workThreads: [thread(waits)] })).toEqual({ waiting: ['[Performance: a=planned, b=planned]'] })
+    expect(placed({ workThreads: [thread({ ...waits, state: 'rejected' })] })).toEqual({})
+  })
+
+  it('lifts a new version out while the approved Sessions carry on', () => {
+    expect(placed({ workThreads: [thread({ items: [started('a')], proposal: plan(2, ['a', 'z']) })], chats: [chat('a')], handoffs: [handoff('a')], running: ['a'] }))
+      .toEqual({ waiting: ['Performance=goal (Performance)'], working: ['[Performance: a=working]'] })
+  })
+
+  it('stands in Waiting while its Sessions only wait', () => {
+    const held = item('b', { held: { reason: 'limit', at: 1 } })
+    expect(placed({ workThreads: [thread({ items: [started('a'), held, item('c')] })], chats: [chat('a')], handoffs: [handoff('a', confirmed)] }))
+      .toEqual({ background: ['[Performance: c=planned, b=waiting, a=done]'] })
+  })
+
+  it('asks the user when the thread is stuck or a Session did not start', () => {
+    expect(placed({ workThreads: [thread({ items: [item('a')], stuckAt: 5 })] })).toEqual({ waiting: ['[Performance: a=planned]'] })
+    expect(placed({ workThreads: [thread({ items: [item('a', { state: 'failed', error: 'No worktree' })] })] })).toEqual({ waiting: ['[Performance: a=failed]'] })
+  })
+
+  it('stays in view with every Session done until the user settles it', () => {
+    const setup = { workThreads: [thread({ items: [started('a'), item('b', { state: 'dropped' })] })], chats: [chat('a')], handoffs: [handoff('a', confirmed)] }
+    expect(placed(setup)).toEqual({ working: ['[Performance: a=done, b=dropped]'] })
+    expect(placed({ ...setup, workThreads: [{ ...setup.workThreads[0]!, state: 'settled', settledAt: 9 }] })).toEqual({ settled: ['[Performance: a=done, b=dropped]'] })
+  })
+
+  it('counts confirmed and dropped Sessions out of all, an extra one at once', () => {
+    const setup = (extra: WorkThreadItem[]) => workspace({ workThreads: [thread({ items: [started('a'), started('b'), item('c', { state: 'dropped' }), ...extra] })], chats, handoffs: [handoff('a', confirmed), handoff('b')], running: ['b'] })
+    expect(projectThreads(setup([]))[0]?.threads).toMatchObject([{ done: 2, total: 3, waiting: false }])
+    expect(projectThreads(setup([item('d', { origin: 'extra' })]))[0]?.threads).toMatchObject([{ done: 2, total: 4, waiting: false }])
+  })
+
+  it('counts a Session the user put away unconfirmed as dropped', () => {
+    const [entry] = groupedOverview(projectSessionOverview(workspace({
+      workThreads: [thread({ items: [started('a')] })], chats: [chat('a', { settledAt: 5 })], handoffs: [handoff('a', { state: 'settled' })],
+    }), 'room')).working
+    expect(entry).toMatchObject({ kind: 'group', group: { done: 1, total: 1, children: [{ state: 'dropped' }] } })
+  })
+})
+
+describe('a Session with follow-ups', () => {
+  const from = (id: string) => ({ fromSession: { chatId: id, title: id } })
+  const chats = [chat('head', { createdAt: 1 }), chat('one', { createdAt: 2 }), chat('two', { createdAt: 3 })]
+  const own = (id: string, extra: Partial<WorkHandoff> = {}) => handoff(id, { sourceChatId: 'room', ...extra })
+  const base = { workThreads: [], chats }
+
+  it('heads a group with the same placement rules', () => {
+    const handoffs = [own('head'), own('one', from('head')), own('two', { ...from('one'), ...reached })]
+    expect(placed({ ...base, handoffs, running: ['one'] })).toEqual({ waiting: ['two=ready (head)'], working: ['[head: one=working, two=ready]'] })
+    expect(placed({ ...base, handoffs })).toEqual({ waiting: ['[head: two=ready, one=idle]'] })
+    const done = [own('head', confirmed), own('one', { ...from('head'), ...confirmed }), own('two', { ...from('head'), ...confirmed })]
+    expect(placed({ ...base, handoffs: done })).toEqual({ settled: ['[head: one=done, two=done]'] })
+  })
+
+  it('lists a follow-up that waits for Accept under its head', () => {
+    const proposal = own('later', { ...from('head'), workChatId: null, acceptedAt: null })
+    expect(placed({ ...base, chats: [chat('head')], handoffs: [own('head'), proposal], running: ['head'] }))
+      .toEqual({ waiting: ['later=proposed (head)'], working: ['[head: later=proposed]'] })
+  })
+
+  it('gives no row a head when two Sessions name each other', () => {
+    expect(placed({ ...base, chats: chats.slice(1), handoffs: [own('one', from('two')), own('two', from('one'))] }).working).toHaveLength(2)
+  })
+
+  it('finds a child by its title and keeps its head', () => {
+    const [entry] = groupedOverview(projectSessionOverview(workspace({ ...base, handoffs: [own('head'), own('one', from('head')), own('two', from('head'))], running: ['one'] }), 'room')).working
+    expect(name(matchEntry(entry!, 'two')!)).toBe('[head: two=idle]')
+    expect(matchEntry(entry!, 'head')).toBe(entry)
+    expect(matchEntry(entry!, 'nothing')).toBeNull()
+  })
+})
+
+describe('a work thread and the other lists', () => {
+  const setup = { workThreads: [thread({ items: [started('a'), item('b')] })], chats: [chat('a')], handoffs: [handoff('a')] }
+
+  it('hangs under its project and stays out of the inbox, like its Sessions', () => {
+    const state = workspace(setup)
+    expect(inbox(state, { hideThreadSessions: true }).unsettled).toEqual([])
+    expect(projectThreads(state)[0]?.threads.map((row) => row.thread.title)).toEqual(['Performance'])
+    expect(projectThreads(workspace({ ...setup, workThreads: [{ ...setup.workThreads[0]!, state: 'settled' }] }))[0]?.threads).toEqual([])
+    expect(sessionThreadOf(state, 'a')?.threadChatId).toBe('work')
+  })
+
+  it('shows its own Sessions in the usual sections inside the thread', () => {
+    const state = workspace({ ...setup, running: ['a'] })
+    expect(places(groupedOverview(projectSessionOverview(state, 'work')))).toEqual({ working: ['a=working'], background: ['b=planned'] })
+    const goal = workspace({ workThreads: [thread({ state: 'proposed', approved: undefined, proposal: plan(1, ['a', 'b']) })] })
+    expect(projectSessionOverview(goal, 'work').waiting).toMatchObject([{ key: 'goal:wt', title: 'Performance', line: 'Approve the goal to start 2 Sessions.' }])
+  })
+
+  it('reaches the project row, the phone button and the notch when something needs the user', () => {
+    const state = workspace({ ...setup, handoffs: [handoff('a', reached)] })
+    expect(projectThreads(state)[0]).toMatchObject({ waiting: true, threads: [{ waiting: true }] })
+    expect(sessionsDot(projectSessionOverview(state, 'room'))).toBe('waiting')
+    expect(waitingOnYou(projectSessionOverview(state, 'room'))).toBe(1)
+    const goal = workspace({ workThreads: [thread({ state: 'proposed', approved: undefined, proposal: plan(1, ['a']) })] })
+    expect(notchStatus(goal).groups).toMatchObject([{ id: 'needs', rows: [{ chatId: 'work', title: 'Performance' }] }])
+  })
+
+  it('announces a goal that starts to wait once per version', () => {
+    const goal = (revision: number) => workspace({ workThreads: [thread({ proposal: plan(revision, ['a']) })] })
+    const news = (before: WorkspaceState, after: WorkspaceState) =>
+      eventNotices({ ...before, relight: null }, after, { type: 'directory', projects: [], chats: [], workHandoffs: [] }, 0).map((notice) => notice.key)
+    expect(news(workspace({}), goal(1))).toEqual(['goal:wt:1'])
+    expect(news(goal(1), goal(1))).toEqual([])
+    expect(news(goal(1), goal(2))).toEqual(['goal:wt:2'])
+  })
+})
+
+describe('the rows of a work thread', () => {
+  const note = (id: string, workThread: NonNullable<Extract<ThreadEvent, { type: 'system_note' }>['workThread']>): Row => ({
+    kind: 'event', key: id, event: { id, turnId: 't', ts: 1, type: 'system_note', kind: 'info', text: id, workThread },
+  })
+  const rows = [note('v1', { id: 'wt', as: 'card', revision: 1 }), note('said', { id: 'wt', as: 'line' }), note('v2', { id: 'wt', as: 'card', revision: 2 })]
+
+  it('draws only the newest version of the goal card', () => {
+    const state = workspace({ workThreads: [thread({ proposal: plan(2, ['a']) })] })
+    expect(withWorkThreads(rows, state, 'work').map((row) => row.key)).toEqual(['said', 'goal:wt'])
+    // Rejecting the new version brings the approved card back.
+    expect(withWorkThreads(rows, workspace({}), 'work').map((row) => row.key)).toEqual(['goal:wt', 'said'])
+  })
+
+  it('offers to settle only when every Session is confirmed or dropped, and to resume after Stop', () => {
+    const last = (extra: Partial<WorkThread>) => withWorkThreads([], workspace({
+      workThreads: [thread({ items: [started('a'), item('b', { state: 'dropped' })], ...extra })], chats: [chat('a')], handoffs: [handoff('a', confirmed)],
+    }), 'work').at(-1)
+    expect(last({})).toMatchObject({ kind: 'work_thread_step', step: 'settle' })
+    expect(last({ stoppedAt: 5 })).toMatchObject({ step: 'resume' })
+    expect(last({ proposal: plan(2, ['z']) })).toBeUndefined()
+    expect(last({ items: [started('a'), item('b')] })).toBeUndefined()
+    expect(last({ state: 'settled' })).toBeUndefined()
+  })
+
+  it('keeps that step below everything else in the feed', () => {
+    const step: Row = { kind: 'work_thread_step', key: 'step:wt', thread: thread(), step: 'settle' }
+    const feed = projectThreadFeed([step, note('said', { id: 'wt', as: 'line' })])
+    expect(feed.at(-1)).toBe(step)
+  })
+
+  it('shows the thread in the project thread with its count, until it is rejected', () => {
+    const door = [note('door', { id: 'wt', as: 'door' })]
+    const state = { workThreads: [thread({ items: [started('a'), item('b')] })], chats: [chat('a')], handoffs: [handoff('a', confirmed)] }
+    expect(withWorkThreads(door, workspace(state), 'room')).toMatchObject([{ kind: 'work_thread_door', chatId: 'work', title: 'Performance', done: 1, total: 2 }])
+    expect(withWorkThreads(door, workspace({ workThreads: [thread({ state: 'rejected' })] }), 'room')).toEqual([])
+  })
+})
+
+describe('Stop in a work thread', () => {
+  it('is there while a Session works or still has to start, not for one that rests', () => {
+    const stops = (setup: Setup) => runningWorkThread(workspace({ chats: [chat('a')], handoffs: [handoff('a')], ...setup }), 'work') !== undefined
+    const a = started('a')
+    expect(stops({ workThreads: [thread({ items: [a] })], running: ['a'] })).toBe(true)
+    expect(stops({ workThreads: [thread({ items: [a] })] })).toBe(false)
+    expect(stops({ workThreads: [thread({ items: [a, item('b')] })] })).toBe(true)
+    expect(stops({ workThreads: [thread({ items: [a, item('b')], stoppedAt: 2 })], running: ['a'] })).toBe(false)
+  })
+})
+
+describe('the goal card', () => {
+  it('folds a long plan and names what a Session waits for', () => {
+    const items = (count: number) => plan(1, Array.from({ length: count }, (_, index) => `s${index}`)).items
+    expect(shownPlan(items(6), false)).toHaveLength(6)
+    expect(shownPlan(items(7), false)).toHaveLength(5)
+    expect(shownPlan(items(7), true)).toHaveLength(7)
+    const own = plan(1, ['a', 'b'])
+    expect(planAfter({ ...own.items[1]!, after: ['a'] }, thread(), own)).toBe('After a')
+    expect(planAfter(own.items[0]!, thread(), own)).toBeUndefined()
+  })
+
+  it('sends the models on the card and accepts once', async () => {
+    const card = { thread: thread({ id: 'pick', state: 'proposed' }), plan: plan(1, ['a', 'b']) }
+    const terra: SingleRuntime = { driver: 'codex', model: 'gpt-6.1-terra', effort: 'high' }
+    pickGoalRuntime('pick', 1, 'b', terra)
+    const sent: WorkThreadAction[] = []
+    const act = async (action: WorkThreadAction) => { sent.push(action) }
+    const both = await Promise.all([decideGoal(card, { accept: terra }, act), decideGoal(card, { accept: terra }, act)])
+    expect(both).toEqual([true, false])
+    expect(sent).toEqual([{ type: 'accept_work_thread', workThreadId: 'pick', revision: 1, runtime: terra, sessionRuntimes: { a: opus, b: terra } }])
+    expect(readGoalDraft('pick', 2).runtimes).toEqual({})
+  })
+
+  it('keeps a refusal on the card and lets the user try again', async () => {
+    const card = { thread: thread({ id: 'refused' }), plan: plan(1, ['a']) }
+    await decideGoal(card, 'reject', () => Promise.reject(new Error('This goal changed.')))
+    expect(readGoalDraft('refused', 1)).toMatchObject({ busy: null, error: 'This goal changed.' })
+    expect(await decideGoal(card, 'reject', async () => undefined)).toBe(true)
+  })
+})

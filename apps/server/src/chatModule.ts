@@ -22,7 +22,7 @@ type ChatMessage = Extract<
 
 type OpeningMessage = NonNullable<Extract<ClientMessage, { type: 'create_chat' }>['openingMessage']>
 
-type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'> & Partial<Pick<Store, 'loadNewestThread' | 'loadNewestStretch' | 'loadBeforeStretch' | 'loadThreadContinuation' | 'loadChatUsage' | 'loadUserImageRefs'>>
+type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary' | 'workThreadForChat'> & Partial<Pick<Store, 'loadNewestThread' | 'loadNewestStretch' | 'loadBeforeStretch' | 'loadThreadContinuation' | 'loadChatUsage' | 'loadUserImageRefs'>>
 
 type ChatRuntime = Pick<
   Orchestrator,
@@ -159,7 +159,7 @@ export class ChatModule {
         const chat = await store.getChat(message.chatId)
         // A project thread keeps the same rolling summary as a DM and shows it the same way.
         const projectThread = chat?.kind === 'project' && chat.projectId !== null &&
-          (await store.getProject(chat.projectId))?.threadChatId === chat.id
+          ((await store.getProject(chat.projectId))?.threadChatId === chat.id || await store.workThreadForChat(chat.id) !== undefined)
         if (chat?.kind !== 'dm' && !projectThread) {
           reply({ type: 'notice', kind: 'error', text: chat === undefined ? 'Chat not found' : 'Summary inspection is only available for DMs and project threads.' })
           return
@@ -207,7 +207,7 @@ export class ChatModule {
         const chat = await store.getChat(message.chatId)
         // A project thread's sidebar lists its own files the same way (2026-11-30), not its Sessions'.
         const projectThread = chat?.kind === 'project' && chat.projectId !== null &&
-          (await store.getProject(chat.projectId))?.threadChatId === chat.id
+          ((await store.getProject(chat.projectId))?.threadChatId === chat.id || await store.workThreadForChat(chat.id) !== undefined)
         if (chat?.kind !== 'dm' && !projectThread) {
           reply({ type: 'notice', kind: 'error', text: chat === undefined ? 'Chat not found' : 'Only a DM or a project thread has a file library.' })
           return

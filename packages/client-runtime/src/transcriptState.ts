@@ -1,4 +1,5 @@
 import { CODE_REVIEWER_ID, DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, GOAL_CHOICES_SHOWN, MAX_GOAL_POINTS, SINGLE_CHAT_VOICE, isCommandGoal, isProjectThreadFile, isProseFile, isStallNudgeLine, projectFileWriteDetail, projectFileWriteLabel, splitUserMessage, writtenFileName } from '@manor/contracts'
+import type { GoalCardRow, WorkThreadDoorRow, WorkThreadStepRow } from './workThreads'
 import type {
   MessageReaction,
   ConnectCardKind,
@@ -661,6 +662,9 @@ export type Row =
       confirmTitle?: string
     }
   | WorkHandoffRow
+  | GoalCardRow
+  | WorkThreadDoorRow
+  | WorkThreadStepRow
   | {
       kind: 'pending'
       key: string
@@ -1041,6 +1045,7 @@ function projectThreadView(rows: readonly Row[]): ProjectThreadView {
   const quiet: Row[] = []
   let start = 'start'
   let cards: WorkHandoffRow[] = []
+  let foot: Row | undefined
   // Who the next turn answers: a wake for a Session, unless the user wrote since the last turn.
   let woken = false
   let mine = false
@@ -1075,6 +1080,11 @@ function projectThreadView(rows: readonly Row[]): ProjectThreadView {
       if (row.listed !== undefined) cards.push(row)
       continue
     }
+    // It stands at the very foot, under the list of the stretch it ends.
+    if (row.kind === 'work_thread_step') {
+      foot = row
+      continue
+    }
     if (row.kind !== 'event') {
       feed.push(row)
       continue
@@ -1093,6 +1103,7 @@ function projectThreadView(rows: readonly Row[]): ProjectThreadView {
     quiet.push(row)
   }
   close()
+  if (foot !== undefined) feed.push(foot)
   const view = { feed: stackCards(feed), quiet, advice }
   threadViews.set(rows, view)
   return view

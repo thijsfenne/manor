@@ -98,6 +98,7 @@ import {
   type LiveWorkspace,
   type QuietWorkspace,
   type WorkspaceState,
+  type WorkThreadAction,
   type WorkspaceStore,
 } from './state'
 import { linkTitles } from './linkTitles'
@@ -383,6 +384,8 @@ export interface Manor {
   /** Takes a folder off the new-Session picker. Its Sessions keep it. */
   removeFolder: (projectId: string) => Promise<void>
   rejectWorkHandoff: (handoffId: string) => boolean
+  /** Accepts, rejects, stops, resumes or settles a work thread; resolves once the server did it. */
+  actOnWorkThread: (action: WorkThreadAction) => Promise<void>
   /** The user agrees a goal Session's lead reached the goal. */
   confirmWorkGoal: (handoffId: string, mergeInto?: string, version?: number, requestId?: string) => boolean
   /** Sends feedback on a reported result back to the same Session. */
@@ -743,13 +746,13 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
 
   // A settled or archived Session's browser is the only one the desktop closes on a clock.
   // Settled is read as the settle control shows it, so a confirmed Session counts too.
-  const { chats, projects, workHandoffs, activity, subagents, backgroundWork } = workspace
+  const { chats, projects, workHandoffs, workThreads, activity, subagents, backgroundWork } = workspace
   const settledChatIds = useMemo(() => {
-    const listed = { projects, workHandoffs, activity, subagents, backgroundWork }
+    const listed = { projects, workHandoffs, workThreads, activity, subagents, backgroundWork }
     const live = sessionLiveOf(listed)
     return chats.filter((chat) => chat.archivedAt !== null || sitsSettled(listed, chat, live))
       .map((chat) => chat.id).sort().join('\n')
-  }, [chats, projects, workHandoffs, activity, subagents, backgroundWork])
+  }, [chats, projects, workHandoffs, workThreads, activity, subagents, backgroundWork])
   useEffect(() => {
     void desktopBrowser()?.setSettledChats?.(settledChatIds === '' ? [] : settledChatIds.split('\n')).catch(() => {})
   }, [settledChatIds])
@@ -1689,6 +1692,11 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
+  const actOnWorkThread = useCallback(
+    (action: WorkThreadAction) => workAcceptance.current.workThread(send, crypto.randomUUID(), action),
+    [send],
+  )
+
   const confirmWorkGoal = useCallback(
     (handoffId: string, mergeInto?: string, version?: number, requestId?: string) =>
       commands.confirmWorkGoal(handoffId, mergeInto, version, requestId),
@@ -1992,6 +2000,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     addFolder,
     removeFolder,
     rejectWorkHandoff,
+    actOnWorkThread,
     confirmWorkGoal,
     reviseWorkGoal,
     retryWorkCompletion,

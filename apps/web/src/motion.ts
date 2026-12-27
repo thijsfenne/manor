@@ -44,6 +44,14 @@ export const DISCLOSURE: Transition = { duration: 0.22, ease: EASE_OUT, opacity:
 /** The same controls folding shut: the 160ms the CSS `.fold` leaves in. */
 export const DISCLOSURE_OUT: Transition = { duration: 0.16, ease: 'easeIn', opacity: { duration: 0.12 } }
 
+/** A row hanging from a branching line, or a list of them, opening and shutting on the same two curves. */
+export const ROW_FOLD = {
+  initial: { height: 0, opacity: 0 },
+  animate: { height: 'auto', opacity: 1, transition: DISCLOSURE },
+  exit: { height: 0, opacity: 0, transition: DISCLOSURE_OUT },
+} as const
+export const ROW_FOLD_INSTANT = { initial: false, animate: { height: 'auto', opacity: 1 }, exit: { height: 0, opacity: 0, transition: INSTANT } } as const
+
 /**
  * A Session's card in its project thread trading one shape for the next (proposal, one
  * line, done). Opacity only: the card does not travel, it becomes something else where

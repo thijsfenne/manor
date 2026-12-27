@@ -4,7 +4,7 @@ import { chatRailItems, type RailItem } from './components/RightRail'
 import { chatRoster } from './chatRoster'
 import { chatHelperFlags } from './chatHelpers'
 import { chatHasRepo } from './sessionRepo'
-import { isProjectThread, participantIds, repoListingKey, roomOf, type ThreadShape } from './state'
+import { isThreadRoom, participantIds, repoListingKey, roomOf, type ThreadShape } from './state'
 import type { NewChatDraft } from './useChatDialogs'
 import { offeredLayout, offeredPanels, type useRightPanel } from './useRightPanel'
 import type { Manor } from './useWorkspace'
@@ -114,7 +114,7 @@ export function useOpenChatRail({
   // Flags first, so the list keeps its identity while a reply streams: the rail and the
   // header under it would otherwise redraw on every token.
   const hasRepo = open !== null && chatHasRepo(workspace, open)
-  const projectThread = open !== null && isProjectThread(workspace, open.id)
+  const projectThread = open !== null && isThreadRoom(workspace, open.id)
   const roomSession = open !== null && roomThreadOf(open.id) !== undefined
   const hasProject = openProject !== undefined
   const hasRoster = rosterBots.length > 0

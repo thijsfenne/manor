@@ -19,6 +19,7 @@ import {
   type MessageReply,
   type PageContextAttachment,
   type UserInputAnswers,
+  workThreadOf,
 } from '@manor/contracts'
 import type { ComposerAttachments } from '@manor/client-runtime/attachments'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
@@ -33,6 +34,10 @@ import {
   canUnsettle,
   withSessionTitle,
   isProjectThread,
+  isThreadRoom,
+  runningWorkThread,
+  withWorkThreads,
+  type WorkThreadAction,
   sitsSettled,
   openThreadQuestion,
   openSubagentQuestion,
@@ -56,6 +61,7 @@ import {
   type ThreadShape,
   type ThreadState,
 } from '../state'
+import { toast } from '../notices'
 import type { ConnectionStatus } from '../useWorkspace'
 import { isAutoOn, readSingleRuntime, singleChatOverride, withAuto } from '../runtimeChoices'
 import { DmRuntimePicker, namesDmRuntime } from './DmRuntimePicker'
@@ -132,6 +138,8 @@ interface ChatPaneProps {
   onUndoMemoryWrite?: (chatId: string, writeId: string, requestId: string) => boolean
   onAcceptWork: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
   onRejectWork: (handoffId: string) => boolean
+  /** Accept, Reject, Stop, Resume and Settle on a work thread. */
+  onWorkThread?: (action: WorkThreadAction) => Promise<void>
   onConfirmGoal: (handoffId: string, mergeInto?: string, version?: number, requestId?: string) => boolean
   onReviseGoal: (handoffId: string, version: number, text: string, requestId?: string) => boolean
   onRetryCompletion: (handoffId: string, requestId?: string) => boolean
@@ -247,6 +255,7 @@ export function ChatPane({
   onUndoMemoryWrite,
   onAcceptWork,
   onRejectWork,
+  onWorkThread,
   onConfirmGoal,
   onReviseGoal,
   onRetryCompletion,
@@ -371,7 +380,7 @@ export function ChatPane({
     const rawRows = birthPending !== undefined && baseRows.length === 0
       ? rowsOf({ ...source, pending: [{ key: 'pending:new-chat', ...birthPending }] })
       : baseRows
-    return projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chat.id)
+    return withWorkThreads(projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chat.id), workspace, chat.id)
   }
   // Without streamed text: the docks, the question card and Stop read structure only.
   const rows = projectRows(thread)
@@ -403,6 +412,9 @@ export function ChatPane({
   // A project thread (2026-10-10) holds its sessions' questions; a session it started
   // confirms there and asks there. Its sessions themselves stand in the room's overview.
   const projectThread = isProjectThread(workspace, chat.id)
+  // A work thread in the project is the same kind of room for the Sessions it started.
+  const threadRoom = isThreadRoom(workspace, chat.id)
+  const workThread = projectThread ? undefined : workThreadOf(workspace.workThreads, chat.id)
   // A brief a DM bot handed the thread reads as her bubble, with her face.
   const briefBots = new Map<string, BotConfig>()
   if (projectThread && chat.projectId !== null) {
@@ -422,10 +434,10 @@ export function ChatPane({
   // density (Single or Multiple). A standalone Session, a DM and the thread keep the
   // conversation size, and the phone keeps its touch sizes.
   const sessionDensity = !phone && startedByThreadId !== undefined
-  const threadQuestion = projectThread ? openThreadQuestion(workspace, chat.id) : null
-  const threadAdvice = projectThread ? threadQuestionAdvice(rows) : undefined
+  const threadQuestion = threadRoom ? openThreadQuestion(workspace, chat.id) : null
+  const threadAdvice = threadRoom ? threadQuestionAdvice(rows) : undefined
   // An answer the thread gave from a preference, which the user may replace from the project sidebar.
-  const changeable = projectThread && changeSessionAnswer !== undefined ? changeableAnswers(thread.events) : NO_CHANGEABLE
+  const changeable = threadRoom && changeSessionAnswer !== undefined ? changeableAnswers(thread.events) : NO_CHANGEABLE
   const changingAnswer = changing === null ? undefined : changeable.get(changing)
   const openStartedBy = startedByThreadId === undefined || onOpenProjectThread === undefined
     ? undefined
@@ -448,7 +460,10 @@ export function ChatPane({
   // Children outlive the turn that started them, so a chat can wait with no turn running.
   // So does a turn that waits for a usage limit to reset, which lists itself as work.
   const waiting = runningTurnIds.length === 0 && (chatWaitsOnBackground(rows) || (backgroundWork[chat.id]?.length ?? 0) > 0)
+  // Its Sessions run on while the work thread itself is quiet, so its Stop stays within reach.
+  const runningThread = onWorkThread === undefined ? undefined : runningWorkThread(workspace, chat.id)
   const stopAll = () => {
+    if (runningThread !== undefined) void onWorkThread?.({ type: 'set_work_thread_stopped', workThreadId: runningThread.id, stopped: true }).catch((cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'The work thread did not stop.'))
     for (const turnId of runningTurnIds) stopTurn(turnId)
     // A turn's Stop already ends the chat's background work on the server.
     if (runningTurnIds.length === 0 && waiting) stopBackground?.(chat.id)
@@ -459,17 +474,17 @@ export function ChatPane({
   const repoKey = `${project?.repoPaths.join('\0') ?? ''}\0${chat.checkout.mode}\0${chat.checkout.branch}`
   const singleChat = chat.mode === 'single'
   // The word for this room in its own notes: a Session is a piece of work, the thread is the project's standing chat.
-  const chatNoun = projectThread ? 'project thread' : chat.kind === 'project' ? 'Session' : 'chat'
+  const chatNoun = projectThread ? 'project thread' : threadRoom ? 'work thread' : chat.kind === 'project' ? 'Session' : 'chat'
   const singleDefault = defaultSingleRuntime(workspace.bots)
   const offModels = useOffModels()
   const openSingleOverride = thread.overrides[SINGLE_CHAT_VOICE.id] ?? NO_OVERRIDE
   // Changes only with a new server reading, never with the text streaming beside it.
   const liveContext = liveSessionContext(thread.liveTurns)
   // Single Work's meter only: the project thread rolls over like a DM and, like a DM, has no ring.
-  const contextMeter = singleChat && !projectThread ? singleWorkContext(thread.events, openSingleOverride, workspace.bots, liveContext) : undefined
+  const contextMeter = singleChat && !threadRoom ? singleWorkContext(thread.events, openSingleOverride, workspace.bots, liveContext) : undefined
   // A DM fills the user's bubbles with her face's colour and a project thread with the
   // project's icon colour; every other room, its Sessions included, keeps the plain cloud.
-  const projectColor = projectThread ? project?.color : undefined
+  const projectColor = threadRoom ? project?.color : undefined
   const dmTints = dmBot === undefined ? undefined : dmBubbleTints(dmBot, chat.shared === true)
   const userBubbleTint = dmBot !== undefined ? dmTints?.own : projectColor === undefined ? undefined : projectBubbleTint({ color: projectColor })
   const pairBots = chat.kind === 'pair'
@@ -485,7 +500,7 @@ export function ChatPane({
   const singleOverride = singleChatOverride(chat.kind, openSingleOverride, singleDefault)
   // Beside the ring, for the runtime the picker holds. Auto pins its pick at the first
   // turn, so before then there is no turn and no reading either.
-  const promptCache = singleChat && !projectThread ? latestPromptCache(thread.events, readSingleRuntime(singleOverride, singleDefault)) : undefined
+  const promptCache = singleChat && !threadRoom ? latestPromptCache(thread.events, readSingleRuntime(singleOverride, singleDefault)) : undefined
   // No switch on a host without Auto: the picker stays open and names the model.
   const singleCanAuto = hostAuto && !browserChat &&
     !runtimeStartedBotIds(thread).includes(SINGLE_CHAT_VOICE.id) && openSingleOverride.autoResolved !== true
@@ -608,7 +623,7 @@ export function ChatPane({
       {...(chat.kind === 'group' ? { memberIds: chat.memberIds } : {})}
       recipientsUnknown={runningTurnIds.length > 0 || thread.pending.length > 0}
       {...(steeredBot === undefined ? {} : { steeredBot })}
-      {...(projectThread ? { placeholder: 'Reply…' }
+      {...(threadRoom ? { placeholder: 'Reply…' }
         : dmBot === undefined ? {} : { placeholder: `Message ${dmBot.name}` })}
       oneRow={dmBot !== undefined}
       touchMode={phone}
@@ -628,7 +643,7 @@ export function ChatPane({
       onRemovePageContext={onRemovePageContext}
       canSend={status === 'live' && thread.hasSnapshot}
       blockedNote={blockedNote(status, thread.hasSnapshot, opening ? chat.title : undefined)}
-      running={runningTurnIds.length > 0 || (waiting && stopBackground !== undefined)}
+      running={runningTurnIds.length > 0 || runningThread !== undefined || (waiting && stopBackground !== undefined)}
       onStop={stopAll}
       autoFocus={focused && !split && !focusMode}
       {...(contextMeter === undefined ? {} : { contextMeter })}
@@ -682,6 +697,12 @@ export function ChatPane({
               ? { section: 'routines' as const, parent: { label: 'Scheduled tasks', onClick: onOpenRoutines } }
               : parent === undefined ? {} : { parent })}
           projectThread={projectThread && !covered}
+          {...(workThread === undefined || covered ? {} : {
+            workThread: {
+              icon: workThread.icon,
+              ...(onOpenProjectThread === undefined || project?.threadChatId === undefined ? {} : { onOpenProject: () => onOpenProjectThread(project.threadChatId!) }),
+            },
+          })}
           status={status}
           overlay
           sidebarCollapsed={side === 'left' ? sidebarCollapsed : false}
@@ -752,12 +773,24 @@ export function ChatPane({
             hasSnapshot={thread.hasSnapshot}
             denseText={sessionDensity}
             showSpeakers={!singleChat}
-            quoteAuthors={quoteNamesAuthor(chat, projectThread)}
-            {...(projectThread && project !== undefined ? { threadProject: project } : {})}
-            pinPlan={chat.kind === 'project' && !projectThread}
+            quoteAuthors={quoteNamesAuthor(chat, threadRoom)}
+            {...(threadRoom && project !== undefined ? { threadProject: project } : {})}
+            pinPlan={chat.kind === 'project' && !threadRoom}
             emptyNote={`Empty ${chatNoun}.${isSoloRoom(chat) ? '' : ' Mention a bot with @ to start.'}`}
             onAcceptWork={onAcceptWork}
             onRejectWork={onRejectWork}
+            {...(onWorkThread === undefined ? {} : {
+              workThreadControls: {
+                connected: status === 'live',
+                runtime: {
+                  override: singleOverride,
+                  fallback: singleDefault,
+                  onChange: (override: ChatOverride) => setChatOverride(SINGLE_CHAT_VOICE.id, override, chat.id),
+                },
+                act: onWorkThread,
+                onOpenChat: onOpenRelay,
+              },
+            })}
             {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
             resultActions={resultActions}
             onOpenRelay={onOpenRelay}
@@ -848,7 +881,7 @@ export function ChatPane({
                   threadQuestion={threadQuestion}
                   subagentQuestion={openSubagentQuestion(workspace, chat.id)}
                   {...(threadAdvice === undefined ? {} : { threadAdvice })}
-                  {...(projectThread && project !== undefined ? { projectName: project.name } : {})}
+                  {...(threadRoom && project !== undefined ? { projectName: project.name } : {})}
                   onAnswerThread={answerUserInput}
                   {...(openStartedBy === undefined ? {} : { routedToThread: { onOpen: openStartedBy } })}
                   changeAnswer={changing === null || changingAnswer === undefined || changeSessionAnswer === undefined ? null : {

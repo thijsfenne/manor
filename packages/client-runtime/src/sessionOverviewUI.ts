@@ -69,3 +69,39 @@ export function updateSessionOverviewUI(threadId: string, update: (current: Sess
   views.set(threadId, update(readSessionOverviewUI(threadId)))
   listeners.forEach((listener) => listener())
 }
+
+/** The groups the user folded or opened, by their key. One nobody touched is in neither state. */
+type GroupFolds = Readonly<Record<string, boolean>>
+
+let groupFolds: GroupFolds = {}
+let saveGroupFolds: (stored: string) => void = () => undefined
+
+/** Hands over what this device stored, and where a later choice goes. Each client calls it once, as it loads. */
+export function keepGroupFolds(stored: string | null, save: (stored: string) => void) {
+  saveGroupFolds = save
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(stored ?? 'null')
+  } catch {
+    // A file cut short holds no choices.
+  }
+  groupFolds = parsed === null || typeof parsed !== 'object' ? {}
+    : Object.fromEntries(Object.entries(parsed).filter((fold): fold is [string, boolean] => typeof fold[1] === 'boolean'))
+  listeners.forEach((listener) => listener())
+}
+
+export const readGroupFolds = (): GroupFolds => groupFolds
+
+/** A group opens by itself while something in it is live, and stands folded once it is settled, until the user chooses. */
+export const isGroupFolded = (folds: GroupFolds, key: string, section: SessionOverviewSection): boolean =>
+  folds[key] ?? section === 'settled'
+
+export function setGroupFolded(key: string, folded: boolean) {
+  groupFolds = { ...groupFolds, [key]: folded }
+  try {
+    saveGroupFolds(JSON.stringify(groupFolds))
+  } catch {
+    // The choice still holds for this run of the app.
+  }
+  listeners.forEach((listener) => listener())
+}

@@ -16,13 +16,15 @@ import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { BotConfig } from '@manor/contracts'
 import { EmptyState } from '@/components/EmptyState'
 import { ProjectMark } from '@/components/ProjectMark'
-import { markLetters } from '@manor/client-runtime/project-icons'
+import { markLetters, projectIcon } from '@manor/client-runtime/project-icons'
 import {
   inbox,
   projectThreads,
   sameStructure,
   type InboxChat,
+  threadCount,
   type ProjectThreadRow,
+  type WorkThreadRow,
 } from '@manor/client-runtime/state'
 import { sessionsListEmpty } from '@manor/client-runtime/session-overview-ui'
 import { router } from 'expo-router'
@@ -35,6 +37,7 @@ import ReanimatedSwipeable, {
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { BRANCH_ROOM, Branches } from '@/components/Branches'
 import { ConnectGate } from '@/components/ConnectGate'
 import { ScrimFlatList } from '@/components/EdgeScrim'
 import { GlassPressable } from '@/components/GlassPressable'
@@ -52,6 +55,7 @@ import { useBenchScreen } from '@/lib/bench'
 type InboxRow =
   | { kind: 'section-header'; key: string; label: string; divided?: true }
   | { kind: 'thread'; key: string; row: ProjectThreadRow }
+  | { kind: 'work-thread'; key: string; row: WorkThreadRow; onward: boolean }
   | { kind: 'active'; key: string; entry: InboxChat }
 
 /** The settled history pages in at the end of the scroll, twenty rows at a time. */
@@ -59,6 +63,9 @@ const SETTLED_PAGE_SIZE = 20
 
 /** The height of New session and of the Settled line beside it. */
 const TOOLBAR_CONTROL = 50
+
+/** A work thread's row, which its piece of the line is drawn to the middle of. */
+const WORK_THREAD_ROW = 44
 
 /** The running Session count beside a project thread. */
 const runningLabel = (count: number): string => `${count} running`
@@ -92,7 +99,10 @@ function ProjectInbox() {
     // Project threads first, in the projects' own order, then the Sessions no thread started.
     if (threads.length > 0) {
       result.push({ kind: 'section-header', key: 'projects-header', label: 'Project threads' })
-      result.push(...threads.map((row) => ({ kind: 'thread' as const, key: `thread:${row.chat.id}`, row })))
+      for (const row of threads) {
+        result.push({ kind: 'thread', key: `thread:${row.chat.id}`, row })
+        result.push(...row.threads.map((entry, index) => ({ kind: 'work-thread' as const, key: `work-thread:${entry.thread.id}`, row: entry, onward: index < row.threads.length - 1 })))
+      }
       result.push({ kind: 'section-header', key: 'standalone-header', label: 'Standalone sessions', divided: true })
     }
     result.push(...directory.unsettled.map((entry) => ({
@@ -187,6 +197,9 @@ function ProjectInbox() {
           }
           if (item.kind === 'thread') {
             return <ThreadRow row={item.row} time={relativeTime(item.row.lastActivityAt)} onPrefetch={prefetchChat} onEnter={enterChat} />
+          }
+          if (item.kind === 'work-thread') {
+            return <WorkThreadLine row={item.row} onward={item.onward} onPrefetch={prefetchChat} onEnter={enterChat} />
           }
           return (
             <SessionRow
@@ -425,6 +438,26 @@ const ThreadRow = memo(function ThreadRow({ row, time, onPrefetch, onEnter }: { 
   )
 }, sameStructure)
 
+/** A work thread under the project it belongs to, on the line a Session hangs from its group. */
+const WorkThreadLine = memo(function WorkThreadLine({ row, onward, onPrefetch, onEnter }: { row: WorkThreadRow; onward: boolean; onPrefetch: (chatId: string) => void; onEnter: (chatId: string) => void }) {
+  const { thread, chat, waiting } = row
+  return (
+    <Pressable
+      accessibilityLabel={`Open work thread ${thread.title}, ${row.done} of ${row.total} Sessions done${waiting ? ', needs you' : ''}`}
+      accessibilityRole="button"
+      onPressIn={() => onPrefetch(chat.id)}
+      onPress={() => onEnter(chat.id)}
+      style={({ pressed }) => [styles.threadRow, styles.workThreadRow, pressed && styles.rowPressed]}
+    >
+      <Branches centre={WORK_THREAD_ROW / 2} left={spacing.md} onward={onward} />
+      <HugeiconsIcon color={colors.muted} icon={projectIcon(thread.icon)} size={16} strokeWidth={1.7} />
+      <Text numberOfLines={1} style={styles.workThreadName}>{thread.title}</Text>
+      {waiting ? <View style={styles.waitingDot} /> : null}
+      <Text style={styles.time}>{threadCount(row)}</Text>
+    </Pressable>
+  )
+}, sameStructure)
+
 /**
  * The top-right slot: what the chat wants from the user, or when it last spoke.
  * Waiting is the loudest, then Working, then Done for an unread answer.
@@ -512,6 +545,8 @@ const styles = StyleSheet.create({
     ...squircle,
   },
   threadName: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 17, fontWeight: '500', letterSpacing: -0.2 },
+  workThreadRow: { minHeight: WORK_THREAD_ROW, paddingLeft: spacing.md + BRANCH_ROOM },
+  workThreadName: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 15 },
   sectionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500' },
   // As tall as the New session button beside it, and only as wide as its words.
   settledLine: {

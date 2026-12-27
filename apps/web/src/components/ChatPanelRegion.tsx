@@ -3,7 +3,7 @@ import { DEFAULT_HOUSE_SETTINGS, DEFAULT_USER_PROFILE, isFolder, isOpenRoom, NOT
 import type { useWorkspace } from '../useWorkspace'
 import { chatRoster } from '../chatRoster'
 import { lastTurnSelectedMemoryPaths, messageTime, projectWritesKey } from '../messageMeta'
-import { isProjectThread, participantIds, repoListingKey, roomOf, rowsOf, runtimeStartedBotIds, sessionLiveOf, sessionReadyRow, subagentSummaryOf, threadOf, wholeRoster, workConfirmTitle, type TurnRow } from '../state'
+import { isThreadRoom, participantIds, repoListingKey, roomOf, rowsOf, runtimeStartedBotIds, sessionLiveOf, sessionReadyRow, subagentSummaryOf, threadOf, wholeRoster, workConfirmTitle, type TurnRow } from '../state'
 import { runsByRoutine as groupRunsByRoutine } from '../routines'
 import { desktopBrowser } from '../desktopBrowser'
 import { useChatSide } from '../useChatSide'
@@ -700,7 +700,7 @@ export function ChatPanelRegion({
         onLoadUserFiles={manor.requestContextFiles}
         // A folder reads memory the way No project does (2026-11-13).
         memoryScope={openProject.memoryScope === 'knowledge' || isFolder(openProject) ? 'knowledge' : 'project'}
-        {...(isProjectThread(workspace, open.id) ? { summaryChatId: open.id, onLoadSummary: manor.getChatSummary } : {})}
+        {...(isThreadRoom(workspace, open.id) ? { summaryChatId: open.id, onLoadSummary: manor.getChatSummary } : {})}
         onClose={close}
       />
     )

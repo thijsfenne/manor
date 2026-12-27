@@ -3,7 +3,7 @@ import { HOME_PROJECT_ID, defaultSingleRuntime, isFolder, isProjectThreadFile, S
 import { readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { singleRuntime, singleRuntimeRequired } from './singleChat.js'
-import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage } from '@manor/contracts'
+import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage, WorkThread, WorkThreadPlan } from '@manor/contracts'
 import {
   ARCHIVE_RETENTION_MS,
   DEFAULT_PROJECT_COLOR,
@@ -12,6 +12,7 @@ import {
   runtimeOn,
   driverForModel,
   isAttendedOnly,
+  isOpenWorkThread,
 } from '@manor/contracts'
 import type { Orchestrator } from './orchestrator.js'
 import { validateRepoPaths } from './repo.js'
@@ -120,6 +121,19 @@ interface ProjectReplyContext {
  * Owns project, chat and checkout lifecycle as one transaction-shaped module.
  * Callers do not coordinate worktree rollback, cascaded cleanup or directory state.
  */
+const WORK_THREAD_OPEN = 'This work thread is still open. Reject its goal or settle it first.'
+
+/** A work thread as clients list it: the briefs of its Sessions stay on the server, which starts them. */
+function listedWorkThread(thread: WorkThread): WorkThread {
+  const brief = <T extends { task?: string | undefined }>({ task: _task, ...item }: T) => item
+  const plan = (held: WorkThreadPlan): WorkThreadPlan => ({ ...held, items: held.items.map(brief) })
+  return {
+    ...thread, items: thread.items.map(brief),
+    ...(thread.proposal === undefined ? {} : { proposal: plan(thread.proposal) }),
+    ...(thread.approved === undefined ? {} : { approved: plan(thread.approved) }),
+  }
+}
+
 export class ProjectModule {
   private knownChats: Chat[] | undefined
   // Which broadcast began last, and which of them went out last.
@@ -727,6 +741,11 @@ export class ProjectModule {
             return
           }
         }
+        const theme = await store.workThreadForChat(message.chatId)
+        if (theme !== undefined && isOpenWorkThread(theme)) {
+          reply({ type: 'notice', kind: 'error', text: WORK_THREAD_OPEN })
+          return
+        }
         const dropsRoutine = (await store.listRoutines()).some((routine) => routine.chatId === message.chatId)
         const side = await store.sideChatOf(message.chatId)
         const gone = side === undefined ? [message.chatId] : [message.chatId, side.id]
@@ -829,6 +848,11 @@ export class ProjectModule {
             return
           }
           break
+        }
+        const theme = await store.workThreadForChat(message.chatId)
+        if (theme !== undefined && (isOpenWorkThread(theme) || theme.state === 'rejected')) {
+          reply({ type: 'notice', kind: 'error', text: theme.state === 'rejected' ? 'This plan was rejected. Ask the project thread for a new one.' : WORK_THREAD_OPEN })
+          return
         }
         await store.setChatArchived(message.chatId, message.archived)
         break
@@ -942,9 +966,10 @@ export class ProjectModule {
   private async loadDirectory(remember: 'none' | 'merge' | 'replace'): Promise<ServerMessage> {
     // Taken before the read: a child whose end saves meanwhile leaves the set but not these rows.
     const stopping = new Set(this.options.orchestrator.subagents.stoppingIds())
-    const [projects, { chats: allChats, workHandoffs: allHandoffs }] = await Promise.all([
+    const [projects, { chats: allChats, workHandoffs: allHandoffs }, workThreads] = await Promise.all([
       this.options.store.listProjects(),
       this.options.store.listChatsAndHandoffs(),
+      this.options.store.listWorkThreads(),
     ])
     // A card held while it starts stays out with its new Session. Judged as read, since it
     // may be released before this directory goes out.
@@ -979,6 +1004,7 @@ export class ProjectModule {
         return branch === chat.checkout.branch ? chat : { ...chat, checkout: { mode: 'current' as const, branch } }
       }),
       workHandoffs: workHandoffs.filter((handoff) => handoff.version > 0 || handoff.state === 'deleted'),
+      workThreads: workThreads.map(listedWorkThread),
       runningTurns,
       ...subagentDirectory(chats, runningTurns, this.options.orchestrator.subagents.nativeRunning(), this.options.orchestrator.subagents.openAsks(), stopping),
       backgroundChatIds: Object.keys(backgroundWork),

@@ -1469,6 +1469,122 @@ snapshots['chat-thread-webshop'] = [
   { id: 'ws-u3', ts: now - 2 * 60_000, type: 'user_message', text: 'Prima, ik kijk er straks naar.', mentions: [] },
 ]
 
+// Sessions that proposed other Sessions, which its Sessions page shows as groups: one with a child
+// that asks, one two steps deep that works and one that finished, one that is wholly settled, and one loose.
+projects.push({ id: 'project-kassa', name: 'Kassa', icon: 'book', color: '#7FA08A', repoPaths: [], threadChatId: 'chat-thread-kassa' })
+directory.chats.push({ ...chat({ id: 'chat-thread-kassa', projectId: 'project-kassa', title: 'Kassa', preview: 'De controle loopt.', minutesAgo: 3 }), mode: 'single' })
+const kassaSettled = { state: 'settled', result: 'Klaar.', resultAt: now - 90 * 60_000 }
+for (const [index, [id, title, from, extra = {}]] of [
+  ['audit', 'De kassa controleren'], ['tips', 'Fooi apart op de bon', 'audit'], ['ranked', 'Dagtotaal klopt niet na middernacht', 'audit'],
+  ['clock', 'Klok van de kassa gelijkzetten', 'ranked'], ['paper', 'Bonnen dunner drukken', 'audit', kassaSettled], ['loose', 'Zoeken op bonnummer'],
+  ['open', 'Openingstijden nalopen', undefined, kassaSettled], ['holiday', 'Feestdagen toevoegen', 'open', kassaSettled], ['sunday', 'Koopzondagen tonen', 'open', kassaSettled],
+].entries()) {
+  const session = notesSession(`kassa-${id}`, title, 60 - index, { sourceChatId: 'chat-thread-kassa', projectId: 'project-kassa', projectName: 'Kassa', ...extra,
+    ...(from === undefined ? {} : { fromSession: { chatId: `chat-kassa-${from}`, title: directory.chats.find((entry) => entry.id === `chat-kassa-${from}`).title } }) })
+  directory.workHandoffs.push(session)
+  directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-kassa', title, preview: session.task, minutesAgo: 20 - index, settledMinutesAgo: session.state === 'settled' ? 15 : null }), mode: 'single', lastTurnEnding: 'finished', ...singlePin({ driver: 'claude', model: 'claude-opus-5-5', effort: 'high' }) })
+}
+directory.awaitingInput['chat-kassa-tips'] = ['request-kassa-1']
+directory.chats.find((entry) => entry.id === 'chat-kassa-clock').planProgress = { done: 2, total: 5 }
+snapshots['chat-thread-kassa'] = [
+  { id: 'ks-u1', ts: now - 61 * 60_000, type: 'user_message', text: 'Loop de kassa na.', mentions: [] },
+  ...spoken('ks1', 60, 'Ik zet het klaar.'),
+]
+
+// Atlas has two work threads: `Performance` runs, with a result, a question, a planned and an extra
+// Session, and `Accessibility` waits on its goal card. Accept, Reject, Stop, Resume and Settle react.
+projects.push({ id: 'project-atlas', name: 'Atlas', icon: 'globe', color: '#6F8FC9', repoPaths: [], threadChatId: 'chat-thread-atlas' })
+directory.chats.push({ ...chat({ id: 'chat-thread-atlas', projectId: 'project-atlas', title: 'Atlas', preview: 'The plan for accessibility is ready.', minutesAgo: 1 }), mode: 'single' })
+const atlasRuntimes = {
+  opus: { driver: 'claude', model: 'claude-opus-5-6', effort: 'medium' },
+  sonnet: { driver: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' },
+  sol: { driver: 'codex', model: 'gpt-6.1-sol', effort: 'high' },
+}
+const atlasPlan = (sessions) => sessions.map(([key, title, runtime, after = []]) => ({ key, title, summary: `${title}.`, after, runtime: atlasRuntimes[runtime] }))
+const performancePlan = atlasPlan([
+  ['memory', 'Less memory in long chats', 'opus'], ['scroll', 'Smoother scrolling', 'sol'],
+  ['pictures', 'Smaller pictures in the list', 'sonnet'], ['open', 'Faster first open', 'opus', ['memory']],
+])
+const startAtlasSession = (item, minutesAgo, extra = {}) => {
+  const session = notesSession(`atlas-${item.key}`, item.title, minutesAgo, { sourceChatId: 'chat-work-performance', projectId: 'project-atlas', projectName: 'Atlas', leadBotId: '__single__', leadBotName: 'Manor', ...extra })
+  directory.workHandoffs.push(session)
+  directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-atlas', title: item.title, preview: `${item.title}.`, minutesAgo: 1, settledMinutesAgo: session.state === 'settled' ? 8 : null }), mode: 'single', lastTurnEnding: 'finished', ...singlePin(item.runtime) })
+  return { ...item, origin: item.origin ?? 'plan', state: 'started', attempt: 1, handoffId: session.id }
+}
+const atlasExtra = { key: 'start', title: 'Shorter start of the app', summary: 'Finds what makes the start slow.', why: 'The first measurement showed a slow start.', after: [], runtime: atlasRuntimes.sonnet, origin: 'extra' }
+const atlasReady = {
+  goalReachedAt: now - 3 * 60_000, goalReport: { result: 'Pictures in the list load at half the size.', points: ['Pictures load at half the size', 'The list keeps its place'] },
+  goalCompletion: { status: 'ready', operation: 'commit', repos: [] },
+}
+directory.workThreads = [{
+  id: 'thread-performance', projectId: 'project-atlas', chatId: 'chat-work-performance', sourceChatId: 'chat-thread-atlas', title: 'Performance', icon: 'rocket', state: 'active',
+  createdAt: now - 40 * 60_000, extrasSinceUser: 1,
+  approved: { revision: 1, goal: 'Long chats open quickly and scrolling stays smooth.', items: performancePlan, runtime: atlasRuntimes.opus, acceptedAt: now - 38 * 60_000 },
+  items: [
+    startAtlasSession(performancePlan[0], 37), startAtlasSession(performancePlan[1], 36), startAtlasSession(performancePlan[2], 35, atlasReady),
+    { ...performancePlan[3], origin: 'plan', state: 'planned', attempt: 1 }, startAtlasSession(atlasExtra, 6),
+  ],
+}, {
+  id: 'thread-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',
+  createdAt: now - 60_000, extrasSinceUser: 0, items: [],
+  proposal: { revision: 1, goal: 'Every screen reads well aloud and works at the largest text size.', items: atlasPlan([
+    ['labels', 'Labels for every button', 'opus'], ['size', 'Room for large text', 'sol'], ['contrast', 'Contrast in the dark theme', 'sonnet'], ['motion', 'Less motion on request', 'opus', ['labels']],
+    ['focus', 'Order of the focus', 'opus'], ['forms', 'Errors in forms read aloud', 'sonnet'], ['tables', 'Tables with headings', 'opus'],
+  ]) },
+}]
+for (const thread of directory.workThreads) {
+  directory.chats.push({ ...chat({ id: thread.chatId, projectId: 'project-atlas', title: thread.title, preview: 'The goal is on the card.', minutesAgo: 1 }), mode: 'single', ...singlePin(atlasRuntimes.opus) })
+}
+directory.awaitingInput['chat-atlas-scroll'] = ['request-atlas-1']
+const atlasNote = (id, minutesAgo, text, thread, as, revision) => note(id, minutesAgo, text, { workThread: { id: thread, as, ...(revision === undefined ? {} : { revision }) } })
+snapshots['chat-thread-atlas'] = [
+  { id: 'at-u1', ts: now - 41 * 60_000, type: 'user_message', text: 'Long chats feel slow. Can we make that a theme?', mentions: [] },
+  ...spoken('at1', 40, 'I put the goal and the first Sessions in a work thread.'),
+  atlasNote('at-d1', 40, 'Performance', 'thread-performance', 'door'),
+  { id: 'at-u2', ts: now - 2 * 60_000, type: 'user_message', text: 'Do the same for accessibility.', mentions: [] },
+  ...spoken('at2', 1, 'The goal waits for you there.'),
+  atlasNote('at-d2', 1, 'Accessibility', 'thread-accessibility', 'door'),
+]
+snapshots['chat-work-performance'] = [
+  atlasNote('ap-c1', 40, 'Performance', 'thread-performance', 'card', 1),
+  ...directory.workThreads[0].items.flatMap((item) => item.handoffId === undefined || item.origin === 'extra' ? [] : [note(`ap-${item.key}`, 37, 'Session started.', { workHandoffId: item.handoffId, workHandoffVersion: 1, workHandoffPhase: 'created' })]),
+  note('ap-q1', 5, 'Smoother scrolling asks Performance: Which chat do we measure?', {
+    sessionQuestion: { sessionChatId: 'chat-atlas-scroll', requestId: 'request-atlas-1', botId: '__single__', title: 'Smoother scrolling', questions: [{ id: 'chat', question: 'Which chat do we measure?', options: [{ label: 'The longest one' }, { label: 'A typical one' }] }] },
+  }),
+  atlasNote('ap-l1', 6, 'Added “Shorter start of the app”: Finds what makes the start slow. The first measurement showed a slow start. Sonnet 5.6, Medium.', 'thread-performance', 'line'),
+  note('ap-start', 6, 'Session started.', { workHandoffId: 'atlas-start', workHandoffVersion: 1, workHandoffPhase: 'created' }),
+  note('ap-r1', 3, 'Pictures in the list load at half the size.', { workHandoffId: 'atlas-pictures', workHandoffVersion: 2 }),
+]
+snapshots['chat-work-accessibility'] = [atlasNote('aa-c1', 1, 'Accessibility', 'thread-accessibility', 'card', 1)]
+/** What the real server does with a work thread's own four buttons, as far as the phone sees it. */
+function actOnWorkThread(message) {
+  const thread = directory.workThreads.find((entry) => entry.id === message.workThreadId)
+  if (thread === undefined) return
+  const line = (text) => {
+    const event = atlasNote(`${thread.id}-${Date.now()}`, 0, text, thread.id, 'line')
+    event.ts = Date.now()
+    snapshots[thread.chatId] = [...snapshots[thread.chatId], event]
+    broadcast({ type: 'event', chatId: thread.chatId, event })
+  }
+  if (message.type === 'accept_work_thread') {
+    const { proposal } = thread
+    delete thread.proposal
+    const items = proposal.items.map((item) => ({ ...item, runtime: message.sessionRuntimes[item.key] ?? item.runtime }))
+    Object.assign(thread, { state: 'active', approved: { ...proposal, items, runtime: message.runtime, acceptedAt: Date.now() }, items: items.map((item) => ({ ...item, origin: 'plan', state: 'planned', attempt: 1 })) })
+    console.log(`accept_work_thread ${thread.id} ${message.runtime.model}/${message.runtime.effort} ${items.map((item) => `${item.key}=${item.runtime.model}/${item.runtime.effort}`).join(' ')}`)
+  } else if (message.type === 'reject_work_thread') {
+    thread.state = 'rejected'
+    directory.chats.find((entry) => entry.id === thread.chatId).archivedAt = Date.now()
+  } else if (message.type === 'set_work_thread_stopped') {
+    if (message.stopped) thread.stoppedAt = Date.now()
+    else delete thread.stoppedAt
+    line(message.stopped ? 'Stopped. Nothing new starts until you resume.' : 'Resumed.')
+  } else {
+    Object.assign(thread, { state: 'settled', settledAt: Date.now() })
+  }
+  broadcast(directory)
+}
+
 // A thread with one Session, whose row stands alone, without a title or branching line.
 projects.push({ id: 'project-alleen', name: 'Alleen', icon: 'book', color: '#C98F6F', repoPaths: [], threadChatId: 'chat-thread-alleen' })
 directory.chats.push({ ...chat({ id: 'chat-thread-alleen', projectId: 'project-alleen', title: 'Alleen', preview: 'De Session staat klaar.', minutesAgo: 3 }), mode: 'single' })
@@ -1814,6 +1930,18 @@ const activeTurns = {
   // only the directory's runningTurns says it works.
   'chat-notes-tests': {
     activeTurn: { turnId: 'turn-notes-tests', botId: 'bot-wren', startedAt: now - 3 * 60_000 },
+  },
+  'chat-kassa-audit': {
+    activeTurn: { turnId: 'turn-kassa-audit', botId: '__single__', startedAt: now - 4 * 60_000 },
+  },
+  'chat-atlas-memory': {
+    activeTurn: { turnId: 'turn-atlas-memory', botId: '__single__', startedAt: now - 7 * 60_000 },
+  },
+  'chat-atlas-start': {
+    activeTurn: { turnId: 'turn-atlas-start', botId: '__single__', startedAt: now - 5 * 60_000 },
+  },
+  'chat-kassa-clock': {
+    activeTurn: { turnId: 'turn-kassa-clock', botId: '__single__', startedAt: now - 2 * 60_000 },
   },
   'chat-notes-package': {
     activeTurn: { turnId: 'turn-notes-package', botId: 'bot-wren', startedAt: now - 2 * 60_000 },
@@ -2772,10 +2900,12 @@ const repoIconOffer = (project) => {
  * the pin Auto leaves after a first turn, so its cache line matches the runtime that answered.
  */
 const overrides = new Map([
+  ['chat-work-performance', { __single__: atlasRuntimes.opus }],
+  ['chat-work-accessibility', { __single__: atlasRuntimes.opus }],
   ['chat-single-notes', { __single__: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high', auto: true, autoResolved: true } }],
 ])
 // The delivered pages and files through the same schema `send()` uses, so a wrong shape stops the fixture at start.
-for (const chatId of ['chat-dm-marlow', 'chat-thread-notes', 'chat-delivered-pages', 'chat-delivered-files']) {
+for (const chatId of ['chat-thread-atlas', 'chat-work-performance', 'chat-work-accessibility', 'chat-dm-marlow', 'chat-thread-notes', 'chat-delivered-pages', 'chat-delivered-files']) {
   if (snapshots[chatId] !== undefined) ServerMessageSchema.parse({ type: 'snapshot', chatId, events: snapshots[chatId], usage: {}, overrides: overrides.get(chatId) ?? {}, ...activeTurns[chatId] })
 }
 ServerMessageSchema.parse({ type: 'dm_files', chatId: 'chat-dm-marlow', files: dmFiles })
@@ -2940,6 +3070,11 @@ server.on('connection', (socket, request) => {
       if (target !== undefined) target.settledAt = message.settled ? Date.now() : null
       broadcast(directory)
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
+      return
+    }
+    if (['accept_work_thread', 'reject_work_thread', 'set_work_thread_stopped', 'settle_work_thread'].includes(message.type)) {
+      actOnWorkThread(message)
+      send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
     // A model pick replaces that persona's pin and comes back as the chat's whole set, as the server sends it.

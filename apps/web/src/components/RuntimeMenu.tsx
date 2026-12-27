@@ -53,8 +53,11 @@ interface RuntimeMenuProps {
   allowPersistent?: boolean
   /** What Default marks, where that is not the bot's own: Single's synthetic voice follows its pin. */
   defaults?: RuntimeDefaults
-  /** Which way the menu opens: up from a composer's bottom row, down from a row high on a page. */
-  drop?: 'up' | 'down'
+  /**
+   * Which way the menu opens: up from a composer's bottom row, down from a row high on a page.
+   * `auto` for a card that scrolls: up, unless there is more room below it.
+   */
+  drop?: 'up' | 'down' | 'auto'
   title?: string
   /** The whole next override. Sending one with nothing in it clears the pin. */
   onChange: (override: ChatOverride) => void
@@ -78,7 +81,7 @@ export function RuntimeMenu({
   allowAuto = true,
   allowPersistent = false,
   defaults,
-  drop = 'up',
+  drop: wanted = 'up',
   title,
   onChange,
 }: RuntimeMenuProps) {
@@ -94,6 +97,8 @@ export function RuntimeMenu({
   // The opening label keeps sizing the button until dismissal, including its mark
   // and speed badge. No measurement or width animation can move the click target.
   const [frozenLabel, setFrozenLabel] = useState<typeof liveLabel | null>(null)
+  const [side, setSide] = useState<'up' | 'down'>('up')
+  const drop = wanted === 'auto' ? side : wanted
   const open = frozenLabel !== null
   const label = frozenLabel ?? liveLabel
   useDismiss(open, () => setFrozenLabel(null), { within: [rootRef], escape: true })
@@ -115,7 +120,10 @@ export function RuntimeMenu({
         aria-expanded={open}
         title={title ?? `${bot.name}, provider, model, reasoning and speed for this chat`}
         aria-label={`Change model and reasoning, ${liveLabel.parts.model} ${liveLabel.parts.effort}`}
-        onClick={() => setFrozenLabel((current) => current === null ? liveLabel : null)}
+        onClick={() => {
+          if (wanted === 'auto' && !open) setSide(roomierSide(rootRef.current))
+          setFrozenLabel(open ? null : liveLabel)
+        }}
       >
         <span className="relative min-w-0">
           <motion.span
@@ -174,6 +182,16 @@ export function RuntimeMenu({
     </div>
   )
 }
+
+/** Where a picker fits: up, unless that would run it off the top and below has more room. */
+function roomierSide(anchor: HTMLElement | null): 'up' | 'down' {
+  if (anchor === null) return 'up'
+  const { top, bottom } = anchor.getBoundingClientRect()
+  return top < PICKER_HEIGHT && window.innerHeight - bottom > top ? 'down' : 'up'
+}
+
+/** About the tallest a picker gets, header bar included. */
+const PICKER_HEIGHT = 480
 
 /** Room kept between a shifted picker and the edge it would otherwise cross. */
 const FIT_MARGIN = 8

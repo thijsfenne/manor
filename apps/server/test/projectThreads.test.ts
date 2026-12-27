@@ -2117,7 +2117,7 @@ describe('project thread turns', () => {
     await store.setProjectThread(projectId, thread.id)
     const seen: import('@manor/contracts').TurnInput[] = []
     // What each turn's capability lets through, in turn order, next to what it sees.
-    const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined; fromSession?: boolean }[] = []
+    const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined; fromSession?: boolean; room?: string }[] = []
     const work: AttachedMcpServer = { toolsDigest: 'first', server: { id: 'builtin_work', name: 'work', command: '/node', args: [], envKeys: [], description: '', writes: true, effectPolicy: 'trusted' as const, tools: ['start_work'], readOnlyTools: [], schemaChars: 0 }, disabledTools: [] }
     const orchestrator = new Orchestrator({
       bots: () => bots,
@@ -2125,9 +2125,9 @@ describe('project thread turns', () => {
       mcpServers: () => [],
       skills: () => [],
       structuredMemoryRoot: root,
-      workMcp: (_chatId, _bot, _turnId, mayPropose = true, fromSession = false) => {
+      workMcp: (_chatId, _bot, _turnId, mayPropose = true, fromSession = false, room) => {
         const grant = grants.at(-1)
-        if (grant !== undefined) { grant.mayPropose = mayPropose; if (fromSession) grant.fromSession = true }
+        if (grant !== undefined) { grant.mayPropose = mayPropose; if (fromSession) grant.fromSession = true; if (room !== undefined) grant.room = room }
         return work
       },
       ...(providerUsage === undefined ? {} : { providerUsage }),
@@ -2166,6 +2166,32 @@ describe('project thread turns', () => {
     expect(afterTool?.tools).not.toBe(afterNotes?.tools)
     expect(afterTool?.changed).toEqual(['tools:work'])
     expect(afterTool?.sessionId).toBe(first?.sessionId)
+  })
+
+  it('gives a work thread its own tools and rules, and never the project files', async () => {
+    const t = await turns()
+    const chat = await t.store.createChat({ kind: 'project', projectId: t.thread.projectId!, mode: 'single', title: 'Performance' })
+    await t.store.setChatOverride(chat.id, '__single__', { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' })
+    await t.store.createWorkThread({
+      projectId: t.thread.projectId!, chatId: chat.id, sourceChatId: t.thread.id, title: 'Performance', icon: 'target', state: 'active',
+      approved: { revision: 1, goal: 'Long chats open at once.', items: [], acceptedAt: 1 }, items: [], extrasSinceUser: 0,
+    })
+    await t.orchestrator.submitUserMessage(chat.id, 'Where are we?')
+    await t.orchestrator.wakeProjectThread(chat.id, { source: 'project_thread', reason: 'result' }, async () => ({ instruction: 'News.', delivered: [] }))
+    await t.orchestrator.submitUserMessage(t.thread.id, 'And the project?')
+    // A wake may add Sessions there; the capability marks it as one the user did not start.
+    expect(t.grants.map(({ room, mayPropose, mayForward }) => ({ room, mayPropose, mayForward }))).toEqual([
+      { room: 'work-thread', mayPropose: true, mayForward: true },
+      { room: 'work-thread', mayPropose: false, mayForward: false },
+      { room: 'project-thread', mayPropose: true, mayForward: true },
+    ])
+    expect(t.tools(0)).toEqual(t.tools(1))
+    expect(t.tools(0)).toEqual(expect.arrayContaining(['start_work', 'send_to_session', 'read_session', 'answer_session_question', 'report_to_project']))
+    expect(t.tools(0)).not.toContain('update_project_file')
+    expect(t.seen[0]?.bot.character).toContain('You are the work thread “Performance”')
+    expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
+    expect(t.seen[0]?.volatileBlocks?.find((block) => block.key === 'sessions')?.text).toContain('Approved goal (version 1): Long chats open at once.')
+    expect(t.seen[2]?.volatileBlocks?.find((block) => block.key === 'sessions')?.text).toContain('"Performance": 0/0 Sessions confirmed or dropped')
   })
 
   it('keeps preferences in the prompt as the session began, and sends a changed file as a replacing block', async () => {
@@ -2466,14 +2492,14 @@ describe('project thread turns', () => {
       expect(input.bot.character).toContain('start_work')
     })
     const [owner, question, report, result, ...rest] = t.grants
-    expect(owner).toEqual({ mayAnswer: true, mayForward: true, mayPropose: true })
-    expect(question).toEqual({ mayAnswer: true, mayForward: false, mayPropose: false })
-    expect(report).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false })
-    expect(result).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false })
+    expect(owner).toEqual({ mayAnswer: true, mayForward: true, mayPropose: true, room: 'project-thread' })
+    expect(question).toEqual({ mayAnswer: true, mayForward: false, mayPropose: false, room: 'project-thread' })
+    expect(report).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false, room: 'project-thread' })
+    expect(result).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false, room: 'project-thread' })
     // The brief wake (and its retry) proposes; nothing after the user's turn forwards.
     expect(rest.some((grant) => grant.mayPropose)).toBe(true)
     expect(t.grants.slice(1).every((grant) => !grant.mayForward)).toBe(true)
-    expect(rest.at(-1)).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false })
+    expect(rest.at(-1)).toEqual({ mayAnswer: false, mayForward: false, mayPropose: false, room: 'project-thread' })
   })
 
   it.each(['native', 'restart'] as const)('routes a forwarded correction into the running Session turn (%s)', async (steering) => {

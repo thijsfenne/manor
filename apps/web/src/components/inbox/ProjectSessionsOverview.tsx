@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { projectLettersField } from '../../projectAppearance'
+import { projectIcon, projectLettersField } from '../../projectAppearance'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, toggleSessionOverviewSection, updateSessionOverviewUI, type SessionOverviewSection } from '@manor/client-runtime/session-overview-ui'
 import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
-import { AlertCircleIcon, Archive02Icon, CellsIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
+import { AlertCircleIcon, Archive02Icon, CellsIcon, CancelCircleIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type BotConfig, type Project } from '@manor/contracts'
-import { isArchiveExpired, type SessionOverview, type SessionOverviewRow } from '../../state'
+import { SESSION_ROW_TEXT, groupedOverview, isArchiveExpired, matchEntry, sectionCount, threadCardKey, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow } from '../../state'
 import { FOLD_TRAVEL, INSTANT } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
+import { ProviderMark } from '../ProviderMark'
 import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { IconButton } from '../ui/IconButton'
@@ -19,6 +20,7 @@ import { useDismiss } from '../ui/useDismiss'
 import { usePopupPlacement } from '../ui/usePopupPlacement'
 import { Standing } from './Standing'
 import { LiveRow, QuietRow } from './InboxView'
+import { SessionGroup, type GroupActions } from './SessionGroup'
 import { ShowMoreRow } from './ShowMoreRow'
 
 interface ProjectSessionsOverviewProps {
@@ -63,8 +65,8 @@ const GROUPS: { id: SessionOverviewSection; label: string; icon: IconSvgElement;
 ]
 
 /** A fold's mark carries its colour only with rows, and Working only while one of them runs. */
-const lit = (id: SessionOverviewSection, rows: readonly SessionOverviewRow[]) =>
-  id === 'working' ? rows.some((row) => row.status === 'working') : rows.length > 0
+const lit = (id: SessionOverviewSection, entries: readonly SessionEntry[]) =>
+  id === 'working' ? entries.some((entry) => entry.kind === 'group' ? entry.group.running : entry.row.status === 'working') : entries.length > 0
 
 /** A quiet row and its gap, and what a fold adds around its rows: the room an opened Settled asks for. */
 const QUIET_ROW_PX = 34
@@ -80,7 +82,8 @@ const FOLD_PX = 56
  * a result stays under Working with the circle check (2026-11-28). Waiting and Archived show
  * only with rows: Waiting while a Session waits on background work it started (2026-11-18),
  * Archived at the very foot, because the sidebar's list leaves a thread's sessions out, so
- * this is where one archived by mistake comes back.
+ * this is where one archived by mistake comes back. A work thread and a Session that proposed
+ * others stand as a group with their Sessions under them (`groupedOverview`, 2026-12-26).
  */
 export function ProjectSessionsOverview(props: ProjectSessionsOverviewProps) {
   // Another thread or a search is another list, not a move: a new key lands it without motion.
@@ -102,15 +105,23 @@ function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabe
   const archived = overview.archived.filter((row) => row.chat?.archivedAt != null && !isArchiveExpired(row.chat.archivedAt, now, overview.archiveKeepMs))
   const needle = query.trim().toLowerCase()
   const searching = needle !== ''
-  const rowsOf = (id: SessionOverviewSection) => {
-    const rows = id === 'archived' ? archived : overview[id]
-    return searching ? rows.filter((row) => row.title.toLowerCase().includes(needle)) : rows
+  const grouped = useMemo(() => groupedOverview(overview), [overview])
+  const rowsOf = (id: SessionOverviewSection): SessionEntry[] => {
+    const entries = id === 'archived' ? archived.map((row): SessionEntry => ({ kind: 'session', key: row.key, row })) : grouped[id]
+    return searching ? entries.flatMap((entry) => matchEntry(entry, needle) ?? []) : entries
   }
   const filled = GROUPS.filter(({ id }) => rowsOf(id).length > 0)
   // A search lists every fold that holds a match, so nothing stays at the foot.
   const top = searching ? filled : filled.filter(({ id }) => !isQuietSection(id))
   const foot = searching ? [] : GROUPS.filter((group) => !top.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || rowsOf(group.id).length > 0))
-  const started = overview.settled.length + archived.length > 0
+  const started = overview.settled.length + overview.threads.length + archived.length > 0
+  const actions: GroupActions = { onOpen, onReveal: onRevealProposal, onSetSettled, onSetArchived, onAskDelete: askDelete }
+  const sessionOf = (row: SessionOverviewRow, id: SessionOverviewSection, extra: { fold?: ReactNode; from?: GroupName | undefined; key?: string } = {}) => {
+    const { key = row.key, from, fold } = extra
+    return row.chat === null
+      ? <ProposalRow key={key} row={row} now={now} {...(from === undefined ? {} : { from })} onReveal={from?.chatId === undefined ? onRevealProposal : () => onOpen(from.chatId!)} />
+      : <SessionRow key={key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} fold={fold} {...(from === undefined ? {} : { from })} {...{ bots, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />
+  }
 
   const section = ({ id, label, icon, tone }: (typeof GROUPS)[number], docked: boolean) => {
     const rows = rowsOf(id)
@@ -139,7 +150,7 @@ function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabe
               label={label}
               icon={icon}
               tone={lit(id, rows) ? tone : 'text-dim'}
-              count={rows.length}
+              count={id === 'archived' ? rows.length : sectionCount(id, rows)}
               open={unfolded}
               // A search opens every fold for the moment; the saved folds wait until it is cleared.
               disabled={searching}
@@ -151,9 +162,10 @@ function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabe
                 emptyTitle === undefined ? null : <EmptyState compact icon={icon} title={emptyTitle} />
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pt-1.5">
-                  {shown.map((row) => row.chat === null
-                    ? <ProposalRow key={row.key} row={row} now={now} onReveal={onRevealProposal} />
-                    : <SessionRow key={row.key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} {...{ bots, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />)}
+                  {shown.map((entry) => entry.kind === 'session' ? sessionOf(entry.row, id, { from: entry.from, key: entry.key }) : (
+                    <SessionGroup key={entry.key} group={entry.group} section={id} searching={searching} selectedId={selectedId} actions={actions}
+                      sessionHead={(row, fold) => sessionOf(row, id, { fold })} />
+                  ))}
                   {searching || (id !== 'settled' && id !== 'archived') ? null : (
                     <ShowMoreRow
                       mode={id}
@@ -244,9 +256,13 @@ const noHold = () => undefined
  * A Waiting row's detail is what it waits on (`SessionOverviewRow.line`). The full-screen
  * sidebar's timeline draws the same rows.
  */
-export function SessionRow({ row, group, selected = false, bots, now, project, onOpen, onSetSettled, onSetArchived, openLabel, onAskDelete }: {
+export function SessionRow({ row, group, fold, from, selected = false, bots, now, project, onOpen, onSetSettled, onSetArchived, openLabel, onAskDelete }: {
   row: SessionOverviewRow & { chat: NonNullable<SessionOverviewRow['chat']> }
   group: SessionOverviewSection
+  /** Set on a head: the control that folds the Sessions under it. */
+  fold?: ReactNode
+  /** Set on a row that stands apart from its running group: the group it names. */
+  from?: GroupName
   selected?: boolean
   bots: BotConfig[]
   now: number
@@ -268,28 +284,59 @@ export function SessionRow({ row, group, selected = false, bots, now, project, o
     onSetSettled, onSetArchived, openLabel,
   }
   return group === 'archived' || group === 'settled'
-    ? <QuietRow {...shared} cardSide="left" mode={group} onHoldPeek={noHold} />
-    : <LiveRow {...shared} motionClass="" detail={row.line} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
+    ? <QuietRow {...shared} fold={fold} cardSide="left" mode={group} onHoldPeek={noHold} />
+    : <LiveRow {...shared} fold={fold} motionClass="" detail={from === undefined ? row.line : <GroupLine name={from} />}
+        {...(from === undefined ? {} : { asks: SESSION_ROW_TEXT[row.state] ?? 'Needs you' })} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
 }
 
-/** A proposal has no session yet: its row leads to the card in the thread, where Accept is. */
-export function ProposalRow({ row, now, onReveal }: { row: SessionOverviewRow; now: number; onReveal: (rowKey: string) => void }) {
+/** The group a row belongs to, under its title. */
+function GroupLine({ name }: { name: GroupName }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Icon icon={name.icon === undefined ? CellsIcon : projectIcon(name.icon)} size={14} className="flex-none" />
+      <span className="min-w-0 truncate">{name.title}</span>
+    </span>
+  )
+}
+
+/**
+ * A row without a Session: a proposal, or a work thread's goal or planned Session. It leads
+ * to the card in the thread. A Session the thread dropped keeps one quiet line.
+ */
+export function ProposalRow({ row, now, from, onReveal }: { row: SessionOverviewRow; now: number; from?: GroupName; onReveal: (rowKey: string) => void }) {
+  const planned = row.state === 'planned' || row.state === 'waiting' || row.state === 'dropped'
+  const asks = from !== undefined || row.state === 'failed' ? SESSION_ROW_TEXT[row.state] ?? 'Needs you' : undefined
+  if (row.state === 'dropped') {
+    return (
+      <li className="m-0 flex h-8 min-w-0 items-center gap-2 rounded-lg px-3 text-dim" title={row.line}>
+        <Icon icon={CancelCircleIcon} size={13} className="flex-none" />
+        <span className="min-w-0 flex-1 truncate text-[14px]">{row.title}</span>
+        <span className="flex-none text-[12px]">{SESSION_ROW_TEXT.dropped}</span>
+      </li>
+    )
+  }
   return (
     <li className="relative m-0 min-w-0 rounded-lg text-muted hover:bg-surface-2 hover:text-text focus-within:bg-surface-2">
       <button
         type="button"
         className="absolute inset-0 z-0 w-full cursor-pointer rounded-lg border-0 bg-transparent [font:inherit] outline-none"
-        aria-label={`Show proposal ${row.title}`}
-        onClick={() => onReveal(row.key)}
+        aria-label={row.state === 'proposed' ? `Show proposal ${row.title}` : `Show ${row.title} in the thread`}
+        onClick={() => onReveal(threadCardKey(row))}
       />
       <div className="pointer-events-none relative z-[1] flex min-w-0 flex-col gap-1 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate text-[14px] text-text">{row.title}</span>
           <span className="flex h-5 flex-none items-center">
-            <Standing waiting={false} unread={false} running={false} lastMessageAt={row.at} now={now} />
+            {asks !== undefined ? <span className="text-[12px] font-medium text-warn">{asks}</span>
+              : planned ? null : <Standing waiting={false} unread={false} running={row.running} lastMessageAt={row.at} now={now} />}
           </span>
         </div>
-        {row.line === '' ? null : <span className="min-w-0 truncate text-[13px] text-dim">{row.line}</span>}
+        {from === undefined && row.line === '' ? null : (
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-dim">
+            <span className="min-w-0 flex-1 truncate">{from === undefined ? row.line : <GroupLine name={from} />}</span>
+            {row.driver === undefined ? null : <ProviderMark driver={row.driver} size={16} />}
+          </span>
+        )}
       </div>
     </li>
   )

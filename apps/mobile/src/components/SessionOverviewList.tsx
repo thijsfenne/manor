@@ -1,5 +1,6 @@
 import AlertCircleIcon from '@hugeicons/core-free-icons/AlertCircleIcon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
+import CancelCircleIcon from '@hugeicons/core-free-icons/CancelCircleIcon'
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import CircleCheckIcon from '@hugeicons/core-free-icons/CircleCheckIcon'
 import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
@@ -7,19 +8,25 @@ import HourglassIcon from '@hugeicons/core-free-icons/HourglassIcon'
 import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import type { BotConfig } from '@manor/contracts'
-import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow, ThreadUpdate } from '@manor/client-runtime/state'
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
-import { Pressable, StyleSheet, View, type ColorValue } from 'react-native'
-import Animated, { Easing, LinearTransition, ReduceMotion } from 'react-native-reanimated'
+import { projectIcon } from '@manor/client-runtime/project-icons'
+import { SESSION_ROW_TEXT, groupedOverview, needsUser, sectionCount, threadCardKey, threadCount, type GroupName, type SessionEntry, type SessionGroup as Group, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type ThreadUpdate } from '@manor/client-runtime/state'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isGroupFolded, isQuietSection, projectSessionsEmpty, readGroupFolds, readSessionOverviewUI, setGroupFolded, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
+import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue, type TextStyle } from 'react-native'
+import Animated, { Easing, FadeIn, LayoutAnimationConfig, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 
+import '@/lib/sessionGroupFile'
+import { BRANCH_ROOM, Branches } from '@/components/Branches'
 import { DisclosureChevron } from '@/components/DisclosureChevron'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { EmptyState } from '@/components/EmptyState'
 import { PlanRing } from '@/components/PlanRing'
+import { ProviderMark } from '@/components/ProviderMark'
 import { SessionMark } from '@/components/SessionMark'
+import { ShimmerText } from '@/components/ShimmerText'
 import { Text } from '@/components/Text'
 import { ThreadUpdateRow } from '@/components/ThreadUpdateRow'
+import { relativeTime } from '@/lib/time'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /** Project thread states use the same English labels and marks as the Mac; a fold with no rows drops to dim, and Waiting shows only with rows. */
@@ -32,6 +39,15 @@ const GROUPS: { id: SessionOverviewGroup; label: string; icon: IconSvgElement; t
 
 /** The Mac's FOLD_TRAVEL: a fold rising from the foot with its first Session, and sinking back. Opening a fold glides its neighbours along the same way. */
 const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 1)).reduceMotion(ReduceMotion.System)
+const JOIN = FadeIn.duration(360).reduceMotion(ReduceMotion.System)
+
+/** A row under a group's head: a full touch target, taller only when the user's own text size needs it. */
+const CHILD_HEIGHT = 44
+const CHILD_LINE = 19
+
+/** A fold's mark carries its colour only with rows, and Working only while one of them runs. */
+const lit = (id: SessionOverviewGroup, entries: readonly SessionEntry[]) =>
+  id === 'working' ? entries.some((entry) => entry.kind === 'group' ? entry.group.running : entry.row.status === 'working') : entries.length > 0
 
 /**
  * A project thread's Sessions on the phone, grouped as the Mac's overview beside the
@@ -39,6 +55,8 @@ const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 
  * own screen; Settled starts folded on every visit. Folds without live work sit at the
  * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
  * gone quiet without a result stays under Working with the circle check (2026-11-28).
+ * A work thread and a Session that proposed others stand as a group, placed as on the Mac
+ * (`groupedOverview`, 2026-12-26).
  */
 export function SessionOverviewList({ threadId, overview, bots, updates, changeable, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
@@ -59,67 +77,126 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
   // what is live. A Session pushed over the overview keeps it mounted, and its unfold.
   useEffect(() => () => updateSessionOverviewUI(threadId, (current) => ({ ...current, open: { ...current.open, settled: false } })), [threadId])
   const { open: unfolded, visibleSettled } = useSyncExternalStore(subscribeSessionOverviewUI, read, read)
-  const shownSettled = overview.settled.slice(0, visibleSettled)
-  const moreSettled = overview.settled.length - shownSettled.length
-  const live = GROUPS.filter(({ id }) => !isQuietSection(id) && overview[id].length > 0)
-  const started = overview.settled.length + overview.archived.length > 0
+  const folds = useSyncExternalStore(subscribeSessionOverviewUI, readGroupFolds, readGroupFolds)
+  const grouped = useMemo(() => groupedOverview(overview), [overview])
+  const shownSettled = grouped.settled.slice(0, visibleSettled)
+  const moreSettled = grouped.settled.length - shownSettled.length
+  const live = GROUPS.filter(({ id }) => !isQuietSection(id) && grouped[id].length > 0)
+  const started = overview.settled.length + overview.archived.length + overview.threads.length > 0
   const none = projectSessionsEmpty(started)
-  const row = (entry: SessionOverviewRow, quiet: boolean, working = false) => {
+  // A row without a Session leads to its card, in this thread or in the work thread that holds it.
+  const follow = (entry: SessionOverviewRow, chatId?: string) =>
+    entry.chat !== null ? onOpen(entry.chat.id) : chatId === undefined ? onRevealProposal(threadCardKey(entry)) : onOpen(chatId)
+  const row = (entry: SessionOverviewRow, id: SessionOverviewGroup, extra: { from?: GroupName | undefined; fold?: ReactNode; folded?: string | undefined } = {}) => {
+    const { from, fold, folded } = extra
+    if (entry.state === 'dropped') return <DroppedRow entry={entry} />
     const done = entry.status === 'done'
-    const plan = working && !done ? entry.chat?.planProgress : undefined
+    const plan = id === 'working' && !done ? entry.chat?.planProgress : undefined
+    // What the user owes stands beside the title of a row lifted out of its group.
+    const asks = from !== undefined || entry.state === 'failed' ? SESSION_ROW_TEXT[entry.state] ?? 'Needs you' : undefined
+    const spoken = [asks, folded, plan === undefined ? undefined : `${plan.done} of ${plan.total} tasks done`].filter((part) => part !== undefined).join(', ')
     return (
-      <Pressable
-        key={entry.key}
-        accessibilityLabel={entry.chat === null ? `Show proposal ${entry.title}` : `Open ${entry.title}`}
-        accessibilityRole="button"
-        accessibilityValue={plan === undefined ? undefined : { text: `${plan.done} of ${plan.total} tasks done` }}
-        onPress={() => (entry.chat === null ? onRevealProposal(entry.key) : onOpen(entry.chat.id))}
-        style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-      >
-        <View style={styles.titleRow}>
-          <Text numberOfLines={1} style={[styles.title, quiet && styles.quietTitle]}>{entry.title}</Text>
-          {/* A working Session's tasks progress, the count its card shows; nothing before it has a card. */}
-          {plan === undefined ? null : (
-            <View style={styles.plan}>
-              <PlanRing done={plan.done} fill={colors.busy} size={14} total={plan.total} track={colors.line} />
-              <Text style={styles.planCount}>{plan.done}/{plan.total}</Text>
+      <View style={styles.item}>
+        <Pressable
+          accessibilityLabel={entry.chat === null ? entry.state === 'proposed' ? `Show proposal ${entry.title}` : `Show ${entry.title} in the thread` : `Open ${entry.title}`}
+          accessibilityRole="button"
+          accessibilityValue={spoken === '' ? undefined : { text: spoken }}
+          onPress={() => follow(entry, from?.chatId)}
+          style={({ pressed }) => [styles.itemOpen, pressed && styles.pressed]}
+        >
+          <View style={[styles.titleRow, fold !== undefined && styles.titleBesideFold]}>
+            <Text numberOfLines={1} style={[styles.title, id === 'settled' && styles.quietTitle]}>{entry.title}</Text>
+            {asks === undefined ? null : <Text style={styles.asks}>{asks}</Text>}
+            {folded === undefined ? null : <Text style={styles.planCount}>{folded}</Text>}
+            {/* A working Session's tasks progress, the count its card shows; nothing before it has a card. */}
+            {plan === undefined || folded !== undefined ? null : (
+              <View style={styles.plan}>
+                <PlanRing done={plan.done} fill={colors.busy} size={14} total={plan.total} track={colors.line} />
+                <Text style={styles.planCount}>{plan.done}/{plan.total}</Text>
+              </View>
+            )}
+            {/* Gone quiet without a result: Done, with the Settled fold's check, until it is settled. */}
+            {done && folded === undefined ? <HugeiconsIcon color={colors.dim} icon={CircleCheckIcon} size={16} strokeWidth={1.7} /> : null}
+          </View>
+          {/* The runtime mark ends the line, where the Mac's overview puts it. */}
+          <View style={styles.lineRow}>
+            {from === undefined ? entry.line === '' ? null : <Text numberOfLines={1} style={styles.line}>{entry.line}</Text> : (
+              <View style={styles.from}>
+                <HugeiconsIcon color={colors.dim} icon={from.icon === undefined ? CellsIcon : projectIcon(from.icon)} size={14} strokeWidth={1.7} />
+                <Text numberOfLines={1} style={styles.line}>{from.title}</Text>
+              </View>
+            )}
+            {entry.chat !== null ? <SessionMark bots={bots} chat={entry.chat} /> : entry.driver === undefined ? null : <ProviderMark driver={entry.driver} size={16} />}
+          </View>
+        </Pressable>
+        {fold === undefined ? null : <View style={styles.titleFold}>{fold}</View>}
+      </View>
+    )
+  }
+  const group = (entry: Group, id: SessionOverviewGroup) => {
+    const { head, title } = entry
+    const folded = isGroupFolded(folds, entry.key, id)
+    const fold = <GroupFold folded={folded} title={title} onToggle={() => setGroupFolded(entry.key, !folded)} />
+    return (
+      <View>
+        {head.kind === 'session' ? row(head.row, id, { fold, folded: folded ? `${entry.done} of ${entry.total} done` : undefined }) : (
+          <View style={styles.item}>
+            <Pressable
+              accessibilityLabel={`Open work thread ${title}, ${entry.done} of ${entry.total} Sessions done`}
+              accessibilityRole="button"
+              onPress={() => onOpen(head.chatId)}
+              style={({ pressed }) => [styles.threadHead, pressed && styles.pressed]}
+            >
+              <HugeiconsIcon color={colors.muted} icon={projectIcon(head.thread.icon)} size={16} strokeWidth={1.7} />
+              <Title text={title} on={folded && entry.running} style={styles.title} />
+              <Text style={styles.count}>{threadCount(entry)}</Text>
+            </Pressable>
+            {fold}
+          </View>
+        )}
+        {/* The rows the list draws with are simply there; only those a fold opens to fade in. */}
+        <LayoutAnimationConfig skipEntering>
+          {folded ? null : (
+            <View style={styles.children}>
+              {entry.children.map((child, index) => (
+                <Animated.View key={child.key} entering={JOIN}>
+                  <ChildRow row={child} onward={index < entry.children.length - 1} onPress={() => follow(child, head.kind === 'thread' ? head.chatId : undefined)} />
+                </Animated.View>
+              ))}
             </View>
           )}
-          {/* Gone quiet without a result: Done, with the Settled fold's check, until it is settled. */}
-          {done ? <HugeiconsIcon color={colors.dim} icon={CircleCheckIcon} size={16} strokeWidth={1.7} /> : null}
-        </View>
-        {/* The runtime mark ends the line, where the Mac's overview puts it. */}
-        <View style={styles.lineRow}>
-          {entry.line === '' ? null : <Text numberOfLines={1} style={styles.line}>{entry.line}</Text>}
-          {entry.chat === null ? null : <SessionMark bots={bots} chat={entry.chat} />}
-        </View>
-      </Pressable>
+        </LayoutAnimationConfig>
+      </View>
     )
   }
 
   const section = ({ id, label, icon, tone }: (typeof GROUPS)[number]) => {
-    const rows = overview[id]
+    const entries = grouped[id]
     const emptyTitle = SESSION_OVERVIEW_EMPTY[id]
     return (
       <Animated.View key={id} layout={TRAVEL} style={styles.group}>
-        {rows.length === 0 && emptyTitle !== undefined ? (
+        {entries.length === 0 && emptyTitle !== undefined ? (
           <EmptyFold icon={icon} label={label} title={emptyTitle} />
         ) : (
           <>
             <FoldHeader
-              color={(id === 'working' ? rows.some((entry) => entry.status === 'working') : rows.length > 0) ? tone : colors.dim}
-              count={rows.length}
+              color={lit(id, entries) ? tone : colors.dim}
+              count={sectionCount(id, entries)}
               icon={icon}
               label={label}
               onToggle={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, open: { ...current.open, [id]: !current.open[id] } }))}
               open={unfolded[id]}
             />
-            {!unfolded[id] ? null : (id === 'settled' ? shownSettled : rows).map((entry) => row(entry, id === 'settled', id === 'working'))}
+            {!unfolded[id] ? null : (id === 'settled' ? shownSettled : entries).map((entry) => (
+              <Animated.View key={entry.key} layout={TRAVEL}>
+                {entry.kind === 'group' ? group(entry.group, id) : row(entry.row, id, { from: entry.from })}
+              </Animated.View>
+            ))}
             {id !== 'settled' || !unfolded[id] || moreSettled <= 0 ? null : (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, visibleSettled: current.visibleSettled + QUIET_PAGE_SIZE }))}
-                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.item, styles.itemOpen, pressed && styles.pressed]}
               >
                 <Text style={styles.line}>Show {Math.min(QUIET_PAGE_SIZE, moreSettled)} more</Text>
               </Pressable>
@@ -138,7 +215,7 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
         <View key="room" style={styles.room}>
           {live.length > 0 ? null : <EmptyState icon={CellsIcon} title={none.title} body={none.description} />}
         </View>,
-        ...GROUPS.filter((group) => !live.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || overview[group.id].length > 0)).map(section),
+        ...GROUPS.filter((group) => !live.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || grouped[group.id].length > 0)).map(section),
         updates.length === 0 ? null : (
           <Animated.View key="updates" layout={TRAVEL}>
             <UpdatesFold threadId={threadId} updates={updates} changeable={changeable} onChangeAnswer={onChangeAnswer} />
@@ -146,6 +223,74 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
         ),
       ]}
     </ScrimScrollView>
+  )
+}
+
+/** A title that shimmers while its Session works. */
+const Title = ({ text, on, style }: { text: string; on: boolean; style: TextStyle }) => on
+  ? <View style={styles.shimmer}><ShimmerText style={[style, styles.shimmering]} text={text} /></View>
+  : <Text numberOfLines={1} style={style}>{text}</Text>
+
+/** Folds a group beside what opens its head. */
+function GroupFold({ folded, title, onToggle }: { folded: boolean; title: string; onToggle: () => void }) {
+  return (
+    <Pressable
+      accessibilityLabel={`${folded ? 'Expand' : 'Collapse'} ${title}`}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: !folded }}
+      onPress={onToggle}
+      style={({ pressed }) => [styles.fold, pressed && styles.pressed]}
+    >
+      <DisclosureChevron open={!folded}>
+        <HugeiconsIcon color={colors.dim} icon={ArrowDown01Icon} size={16} strokeWidth={1.7} />
+      </DisclosureChevron>
+    </Pressable>
+  )
+}
+
+/** The states a row shows with a mark, read out in words. */
+const STATE_WORD: Partial<Record<SessionOverviewRow['state'], string>> = { working: 'Working', waiting: 'Waiting', done: 'Done' }
+
+/** One Session under a head: icon, title, where it stands, and who runs it in the same column as on a normal row. */
+function ChildRow({ row, onward, onPress }: { row: SessionOverviewRow; onward: boolean; onPress: () => void }) {
+  const { fontScale } = useWindowDimensions()
+  const height = Math.max(CHILD_HEIGHT, Math.ceil(CHILD_LINE * fontScale) + spacing.md)
+  const { state, chat } = row
+  const asks = needsUser(row.status)
+  const working = state === 'working'
+  const quiet = state === 'done' || state === 'dropped' || state === 'waiting' || state === 'planned'
+  const text = SESSION_ROW_TEXT[state]
+  const mark = state === 'done' ? CircleCheckIcon : state === 'waiting' ? HourglassIcon : undefined
+  const since = chat === null ? null : relativeTime(working ? chat.createdAt : row.at)
+  return (
+    <Pressable
+      accessibilityLabel={`${chat === null ? 'Show' : 'Open'} ${row.title}, ${text ?? STATE_WORD[state] ?? 'Done'}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.child, { height }, pressed && styles.pressed]}
+    >
+      <Branches centre={height / 2} left={spacing.md} onward={onward} />
+      <View>
+        <HugeiconsIcon color={working || asks ? colors.muted : colors.dim} icon={CellsIcon} size={16} strokeWidth={1.7} />
+        {working ? <View style={styles.workingDot} /> : null}
+      </View>
+      <Title text={row.title} on={working} style={asks ? styles.childAsking : styles.childTitle} />
+      {text !== undefined ? <Text style={asks ? styles.asks : styles.state}>{text}</Text>
+        : mark !== undefined ? <HugeiconsIcon color={colors.dim} icon={mark} size={14} strokeWidth={1.7} />
+          : since === null ? null : <Text style={styles.state}>{since}</Text>}
+      <View style={[styles.mark, quiet && styles.quietMark]}>{row.driver === undefined ? null : <ProviderMark driver={row.driver} size={15} />}</View>
+    </Pressable>
+  )
+}
+
+/** A Session its thread dropped before it started: one quiet line with nothing to open. */
+function DroppedRow({ entry }: { entry: SessionOverviewRow }) {
+  return (
+    <View accessible accessibilityLabel={`${entry.title}, ${SESSION_ROW_TEXT.dropped}`} style={styles.dropped}>
+      <HugeiconsIcon color={colors.dim} icon={CancelCircleIcon} size={16} strokeWidth={1.7} />
+      <Text numberOfLines={1} style={styles.line}>{entry.title}</Text>
+      <Text style={styles.state}>{SESSION_ROW_TEXT.dropped}</Text>
+    </View>
   )
 }
 
@@ -207,7 +352,7 @@ function UpdatesFold({ threadId, updates, changeable, onChangeAnswer }: {
         return <ThreadUpdateRow key={key} threadId={threadId} update={update} {...(noteId === undefined || !changeable.has(noteId) ? {} : { onChangeAnswer: () => onChangeAnswer(noteId) })} />
       })}
       {!open || more <= 0 ? null : (
-        <Pressable accessibilityRole="button" onPress={() => setVisible(visible + QUIET_PAGE_SIZE)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
+        <Pressable accessibilityRole="button" onPress={() => setVisible(visible + QUIET_PAGE_SIZE)} style={({ pressed }) => [styles.item, styles.itemOpen, pressed && styles.pressed]}>
           <Text style={styles.line}>Show {Math.min(QUIET_PAGE_SIZE, more)} more</Text>
         </Pressable>
       )}
@@ -217,7 +362,11 @@ function UpdatesFold({ threadId, updates, changeable, onChangeAnswer }: {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
-  item: { gap: 2, borderRadius: radius.md, ...squircle, backgroundColor: colors.sheetSurface, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
+  item: { flexDirection: 'row', borderRadius: radius.md, ...squircle, backgroundColor: colors.sheetSurface },
+  itemOpen: { flex: 1, minWidth: 0, gap: 2, padding: spacing.md },
+  // The chevron ends the title's line, so the runtime mark under it keeps the column of every other row.
+  titleFold: { position: 'absolute', top: 0, right: 0 },
+  titleBesideFold: { paddingRight: 26 },
   pressed: { opacity: 0.7 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 15, lineHeight: 20 },
@@ -226,7 +375,24 @@ const styles = StyleSheet.create({
   planCount: { color: colors.muted, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
   lineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   line: { flex: 1, color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
+  from: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  asks: { color: colors.warning, fontFamily: fonts.sans, fontSize: 12, fontWeight: '500', lineHeight: 16 },
   group: { gap: spacing.sm },
+  threadHead: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md },
+  count: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12, fontVariant: ['tabular-nums'] },
+  fold: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  children: { paddingRight: spacing.md },
+  child: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md + BRANCH_ROOM },
+  childTitle: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: CHILD_LINE },
+  childAsking: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 14, lineHeight: CHILD_LINE },
+  // The shimmer is as wide as its words, so its box fills the line instead.
+  shimmer: { flex: 1, minWidth: 0, flexDirection: 'row' },
+  shimmering: { flex: undefined },
+  state: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+  mark: { width: 16, alignItems: 'center' },
+  quietMark: { opacity: 0.6 },
+  workingDot: { position: 'absolute', right: -3, bottom: -2, width: 9, height: 9, borderRadius: 5, borderWidth: 1.5, borderColor: colors.background, backgroundColor: colors.busy },
+  dropped: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
   room: { flexGrow: 1 },
   foldHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
   foldFill: { ...StyleSheet.absoluteFill, borderRadius: radius.md, ...squircle, backgroundColor: colors.surface2, opacity: 0.5 },

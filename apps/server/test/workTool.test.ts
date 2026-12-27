@@ -1,5 +1,6 @@
 import { setAntigravityModels, setGrokModels, type AutoRules } from '@manor/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
+import { workMcpAttachment } from '../src/mcp/workAttachment.js'
 import { workMcpServer } from '../src/mcp/workServer.js'
 import { WorkToolInputSchema, proposedRuntime, workRuntimesBlock } from '../src/workTool.js'
 
@@ -50,6 +51,25 @@ describe('start_work', () => {
   it('names the field that is wrong, before anything is sent', async () => {
     const server = workMcpServer(['--broker-url', 'http://127.0.0.1:1'])
     await expect(server.callTool('start_work', { title: 'Work', task: 'Do it.' }, 'capability')).rejects.toThrow(/invalid fields[\s\S]*assignmentKey/)
+  })
+})
+
+describe('the work tools per room', () => {
+  const names = (...room: string[]) => workMcpServer(['--broker-url', 'http://127.0.0.1:1', ...room]).tools.map((tool) => tool.name)
+
+  it('offers planning to a thread, and only a work thread drops a Session', () => {
+    expect(names()).toEqual(['start_work'])
+    expect(names('--room', 'project-thread')).toEqual(['start_work', 'plan_work_thread'])
+    expect(names('--room', 'work-thread')).toEqual(['start_work', 'plan_work_thread', 'drop_session'])
+    expect(names('--room', 'work-session')).toEqual(['start_work'])
+    for (const room of ['project-thread', 'work-thread', 'work-session'] as const) {
+      expect(workMcpAttachment('http://127.0.0.1:1', 'capability', room).server.tools).toEqual(names('--room', room))
+    }
+  })
+
+  it('names the wrong field of a plan too', async () => {
+    const server = workMcpServer(['--broker-url', 'http://127.0.0.1:1', '--room', 'project-thread'])
+    await expect(server.callTool('plan_work_thread', { title: 'Performance', sessions: [] }, 'capability')).rejects.toThrow(/plan_work_thread received invalid fields[\s\S]*goal/)
   })
 })
 

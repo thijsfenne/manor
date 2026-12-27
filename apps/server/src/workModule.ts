@@ -4,6 +4,7 @@ import { HOME_PROJECT_ID, MERGE_REPAIRS_MAX, botFitsChat, contextEvents, SESSION
 import { MAX_CATCH_UP_CHARS, catchUpCut, renderCatchUpEvents } from './composer.js'
 import { SUPERSEDED_PROPOSAL, type ChatWorktree, type LandedAttempt, type Store } from './store.js'
 import { singleRuntime } from './singleChat.js'
+import type { ThreadSessionStart } from './workThreads.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import { BRIEF_KEY, liveProjectThread } from './projectThreads.js'
 import { commitsNotIn, currentBranch, effectiveRepoPaths, gitRoots } from './worktree.js'
@@ -554,6 +555,46 @@ export class WorkModule {
     return handoff
   }
 
+  /**
+   * Starts one Session of a work thread, whose goal the user approved instead of a card
+   * (2026-12-26). The same start asked again, after a restart, finds its handoff and
+   * finishes or returns it. Held out of every directory until it runs, and closed when it
+   * cannot start, so it never shows as a card that waits for Accept.
+   */
+  async startApproved(start: ThreadSessionStart): Promise<string> {
+    const { store } = this.options
+    const { handoff } = await store.reserveWorkHandoff({
+      sourceChatId: start.sourceChatId, sourceTurnId: start.sourceTurnId, assignmentKey: start.assignmentKey,
+      task: start.task, summary: start.summary, authorBotId: SINGLE_CHAT_VOICE.id,
+      projectId: start.project.id, projectName: start.project.name, title: start.title,
+      leadBotId: '', leadBotName: '', supportingBotIds: [], supportingBotNames: [],
+      proposedRuntime: { runtime: start.runtime, reason: 'approved with the goal' },
+      ...(start.attachments === undefined ? {} : { attachments: start.attachments }),
+      ...(start.fromSession === undefined ? {} : { fromSession: start.fromSession }),
+    })
+    this.starting.add(handoff.id)
+    try {
+      if (handoff.version === 0) {
+        await store.finalizeWorkHandoff(handoff.id, null, {
+          type: 'system_note', kind: 'info', text: `Session “${start.title}” started.`, workHandoffId: handoff.id, workHandoffPhase: 'created',
+        })
+      }
+      await this.accept(handoff.id, { mode: 'single', runtime: start.runtime })
+      return handoff.id
+    } catch (error) {
+      const held = await this.handoffFor(handoff.id)
+      if (held.state === 'active' && held.acceptedAt === null && held.workChatId === null) {
+        await store.transitionWorkHandoff(held.id, { state: 'settled', result: 'Could not start.', resultAt: Date.now() }, {
+          type: 'system_note', kind: 'info', text: `Session “${start.title}” could not start.`, workHandoffId: held.id, workHandoffPhase: 'settled',
+        })
+      }
+      throw error
+    } finally {
+      this.starting.delete(handoff.id)
+      await this.broadcastReceipt(await this.handoffFor(handoff.id)).catch(() => undefined)
+    }
+  }
+
   /** Whether this card is held out of the directory while it starts. */
   isStarting(handoffId: string): boolean {
     return this.starting.has(handoffId)
@@ -681,22 +722,7 @@ export class WorkModule {
             this.options.broadcast({ type: 'event', chatId, event: note })
           }
         }
-        if (!alreadyStarted && kickoff?.type === 'user_message') {
-          this.options.orchestrator.resumeChat(chatId)
-          void this.options.orchestrator.startStoredWorkHandoff(chatId, kickoff.text, {
-            source: 'work_handoff', handoffId: handoff.id, sourceChatId: handoff.sourceChatId,
-            authorBotId,
-            ...(kickoff.workProjectName === undefined ? {} : { projectName: kickoff.workProjectName }),
-            supportingBotIds: handoff.supportingBotIds, targetBotId: handoff.leadBotId,
-            ...(handoff.firstExecutor === undefined ? {} : { firstExecutorBotId: handoff.firstExecutor.botId }),
-          }).catch(async (error: unknown) => {
-            const event = await store.appendEvent(chatId, {
-              type: 'system_note', kind: 'error',
-              text: `Could not start the session with ${single ? runtime?.model : handoff.firstExecutor?.botName ?? handoff.leadBotName}: ${error instanceof Error ? error.message : String(error)}`,
-            })
-            this.options.broadcast({ type: 'event', chatId, event })
-          }).catch(() => undefined)
-        }
+        if (!alreadyStarted && kickoff?.type === 'user_message') this.dispatchKickoff(handoff, chatId, kickoff)
       } catch (error) {
         if (materialized) {
           await store.resetWorkHandoffTarget(handoff.id)
@@ -708,6 +734,38 @@ export class WorkModule {
       if (!this.starting.has(handoff.id)) await this.options.broadcastDirectory().catch(() => undefined)
       return chatId
     })
+  }
+
+  private dispatchKickoff(handoff: WorkHandoff, chatId: string, kickoff: Extract<ThreadEvent, { type: 'user_message' }>): void {
+    const { store, orchestrator } = this.options
+    orchestrator.resumeChat(chatId)
+    void orchestrator.startStoredWorkHandoff(chatId, kickoff.text, {
+      source: 'work_handoff', handoffId: handoff.id, sourceChatId: handoff.sourceChatId,
+      authorBotId: kickoff.workAuthorBotId ?? handoff.leadBotId,
+      ...(kickoff.workProjectName === undefined ? {} : { projectName: kickoff.workProjectName }),
+      supportingBotIds: handoff.supportingBotIds, targetBotId: handoff.leadBotId,
+      ...(handoff.firstExecutor === undefined ? {} : { firstExecutorBotId: handoff.firstExecutor.botId }),
+    }).catch(async (error: unknown) => {
+      const runtime = (await store.loadChatOverrides(chatId))[SINGLE_CHAT_VOICE.id]
+      const event = await store.appendEvent(chatId, {
+        type: 'system_note', kind: 'error',
+        text: `Could not start the session with ${runtime?.model ?? handoff.firstExecutor?.botName ?? handoff.leadBotName}: ${error instanceof Error ? error.message : String(error)}`,
+      })
+      this.options.broadcast({ type: 'event', chatId, event })
+    }).catch(() => undefined)
+  }
+
+  /** Sends an accepted Session its brief when a restart or a Stop came before its first turn. */
+  async startKickoff(chatId: string): Promise<boolean> {
+    const { store } = this.options
+    const handoff = await store.workHandoffForTarget(chatId)
+    if (handoff === undefined || handoff.acceptedAt === null) return false
+    const events = await store.loadEvents(chatId)
+    if (events.some((event) => 'turnId' in event && event.turnId !== undefined)) return false
+    const kickoff = events.find((event) => event.type === 'user_message' && event.workHandoffId === handoff.id)
+    if (kickoff?.type !== 'user_message') return false
+    this.dispatchKickoff(handoff, chatId, kickoff)
+    return true
   }
 
   /**

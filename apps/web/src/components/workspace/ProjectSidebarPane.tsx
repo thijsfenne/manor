@@ -12,7 +12,7 @@ import type { SessionReadiness } from '../WorkDecisionDock'
 import type { WorkResultActions } from '../WorkResultBody'
 import type { StageKit } from './ChatStage'
 
-const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [], settled: [], archived: [], archiveKeepMs: ARCHIVE_KEEP_MS }
+const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [], settled: [], archived: [], threads: [], archiveKeepMs: ARCHIVE_KEEP_MS }
 
 /**
  * The project sidebar on the stage: beside its thread, over it in full screen, or as the
@@ -22,7 +22,7 @@ const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [],
 export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Chat }) {
   const { manor, split, nav, reveals } = kit
   const { workspace, status } = manor
-  const project = workspace.projects.find((entry) => entry.threadChatId === thread.id)
+  const project = workspace.projects.find((entry) => entry.id === thread.projectId)
   const events = threadOf(workspace, thread.id)
   const rows = useMemo(() => rowsOf(events, thread.kind), [events, thread.kind])
   const usedPaths = useMemo(() => new Set(lastTurnSelectedMemoryPaths(rows)), [rows])

@@ -45,7 +45,7 @@ export const Platform = { OS: 'ios', select: (options: { ios?: unknown; default?
 export const StyleSheet = { create: <T,>(styles: T) => styles, flatten, hairlineWidth: 0.5, absoluteFill: {} }
 export const DynamicColorIOS = ({ dark }: { dark: string }) => dark
 export const useColorScheme = () => 'dark'
-export const useWindowDimensions = () => ({ width: 390, height: 844 })
+export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1 })
 export const Linking = {}
 export const Alert = {}
 export const ActionSheetIOS = {}

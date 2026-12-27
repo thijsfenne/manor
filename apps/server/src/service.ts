@@ -102,7 +102,8 @@ import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { SessionModule } from './sessionModule.js'
 import type { WriteCommitMessage } from './commitMessage.js'
-import type { WorkToolContext, WorkToolInput } from './workTool.js'
+import { WorkThreads } from './workThreads.js'
+import { DROP_TOOL_NAME, PLAN_TOOL_NAME, type WorkToolCall, type WorkToolContext, type WorkToolRoom } from './workTool.js'
 import type { RelayTurnContext } from './botRelay.js'
 import type { Subagents } from './subagents.js'
 import type { SubagentToolCatalog } from './mcp/interactionServer.js'
@@ -147,6 +148,8 @@ export interface ManorServiceOptions {
   browserTabsNote?: (sessionId: string, bot: BotConfig) => Promise<string>
   /** The Ledger's latest limit readings, for a project thread's turn. */
   providerUsage?: () => readonly ProviderUsage[]
+  /** Asks for a fresh reading, for a work thread that wants to start a Session on it. */
+  refreshProviderUsage?: (provider: ProviderUsage['provider']) => void
   /** See `OrchestratorOptions.usageLimitResetAt`: set where unattended work runs. */
   usageLimitResetAt?: OrchestratorOptions['usageLimitResetAt']
   /** Providers that cannot run work now, for a project thread's turn. */
@@ -206,7 +209,7 @@ export interface ManorServiceOptions {
   /** Draws a frame in an open web window for `view_frame`; without it the tool says no window is open. */
   canvasPicture?: CanvasPictureOf
   /** Server-owned Chat → Work handoff, scoped to one turn. */
-  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean, room?: WorkToolRoom) => AttachedMcpServer
   /** Server-owned read-only mymind tools, scoped to the active turn. */
   artifactMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** See `OrchestratorOptions.openQuestions`. */
@@ -393,6 +396,9 @@ export class ManorService {
   private readonly sessionModule: SessionModule
   /** The project thread: its files, its sessions' questions and the briefs it turns into sessions. */
   readonly projectThreads: ProjectThreads
+  /** Resumed Sessions that wait for what Stop ended to leave their queue. */
+  private readonly continuing = new Set<string>()
+  readonly workThreads: WorkThreads
   /** `update_notes`: a bot's own notes, one line at a time. */
   readonly botNotes: BotNotesWriter
   /** `update_mail_filter`: the mail filter's description, for the bot that reports new mail. */
@@ -481,7 +487,10 @@ export class ManorService {
       ensureScratchDir: options.ensureScratchDir,
       emit: options.broadcast,
       broadcastDirectory: () => this.projectModule.broadcast(),
-      onUserMessageStored: (chatId, text) => this.chatModule.onUserMessageStored(chatId, text),
+      onUserMessageStored: (chatId, text) => {
+        this.chatModule.onUserMessageStored(chatId, text)
+        void this.workThreads.userWrote(chatId).catch((error: unknown) => console.warn('[manor] a work thread missed a message', error))
+      },
       onExchangeFinished: async (chatId) => {
         await this.workModule.reconcileCompletion(chatId)
         // Any exchange may have moved main under another Session's blocked card.
@@ -598,6 +607,30 @@ export class ManorService {
         return reopened
       },
     })
+    this.workThreads = new WorkThreads({
+      store: options.store,
+      bots: options.bots,
+      offModels: () => this.settings.disabledModels,
+      ...(options.providerUsage === undefined || options.refreshProviderUsage === undefined ? {}
+        : { usage: { read: options.providerUsage, refresh: options.refreshProviderUsage } }),
+      isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
+      startSession: (start) => this.workModule.startApproved(start),
+      stopChat: (chatId) => this.orchestrator.stopChat(chatId, 'Stopped with its work thread.'),
+      // One an earlier Stop still holds is not done: the next Resume has to let it go on.
+      isIdle: (chatId) => this.orchestrator.isIdle(chatId) && !this.orchestrator.isHalted(chatId),
+      continueSession: async (chatId, threadId) => {
+        // Not held any more and at work: the user picked it up themselves.
+        if (!this.orchestrator.isHalted(chatId) && !this.orchestrator.isIdle(chatId)) return
+        void this.continueStopped(chatId, threadId).catch((error: unknown) => console.warn('[manor] a resumed Session failed', error))
+      },
+      startKickoff: (chatId) => this.workModule.startKickoff(chatId),
+      wake: (chatId, compose) => {
+        void this.orchestrator.wakeProjectThread(chatId, { source: 'project_thread', reason: 'result' }, compose)
+          .catch((error: unknown) => console.warn('[manor] a work thread could not take up its news', error))
+      },
+      emit: options.broadcast,
+      broadcastDirectory: () => this.projectModule.broadcast(),
+    })
     this.botNotes = new BotNotesWriter({
       store: options.store,
       memoryTarget: options.memoryTarget,
@@ -632,7 +665,11 @@ export class ManorService {
       bots: options.bots,
       orchestrator: this.orchestrator,
       ...(options.worktreesRoot === undefined ? {} : { worktreesRoot: options.worktreesRoot }),
-      broadcast: options.broadcast,
+      broadcast: (message) => {
+        options.broadcast(message)
+        // Whatever moved a Session moved the directory, so this is where a work thread looks again.
+        if (message.type === 'directory') void this.workThreads.tick()
+      },
       isStartingHandoff: (handoffId) => this.workModule.isStarting(handoffId),
       ...(options.repoIconSrc === undefined ? {} : { repoIconSrc: options.repoIconSrc }),
       // Creating a project in the sidebar is what gives it a thread and its setup.
@@ -965,7 +1002,43 @@ export class ManorService {
     this.settings = await this.options.store.getHouseSettings()
     await this.projectThreads.prime().catch(() => undefined)
     void this.projectThreads.recoverBriefs().catch((error: unknown) => console.warn('[manor] could not recover forwarded briefs', error))
-    return this.orchestrator.subagents.recover()
+    const ended = await this.orchestrator.subagents.recover()
+    // Last: a start it finishes needs the saved settings and the recovered Sessions.
+    this.workThreads.start()
+    return ended
+  }
+
+  /** A provider's limits were read again, so a Session that waits for them may start. */
+  providerUsageRead(): void {
+    void this.workThreads.tick()
+  }
+
+  /** Carries on with a Session that Stop on its work thread interrupted. */
+  private async continueStopped(chatId: string, threadId: string): Promise<void> {
+    if (this.continuing.has(chatId)) return
+    this.continuing.add(chatId)
+    try {
+      // What Stop ended leaves the chat's queue first, so a brief it held back is not sent twice.
+      await this.orchestrator.runExclusive(chatId, async () => undefined)
+      // Stopped again meanwhile: the next Resume carries on with it.
+      if ((await this.options.store.getWorkThread(threadId))?.stoppedAt !== undefined) return
+    } finally {
+      this.continuing.delete(chatId)
+    }
+    this.orchestrator.resumeChat(chatId)
+    if (await this.workModule.startKickoff(chatId)) return
+    const event = await this.options.store.appendEvent(chatId, {
+      type: 'user_message', text: '', instruction: '[Manor] The user stopped this Session with its work thread and has now resumed it. Carry on where you left off.',
+      mentions: [], dispatchState: 'pending',
+    })
+    if (event.type !== 'user_message') throw new Error('Could not store the resume.')
+    await this.orchestrator.runStoredUserMessage(chatId, event)
+  }
+
+  /** Stop in a work thread ends what it started too, whichever Stop the user pressed there. */
+  private async stopWorkThreadOf(chatId: string | undefined): Promise<void> {
+    const thread = chatId === undefined ? undefined : await this.options.store.workThreadForChat(chatId)
+    if (thread !== undefined) await this.workThreads.setStopped(thread.id, true)
   }
 
   /** Project setup errors must not skip unrelated startup recovery. */
@@ -1171,8 +1244,14 @@ export class ManorService {
   }
 
   /** The only broker seam for a Chat persona's bounded Work write. */
-  async useWorkTool(context: WorkToolContext, input: WorkToolInput): Promise<unknown> {
-    return this.withReplyLanguage(context, await this.workModule.useTool(context, input))
+  async useWorkTool(context: WorkToolContext, call: WorkToolCall): Promise<unknown> {
+    const run = async (): Promise<unknown> => {
+      if (call.tool === PLAN_TOOL_NAME) return this.workThreads.plan(context, call.input)
+      if (call.tool === DROP_TOOL_NAME) return this.workThreads.drop(context, call.input)
+      // One level only: from a work thread or one of its Sessions it joins that thread's list.
+      return await this.workThreads.joins(context) === undefined ? this.workModule.useTool(context, call.input) : this.workThreads.add(context, call.input)
+    }
+    return this.withReplyLanguage(context, await run())
   }
 
   /** A Manor tool's result with the `reply` reminder from `replyLanguageNote`, when it has one. */
@@ -1466,12 +1545,16 @@ export class ManorService {
           reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The edited design was not saved.' })
         }
         return
+      case 'stop':
+      case 'stop_background':
+        await this.stopWorkThreadOf(message.type === 'stop_background' ? message.chatId
+          : this.orchestrator.activeChatIds().find((chatId) => this.orchestrator.activeTurn(chatId)?.turnId === message.turnId))
+        await this.chatModule.handle(message, reply, ack, guest)
+        return
       case 'get_chat_summary':
       case 'get_bot_notes':
       case 'get_dm_files':
       case 'send_message':
-      case 'stop':
-      case 'stop_background':
       case 'answer_user_input':
       case 'answer_secret_request':
       case 'submit_outbound_draft':
@@ -1644,7 +1727,9 @@ export class ManorService {
           reply({ type: 'notice', kind: 'error', text: 'A DM or a group never settles.' })
           return
         }
-        await this.workModule.setSettled(message.chatId, message.settled)
+        const theme = await this.options.store.workThreadForChat(message.chatId)
+        if (theme !== undefined) await (message.settled ? this.workThreads.settle(theme.id) : this.workThreads.reopen(theme.id))
+        else await this.workModule.setSettled(message.chatId, message.settled)
         // A merged Session's folder leaves disk on settle and comes back on reopen.
         if (message.settled) {
           await this.projectModule.releaseMergedWorktrees(message.chatId)
@@ -1680,6 +1765,23 @@ export class ManorService {
       }
       case 'reject_work_handoff':
         await this.workModule.reject(message.handoffId)
+        ack()
+        return
+      case 'accept_work_thread': {
+        const workChatId = await this.workThreads.accept(message.workThreadId, message.revision, message.runtime, message.sessionRuntimes)
+        if (requestId !== undefined) sendReply({ type: 'ack', requestId, workChatId })
+        return
+      }
+      case 'reject_work_thread':
+        await this.workThreads.reject(message.workThreadId, message.revision)
+        ack()
+        return
+      case 'set_work_thread_stopped':
+        await this.workThreads.setStopped(message.workThreadId, message.stopped)
+        ack()
+        return
+      case 'settle_work_thread':
+        await this.workThreads.settle(message.workThreadId)
         ack()
         return
       case 'confirm_work_goal':

@@ -17,9 +17,11 @@ import type {
   UserInputAnswers,
   UserInputQuestion,
   WorkHandoff,
+  WorkThread,
 } from '@manor/contracts'
 import {
   HOME_PROJECT_ID,
+  isOpenWorkThread,
   isProjectThreadFile,
   NEW_SINGLE_CHAT_DEFAULT,
   runtimeOn,
@@ -413,7 +415,31 @@ export class ProjectThreads {
     return project?.threadChatId === chatId ? project : undefined
   }
 
-  /** The live thread that started this session, with the handoff that links them. A hidden project's Session stands alone. */
+  /**
+   * The project a thread chat speaks for: its own live thread, or an open work thread
+   * under it. Both read their Sessions, pass messages on and answer questions; only the
+   * project thread writes the project files (`threadProject`).
+   */
+  async threadRoom(chatId: string): Promise<{ project: Project; workThread?: WorkThread } | undefined> {
+    const own = await this.threadProject(chatId)
+    if (own !== undefined) return { project: own }
+    const workThread = await this.options.store.workThreadForChat(chatId)
+    if (workThread === undefined || !isOpenWorkThread(workThread)) return undefined
+    const project = await this.options.store.getProject(workThread.projectId)
+    return project === undefined || await this.liveThread(project) === undefined ? undefined : { project, workThread }
+  }
+
+  /** The thread a Session answers to: the project's own, or the work thread that started it. */
+  private async startedBy(sessionChatId: string): Promise<{ project: Project; handoff: WorkHandoff; threadChatId: string; inWorkThread: boolean } | undefined> {
+    const own = await this.sessionThread(sessionChatId)
+    if (own !== undefined) return { ...own, inWorkThread: false }
+    const handoff = await this.options.store.workHandoffForTarget(sessionChatId)
+    const room = handoff === undefined ? undefined : await this.threadRoom(handoff.sourceChatId)
+    return handoff === undefined || room?.workThread === undefined ? undefined
+      : { project: room.project, handoff, threadChatId: handoff.sourceChatId, inWorkThread: true }
+  }
+
+  /** The live project thread that started this session, with the handoff that links them. A hidden project's Session stands alone. */
   async sessionThread(sessionChatId: string): Promise<{ project: Project; handoff: WorkHandoff; threadChatId: string } | undefined> {
     const handoff = await this.options.store.workHandoffForTarget(sessionChatId)
     if (handoff === undefined) return undefined
@@ -537,6 +563,10 @@ export class ProjectThreads {
       const session = await store.getChat(handoff.workChatId)
       if (session !== undefined && session.settledAt === null && session.archivedAt === null && handoff.goalConfirmedAt === undefined) open.push(handoff.title)
     }
+    const themes = (await store.listWorkThreads()).filter((thread) => thread.projectId === projectId && isOpenWorkThread(thread))
+    if (themes.length > 0) {
+      throw new Error(`Settle or reject the work threads of this project first: ${themes.map((thread) => `“${thread.title}”`).join(', ')}.`)
+    }
     if (open.length > 0) {
       throw new Error(`Settle the sessions this thread started first: ${open.map((title) => `“${title}”`).join(', ')}.`)
     }
@@ -556,7 +586,7 @@ export class ProjectThreads {
    * False when the session is not thread-started.
    */
   async forwardQuestion(sessionChatId: string, botId: string, requestId: string, questions: readonly UserInputQuestion[]): Promise<boolean> {
-    const linked = await this.sessionThread(sessionChatId)
+    const linked = await this.startedBy(sessionChatId)
     if (linked === undefined) return false
     const { handoff, threadChatId } = linked
     const project = await this.options.store.getProject(handoff.projectId)
@@ -639,7 +669,7 @@ export class ProjectThreads {
 
   /** The thread answers a session's question from a preferences line it quotes. */
   async answerFromThread(context: UserInputContext, input: SessionAnswerInput): Promise<string> {
-    const project = await this.threadProject(context.chatId)
+    const project = (await this.threadRoom(context.chatId))?.project
     if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can answer a session question.')
     }
@@ -676,7 +706,7 @@ export class ProjectThreads {
 
   /** Every recorded answer to a forwarded question, from the user's card or from the thread's quoted line. */
   async recordAnswer(sessionChatId: string, requestId: string, answers: UserInputAnswers, fromPreference?: PreferenceSource): Promise<void> {
-    const linked = await this.sessionThread(sessionChatId)
+    const linked = await this.startedBy(sessionChatId)
     if (linked === undefined) return
     const asked = (await this.options.store.loadEvents(linked.threadChatId)).find((event) =>
       event.type === 'system_note' && event.sessionQuestion?.requestId === requestId)
@@ -685,7 +715,8 @@ export class ProjectThreads {
     if (fromPreference === undefined) this.streaks.delete(sessionChatId)
     const text = Object.values(answers).map(userInputAnswerText).join('; ')
     // Their own answer waits for the thread's next turn, which keeps it only when it is lasting.
-    const keep = fromPreference === undefined && !isPermission(question.questions)
+    // A work thread writes no project files; its Session reports what lasts when it is done.
+    const keep = fromPreference === undefined && !isPermission(question.questions) && !linked.inWorkThread
     await this.append(linked.threadChatId, {
       type: 'system_note',
       kind: 'info',
@@ -725,7 +756,7 @@ export class ProjectThreads {
     if (changed.length === 0 || Object.keys(answers).length !== changed.length || !answersMatch(changed, answers)) {
       throw new Error('That answer does not fit the question.')
     }
-    const linked = await this.sessionThread(sessionChatId)
+    const linked = await this.startedBy(sessionChatId)
     const session = await this.options.store.getChat(sessionChatId)
     if (linked?.threadChatId !== threadChatId || session === undefined) throw new Error('That Session is no longer part of this thread.')
     // The Session's own record decides, so a note that failed to save never sends it twice.
@@ -743,7 +774,7 @@ export class ProjectThreads {
       kind: 'info',
       text: `Changed to: ${Object.values(answers).map(userInputAnswerText).join('; ')}`,
       sessionAnswer: { sessionChatId, requestId, answers, by: 'user' },
-      threadPending: changedAnswerPrompt(linked.handoff.title, changed, answers, given.sessionAnswer.preference),
+      ...(linked.inWorkThread ? {} : { threadPending: changedAnswerPrompt(linked.handoff.title, changed, answers, given.sessionAnswer.preference) }),
     })
   }
 
@@ -755,14 +786,14 @@ export class ProjectThreads {
    * of their messages reaches one Session once. The thread shows it under their bubble.
    */
   async forwardToSession(context: UserInputContext, input: SessionForwardInput): Promise<string> {
-    const project = await this.threadProject(context.chatId)
-    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
+    const project = (await this.threadRoom(context.chatId))?.project
+    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can send a message to a Session.')
     }
     if (context.mayForward !== true) {
       throw new Error('Only a thread turn that the user\'s own message started can send to a Session; a report, result or question from a Session never does.')
     }
-    const threadChatId = project.threadChatId
+    const threadChatId = context.chatId
     const target = await this.namedSession(project, threadChatId, input.session, 'Send')
     const events = await this.options.store.loadEvents(threadChatId)
     // The message this turn runs on: their newest one that is not still queued behind it.
@@ -828,11 +859,11 @@ export class ProjectThreads {
    * Read-only, and only for Sessions this thread started.
    */
   async readSession(context: UserInputContext, reference: string): Promise<string> {
-    const project = await this.threadProject(context.chatId)
-    if (project?.threadChatId === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
+    const project = (await this.threadRoom(context.chatId))?.project
+    if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can read its Sessions.')
     }
-    const target = await this.namedSession(project, project.threadChatId, reference, 'Read')
+    const target = await this.namedSession(project, context.chatId, reference, 'Read')
     return sessionReading(target, await this.options.store.loadEvents(target.chat.id), this.options.awaitingInput()[target.chat.id] ?? [], this.options.botName)
   }
 
@@ -1180,10 +1211,12 @@ export class ProjectThreads {
     const handoff = (await this.options.store.listWorkHandoffs()).find((row) => row.id === handoffId)
     if (handoff?.workChatId == null) return
     await this.idleTick()
-    const linked = await this.sessionThread(handoff.workChatId)
+    // Also from a Session of a work thread: only the project thread writes what lasts.
+    const linked = await this.startedBy(handoff.workChatId)
     const learnings = handoff.goalReport?.learnings ?? []
-    if (linked === undefined || learnings.length === 0) return
-    await this.append(linked.threadChatId, {
+    const threadChatId = await this.liveThread(linked?.project)
+    if (threadChatId === undefined || learnings.length === 0) return
+    await this.append(threadChatId, {
       type: 'system_note',
       kind: 'info',
       text: `“${handoff.title}” reached its goal with ${learnings.length === 1 ? 'one learning' : `${learnings.length} learnings`} for this thread.`,
@@ -1323,6 +1356,8 @@ export class ProjectThreads {
     const project = await this.options.store.getProject(handoff.projectId)
     const threadChatId = await this.liveThread(project)
     if (project === undefined || threadChatId === undefined || handoff.sourceChatId === threadChatId) return false
+    // A work thread starts its own Sessions; the project thread has no part in them.
+    if (await this.options.store.workThreadForChat(handoff.sourceChatId) !== undefined) return false
     const now = Date.now()
     const saved = await this.options.store.linkWorkHandoff(handoff.id, {
       acceptedAt: now, forwardedAt: now, forwardAccept: options, ...(task === undefined ? {} : { task }),

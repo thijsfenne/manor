@@ -13,6 +13,7 @@ import {
   defaultSingleRuntime,
   driverForModel,
   type BotConfig,
+  type Driver,
   type McpServerConfig,
   type McpServerDraft,
   type ServerMessage,
@@ -152,6 +153,48 @@ describe('ManorService', () => {
       forChat(target)[0]?.finish()
     }
     await until(() => broadcast.some((message) => message.type === 'turn_state' && message.chatId === target && message.state === 'done'), 'the kickoff to finish')
+  })
+
+  it.each(['after', 'before'] as const)('keeps a Session of a work thread stopped when Stop follows Resume and its turn ends %s Stop looks', async (order) => {
+    const store = createMemoryStore({ bots: roster })
+    const { projectId } = await seededChat(store)
+    const chat = await store.createChat({ kind: 'project', projectId, mode: 'single' })
+    const { handoff } = await store.reserveWorkHandoff({
+      sourceChatId: chat.id, sourceTurnId: 'source', projectId, projectName: 'Manor',
+      title: 'Faster start', task: 'Make it start faster.', authorBotId: 'sage',
+      leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [], supportingBotNames: [],
+    })
+    // A turn that takes its time to end after a stop, as a real one does.
+    const { driver, forChat } = gated()
+    const slow: Driver = { startTurn: (input) => ({ ...driver.startTurn(input), stop: () => {} }) }
+    const { manor, reply } = service(store, slow)
+    const runtime = { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' } as const
+    await manor.handle({ type: 'accept_work_handoff', handoffId: handoff.id, requestId: 'accept', mode: 'single', runtime }, reply)
+    const session = (await store.listWorkHandoffs())[0]!.workChatId!
+    await until(() => forChat(session).length === 1, 'the kickoff to start')
+    const thread = await store.createWorkThread({
+      projectId, chatId: chat.id, sourceChatId: 'room', title: 'Performance', icon: 'rocket', state: 'active', extrasSinceUser: 0,
+      items: [{ key: 's', title: 'Faster start', summary: 'Starts faster.', task: 'Make it start faster.', runtime,
+        after: [], files: [], origin: 'plan', state: 'started', handoffId: handoff.id, attempt: 1 }],
+    })
+    const press = (stopped: boolean) => manor.handle({ type: 'set_work_thread_stopped', workThreadId: thread.id, stopped }, reply)
+    await press(true)
+    await press(false)
+    if (order === 'before') {
+      const read = store.workHandoffsFrom.bind(store)
+      vi.spyOn(store, 'workHandoffsFrom').mockImplementationOnce(async (chatId) => {
+        forChat(session)[0]!.finish()
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        return read(chatId)
+      })
+    }
+    await press(true)
+    if (order === 'after') forChat(session)[0]!.finish()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(forChat(session)).toHaveLength(1)
+    await press(false)
+    await until(() => forChat(session).length === 2, 'the Session to carry on')
+    forChat(session)[1]!.finish()
   })
 
   it.each([

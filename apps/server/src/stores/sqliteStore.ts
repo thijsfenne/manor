@@ -7,7 +7,7 @@ import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
 import { SqliteCanvas } from './sqliteCanvas.js'
 import { SqliteTriggers } from './sqliteTriggers.js'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, normalizeReviewers, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type BotConfig, type BotDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, normalizeReviewers, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type BotConfig, type BotDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, type WorkThread, isOpenRoom, isOpenWorkThread, } from '@manor/contracts'
 import { bots as seedBots } from '../bots.js'
 import { keptRepoIcon } from '../repoIcons.js'
 import { sessionChangedFiles } from '../goalReview.js'
@@ -118,6 +118,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   /** Scheduled turns, keyed by id. */
   const routines = new RoutineRecords(db, 'routines')
   const workHandoffs = new SqliteRecords<WorkHandoff>(db, 'workHandoffs')
+  const workThreads = new SqliteRecords<WorkThread>(db, 'workThreads')
   const outboundThreadDecisions = new SqliteRecords<OutboundThreadDecision>(db, 'outboundThreadDecisions')
   /** Household settings that are one document each, keyed by name. */
   const subagentPolicy = new SqliteRecords<SubagentPolicy>(db, 'subagentPolicy')
@@ -235,6 +236,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
           state: 'deleted',
         })
       }
+    }
+    for (const [threadId, thread] of [...workThreads]) {
+      if (thread.chatId === chatId) workThreads.delete(threadId)
     }
     // A deleted thread hides its project, the way Hide project does.
     for (const project of [...projects.values()]) {
@@ -727,6 +731,13 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       for (const project of projects.values()) {
         if (project.threadChatId !== undefined) pendingWork.add(project.threadChatId)
       }
+      // Nor is an open work thread, or a Session it still counts: settling one by its age
+      // would read as the user closing it, and free its slot.
+      const openThreads = new Set([...workThreads.values()].filter(isOpenWorkThread).map((thread) => thread.chatId))
+      for (const chatId of openThreads) pendingWork.add(chatId)
+      for (const handoff of workHandoffs.values()) {
+        if (openThreads.has(handoff.sourceChatId)) pendingWork.add(handoff.workChatId)
+      }
       for (const chat of [...chats.values()]) {
         // A dm and a group are endless threads, never an inbox item, so the sweep
         // never stamps one. Belt to the UI's braces: a stamp written before this
@@ -774,6 +785,20 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     deleteChat(chatId) {
       dropChat(chatId)
       return undefined
+    },
+    listWorkThreads: () => [...workThreads.values()],
+    getWorkThread: (threadId) => workThreads.get(threadId),
+    workThreadForChat: (chatId) => [...workThreads.values()].find((thread) => thread.chatId === chatId),
+    createWorkThread(draft) {
+      const thread: WorkThread = { ...draft, id: randomUUID(), createdAt: Date.now() }
+      workThreads.set(thread.id, thread)
+      return thread
+    },
+    updateWorkThread(threadId, change) {
+      const held = workThreads.get(threadId)
+      const next = held === undefined ? undefined : change(held)
+      if (next !== undefined) workThreads.set(threadId, next)
+      return next
     },
     listWorkHandoffs: () => [...workHandoffs.values()].map((row) => ({ ...row })),
     workHandoffsFrom: (sourceChatId) => stmtWorkHandoffsBySource.all(sourceChatId).map((row) => JSON.parse(String(row.value)) as WorkHandoff),
@@ -971,7 +996,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         workHandoffId: handoff.id, workSourceChatId: handoff.sourceChatId,
         workAuthorBotId: handoff.authorBotId ?? handoff.leadBotId,
         workAuthorBotName: roster.get(handoff.authorBotId ?? handoff.leadBotId)?.name,
-        ...(projects.get(handoff.projectId)?.threadChatId === handoff.sourceChatId
+        ...(projects.get(handoff.projectId)?.threadChatId === handoff.sourceChatId ||
+          [...workThreads.values()].some((thread) => thread.chatId === handoff.sourceChatId && projects.has(handoff.projectId))
           ? { workProjectName: projects.get(handoff.projectId)!.name } : {}),
         ...(pin === undefined ? {
           ...(handoff.firstExecutor === undefined ? {} : { workFirstExecutorBotId: handoff.firstExecutor.botId }),
@@ -1778,7 +1804,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 */
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
-  'getProject', 'chatsForProject', 'listWorkHandoffs', 'workHandoffsFrom', 'listChatsAndHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
+  'getProject', 'chatsForProject', 'listWorkThreads', 'getWorkThread', 'workThreadForChat', 'listWorkHandoffs', 'workHandoffsFrom', 'listChatsAndHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'loadTurnEndings', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',

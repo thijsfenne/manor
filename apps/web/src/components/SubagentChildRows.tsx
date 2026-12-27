@@ -1,10 +1,9 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { SubagentState, SubagentSummary } from '@manor/contracts'
 import type { SidebarSubagent, SubagentGroup } from '../state'
 import { EFFORTS, PROVIDERS, modelLabel } from '../runtimes'
-import { DISCLOSURE, DISCLOSURE_OUT, INSTANT } from '../motion'
+import { ROW_FOLD, ROW_FOLD_INSTANT } from '../motion'
 import {
   expandSubagentRows,
   litSubagentId,
@@ -16,9 +15,9 @@ import {
   visibleSubagentLines,
   type SubagentLine,
 } from '../subagentCollapse'
-import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
 import { Branches } from './ui/Branches'
+import { RowDisclosure } from './ui/RowDisclosure'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from './ui/SelectionMarker'
 
 /**
@@ -82,7 +81,7 @@ export function SubagentChildRows({ group, rowKey, activeId, marked = false, onO
     if (hiding !== '') expandSubagentRows(hiding.split('\0'))
   }, [hiding])
   const litId = litSubagentId(rowKey, group, collapsed, activeId)
-  const fold = useReducedMotion() ? FOLD_INSTANT : FOLD
+  const fold = useReducedMotion() ? ROW_FOLD_INSTANT : ROW_FOLD
   const shown = collapsed.has(rowKey) ? [] : visibleSubagentLines(lines, collapsed)
   const row = ({ child, descendants }: SubagentLine) => (
     <ChildBody
@@ -104,7 +103,7 @@ function Level({ lines, className = '', label, fold, row }: {
   lines: readonly SubagentLine[]
   className?: string
   label: string
-  fold: typeof FOLD | typeof FOLD_INSTANT
+  fold: typeof ROW_FOLD | typeof ROW_FOLD_INSTANT
   row: (line: SubagentLine) => ReactNode
 }) {
   const siblings = subagentSiblings(lines)
@@ -128,14 +127,6 @@ function Level({ lines, className = '', label, fold, row }: {
   )
 }
 
-/** A fold opening or shutting: height and opacity on the house disclosure curves. */
-const FOLD = {
-  initial: { height: 0, opacity: 0 },
-  animate: { height: 'auto', opacity: 1, transition: DISCLOSURE },
-  exit: { height: 0, opacity: 0, transition: DISCLOSURE_OUT },
-} as const
-const FOLD_INSTANT = { initial: false, animate: { height: 'auto', opacity: 1 }, exit: { height: 0, opacity: 0, transition: INSTANT } } as const
-
 /**
  * The fold on a row with subagents under it: a chevron that points right while they
  * are hidden, with how many, and down while they show. It only toggles; the row
@@ -143,29 +134,7 @@ const FOLD_INSTANT = { initial: false, animate: { height: 'auto', opacity: 1 }, 
  */
 export function SubagentDisclosure({ rowKey, title, count }: { rowKey: string; title: string; count: number }) {
   const folded = useCollapsedSubagentRows().has(rowKey)
-  const reduceMotion = useReducedMotion() ?? false
-  return (
-    <button
-      type="button"
-      className="pointer-events-auto flex h-5 flex-none cursor-pointer items-center gap-0.5 rounded-md border-0 bg-transparent px-1 text-dim [font:inherit] hover:bg-surface-2 hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
-      aria-expanded={!folded}
-      aria-label={`${folded ? 'Expand' : 'Collapse'} ${title}`}
-      onClick={(event) => {
-        event.stopPropagation()
-        toggleSubagentRow(rowKey)
-      }}
-    >
-      {folded ? <span className="text-[12px] tabular-nums">{count}</span> : null}
-      <motion.span
-        className="grid place-items-center"
-        initial={false}
-        animate={{ rotate: folded ? 0 : 90 }}
-        transition={reduceMotion ? INSTANT : DISCLOSURE}
-      >
-        <Icon icon={ArrowRight01Icon} size={12} />
-      </motion.span>
-    </button>
-  )
+  return <RowDisclosure folded={folded} title={title} note={count} onToggle={() => toggleSubagentRow(rowKey)} />
 }
 
 /**

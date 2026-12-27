@@ -37,6 +37,7 @@ import type {
   HouseSettings,
   SimulatorState,
   WorkHandoff,
+  WorkThread,
   ContextFiles,
 } from '@manor/contracts'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, turnEnding, withQuoteExcerpts, withSessionTitles, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
@@ -326,6 +327,8 @@ export interface WorkspaceState {
   home: Project
   chats: Chat[]
   workHandoffs: WorkHandoff[]
+  /** The projects' work threads. Empty on a server from before them. */
+  workThreads: WorkThread[]
   /**
    * The household. Workspace state and not thread state: Manor has ONE roster and
    * every chat shows the same one, so a per-thread copy would be a second truth
@@ -708,6 +711,7 @@ export const emptyWorkspace: WorkspaceState = {
   home: homeRoom([]),
   chats: [],
   workHandoffs: [],
+  workThreads: [],
   bots: [],
   hasRoster: false,
   mcpServers: [],
@@ -1088,6 +1092,7 @@ export function reduce(
         projects: msg.projects,
         chats: msg.chats.map(flattenPreview),
         workHandoffs: msg.workHandoffs,
+        workThreads: msg.workThreads ?? [],
         hasDirectory: true,
         relight: null,
         subagents: msg.subagents ?? state.subagents,

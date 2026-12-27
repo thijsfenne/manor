@@ -18,7 +18,7 @@ const chat: Chat = {
   memberIds: [], lastMessagePreview: null, title: 'Fix the footer', createdAt: 1, lastMessageAt: 1, settledAt: null,
   archivedAt: null, botIds: [], checkout: CURRENT_CHECKOUT,
 }
-const row: SessionOverviewRow = { key: 'c1', title: chat.title, status: 'working', chat, line: 'Latest line', at: 1, unread: false, running: true, waiting: false }
+const row: SessionOverviewRow = { key: 'c1', title: chat.title, status: 'working', mark: 'working', state: 'working', chat, line: 'Latest line', at: 1, unread: false, running: true, waiting: false }
 
 const mount = (onDeleteChat: (chatId: string) => void, onAskDelete?: (chat: { id: string; title: string }) => void) => {
   let tree: ReactTestRenderer | undefined
@@ -26,7 +26,7 @@ const mount = (onDeleteChat: (chatId: string) => void, onAskDelete?: (chat: { id
     tree = create(
       <ProjectSessionsOverview
         threadId="delete-thread"
-        overview={{ waiting: [], working: [row], settled: [], background: [], archived: [], archiveKeepMs: 1 }}
+        overview={{ threads: [], waiting: [], working: [row], settled: [], background: [], archived: [], archiveKeepMs: 1 }}
         bots={[]}
         onOpen={() => {}}
         onRevealProposal={() => {}}

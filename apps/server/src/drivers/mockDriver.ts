@@ -20,6 +20,7 @@ import { MAIL_DRAFT_THREAD_PREFIX, MAIL_REVISION_MARK, MAIL_TRIAGE_THREAD_PREFIX
 import { MAIL_TRIAGE_MCP_NAME, MAIL_TRIAGE_TOOL } from '../mcp/mailTriageServer.js'
 import { STALL_CONTINUE_NUDGE } from '../stalledTurn.js'
 import { MAIL_WATCH_ROUTINE_ID } from '../mailWatch.js'
+import { DROP_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_NAME } from '../workTool.js'
 
 const MOCK_COMPACT_MS = 1_500
 
@@ -633,6 +634,53 @@ function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_u
 }
 
 /**
+ * In a project thread or a work thread, "mock plan thread <Title> [icon <icon>] goal: <goal> sessions: <Session> ;; <Session>"
+ * proposes that goal card, each Session as "<title> [after <title>] [on <provider>/<model>/<effort>] [:: <task>]".
+ * In a work thread or its Sessions, "mock add session <title> [on <provider>/<model>/<effort>] serves <words of the goal> because <why>: <task>"
+ * adds one, and "mock drop session <title>: <why>" takes one off the list.
+ */
+function workThreadScriptFor(line: string, work: AttachedMcpServer, request: typeof fetch): MockWorkStep | undefined {
+  const brokerUrl = brokerFlag(work, '--broker-url')
+  const capability = work.runtimeEnv?.MANOR_WORK_BROKER_CAPABILITY
+  if (brokerUrl === undefined || capability === undefined) return undefined
+  const call = (tool: string, input: object, said: string): MockWorkStep => ({
+    tool: `mcp__work__${tool}`,
+    run: async (signal) => {
+      const response = await request(tool === WORK_TOOL_NAME ? brokerUrl : `${brokerUrl}?tool=${tool}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-manor-work-capability': capability }, body: JSON.stringify(input), signal,
+      })
+      const body = await response.json().catch(() => undefined) as { error?: string } | undefined
+      if (!response.ok) throw new Error(body?.error ?? `HTTP ${response.status}`)
+      return said
+    },
+  })
+  const keyOf = (title: string) => title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  const runtimeOf = (text: string | undefined) => {
+    const [provider, model, effort] = text?.split('/') ?? []
+    return provider === undefined ? {} : { provider, model, effort }
+  }
+  const plan = /\bmock plan thread (.+?)(?: icon (\w+))? goal:\s*([\s\S]+?) sessions:\s*([\s\S]+)/i.exec(line)
+  if (plan !== null) {
+    return call(PLAN_TOOL_NAME, {
+      title: plan[1]!, ...(plan[2] === undefined ? {} : { icon: plan[2] }), goal: plan[3]!,
+      sessions: plan[4]!.split(';;').map((entry) => {
+        const [head, task] = entry.split('::').map((part) => part.trim())
+        const [, title, after, runtime] = /^(.+?)(?: after (.+?))?(?: on (\S+))?$/.exec(head!)!
+        return { key: keyOf(title!), title: title!, summary: `${title!}.`, task: task ?? title!, ...(after === undefined ? {} : { after: [keyOf(after)] }), ...runtimeOf(runtime) }
+      }),
+    }, 'The goal and the first Sessions are on the card.')
+  }
+  const add = /\bmock add session (.+?)(?: on (\S+))? serves (.+?) because (.+?):\s*([\s\S]+)/i.exec(line)
+  if (add !== null) {
+    return call(WORK_TOOL_NAME, {
+      assignmentKey: keyOf(add[1]!), title: add[1]!, summary: `${add[1]!}.`, why: `${add[4]![0]!.toUpperCase()}${add[4]!.slice(1)}`, serves: add[3]!, task: add[5]!.trim(), ...runtimeOf(add[2]),
+    }, 'Added it to the list.')
+  }
+  const drop = /\bmock drop session ([^:]+):\s*([^\n]+)/i.exec(line)
+  return drop === null ? undefined : call(DROP_TOOL_NAME, { session: drop[1]!.trim(), why: drop[2]!.trim() }, 'Took it off the list.')
+}
+
+/**
  * Spike-only Work script, so a Session's result card can be proved without a provider.
  * In a chat, "mock start work <Persona> [with <Persona>] [in <Project>] [key <key>] [on <provider>/<model>/<effort> for <reason>]: <task>"
  * proposes the task through the real work broker, the `with` persona as supporting and the `on` clause as a project
@@ -664,6 +712,8 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
   const line = lastUserLine(input)
   const proposal = /\bmock start work (\S+)(?: with (\S+))?(?: in (.+?))?(?: key ([\w-]+))?(?: on (\w+)\/([\w.-]+)\/(\w+) for ([^:]+?))?(?: attach (\S+))?(?: follow up ([^:]+?))?:\s*([\s\S]+)/i.exec(line)
   const work = input.mcpServers?.find(({ server }) => server.id === 'builtin_work')
+  const forThread = work === undefined ? undefined : workThreadScriptFor(line, work, request)
+  if (forThread !== undefined) return forThread
   if (proposal !== null && work !== undefined) {
     const brokerUrl = brokerFlag(work, '--broker-url')
     const capability = work.runtimeEnv?.MANOR_WORK_BROKER_CAPABILITY
@@ -1617,13 +1667,15 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         // "native helper" runs a provider's own subagent inside the turn for about twelve
         // seconds, the way Codex's spawn_agent or Claude's Task does, so the spike can show
         // its sidebar row and card without the delegate broker. The answer follows it.
-        if (/\bnative helper\b/i.test(lastUserLine(input))) {
+        // "native helper for 90s" keeps it, and so the turn, running that long.
+        const helper = /\bnative helper\b(?: for (\d+)s)?/i.exec(lastUserLine(input))
+        if (helper !== null) {
           const toolCallId = `mock-native-${input.threadId}-${Date.now()}`
           queue.push({
             type: 'tool_use', toolCallId, tool: 'spawn_subagent', subject: 'Check the sidebar row',
             subagent: { title: 'Check the sidebar row', prompt: 'Check the sidebar row. Report what it shows.' },
           })
-          await sleep(12_000)
+          for (let left = Number(helper[1] ?? 12); left > 0 && !stopped; left -= 1) await sleep(1_000)
           if (stopped) return
           queue.push({ type: 'tool_result', toolCallId, outcome: 'success', output: 'The row shows a mark, a title and a spinner.' })
         }

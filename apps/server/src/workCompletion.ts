@@ -1000,3 +1000,18 @@ export const unconfirmedCompletion = (held: WorkCompletion, unsure?: WorkComplet
         : `Manor could not confirm the commit on ${target ?? 'the branch'}.`,
   }
 }
+
+/**
+ * Whether a confirmed result is part of what a new worktree starts from: nothing to land,
+ * merged by Manor, or a commit the linked folder's own HEAD already holds.
+ */
+export async function reachedBase(completion: WorkCompletion | undefined): Promise<boolean> {
+  if (completion === undefined || completion.operation === 'none') return true
+  if (completion.status !== 'complete') return false
+  if (completion.operation === 'merge' || completion.repos.every((repo) => repo.sourcePath === undefined)) return true
+  for (const { path: repoPath, hash } of completion.commits ?? []) {
+    const folder = completion.repos.find((repo) => repo.path === repoPath)?.sourcePath ?? repoPath
+    if (!await isAncestor(folder, hash, 'HEAD')) return false
+  }
+  return (completion.commits ?? []).length > 0
+}

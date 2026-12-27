@@ -97,6 +97,7 @@ import type { DocumentOriginal, DraftEvent, Store } from './store.js'
 import { readDocuments } from './documentExtract.js'
 import { parseSkillInvocations } from './skills/invocation.js'
 import type { WorkOrigin } from './workModule.js'
+import type { WorkToolRoom } from './workTool.js'
 import { threadSessions, type GuardedTurn, type ProjectThreadOrigin, type ThreadWakeMessage } from './projectThreads.js'
 import { BotRelay, botsNamedIn, type RelayTurnContext } from './botRelay.js'
 import { Subagents, type EndedChild } from './subagents.js'
@@ -252,7 +253,7 @@ export interface OrchestratorOptions {
    * every project thread turn. A thread wake holds it with `mayPropose` false. A Session's
    * lead holds it with `fromSession`, for cards in its project's thread.
    */
-  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, bot: BotConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean, room?: WorkToolRoom) => AttachedMcpServer
   /** Read-only mymind search and visual inspection, present only on configured hosts. */
   artifactMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /** Imported skills as they stand now. Attachment and invocation are resolved per turn. */
@@ -1002,7 +1003,7 @@ export class Orchestrator {
     const { store } = this.options
     const room = await store.getChat(chatId)
     const project = room?.projectId == null ? undefined : await store.getProject(room.projectId)
-    if (project?.threadChatId !== chatId) throw new Error('Only a project thread can name its Sessions.')
+    if (project?.threadChatId !== chatId && await store.workThreadForChat(chatId) === undefined) throw new Error('Only a project thread can name its Sessions.')
     const listed = await threadSessions(store, chatId)
     return named.map(({ chatId: sessionChatId }) => {
       const found = listed.find(({ chat }) => chat.id === sessionChatId)
@@ -1320,12 +1321,12 @@ export class Orchestrator {
    * queued Work kickoff. Settle uses this so Reject ends the bots without deleting
    * the thread.
    */
-  stopChat(chatId: string): void {
+  stopChat(chatId: string, reason = 'Stopped when the chat was settled.'): void {
     const chat = this.runtimeFor(chatId)
     chat.halted = true
     void this.cancelLimitPauses(chatId)
     if (chat.active !== undefined) this.stop(chat.active.turnId)
-    this.stopBackground(chat, chatId, 'Stopped when the chat was settled.')
+    this.stopBackground(chat, chatId, reason)
   }
 
   /**
@@ -1348,6 +1349,11 @@ export class Orchestrator {
   resumeChat(chatId: string): void {
     const chat = this.chats.get(chatId)
     if (chat !== undefined) chat.halted = false
+  }
+
+  /** Whether Stop or Settle still holds what waits in this chat. */
+  isHalted(chatId: string): boolean {
+    return this.chats.get(chatId)?.halted === true
   }
 
   /** Stops the running turn if it is the one the client named, in whichever chat it runs. */
@@ -2630,8 +2636,9 @@ export class Orchestrator {
     // sessions, Manor's wakes may not, except the one that turns an accepted DM brief
     // into its session, which must.
     // A hidden project's archived thread proposes nothing.
-    const threadRoom = single && room?.kind === 'project' && room.projectId !== null && room.archivedAt === null &&
-      (await this.options.store.getProject(room.projectId))?.threadChatId === chatId
+    const projectRoom = single && room?.kind === 'project' && room.projectId !== null && room.archivedAt === null
+    const workThreadRoom = projectRoom && await this.options.store.workThreadForChat(chatId) !== undefined
+    const threadRoom = workThreadRoom || projectRoom && (await this.options.store.getProject(room.projectId!))?.threadChatId === chatId
     const briefWake = threadRoom && origin?.source === 'project_thread' && origin.reason === 'brief'
     const requiresWorkHandoff = briefWake || origin === undefined && (
       (workDestination && (room?.projectId != null || workProjects.length === 1)) ||
@@ -2754,7 +2761,7 @@ export class Orchestrator {
         requireWorkHandoff: allowWorkHandoff && requiresWorkHandoff,
         reviewHop: next.reviewHop === true,
         allowComputerTarget: origin === undefined && !next.delegated && room?.kind !== 'side',
-        ...(threadRoom ? { projectThread: { reason: origin === undefined ? 'user' : origin.source === 'project_thread' ? origin.reason : 'wake' } } : {}),
+        ...(threadRoom ? { projectThread: { reason: origin === undefined ? 'user' : origin.source === 'project_thread' ? origin.reason : 'wake', ...(workThreadRoom ? { workThread: true as const } : {}) } } : {}),
         ...(goalOwner === undefined ? {} : { goal: { owner: goalOwner, nudge: next.goalNudge === true } }),
         ...(next.stallNudge === true ? { stallNudge: true as const } : {}),
         ...(single && room?.kind === 'project' && handoff !== undefined && handoff.acceptedAt !== null ? { goalSession: true as const } : {}),

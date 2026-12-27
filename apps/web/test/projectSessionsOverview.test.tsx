@@ -34,9 +34,9 @@ const chat = (fields: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
 })
 
 const row = (fields: Partial<Chat> & Pick<Chat, 'id'>): SessionOverviewRow =>
-  ({ key: fields.id, title: fields.title ?? fields.id, status: 'working', chat: chat(fields), line: 'Latest line', at: 1, unread: false, running: true, waiting: false })
+  ({ key: fields.id, title: fields.title ?? fields.id, status: 'working', mark: 'working', state: 'working', chat: chat(fields), line: 'Latest line', at: 1, unread: false, running: true, waiting: false })
 
-const noWaitOrArchive = { background: [], archived: [], archiveKeepMs: 1 }
+const noWaitOrArchive = { threads: [], background: [], archived: [], archiveKeepMs: 1 }
 
 const rows = (working: SessionOverviewRow[]) => {
   const html = renderToStaticMarkup(
@@ -103,7 +103,7 @@ describe('the worktree mark', () => {
 describe('a proposal in the sessions overview', () => {
   it('waits on the user and leads to its card, with nothing to settle yet', () => {
     const proposal: SessionOverviewRow = {
-      key: 'work:h9', title: 'Exportknop', chat: null, status: 'proposed',
+      key: 'work:h9', title: 'Exportknop', chat: null, status: 'proposed', mark: 'waiting', state: 'proposed',
       line: 'Add an export button.', at: 1, unread: false, running: false, waiting: true,
     }
     const html = renderToStaticMarkup(
@@ -189,14 +189,15 @@ describe('the sessions overview rows', () => {
 
 describe('a project thread’s remembered sessions overview', () => {
   const settledRow = (index: number): SessionOverviewRow => ({
-    key: `session-${index}`, title: `Session ${index}`, status: 'settled',
+    key: `session-${index}`, title: `Session ${index}`, status: 'settled', mark: 'done', state: 'done',
     chat: chat({ id: `session-${index}`, title: `Session ${index}`, projectId: 'project', settledAt: 2 }),
     line: '', at: 1, waiting: false, running: false, unread: false,
   })
   const pagingOverview: SessionOverview = {
-    waiting: Array.from({ length: 23 }, (_, index) => settledRow(index + 100)),
+    waiting: Array.from({ length: 23 }, (_, index) => ({ ...settledRow(index + 100), status: 'waiting', mark: 'waiting', state: 'attention' })),
     working: [],
     background: [],
+    threads: [],
     settled: Array.from({ length: 45 }, (_, index) => settledRow(index)),
     archived: [],
     archiveKeepMs: 1,

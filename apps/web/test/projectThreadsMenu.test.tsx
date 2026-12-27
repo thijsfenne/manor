@@ -49,7 +49,7 @@ const chat: Chat = {
   archivedAt: null,
   checkout: CURRENT_CHECKOUT,
 }
-const row: ProjectThreadRow = { project, chat, selected: false, unread: false, running: 0, waiting: false, lastActivityAt: 1 }
+const row: ProjectThreadRow = { project, chat, selected: false, unread: false, running: 0, waiting: false, lastActivityAt: 1, threads: [] }
 
 // The menu and the dialog portal into document.body; no DOM here, so a stub body is enough.
 vi.stubGlobal('document', { body: {}, addEventListener: vi.fn(), removeEventListener: vi.fn() })

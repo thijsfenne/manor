@@ -18,7 +18,7 @@ interface ListPatch<T> {
 
 type WholeFields = Pick<DirectoryMessage, 'listing' | 'awaitingInput' | 'runningTurns' | 'nativeSubagents' | 'backgroundChatIds' | 'backgroundWork'>
 
-export const DIRECTORY_LISTS = ['projects', 'chats', 'workHandoffs', 'subagents'] as const
+export const DIRECTORY_LISTS = ['projects', 'chats', 'workHandoffs', 'subagents', 'workThreads'] as const
 export type DirectoryList = (typeof DIRECTORY_LISTS)[number]
 
 /** What moved between the listing a client holds and the next one. */
@@ -64,6 +64,7 @@ export function directoryPatch(next: DirectoryMessage, moved: DirectoryChanges):
     chats: listPatch('chats', next.chats),
     workHandoffs: listPatch('workHandoffs', next.workHandoffs),
     ...(next.subagents === undefined ? {} : { subagents: listPatch('subagents', next.subagents) }),
+    ...(next.workThreads === undefined ? {} : { workThreads: listPatch('workThreads', next.workThreads) }),
     ...wholeFields(next),
   }
 }
@@ -80,6 +81,7 @@ export function applyDirectoryPatch(base: DirectoryMessage, patch: DirectoryPatc
     chats: applyList(base.chats, patch.chats),
     workHandoffs: applyList(base.workHandoffs, patch.workHandoffs),
     ...(patch.subagents === undefined ? {} : { subagents: applyList(base.subagents ?? [], patch.subagents) }),
+    ...(patch.workThreads === undefined ? {} : { workThreads: applyList(base.workThreads ?? [], patch.workThreads) }),
     ...wholeFields(patch),
   }
 }

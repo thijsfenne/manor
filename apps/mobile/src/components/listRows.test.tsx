@@ -36,6 +36,10 @@ vi.mock('expo-router', () => ({ router: { push: () => undefined }, Redirect: () 
 vi.mock('react-native-gesture-handler/ReanimatedSwipeable', async () => ({ default: (await import('@/test/nativeViews')).nativeView('swipe') }))
 vi.mock('react-native-reanimated', () => ({ default: {}, useAnimatedStyle: () => ({}) }))
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }))
+vi.mock('react-native-svg', async () => {
+  const { nativeView } = await import('@/test/nativeViews')
+  return { default: nativeView('svg'), Path: nativeView('path') }
+})
 vi.mock('@hugeicons/react-native', async () => ({ HugeiconsIcon: (await import('@/test/nativeViews')).nativeView('icon') }))
 // The list hands every row a new `renderItem` whenever it renders, as React Native's does.
 vi.mock('@/components/EdgeScrim', () => ({
@@ -263,5 +267,24 @@ describe('the Sessions list', () => {
     expect(crossed('Session 3.')).toEqual({ crossed: false, project: true })
     expect(crossed('Session 2.')).toEqual({ crossed: true, project: false })
     expect(crossed('Session 4.')).toEqual({ crossed: true, project: false })
+  })
+  it('hangs a work thread under its project, with its count and a dot when it asks something', () => {
+    open(SessionsScreen, [thread, chat('work', { kind: 'project', projectId: 'p1', title: 'Performance' }), session(1)])
+    const held = { id: 'wt', projectId: 'p1', chatId: 'work', sourceChatId: 'thread', title: 'Performance', icon: 'rocket', state: 'active', createdAt: 1, items: [], extrasSinceUser: 0 }
+    const list = (workThread: object) => {
+      listing = { ...listing, workThreads: [workThread] } as DirectoryMessage
+      land()
+    }
+    list(held)
+    expect([...host.querySelectorAll('section')].findIndex((row) => row.textContent!.includes('Performance'))).toBe(2)
+    expect(rowOf('Performance').textContent).toContain('0/0')
+    const label = () => rowOf('Performance').querySelector('native-pressable')!.getAttribute('data-props')
+    expect(label()).not.toContain('needs you')
+    list({ ...held, stuckAt: START })
+    expect(label()).toContain('needs you')
+    press('Performance')
+    expect(workspace.did).toEqual(['open work'])
+    list({ ...held, state: 'settled', settledAt: START })
+    expect(host.textContent).not.toContain('0/0')
   })
 })

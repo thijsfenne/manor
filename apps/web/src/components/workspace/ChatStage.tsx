@@ -28,7 +28,7 @@ import {
   chatOf,
   isHomeRoom,
   roomOf,
-  isProjectThread,
+  isThreadRoom,
   participantIds,
   sitsSettled,
   threadOf,
@@ -455,7 +455,7 @@ export function StageChatPane({
         onSetSettled={setChatSettled}
         onSetArchived={manor.setChatArchived}
         onDeleteChat={manor.deleteChat}
-        project={workspace.projects.find((entry) => entry.threadChatId === chat.id)}
+        project={workspace.projects.find((entry) => entry.id === chat.projectId)}
         {...(phone ? { size: 44 } : {})}
       />
     )
@@ -557,6 +557,7 @@ export function StageChatPane({
     onAcceptWork={manor.acceptWorkHandoff}
     onOpenProjectThread={openChat}
     onRejectWork={manor.rejectWorkHandoff}
+    onWorkThread={manor.actOnWorkThread}
     onConfirmGoal={manor.confirmWorkGoal}
     onReviseGoal={manor.reviseWorkGoal}
     onRetryCompletion={manor.retryWorkCompletion}
@@ -712,7 +713,7 @@ function paneRailFor({ manor, phone, hasVault, browserBridge, stage, subagentPat
     hasBrowser: browserBridge !== undefined,
     hasRoster: chatRoster(workspace.bots, chat, ids).length > 0,
     hasRepo: chatHasRepo(workspace, chat),
-    projectThread: isProjectThread(workspace, chat.id),
+    projectThread: isThreadRoom(workspace, chat.id),
     sidebar: stage.canSplit,
     roomSession: stage.roomThreadOf(chat.id) !== undefined,
     hasSimulator: workspace.houseSettings?.simulator === true,

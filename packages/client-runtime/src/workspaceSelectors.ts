@@ -5,13 +5,18 @@ import {
   DEFAULT_PROJECT_ICON,
   HOME_PROJECT_ID,
   SIDE_CHAT_VOICE,
+  isDoneWorkThreadPhase,
+  isOpenWorkThread,
+  workThreadItemPhase,
+  workThreadOf,
 } from '@manor/contracts'
-import type { BotConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff } from '@manor/contracts'
+import type { BotConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff, WorkThread, WorkThreadPlanItem } from '@manor/contracts'
 import { IDLE, type ChatActivity } from './activityState'
 import { projectLettersField } from './projectLetters'
 import { reuseRows } from './rowReuse'
-import { backgroundReason, needsUser, sessionGroup, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
+import { backgroundReason, needsUser, sessionGroup, sessionMark, sessionStatus, QUIET_SESSION, type SessionLive, type SessionStatus } from './sessionStatus'
 import { emptyThread, type ThreadState } from './threadState'
+import type { SessionMark } from './transcriptState'
 import type { WorkspaceState } from './workspaceState'
 import type { QuietThread, QuietWorkspace, ThreadShape, WorkspaceShape } from './quietState'
 
@@ -227,7 +232,7 @@ const selectedChatId = (state: Pick<WorkspaceShape, 'openChatId' | 'pendingChatI
  * `sitsSettled`. They are typed by it, so one that reads another slice does not compile.
  */
 const LISTED_SLICES = [
-  'chats', 'projects', 'bots', 'workHandoffs', 'activity', 'subagents', 'backgroundWork', 'houseSettings', 'openChatId', 'pendingChatId',
+  'chats', 'projects', 'bots', 'workHandoffs', 'workThreads', 'activity', 'subagents', 'backgroundWork', 'houseSettings', 'openChatId', 'pendingChatId',
 ] as const satisfies readonly (keyof WorkspaceShape)[]
 
 export type ListedState = Pick<WorkspaceShape, (typeof LISTED_SLICES)[number]>
@@ -243,7 +248,7 @@ export function createListedState(): (state: ListedState) => ListedState {
   return (state) => {
     if (last !== null && LISTED_SLICES.every((slice) => last![slice] === state[slice])) return last
     last = {
-      chats: state.chats, projects: state.projects, bots: state.bots, workHandoffs: state.workHandoffs,
+      chats: state.chats, projects: state.projects, bots: state.bots, workHandoffs: state.workHandoffs, workThreads: state.workThreads,
       activity: state.activity, subagents: state.subagents, backgroundWork: state.backgroundWork,
       houseSettings: state.houseSettings, openChatId: state.openChatId, pendingChatId: state.pendingChatId,
     }
@@ -318,7 +323,7 @@ export const isSettled = (chat: Chat): boolean =>
  * other chat keeps its own stamp. A quiet `done` Session was never settled,
  * so it stays live here and keeps Settle (2026-11-24).
  */
-export function sitsSettled(state: Pick<ListedState, 'projects' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>, chat: Chat, live = sessionLiveOf(state)) {
+export function sitsSettled(state: Pick<ListedState, 'projects' | 'workHandoffs' | 'workThreads' | 'activity' | 'subagents' | 'backgroundWork'>, chat: Chat, live = sessionLiveOf(state)) {
   const handoff = handoffIndex(state).byWorkChat.get(chat.id)
   if (handoff === undefined) return isSettled(chat)
   return isSettledStatus(sessionStatus(handoff, chat, live(chat.id)))
@@ -374,6 +379,8 @@ export function inbox(state: ListedState, options: { hideThreadSessions?: boolea
     rooms.set(project.id, project)
     if (project.threadChatId !== undefined) threads.add(project.threadChatId)
   }
+  // A work thread hangs under its project's row, on the Mac and the phone alike.
+  const workThreads = new Map(state.workThreads.map((thread) => [thread.chatId, thread]))
   // A project thread has its own row above the list (2026-10-10). The sessions it
   // started stay out of the Mac's list, whose project row carries their state.
   // A hidden project's archived thread stays out as well: it is not a Session, and the
@@ -397,9 +404,10 @@ export function inbox(state: ListedState, options: { hideThreadSessions?: boolea
     const chat = state.chats[i]!
     // Runs live under their routine, never here. Notify lights the routine orb;
     // putting the same thread in the inbox was a second row for the same work.
-    if (chat.kind !== 'project' || threads.has(chat.id)) continue
+    if (chat.kind !== 'project' || threads.has(chat.id) || workThreads.has(chat.id)) continue
     const threadHandoff = threadStarted.get(chat.id)
-    const isViaThread = threadHandoff !== undefined && liveThreads.has(threadHandoff.sourceChatId)
+    const isViaThread = threadHandoff !== undefined
+      && liveThreads.has(workThreads.get(threadHandoff.sourceChatId)?.sourceChatId ?? threadHandoff.sourceChatId)
     if (hideThread && isViaThread) continue
 
     const activity = activityOf(state, chat.id)
@@ -469,9 +477,10 @@ export function createInboxMemory(): { reuse(next: Inbox): Inbox } {
 
 interface HandoffIndex {
   projects: readonly Project[]
+  workThreads: readonly WorkThread[]
   /** The first handoff naming each Session chat, as `workHandoffs.find` would pick it. */
   byWorkChat: ReadonlyMap<string, WorkHandoff>
-  /** The same chats' handoffs, kept only where a project thread started them. */
+  /** The same chats' handoffs, kept only where a project or work thread started them. */
   threadStarted: ReadonlyMap<string, WorkHandoff>
   /** Unaccepted proposals with no workChat yet, grouped by `sourceChatId`. */
   proposalsBySource: ReadonlyMap<string, readonly WorkHandoff[]>
@@ -484,10 +493,11 @@ const handoffIndexes = new WeakMap<readonly WorkHandoff[], HandoffIndex>()
  * ask once per chat, and a scan of every handoff for each of ~1,000 chats is what made
  * a chat switch or a directory broadcast recompute for tens of milliseconds.
  */
-export function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs'>): HandoffIndex {
+export function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'workThreads'>): HandoffIndex {
   const cached = handoffIndexes.get(state.workHandoffs)
-  if (cached?.projects === state.projects) return cached
+  if (cached?.projects === state.projects && cached.workThreads === state.workThreads) return cached
   const threadOfProject = new Map(state.projects.flatMap((project) => project.threadChatId === undefined ? [] : [[project.id, project.threadChatId] as const]))
+  const workThreadChats = new Set(state.workThreads.map((thread) => thread.chatId))
   const byWorkChat = new Map<string, WorkHandoff>()
   const threadStarted = new Map<string, WorkHandoff>()
   const proposalsBySource = new Map<string, WorkHandoff[]>()
@@ -505,11 +515,11 @@ export function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHando
     }
     if (!byWorkChat.has(handoff.workChatId)) byWorkChat.set(handoff.workChatId, handoff)
     const thread = threadOfProject.get(handoff.projectId)
-    if (thread !== undefined && thread === handoff.sourceChatId && !threadStarted.has(handoff.workChatId)) {
+    if (thread !== undefined && (thread === handoff.sourceChatId || workThreadChats.has(handoff.sourceChatId)) && !threadStarted.has(handoff.workChatId)) {
       threadStarted.set(handoff.workChatId, handoff)
     }
   }
-  const index = { projects: state.projects, byWorkChat, threadStarted, proposalsBySource }
+  const index = { projects: state.projects, workThreads: state.workThreads, byWorkChat, threadStarted, proposalsBySource }
   handoffIndexes.set(state.workHandoffs, index)
   return index
 }
@@ -518,15 +528,21 @@ export function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHando
 export const isProjectThread = (state: WorkspaceShape, chatId: string): boolean =>
   state.projects.some((project) => project.threadChatId === chatId)
 
+/** Whether this chat starts and keeps its own Sessions: a project's thread, or a work thread in it. */
+export const isThreadRoom = (state: Pick<WorkspaceShape, 'projects' | 'workThreads'>, chatId: string): boolean =>
+  state.projects.some((project) => project.threadChatId === chatId) || workThreadOf(state.workThreads, chatId) !== undefined
+
 /**
- * The live project thread that started this session, with the handoff that links them. A
+ * The live project or work thread that started this session, with the handoff that links them. A
  * hidden project's Session stands alone. Typed by the slices it reads, here and on the
  * selectors below, so a caller that memoizes can name exactly those as its dependencies.
  */
-export function sessionThreadOf(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'chats'>, chatId: string): { project: Project; threadChatId: string; handoff: WorkHandoff } | undefined {
+export function sessionThreadOf(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'workThreads' | 'chats'>, chatId: string): { project: Project; threadChatId: string; handoff: WorkHandoff } | undefined {
   const handoff = handoffIndex(state).threadStarted.get(chatId)
   const project = handoff === undefined ? undefined : state.projects.find((entry) => entry.id === handoff.projectId)
   if (handoff === undefined || project?.threadChatId === undefined) return undefined
+  const workThread = workThreadOf(state.workThreads, handoff.sourceChatId)
+  if (workThread !== undefined && chatOf(state, workThread.chatId)?.archivedAt === null) return { project, threadChatId: workThread.chatId, handoff }
   return chatOf(state, project.threadChatId)?.archivedAt === null ? { project, threadChatId: project.threadChatId, handoff } : undefined
 }
 
@@ -584,15 +600,27 @@ const backgroundWorkOf = (state: Pick<WorkspaceShape, 'subagents' | 'backgroundW
  */
 export type SessionOverviewGroup = 'waiting' | 'working' | 'background' | 'settled'
 
+/** What a row says of its Session, in one word of its own. `SESSION_ROW_TEXT` holds the ones the user reads. */
+export type SessionRowState =
+  | 'working' | 'question' | 'attention' | 'ready' | 'blocked' | 'proposed' | 'goal' | 'failed' | 'stopped'
+  | 'waiting' | 'planned' | 'idle' | 'done' | 'dropped'
+
 /** One row of a project thread's session overview, wearing the sidebar card's state marks. */
 export interface SessionOverviewRow extends ChatStanding {
-  /** The session's chat id, or its proposal card's row key while it waits for Accept. */
+  /** The session's chat id, or the key of the card in the thread that this row leads to. */
   key: string
   title: string
-  /** Null for a proposal, whose session does not exist until Accept. */
+  /** Null while there is no Session: a proposal, a work thread's goal, or a Session it only planned or dropped. */
   chat: Chat | null
   /** The same reading the session's card in the thread shows. */
   status: SessionStatus
+  /** The dot its row in the thread wears, which also tells a failed or stopped turn from a finished one. */
+  mark: SessionMark
+  state: SessionRowState
+  /** Whose mark stands at the end of the row; none for a Multiple Session or a goal. */
+  driver?: BotConfig['driver']
+  /** The Session that proposed this one, when one did. The thread's own proposals have none. */
+  sourceChatId?: string
   /**
    * The newest line said in the session, or a proposal's goal; empty before anyone spoke.
    * A Session in `background` says what it waits on instead.
@@ -602,7 +630,21 @@ export interface SessionOverviewRow extends ChatStanding {
   at: number
 }
 
+/** A work thread as its project's lists show it. */
+export interface WorkThreadOverview {
+  thread: WorkThread
+  chat: Chat
+  /** Its Sessions in the plan's order, also the ones not started and the ones dropped. */
+  rows: SessionOverviewRow[]
+  /** What the thread itself waits on the user for: its goal, a decision, or a question of its own. */
+  asks: SessionOverviewRow | null
+  /** Sessions confirmed or dropped. */
+  done: number
+}
+
 export interface SessionOverview extends Record<SessionOverviewGroup, SessionOverviewRow[]> {
+  /** The project's work threads, whose Sessions stand in none of the lists above. */
+  threads: WorkThreadOverview[]
   /**
    * The thread's Sessions the user archived, newest archived first. The sidebar list leaves
    * these out on the Mac (a thread's Sessions live in this overview), so this is the only
@@ -612,6 +654,8 @@ export interface SessionOverview extends Record<SessionOverviewGroup, SessionOve
   /** The retention window from Settings, so the view can drop a row past its restore window. */
   archiveKeepMs: number
 }
+
+type OverviewState = Pick<WorkspaceShape, 'projects' | 'chats' | 'workHandoffs' | 'workThreads' | 'activity' | 'subagents' | 'backgroundWork' | 'houseSettings'>
 
 /**
  * The sessions a project thread started, newest first, in the groups its overview
@@ -624,57 +668,154 @@ export interface SessionOverview extends Record<SessionOverviewGroup, SessionOve
  * quiet re-settle, or a result they confirmed. A Session gone quiet without a result and
  * never settled stays under Working, read as Done (2026-11-28). Sessions of the
  * project that the thread did not start are ordinary sessions and stay in the sidebar list.
+ *
+ * Inside a work thread the same groups hold that thread's own Sessions (2026-12-26): a
+ * planned one stands under Waiting, a dropped one under Settled, and its goal under Needs
+ * you while it waits for approval.
  */
-export function projectSessionOverview(
-  state: Pick<WorkspaceShape, 'projects' | 'chats' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork' | 'houseSettings'>,
-  threadChatId: string,
-): SessionOverview {
+export function projectSessionOverview(state: OverviewState, threadChatId: string): SessionOverview {
   const groups: SessionOverview = {
-    waiting: [], working: [], background: [], settled: [], archived: [],
+    waiting: [], working: [], background: [], settled: [], archived: [], threads: [],
     archiveKeepMs: state.houseSettings === null ? ARCHIVE_KEEP_MS : daysToMs(state.houseSettings.archiveRetentionDays),
   }
-  if (!state.projects.some((entry) => entry.threadChatId === threadChatId)) return groups
+  const workThread = workThreadOf(state.workThreads, threadChatId)
+  if (workThread === undefined && !state.projects.some((entry) => entry.threadChatId === threadChatId)) return groups
   const live = sessionLiveOf(state)
   const { threadStarted, proposalsBySource } = handoffIndex(state)
-  const sessions = state.chats.flatMap((chat) => {
-    if (chat.kind !== 'project') return []
+  const rows: SessionOverviewRow[] = []
+  for (const chat of state.chats) {
+    if (chat.kind !== 'project') continue
     const handoff = threadStarted.get(chat.id)
-    if (handoff?.sourceChatId !== threadChatId) return []
-    if (chat.archivedAt !== null) {
-      groups.archived.push({
-        key: chat.id, title: chat.title, chat, status: 'closed',
-        line: chat.lastMessagePreview ?? '', at: orderAt(state, chat), unread: false, running: false, waiting: false,
-      })
-      return []
+    if (handoff?.sourceChatId !== threadChatId) continue
+    if (chat.archivedAt !== null) groups.archived.push(archivedRow(state, chat))
+    else if (workThread === undefined) rows.push(sessionRow(state, chat, handoff, live(chat.id)))
+  }
+  if (workThread !== undefined) {
+    const own = workThreadOverview(state, workThread, live)
+    if (own?.asks != null) rows.push(own.asks)
+    // An archived one stands under Archived, where it can be restored.
+    rows.push(...own?.rows.filter((row) => row.chat?.archivedAt == null) ?? [])
+  } else {
+    // A proposal has no chat yet, so it is found from its handoff; Accept turns it into the session's row.
+    for (const handoff of proposalsBySource.get(threadChatId) ?? []) {
+      if (sessionStatus(handoff, undefined, QUIET_SESSION) === 'proposed') rows.push(proposalRow(handoff, handoff.title))
     }
-    const status = sessionStatus(handoff, chat, live(chat.id))
-    const activity = activityOf(state, chat.id)
-    // A legacy proposal owned its chat before Accept; it still leads to its card, not the chat.
-    const row = status === 'proposed'
-      ? proposalRow(handoff, chat.title)
-      : {
-          key: chat.id, title: chat.title, chat, status,
-          line: status === 'background' ? backgroundReason(backgroundWorkOf(state, chat.id)) : chat.lastMessagePreview ?? '',
-          at: orderAt(state, chat), ...overviewMarks(status, activity.unread),
-        }
-    return [row]
-  })
-  // A proposal has no chat yet, so it is found from its handoff; Accept turns it into the session's row.
-  const sourceProposals = proposalsBySource.get(threadChatId) ?? []
-  const proposals: SessionOverviewRow[] = []
-  for (let i = 0; i < sourceProposals.length; i += 1) {
-    const handoff = sourceProposals[i]!
-    if (sessionStatus(handoff, undefined, live('')) === 'proposed') {
-      proposals.push(proposalRow(handoff, handoff.title))
+    for (const thread of state.workThreads) {
+      if (thread.sourceChatId !== threadChatId || thread.state === 'rejected') continue
+      const listed = workThreadOverview(state, thread, live)
+      if (listed !== null && listed.chat.archivedAt === null) groups.threads.push(listed)
+      else if (listed !== null) groups.archived.push(archivedRow(state, listed.chat))
     }
   }
   groups.archived.sort((a, b) => (b.chat?.archivedAt ?? 0) - (a.chat?.archivedAt ?? 0))
-  for (const row of [...sessions, ...proposals].sort((a, b) => b.at - a.at)) {
+  for (const row of rows.sort((a, b) => b.at - a.at)) {
     const group = overviewGroup(row.status)
     if (group !== null) groups[group].push(row)
   }
   return groups
 }
+
+const archivedRow = (state: Pick<WorkspaceShape, 'activity'>, chat: Chat): SessionOverviewRow => ({
+  key: chat.id, title: chat.title, chat, status: 'closed', mark: 'done', state: 'done', ...driverOf(chat),
+  line: chat.lastMessagePreview ?? '', at: orderAt(state, chat), unread: false, running: false, waiting: false,
+})
+
+const driverOf = (chat: Chat): { driver?: BotConfig['driver'] } =>
+  chat.mode === 'single' && chat.singleDriver !== undefined ? { driver: chat.singleDriver } : {}
+
+function sessionRow(state: OverviewState, chat: Chat, handoff: WorkHandoff, live: SessionLive): SessionOverviewRow {
+  const status = sessionStatus(handoff, chat, live)
+  // A legacy proposal owned its chat before Accept; it still leads to its card, not the chat.
+  if (status === 'proposed') return proposalRow(handoff, chat.title)
+  const mark = sessionMark(handoff, chat, live)
+  return {
+    key: chat.id, title: chat.title, chat, status, mark, state: rowState(status, mark, live.asking), ...driverOf(chat),
+    ...(handoff.fromSession === undefined ? {} : { sourceChatId: handoff.fromSession.chatId }),
+    line: status === 'background' ? backgroundReason(backgroundWorkOf(state, chat.id)) : chat.lastMessagePreview ?? '',
+    at: orderAt(state, chat), ...overviewMarks(status, activityOf(state, chat.id).unread),
+  }
+}
+
+function rowState(status: SessionStatus, mark: SessionMark, asking: boolean): SessionRowState {
+  switch (status) {
+    case 'waiting': return asking ? 'question' : 'attention'
+    case 'background': return 'waiting'
+    case 'done': return mark === 'failed' || mark === 'stopped' ? mark : 'idle'
+    case 'confirmed':
+    case 'settled':
+    case 'closed': return 'done'
+    case 'proposed':
+    case 'working':
+    case 'ready':
+    case 'blocked': return status
+  }
+}
+
+/** Everything the lists show of one work thread; null once its chat is gone. */
+export function workThreadOverview(state: OverviewState, thread: WorkThread, live = sessionLiveOf(state)): WorkThreadOverview | null {
+  const chat = chatOf(state, thread.chatId)
+  if (chat === null) return null
+  let done = 0
+  const planned = (item: WorkThreadPlanItem): SessionOverviewRow => ({
+    key: `item:${thread.id}:${item.key}`, title: item.title, chat: null, status: 'background', mark: 'started', state: 'planned',
+    driver: item.runtime.driver, line: '', at: thread.createdAt, unread: false, running: false, waiting: false,
+  })
+  // Before the first Accept the card's own plan is the list.
+  const rows = thread.state === 'proposed' ? (thread.proposal?.items ?? []).map((item) => ({ ...planned(item), line: afterLine(thread, item) })) : thread.items.map((item): SessionOverviewRow => {
+    const handoff = item.handoffId === undefined ? undefined : state.workHandoffs.find((entry) => entry.id === item.handoffId)
+    const session = handoff?.workChatId == null ? undefined : chatOf(state, handoff.workChatId) ?? undefined
+    const phase = workThreadItemPhase(item, handoff, session)
+    if (isDoneWorkThreadPhase(phase)) done += 1
+    if (item.state === 'started' && handoff !== undefined && session !== undefined) {
+      const row = sessionRow(state, session, handoff, live(session.id))
+      return phase === 'closed' ? { ...row, status: 'settled', state: 'dropped' } : row
+    }
+    const row = planned(item)
+    switch (phase) {
+      case 'starting': return { ...row, status: 'working', mark: 'working', state: 'working', running: true, line: 'Starting' }
+      case 'failed': return { ...row, status: 'waiting', mark: 'failed', state: 'failed', waiting: true, line: item.error ?? 'Did not start' }
+      case 'dropped':
+      case 'closed': return { ...row, status: 'settled', mark: 'rejected', state: 'dropped', line: item.why ?? '' }
+      default: return item.held === undefined ? { ...row, line: thread.stoppedAt === undefined ? afterLine(thread, item) : 'Stopped' } : { ...row, state: 'waiting', line: heldLine(item.held.reason) }
+    }
+  })
+  return { thread, chat, rows, asks: threadAsks(state, thread, chat), done }
+}
+
+/** What a planned Session waits on: the first one before it, else a free place. */
+function afterLine(thread: WorkThread, item: WorkThreadPlanItem): string {
+  const titles = new Map([...(thread.proposal?.items ?? []), ...thread.items].map((entry) => [entry.key, entry.title]))
+  const first = item.after.flatMap((key) => titles.get(key) ?? [])
+  return first.length === 0 ? 'Planned' : `After ${first.join(', ')}`
+}
+
+const heldLine = (reason: 'limit' | 'unread'): string =>
+  reason === 'limit' ? 'Waits for the subscription limit' : 'Waits for a new limit reading'
+
+/** The user's move in the thread itself. Not a Session, so its row leads to the thread (`threadCardKey`). */
+function threadAsks(state: OverviewState, thread: WorkThread, chat: Chat): SessionOverviewRow | null {
+  if (!isOpenWorkThread(thread)) return null
+  const row = {
+    title: thread.title, status: 'waiting' as const, mark: 'waiting' as const, unread: false, running: false, waiting: true,
+  }
+  if (thread.proposal !== undefined) {
+    const { items, revision } = thread.proposal
+    const count = `${items.length} ${items.length === 1 ? 'Session' : 'Sessions'}`
+    return {
+      ...row, key: `goal:${thread.id}`, chat: null, status: 'proposed', state: 'goal', at: thread.createdAt,
+      line: revision === 1 ? `Approve the goal to start ${count}.` : `Approve version ${revision} of the goal.`,
+    }
+  }
+  if (thread.stuckAt !== undefined) return { ...row, key: `asks:${thread.id}`, chat: null, state: 'attention', at: thread.stuckAt, line: 'Asks whether more Sessions still help.' }
+  return activityOf(state, chat.id).awaitingInput.length === 0 ? null
+    : { ...row, key: `asks:${thread.id}`, chat: null, state: 'question', at: orderAt(state, chat), line: chat.lastMessagePreview ?? '' }
+}
+
+/** Every row of an overview, in no order: its own, and the Sessions and asks of its work threads. */
+const allRows = (overview: SessionOverview): SessionOverviewRow[] => [
+  ...overview.waiting, ...overview.working, ...overview.background, ...overview.settled,
+  ...overview.threads.flatMap(({ rows, asks }) => asks === null ? rows : [asks, ...rows]),
+]
 
 /** What the phone's Sessions button says about its project: The user is needed, a Session finished unseen, or one runs. */
 export type SessionsDot = 'waiting' | 'finished' | 'working'
@@ -686,9 +827,10 @@ export type SessionsDot = 'waiting' | 'finished' | 'working'
  * clears its unread mark, which is what clears the green.
  */
 export function sessionsDot(overview: SessionOverview): SessionsDot | null {
-  if (overview.waiting.some((row) => needsUser(row.status))) return 'waiting'
-  if ([...overview.waiting, ...overview.working, ...overview.settled].some((row) => row.unread && row.status !== 'working')) return 'finished'
-  return overview.working.some((row) => row.status === 'working') ? 'working' : null
+  const rows = allRows(overview)
+  if (rows.some((row) => needsUser(row.status))) return 'waiting'
+  if (rows.some((row) => row.unread && row.status !== 'working' && row.status !== 'background')) return 'finished'
+  return rows.some((row) => row.status === 'working') ? 'working' : null
 }
 
 /**
@@ -696,16 +838,17 @@ export function sessionsDot(overview: SessionOverview): SessionsDot | null {
  * user's move, a proposal to accept, a question, a result to confirm or a blocked commit.
  * A Session that is still working is not counted, so zero means nothing waits unseen.
  */
-export const waitingOnYou = (overview: SessionOverview): number => overview.waiting.length
+export const waitingOnYou = (overview: SessionOverview): number => allRows(overview).filter((row) => needsUser(row.status)).length
 
 /** A proposal's overview row, which leads to its card in the thread where Accept is. */
 const proposalRow = (handoff: WorkHandoff, title: string): SessionOverviewRow => ({
-  key: `work:${handoff.id}`, title, chat: null, status: 'proposed',
+  key: `work:${handoff.id}`, title, chat: null, status: 'proposed', mark: 'waiting', state: 'proposed',
+  ...(handoff.fromSession === undefined ? {} : { sourceChatId: handoff.fromSession.chatId }),
   line: handoff.summary ?? handoff.task ?? '', at: handoff.createdAt, ...overviewMarks('proposed', false),
 })
 
 /** The overview lists a `done` Session under Working until it is settled (2026-11-28). */
-const overviewGroup = (status: SessionStatus) => status === 'done' ? 'working' : sessionGroup(status)
+export const overviewGroup = (status: SessionStatus) => status === 'done' ? 'working' : sessionGroup(status)
 
 /**
  * A Session row's Standing marks from its status, so its spinner and Waiting say what
@@ -784,7 +927,22 @@ export interface ProjectThreadRow {
   waiting: boolean
   /** The newest message in the thread or any session in Needs you or Working. */
   lastActivityAt: number
+  /** Its open work threads, oldest first, which hang under the row. */
+  threads: WorkThreadRow[]
 }
+
+export interface WorkThreadRow {
+  thread: WorkThread
+  chat: Chat
+  selected: boolean
+  /** Something in it is the user's move, which its orange dot says. */
+  waiting: boolean
+  done: number
+  total: number
+}
+
+/** "2/5": how many Sessions of a work thread are confirmed or dropped. */
+export const threadCount = ({ done, total }: { done: number; total: number }): string => `${done}/${total}`
 
 export { HOME_PROJECT_ID }
 
@@ -889,6 +1047,17 @@ export function projectThreads(state: ListedState): ProjectThreadRow[] {
       }
     }
 
+    const threads = state.workThreads.flatMap((thread): WorkThreadRow[] => {
+      if (thread.projectId !== project.id || !isOpenWorkThread(thread)) return []
+      const listed = workThreadOverview(state, thread, live)
+      if (listed === null || listed.chat.archivedAt !== null) return []
+      running += listed.rows.filter((row) => row.status === 'working').length
+      const asks = listed.asks !== null || listed.rows.some((row) => needsUser(row.status))
+      if (asks) waiting = true
+      lastActivityAt = Math.max(lastActivityAt, listed.chat.lastMessageAt)
+      return [{ thread, chat: listed.chat, selected: selectedId === thread.chatId, waiting: asks, done: listed.done, total: listed.rows.length }]
+    })
+
     rows.push({
       project,
       chat,
@@ -897,6 +1066,7 @@ export function projectThreads(state: ListedState): ProjectThreadRow[] {
       running,
       waiting,
       lastActivityAt,
+      threads,
     })
   }
   return rows

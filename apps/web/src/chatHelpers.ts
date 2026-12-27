@@ -1,5 +1,5 @@
 import type { Chat } from '@manor/contracts'
-import { isProjectThread, subagentSummaryOf, rowsOf, threadOf, type ThreadShape, type WorkspaceShape } from './state'
+import { isThreadRoom, subagentSummaryOf, rowsOf, threadOf, type ThreadShape, type WorkspaceShape } from './state'
 import { shownSubagents } from './subagentLevels'
 import { chatSubagents, subagentStateOf } from './turnTrace'
 
@@ -12,7 +12,7 @@ import { chatSubagents, subagentStateOf } from './turnTrace'
  * otherwise show a door for them), so only Sessions carry the Bots door.
  */
 export function chatHelperFlags(workspace: WorkspaceShape, thread: ThreadShape, chat: Chat, path: readonly string[]) {
-  if (chat.kind === 'dm' || isProjectThread(workspace, chat.id)) return { hasHelpers: false, helpersRunning: false }
+  if (chat.kind === 'dm' || isThreadRoom(workspace, chat.id)) return { hasHelpers: false, helpersRunning: false }
   const own = chatSubagents(rowsOf(thread, chat.kind))
   const { shown } = shownSubagents(chat.id, own, path, (childId) => chatSubagents(rowsOf(threadOf(workspace, childId))))
   const summary = (childId: string) => subagentSummaryOf(workspace, childId)

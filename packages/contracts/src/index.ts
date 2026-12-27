@@ -2922,6 +2922,15 @@ export const SystemNoteEventSchema = z.object({
   // `sessionQuestion` note wakes the thread, the rest ride along with whatever turn
   // runs next. A `user_message` naming this note in `threadDelivered` carried it.
   threadPending: z.string().max(20_000).optional(),
+  // About a work thread (2026-12-26). `card`: draw this version of its goal card here, in
+  // its own chat. `door`: draw its row here, in the project thread. `line`: `text` is one
+  // quiet line, such as a Session it added or dropped. A client built before this field
+  // shows `text`.
+  workThread: z.object({
+    id: z.string(),
+    as: z.enum(['card', 'door', 'line']).catch('line'),
+    revision: z.number().int().positive().optional(),
+  }).optional(),
 })
 
 /** A durable breadcrumb in either participant's DM for one private bot exchange. */
@@ -4190,6 +4199,134 @@ export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
  */
 export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadBotId'>): boolean => handoff.leadBotId !== ''
 
+// Work threads: a temporary thread for one theme of a project (2026-12-26). The user
+// approves its goal once; within that goal it starts and tracks its own Sessions. The
+// server owns every guard below, the thread's prompt only explains them.
+
+/** Most Sessions a work thread has running at once, extra ones included. */
+export const WORK_THREAD_CAP = 3
+/** No new Session starts on a provider with this share of a subscription limit left, or less. */
+export const WORK_THREAD_MIN_LEFT = 25
+/** Sessions the thread may add by itself before it has to hear from the user again. */
+export const WORK_THREAD_EXTRA_CAP = 3
+/** Sessions one work thread may hold, dropped ones included. */
+export const MAX_WORK_THREAD_ITEMS = 40
+
+const WorkThreadItemKeySchema = z.string().min(1).max(100)
+
+export const WorkThreadPlanItemSchema = z.object({
+  // Stable across versions of the goal card, so a started Session stays the same one.
+  key: WorkThreadItemKeySchema,
+  title: z.string().min(1).max(200),
+  // One sentence naming what the Session does.
+  summary: z.string().max(300),
+  // Keys of Sessions whose confirmed result this one builds on.
+  after: z.array(WorkThreadItemKeySchema).max(MAX_WORK_THREAD_ITEMS).default([]),
+  runtime: SingleRuntimeSchema,
+  // The whole brief. The directory leaves it out; no client shows it before the start.
+  task: z.string().optional(),
+  // Folders and files the Session expects to change: two that overlap run one after another.
+  files: z.array(z.string().max(500)).max(50).optional(),
+  // Named with the plan and copied onto the Session's kickoff, like a Session card's.
+  attachments: z.array(WorkAttachmentSchema).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+})
+export type WorkThreadPlanItem = z.infer<typeof WorkThreadPlanItemSchema>
+
+/** One version of the goal card. */
+export const WorkThreadPlanSchema = z.object({
+  revision: z.number().int().positive(),
+  goal: z.string().min(1).max(1_000),
+  items: z.array(WorkThreadPlanItemSchema).max(MAX_WORK_THREAD_ITEMS),
+  // What the user chose for the thread itself; set at Accept.
+  runtime: SingleRuntimeSchema.optional(),
+  acceptedAt: z.number().optional(),
+})
+export type WorkThreadPlan = z.infer<typeof WorkThreadPlanSchema>
+
+export const WorkThreadItemSchema = WorkThreadPlanItemSchema.extend({
+  origin: z.enum(['plan', 'extra']),
+  // `starting` is written before the Session exists, so a restart finishes that start
+  // instead of making a second one. `failed` never started and is not tried again by itself.
+  state: z.enum(['planned', 'starting', 'started', 'failed', 'dropped']),
+  handoffId: z.string().optional(),
+  // Why an extra or dropped Session is there or gone, in the thread's own words.
+  why: z.string().max(300).optional(),
+  // It could start but for its provider: too little left, or a limit Manor cannot read.
+  held: z.object({ reason: z.enum(['limit', 'unread']), at: z.number(), resetsAt: z.number().optional() }).optional(),
+  error: z.string().max(500).optional(),
+  // Which start this is: a failed one the user wants again gets a new Session.
+  attempt: z.number().int().positive().default(1),
+  // The running Session that asked for this one.
+  fromSession: z.object({ chatId: z.string(), title: z.string().max(200) }).optional(),
+  // The last news of this Session the thread was woken for, so a restart repeats none.
+  told: z.string().max(100).optional(),
+  // Stop ended its turn; Resume carries on with it.
+  interrupted: z.literal(true).optional(),
+})
+export type WorkThreadItem = z.infer<typeof WorkThreadItemSchema>
+
+export const WorkThreadSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  // The thread's own chat, a Single project chat with its own model.
+  chatId: z.string(),
+  // The project thread that proposed it.
+  sourceChatId: z.string(),
+  title: z.string().min(1).max(200),
+  icon: ProjectIconSchema.catch('target'),
+  state: z.enum(['proposed', 'active', 'rejected', 'settled']),
+  createdAt: z.number(),
+  // The version waiting for the user, and the one that runs. A running thread with a new
+  // version waiting has both, and its Sessions carry on under the approved one.
+  proposal: WorkThreadPlanSchema.optional(),
+  approved: WorkThreadPlanSchema.optional(),
+  // The live list, empty before the first Accept.
+  items: z.array(WorkThreadItemSchema),
+  // The user pressed Stop: nothing starts until Resume.
+  stoppedAt: z.number().optional(),
+  // Extra Sessions the thread added since the user last had a say.
+  extrasSinceUser: z.number().int().nonnegative().default(0),
+  // The thread asked for one more past that; it waits for the user.
+  stuckAt: z.number().optional(),
+  // Every Session was confirmed or dropped, and the thread was told so.
+  finishedAt: z.number().optional(),
+  settledAt: z.number().optional(),
+})
+export type WorkThread = z.infer<typeof WorkThreadSchema>
+
+/** The version its goal card shows: the one that waits, else the one that runs. */
+export const workThreadCard = (thread: Pick<WorkThread, 'proposal' | 'approved'>): WorkThreadPlan | undefined =>
+  thread.proposal ?? thread.approved
+
+/** Whether this chat is a work thread's own. */
+export const workThreadOf = (threads: readonly WorkThread[] | undefined, chatId: string): WorkThread | undefined =>
+  threads?.find((thread) => thread.chatId === chatId)
+
+/**
+ * Where one Session of a work thread stands, for the server's slots and dependencies and
+ * the clients' counts alike. `closed` is a started Session the user settled, archived or
+ * deleted without confirming it, which counts as dropped.
+ */
+export type WorkThreadItemPhase = 'planned' | 'starting' | 'failed' | 'dropped' | 'running' | 'ready' | 'confirmed' | 'closed'
+export function workThreadItemPhase(
+  item: Pick<WorkThreadItem, 'state'>,
+  handoff: Pick<WorkHandoff, 'state' | 'goalConfirmedAt' | 'goalReachedAt'> | undefined,
+  chat: { settledAt?: number | null; archivedAt?: number | null } | undefined,
+): WorkThreadItemPhase {
+  if (item.state !== 'started') return item.state
+  if (handoff?.goalConfirmedAt !== undefined) return 'confirmed'
+  if (handoff === undefined || handoff.state === 'deleted' || chat === undefined) return 'closed'
+  if (chat.settledAt != null || chat.archivedAt != null) return 'closed'
+  return handoff.goalReachedAt === undefined ? 'running' : 'ready'
+}
+/** Confirmed or dropped: what the count counts, and what lets the thread be settled. */
+export const isDoneWorkThreadPhase = (phase: WorkThreadItemPhase): boolean =>
+  phase === 'confirmed' || phase === 'dropped' || phase === 'closed'
+
+/** Still in use: it can start or hold Sessions, or waits for its first approval. */
+export const isOpenWorkThread = (thread: Pick<WorkThread, 'state'>): boolean =>
+  thread.state === 'proposed' || thread.state === 'active'
+
 // Routines — a chat turn that fires on a schedule (decided 2026-08-12).
 //
 // A routine is a row, not a subsystem: when it is due the server injects an ordinary
@@ -5298,6 +5435,19 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     task: z.string().trim().min(1).max(40_000).optional(),
     mode: ChatModeSchema.optional(), runtime: SingleRuntimeSchema.optional(), ...optionalRequestId,
   }),
+  // The goal card's two buttons. `revision` is the version on screen; another one is refused.
+  // The models are the ones on the card: the thread's own and one per planned Session.
+  z.object({
+    type: z.literal('accept_work_thread'), workThreadId: z.string(), revision: z.number().int().positive(),
+    runtime: SingleRuntimeSchema, sessionRuntimes: z.record(WorkThreadItemKeySchema, SingleRuntimeSchema).default({}),
+    ...optionalRequestId,
+  }),
+  z.object({ type: z.literal('reject_work_thread'), workThreadId: z.string(), revision: z.number().int().positive(), ...optionalRequestId }),
+  // Stop ends the thread's turn and its Sessions' turns and starts nothing new, also after a
+  // restart, until `stopped: false`.
+  z.object({ type: z.literal('set_work_thread_stopped'), workThreadId: z.string(), stopped: z.boolean(), ...optionalRequestId }),
+  // Only once every Session is confirmed or dropped.
+  z.object({ type: z.literal('settle_work_thread'), workThreadId: z.string(), ...optionalRequestId }),
   // The way out of a group ships with the way in. The whole desired membership, not an
   // add or a remove, so two clients editing one group cannot compose into a set neither
   // of them asked for. Groups only: a DM's single member is what the DM is.
@@ -5519,6 +5669,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
      */
     subagents: z.array(SubagentSummarySchema).optional(),
     /**
+     * Work threads, without the briefs of their Sessions. Optional, so an older client
+     * keeps its list and shows such a thread as an ordinary Session.
+     */
+    workThreads: z.array(WorkThreadSchema).optional(),
+    /**
      * Provider-run helpers that are running now. A list of their own, because a client
      * built before them would reject the whole listing over a summary without a model.
      */
@@ -5546,6 +5701,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     workHandoffs: directoryListPatch(WorkHandoffSchema),
     /** Absent when the listing it stands for has no `subagents`. */
     subagents: directoryListPatch(SubagentSummarySchema).optional(),
+    /** Absent when the listing it stands for has no `workThreads`. */
+    workThreads: directoryListPatch(WorkThreadSchema).optional(),
     awaitingInput: z.record(z.string(), z.array(z.string())).optional(),
     runningTurns: z.record(z.string(), z.array(z.string())).optional(),
     nativeSubagents: z.array(NativeSubagentSchema).optional(),

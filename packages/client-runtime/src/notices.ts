@@ -1,4 +1,4 @@
-import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, projectThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type ThreadEvent, type WorkHandoff } from '@manor/contracts'
+import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, isOpenWorkThread, projectThreadOf, workThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type ThreadEvent, type WorkHandoff, type WorkThread } from '@manor/contracts'
 import { plainPreview } from './plainPreview'
 import { PROVIDERS } from './runtimes'
 import { sessionStatus, QUIET_SESSION } from './sessionStatus'
@@ -38,7 +38,7 @@ export type NoticeKind =
   | 'reply'
   /** A question, approval or secret waits on the user. */
   | 'waiting'
-  /** A Session proposal waits for Accept. */
+  /** A Session proposal or a work thread's goal waits for Accept. */
   | 'proposal'
   /** A turn or a routine failed. */
   | 'failed'
@@ -243,7 +243,7 @@ export function eventNotices(before: WorkspaceShape, after: WorkspaceShape, msg:
     // The socket folds every patch into a whole directory. The first one on a socket
     // (`relight` still set) is a reading, also after a reconnect.
     case 'directory':
-      return before.relight === null ? [...handoffNotices(before, after), ...mergedNotices(before, after), ...helperAskNotices(before, after)] : []
+      return before.relight === null ? [...handoffNotices(before, after), ...goalNotices(before, after), ...mergedNotices(before, after), ...helperAskNotices(before, after)] : []
     case 'routines':
       return before.unheard.includes('routines') ? [] : routineNotices(before, after)
     case 'provider_usage':
@@ -266,11 +266,11 @@ function runNotice(before: WorkspaceShape, after: WorkspaceShape, msg: Extract<S
     return { ...base, slot, kind: 'failed', title: chat.kind === 'run' ? 'Routine failed' : 'Turn failed', body: text.title }
   }
   // A project thread is a chat of kind project too, but it answers rather than finishes:
-  // what it said, under the project's name.
-  const thread = projectThreadOf(after.projects, chat)
+  // what it said, under the project's name. A work thread does the same under its own title.
+  const thread = projectThreadOf(after.projects, chat)?.name ?? workThreadOf(after.workThreads, chat.id)?.title
   if (thread !== undefined) {
     const said = chat.lastMessagePreview?.trim() ?? ''
-    return { ...base, kind: 'reply', title: said === '' ? 'Replied' : clip(said), body: thread.name }
+    return { ...base, kind: 'reply', title: said === '' ? 'Replied' : clip(said), body: thread }
   }
   const handoff = after.workHandoffs.find((item) => item.workChatId === chat.id)
   if (handoff !== undefined) {
@@ -321,6 +321,23 @@ function handoffNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotic
       return [{ ...base, key: `proposal:${handoff.id}:${handoff.version}`, kind: 'proposal', title: 'Session to Accept', body: handoff.title, sticky: true }]
     }
     return [{ ...base, key: `${status}:${handoff.id}:${handoff.version}`, kind: 'ready', title: OWED_TITLE[status], body: noticeText(after, chat).title, sticky: true }]
+  })
+}
+
+/** Whether a work thread itself waits on the user: its goal, or whether more Sessions still help. */
+export const goalWaits = (thread: WorkThread | undefined): boolean =>
+  thread !== undefined && isOpenWorkThread(thread) && (thread.proposal !== undefined || thread.stuckAt !== undefined)
+
+/** A work thread whose goal, first or changed, just came to wait for approval. */
+function goalNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[] {
+  return after.workThreads.flatMap((thread): AppNotice[] => {
+    const revision = thread.proposal?.revision
+    if (revision === undefined || !goalWaits(thread)) return []
+    if (before.workThreads.find((item) => item.id === thread.id)?.proposal?.revision === revision) return []
+    return [{
+      key: `goal:${thread.id}:${revision}`, kind: 'proposal', slot: thread.chatId, chatId: thread.chatId,
+      title: 'Goal to approve', body: thread.title, sticky: true, banner: null, target: { chatId: thread.chatId },
+    }]
   })
 }
 
@@ -435,7 +452,7 @@ export function doneCount(state: WorkspaceShape): number {
  * surface both ask this, so neither can count a chat the other leaves out.
  */
 export function standsDone(
-  state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>,
+  state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'workThreads' | 'activity' | 'subagents' | 'backgroundWork'>,
   chat: Chat,
   live = sessionLiveOf(state),
 ): boolean {

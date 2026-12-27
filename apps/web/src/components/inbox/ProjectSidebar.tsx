@@ -1,9 +1,9 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
 import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, CellsIcon, RefreshIcon, Search01Icon, SearchRemoveIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { useSidebarTab, type ProjectSidebarTab } from '../../chatCollapsed'
-import type { SessionOverview, SessionOverviewRow, WorkHandoffRow } from '../../state'
+import { groupedOverview, matchEntry, needsUser, sectionCount, type SessionEntry, type SessionOverview, type SessionOverviewRow, type WorkHandoffRow } from '../../state'
 import { DISCLOSURE } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
@@ -15,6 +15,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { ProjectSessionsOverview, ProposalRow, SessionRow } from './ProjectSessionsOverview'
+import { SessionGroup, type GroupActions } from './SessionGroup'
 
 type OverviewProps = Parameters<typeof ProjectSessionsOverview>[0]
 
@@ -218,6 +219,7 @@ const KIND: Partial<Record<SessionOverviewRow['status'], string>> = {
  * Sessions in full screen: what waits on the user first, each with its action inline (a
  * result's own Confirm, Open for a question), then what works, then one timeline per day
  * of settled Sessions. A proposal keeps the overview's own row, which shows its card in the thread.
+ * Groups stand here as in the narrow list, with the rows that need the user as those cards.
  */
 function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, readiness }: {
   overview: SessionOverview
@@ -230,18 +232,25 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
   const now = useMinuteClock()
   const [armed, setArmed] = useState<{ id: string; title: string } | null>(null)
   const needle = query.trim().toLowerCase()
-  const matches = (rows: readonly SessionOverviewRow[]) => needle === '' ? rows : rows.filter((row) => row.title.toLowerCase().includes(needle))
-  const waiting = matches(overview.waiting)
-  const working = matches([...overview.working, ...overview.background])
-  const days = new Map<string, SessionOverviewRow[]>()
-  for (const row of matches(overview.settled)) {
-    const label = timelineDay(row.at, now)
-    days.set(label, [...days.get(label) ?? [], row])
+  const grouped = useMemo(() => groupedOverview(overview), [overview])
+  const matches = (entries: readonly SessionEntry[]) => needle === '' ? entries : entries.flatMap((entry) => matchEntry(entry, needle) ?? [])
+  const waiting = matches(grouped.waiting)
+  const working = matches([...grouped.working, ...grouped.background])
+  const days = new Map<string, SessionEntry[]>()
+  for (const entry of matches(grouped.settled)) {
+    const label = timelineDay(entry.kind === 'group' ? entry.group.at : entry.row.at, now)
+    days.set(label, [...days.get(label) ?? [], entry])
   }
-  const row = (entry: SessionOverviewRow, group: 'working' | 'background' | 'settled') => entry.chat === null ? null : (
+  const actions: GroupActions = {
+    onOpen: props.onOpen, onReveal: props.onRevealProposal, onSetSettled: props.onSetSettled, onSetArchived: props.onSetArchived, onAskDelete: setArmed,
+  }
+  const row = (entry: SessionOverviewRow, group: 'waiting' | 'working' | 'background' | 'settled', fold?: ReactNode) => entry.chat === null
+    ? <ProposalRow key={entry.key} row={entry} now={now} onReveal={props.onRevealProposal} />
+    : (
     <SessionRow
       key={entry.key}
       row={{ ...entry, chat: entry.chat }}
+      fold={fold}
       group={group}
       bots={props.bots}
       now={now}
@@ -253,6 +262,45 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
       onAskDelete={setArmed}
     />
   )
+  // What the user owes a step, with that step in it.
+  const card = (entry: SessionOverviewRow, from?: string): ReactNode => {
+    const chat = entry.chat
+    if (chat === null || !needsUser(entry.status)) return null
+    const ready = entry.status === 'ready' ? readyRowOf(entry) : undefined
+    return (
+      <div className="rounded-xl border border-line bg-surface-2 shadow-[inset_2px_0_0_var(--color-warn-fill)]">
+        {ready?.report !== undefined ? (
+          <div className="p-1">
+            <ResultRow row={ready} result={ready.report} actions={resultActions} readiness={readiness} onReveal={() => props.onOpen(chat.id)} />
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-3 py-2.5 pr-2.5 pl-3.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[12px] font-medium text-warn">{KIND[entry.status] ?? 'Needs you'}</span>
+              <span className="min-w-0 truncate text-[14px] text-text">{entry.title}</span>
+              {from === undefined && entry.line === '' ? null : <span className="min-w-0 truncate text-[13px] text-dim">{from ?? entry.line}</span>}
+            </div>
+            <Button size="compact" variant="primary" aria-label={`Open ${entry.title}`} onClick={() => props.onOpen(chat.id)}>Open</Button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  const place = (entry: SessionEntry, section: 'waiting' | 'working' | 'settled') => {
+    const sectionFor = (one: SessionOverviewRow) => section === 'working' && one.status === 'background' ? 'background' : section
+    if (entry.kind === 'group') {
+      return (
+        <SessionGroup key={entry.key} group={entry.group} section={section} searching={needle !== ''} actions={actions}
+          sessionHead={(one, fold) => row(one, sectionFor(one), fold)} {...(section === 'waiting' ? { card } : {})} />
+      )
+    }
+    const { from } = entry
+    const large = section === 'waiting' ? card(entry.row, from?.title) : null
+    if (large !== null) return <li key={entry.key} className="m-0 min-w-0">{large}</li>
+    return entry.row.chat === null
+      ? <ProposalRow key={entry.key} row={entry.row} now={now} {...(from === undefined ? {} : { from })} onReveal={from?.chatId === undefined ? props.onRevealProposal : () => props.onOpen(from.chatId!)} />
+      : row(entry.row, sectionFor(entry.row))
+  }
   const empty = waiting.length + working.length + days.size === 0
 
   return (
@@ -265,46 +313,22 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5">
 
         {waiting.length === 0 ? null : (
-          <TimelineGroup label="Waiting on you" count={waiting.length}>
-            <div className="flex flex-col gap-2">
-              {waiting.map((entry) => {
-                const ready = entry.status === 'ready' ? readyRowOf(entry) : undefined
-                const chat = entry.chat
-                if (chat === null) {
-                  return <ul key={entry.key} className="m-0 list-none p-0"><ProposalRow row={entry} now={now} onReveal={props.onRevealProposal} /></ul>
-                }
-                return (
-                  <div key={entry.key} className="rounded-xl border border-line bg-surface-2 shadow-[inset_2px_0_0_var(--color-warn-fill)]">
-                    {ready?.report !== undefined ? (
-                      <div className="p-1">
-                        <ResultRow row={ready} result={ready.report} actions={resultActions} readiness={readiness} onReveal={() => props.onOpen(chat.id)} />
-                      </div>
-                    ) : (
-                      <div className="flex min-w-0 items-center gap-3 py-2.5 pr-2.5 pl-3.5">
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="text-[12px] font-medium text-warn">{KIND[entry.status] ?? 'Needs you'}</span>
-                          <span className="min-w-0 truncate text-[14px] text-text">{entry.title}</span>
-                          {entry.line === '' ? null : <span className="min-w-0 truncate text-[13px] text-dim">{entry.line}</span>}
-                        </div>
-                        <Button size="compact" variant="primary" aria-label={`Open ${entry.title}`} onClick={() => props.onOpen(chat.id)}>Open</Button>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+          <TimelineGroup label="Waiting on you" count={sectionCount('waiting', waiting)}>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {waiting.map((entry) => place(entry, 'waiting'))}
+            </ul>
           </TimelineGroup>
         )}
         {working.length === 0 ? null : (
           <TimelineGroup label="Working" count={working.length}>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {working.map((entry) => row(entry, entry.status === 'background' ? 'background' : 'working'))}
+              {working.map((entry) => place(entry, 'working'))}
             </ul>
           </TimelineGroup>
         )}
         {[...days].map(([label, rows]) => (
           <TimelineGroup key={label} label={label}>
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{rows.map((entry) => row(entry, 'settled'))}</ul>
+            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{rows.map((entry) => place(entry, 'settled'))}</ul>
           </TimelineGroup>
         ))}
       </div>

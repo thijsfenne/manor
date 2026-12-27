@@ -43,7 +43,7 @@ import { setCollapsed, useCollapsed } from './chatCollapsed'
 import { storeLocally, useColumnResize } from './resizableChrome'
 import type { WorkspaceView } from './components/Sidebar'
 import { useSplitDrag, type SplitDragItem } from './components/SplitDrag'
-import { chatOf, isProjectThread, projectSessionOverview, sessionThreadOf } from './state'
+import { chatOf, isThreadRoom, projectSessionOverview, sessionThreadOf } from './state'
 import { DOCK_PANEL_GAP } from './useRightPanel'
 import type { NewChatDraft } from './useChatDialogs'
 import { sidebarViewForChat, type SidebarView } from './useSidebar'
@@ -160,9 +160,9 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
   /** A session the thread started opens only in its room, on the right; neither pairs with anything else. */
   const roomThreadOf = (chatId: string): string | undefined => sessionThreadOf(workspace, chatId)?.threadChatId
   const isRoomSplit = (stage: SplitStage | null): boolean =>
-    stage !== null && stage.leftChatId !== null && isProjectThread(workspace, stage.leftChatId)
+    stage !== null && stage.leftChatId !== null && isThreadRoom(workspace, stage.leftChatId)
   const laneOf = (chat: Chat): SplitLane | null =>
-    splitLane(chat.kind, isProjectThread(workspace, chat.id) || roomThreadOf(chat.id) !== undefined)
+    splitLane(chat.kind, isThreadRoom(workspace, chat.id) || roomThreadOf(chat.id) !== undefined)
   // The split a draft may take a pane of: never the room, which a draft leaves.
   const freeSplit = isRoomSplit(split) ? null : split
   const roomUp = isRoomSplit(visibleSplit)
@@ -195,7 +195,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
       if (kept[threadChatId] === undefined) setCollapsed(threadChatId, 'sessions-overview', false)
     }
     updateRoomSessions(() => kept)
-  }, [roomSessions, workspace.chats, workspace.projects, workspace.workHandoffs, updateRoomSessions])
+  }, [roomSessions, workspace.chats, workspace.projects, workspace.workHandoffs, workspace.workThreads, updateRoomSessions])
 
   const openChatOnServer = useCallback(
     (chatId: string) => {
@@ -205,7 +205,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
       const thread = phone || chat === null ? undefined : sessionThreadOf(workspace, chatId)?.threadChatId
       if (thread !== undefined) updateRoomSessions((current) => rememberRoomSession(current, thread, chatId))
       // A project thread that is not on stage comes back with the session it held on its right.
-      const held = phone || chat === null || !isProjectThread(workspace, chatId) ? undefined : roomSessionsRef.current[chatId]
+      const held = phone || chat === null || !isThreadRoom(workspace, chatId) ? undefined : roomSessionsRef.current[chatId]
       const restored = held !== undefined && stillInRoom(chatId, held) ? held : undefined
       setSplit((current) => {
         if (chat === null) return current
@@ -217,20 +217,20 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
         // another split. One already on the left is only focused there, unless its split
         // stood offstage: coming back is a new visit, which lands on the overview again
         // (the session it held comes back above, before this).
-        if (isProjectThread(workspace, chatId) && current.view === sidebarViewForChat(chat.kind) && !roomHere) return null
+        if (isThreadRoom(workspace, chatId) && current.view === sidebarViewForChat(chat.kind) && !roomHere) return null
         // Anything else from the room's own list leaves the room; another list parks it.
-        if (current.leftChatId !== null && isProjectThread(workspace, current.leftChatId)) {
+        if (current.leftChatId !== null && isThreadRoom(workspace, current.leftChatId)) {
           if (current.leftChatId === chatId) return { ...current, focus: 'left' }
           return current.view === sidebarViewForChat(chat.kind) ? null : current
         }
-        const lane = splitLane(chat.kind, isProjectThread(workspace, chatId))
+        const lane = splitLane(chat.kind, isThreadRoom(workspace, chatId))
         return navigateSplit(current, chatId, lane, chat.kind).split
       })
       manor.openChat(chatId)
     },
-    [workspace.chats, workspace.projects, workspace.workHandoffs, sidebarView, phone, manor.openChat, updateRoomSessions],
+    [workspace.chats, workspace.projects, workspace.workHandoffs, workspace.workThreads, sidebarView, phone, manor.openChat, updateRoomSessions],
   )
-  const inboxReturnId = split?.view === 'inbox' && split.leftChatId !== null && isProjectThread(workspace, split.leftChatId)
+  const inboxReturnId = split?.view === 'inbox' && split.leftChatId !== null && isThreadRoom(workspace, split.leftChatId)
     ? split.leftChatId : null
 
   // Narrowed below the floor, a thread's split stays stored for widening but the thread
@@ -241,7 +241,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
     const narrowed = couldSplit.current && !canSplit
     couldSplit.current = canSplit
     if (!narrowed || !chatStageShown.current || split === null || split.view !== sidebarView || split.focus !== 'right') return
-    if (split.leftChatId !== null && isProjectThread(workspace, split.leftChatId)) openChatOnServer(split.leftChatId)
+    if (split.leftChatId !== null && isThreadRoom(workspace, split.leftChatId)) openChatOnServer(split.leftChatId)
   }, [canSplit, split, sidebarView, workspace, openChatOnServer])
 
   /**
@@ -253,7 +253,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
   // per streamed token would redraw the sidebar and every chat pane that takes it.
   const settle = useStableCallback((chatId: string, drafting: boolean): string | boolean => {
     // Below the split floor, where the session stood alone, the thread takes the stage again.
-    if (split !== null && split.rightChatId === chatId && split.leftChatId !== null && isProjectThread(workspace, split.leftChatId) &&
+    if (split !== null && split.rightChatId === chatId && split.leftChatId !== null && isThreadRoom(workspace, split.leftChatId) &&
       (visibleSplit !== null || (workspace.pendingChatId ?? workspace.openChatId) === chatId)) {
       setSplit(null)
       setCollapsed(split.leftChatId, 'sessions-overview', false)
@@ -337,7 +337,7 @@ export function useSplitActions(
    * the right pane until a session it started takes it as the room split. Closing the
    * sessions side is remembered per thread, like the rail's panels (2026-10-15).
    */
-  const threadOpen = open !== null && isProjectThread(workspace, open.id) ? open : null
+  const threadOpen = open !== null && isThreadRoom(workspace, open.id) ? open : null
   // The thread that owns the stage: alone, or as the left pane whichever side has focus.
   const stageThreadId = visibleSplit === null ? threadOpen?.id ?? null : roomUp ? visibleSplit.leftChatId : null
   const [overviewClosed] = useCollapsed(threadOpen?.id, 'sessions-overview')
@@ -345,7 +345,7 @@ export function useSplitActions(
     activeView === 'chat' && !overviewClosed
   const sessionOverview = useMemo(
     () => stageThreadId === null ? null : projectSessionOverview(workspace, stageThreadId),
-    [stageThreadId, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings],
+    [stageThreadId, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.workThreads, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings],
   )
   /** The stage holds two panes: two chats, or the thread beside its overview. */
   const paneSplit = visibleSplit !== null || overviewShown

@@ -8,10 +8,10 @@ import Files01Icon from '@hugeicons/core-free-icons/Files01Icon'
 import { ProjectMark } from './ProjectMark'
 import type { FaceState } from '@manor/client-runtime/face-activity'
 import type { DmStatus } from '@manor/client-runtime/turn-trace'
-import { markLetters } from '@manor/client-runtime/project-icons'
+import { markLetters, projectIcon } from '@manor/client-runtime/project-icons'
 import { isHomeRoom, knownBotIds, type SessionsDot } from '@manor/client-runtime/state'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { BotConfig, DriverName, Project } from '@manor/contracts'
+import type { BotConfig, DriverName, Project, ProjectIcon } from '@manor/contracts'
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -47,6 +47,8 @@ interface ChatHeaderProps {
    * title, with no badge, since the badge would only repeat the name beside it.
    */
   projectThread?: boolean
+  /** A work thread: its theme's own pill, which leads to the project's thread. */
+  workThread?: { icon: ProjectIcon; projectName: string; onProject: () => void }
   /** The provider behind the line under the title, as its mark: a Single Session's, or nothing. */
   driver?: DriverName
   /** Who has a seat in the chat, most recent first. Empty until someone has spoken. */
@@ -108,7 +110,7 @@ function sessionsLabel(dot: SessionsDot | null): string {
  * everyone in the room. The scrim behind it is what lets the transcript slide under
  * without going unread.
  */
-export function ChatHeader({ title, subtitle, project, projectThread = false, driver, botIds: participants, bots, pair, onBack, onBots, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, project, projectThread = false, workThread, driver, botIds: participants, bots, pair, onBack, onBots, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
   // Only personas who still exist get a face; a room of deleted ones shows the bot mark.
   const botIds = knownBotIds(bots, participants)
   const threadMark = projectThread && project !== undefined ? project : undefined
@@ -122,26 +124,30 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
 
   // A project thread speaks as the room (2026-10-12): back to Sessions, the room's own
   // pill in the middle, which opens its settings, and its Sessions on the right. No
-  // faces, as on the Mac, since the thread is persona-less.
-  if (threadMark !== undefined) {
+  // faces, as on the Mac, since the thread is persona-less. A work thread is the same kind
+  // of room under its own icon and title.
+  if (threadMark !== undefined || workThread !== undefined) {
     return (
       <View pointerEvents="box-none" style={styles.host}>
         <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} scrollY={scrollY} />
         <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
-          <GlassIconButton accessibilityLabel="Back to Sessions" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />
+          <GlassIconButton accessibilityLabel={workThread === undefined ? 'Back to Sessions' : 'Back'} icon={ArrowLeft01Icon} onPress={() => onBack?.()} />
           <View pointerEvents="box-none" style={styles.centre}>
             <GlassPressable
-              accessibilityLabel={`${threadMark.name}, project settings`}
-              disabled={onProject === undefined}
+              accessibilityLabel={workThread === undefined ? `${threadMark?.name}, project settings` : `${title}, work thread in ${workThread.projectName}`}
+              {...(workThread === undefined ? {} : { accessibilityHint: 'Opens the project thread' })}
+              disabled={workThread === undefined && onProject === undefined}
               fallbackStyle={styles.floatingFallback}
               hitSlop={6}
-              onPress={() => onProject?.()}
+              onPress={workThread?.onProject ?? (() => onProject?.())}
               radius={22}
               style={styles.pill}
             >
               <View style={styles.projectPill}>
-                <ProjectMark color={threadMark.color} icon={threadMark.icon} letters={markLetters(threadMark)} size={18} src={threadMark.repoIconSrc} />
-                <Text numberOfLines={1} style={styles.pillName}>{threadMark.name}</Text>
+                {threadMark !== undefined
+                  ? <ProjectMark color={threadMark.color} icon={threadMark.icon} letters={markLetters(threadMark)} size={18} src={threadMark.repoIconSrc} />
+                  : workThread === undefined ? null : <HugeiconsIcon color={colors.muted} icon={projectIcon(workThread.icon)} size={18} strokeWidth={1.8} />}
+                <Text numberOfLines={1} style={styles.pillName}>{threadMark?.name ?? title}</Text>
               </View>
             </GlassPressable>
           </View>

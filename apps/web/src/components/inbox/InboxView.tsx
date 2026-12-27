@@ -420,7 +420,7 @@ interface RowProps {
   onSetSettled: (chatId: string, settled: boolean) => boolean
   onSetArchived: (chatId: string, archived: boolean) => boolean
   /** The line under the title in place of the project badge, for a list already inside one project. */
-  detail?: string
+  detail?: ReactNode
   /** What the row's open button is called, when "Open <title>" is not the whole story. */
   openLabel?: string
   /**
@@ -434,6 +434,10 @@ interface RowProps {
   cardSide?: 'left' | 'right'
   /** How many subagents hang under a live row, which puts their fold on its second line. */
   helpers?: number | undefined
+  /** Set on a Session that others hang under: the control that folds them, before the row's own standing. */
+  fold?: ReactNode
+  /** What the row waits on the user for, in one word where the age would stand. */
+  asks?: string
 }
 
 
@@ -491,12 +495,14 @@ export const LiveRow = memo(function LiveRow({
   plan,
   done = false,
   helpers,
+  fold,
+  asks,
 }: RowProps) {
   const { chat, projectName, projectColor, unread, running, waiting } = entry
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const key = `chat:${chat.id}`
   const checked = done && !unread
-  const standingWidth = plan !== undefined ? (plan === null ? 'w-0' : 'w-14') : waiting ? 'w-14' : running || unread || checked ? 'w-4' : 'w-7'
+  const standingWidth = asks !== undefined ? 'w-14' : plan !== undefined ? (plan === null ? 'w-0' : 'w-14') : waiting ? 'w-14' : running || unread || checked ? 'w-4' : 'w-7'
   const grab = useSplitDragGrab()
   const canDrag = grab !== null && onOpenRight !== undefined && !occupied
 
@@ -539,6 +545,7 @@ export const LiveRow = memo(function LiveRow({
       <div className="inbox-row-body pointer-events-none relative z-[1] flex min-h-0 flex-col gap-1 overflow-hidden px-3 py-1.5">
         <div className="relative flex min-w-0 items-center gap-1.5 text-[14px] text-inherit">
           <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+          {fold}
 
           {/* The slot only reserves what its resting state needs, then settles to the
               one settle control on hover. Long titles therefore keep the unused space. */}
@@ -546,7 +553,7 @@ export const LiveRow = memo(function LiveRow({
             className={`relative h-5 flex-none duration-150 ease-arrive ${standingWidth} group-hover/chat-row:w-7 group-focus-within/chat-row:w-7 [@media(hover:none)]:w-7 motion-safe:transition-[width]`}
           >
             <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center justify-end text-right duration-150 ease-fade group-hover/chat-row:opacity-0 group-focus-within/chat-row:opacity-0 [@media(hover:none)]:opacity-0 motion-safe:transition-opacity">
-              {plan !== undefined ? (plan === null ? null : <PlanCount plan={plan} />) : checked ? (
+              {asks !== undefined ? <span className="text-[12px] font-medium text-warn">{asks}</span> : plan !== undefined ? (plan === null ? null : <PlanCount plan={plan} />) : checked ? (
                 <Icon className="block size-4 flex-none text-dim" icon={CircleCheckIcon} size={STATUS_MARK_SIZE} aria-label="Done" />
               ) : (
                 <Standing
@@ -632,6 +639,7 @@ export const QuietRow = memo(function QuietRow({
   cardSide,
   openLabel,
   mode,
+  fold,
 }: Omit<RowProps, 'motionClass'> & {
   onHoldPeek: (claim: boolean) => void
   mode: 'settled' | 'archived'
@@ -669,7 +677,7 @@ export const QuietRow = memo(function QuietRow({
       {marked ? <SelectionMarker layoutId={SIDEBAR_ROW_MARKER} className="rounded-lg" /> : null}
       <button
         type="button"
-        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent pr-10 pl-3 text-left text-[13px] text-inherit [font:inherit]"
+        className={`relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent pl-3 text-left text-[13px] text-inherit [font:inherit] ${fold === undefined ? 'pr-10' : 'pr-1.5'}`}
         data-sidebar-section={mode === 'settled' ? 'settled' : undefined}
         {...(openLabel === undefined ? {} : { 'aria-label': openLabel })}
         aria-current={selected ? 'page' : undefined}
@@ -685,6 +693,7 @@ export const QuietRow = memo(function QuietRow({
           {chat.title}
         </span>
       </button>
+      {fold === undefined ? null : <span className="flex flex-none pr-10">{fold}</span>}
 
       <span
         className={`pointer-events-none absolute right-3 text-[12px] tabular-nums duration-150 ease-fade [@media(hover:none)]:opacity-0 motion-safe:transition-opacity ${

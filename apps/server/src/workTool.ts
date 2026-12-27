@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { EFFORTS, GROK_MODEL_PREFIX, MAX_MESSAGE_ATTACHMENTS, MODELS, SINGLE_DRIVERS, effortsFor, type AutoRule, type AutoRules, type DriverName, type SingleRuntime } from '@manor/contracts'
+import { ProjectIconSchema, EFFORTS, GROK_MODEL_PREFIX, MAX_MESSAGE_ATTACHMENTS, MODELS, SINGLE_DRIVERS, effortsFor, type AutoRule, type AutoRules, type DriverName, type SingleRuntime } from '@manor/contracts'
 
 export const WORK_TOOL_NAME = 'start_work' as const
 
@@ -22,8 +22,55 @@ export const WorkToolInputSchema = z.object({
   attachments: z.array(z.string().trim().min(1).max(1_000)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
   // A follow-up for a Session the project's thread runs, by its title or id (2026-12-02).
   session: z.string().trim().min(1).max(200).optional(),
+  // Only for a Session a work thread adds within its approved goal (2026-12-26).
+  serves: z.string().trim().min(1).max(1_000).optional(),
+  why: z.string().trim().min(1).max(300).optional(),
+  after: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  files: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
 }).strict()
 export type WorkToolInput = z.infer<typeof WorkToolInputSchema>
+
+export const PLAN_TOOL_NAME = 'plan_work_thread' as const
+export const DROP_TOOL_NAME = 'drop_session' as const
+
+const PlannedSessionSchema = z.object({
+  key: z.string().trim().min(1).max(100),
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().trim().min(1).max(300),
+  task: z.string().trim().min(1).max(40_000),
+  after: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  files: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+  provider: z.string().trim().min(1).max(40).optional(),
+  model: z.string().trim().min(1).max(100).optional(),
+  effort: z.string().trim().min(1).max(20).optional(),
+  attachments: z.array(z.string().trim().min(1).max(1_000)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+}).strict()
+export type PlannedSessionInput = z.infer<typeof PlannedSessionSchema>
+
+export const PlanToolInputSchema = z.object({
+  title: z.string().trim().min(1).max(60),
+  icon: ProjectIconSchema.optional().catch(undefined),
+  goal: z.string().trim().min(1).max(1_000),
+  sessions: z.array(PlannedSessionSchema).max(20),
+}).strict()
+export type PlanToolInput = z.infer<typeof PlanToolInputSchema>
+
+export const DropToolInputSchema = z.object({
+  session: z.string().trim().min(1).max(200),
+  why: z.string().trim().min(1).max(300),
+}).strict()
+export type DropToolInput = z.infer<typeof DropToolInputSchema>
+
+/** What one chat's turn sees of the work tools. Fixed per chat, so its toolset never changes between turns. */
+export type WorkToolRoom = 'project-thread' | 'work-thread' | 'work-session'
+
+export const WORK_TOOL_INPUTS = {
+  [WORK_TOOL_NAME]: WorkToolInputSchema, [PLAN_TOOL_NAME]: PlanToolInputSchema, [DROP_TOOL_NAME]: DropToolInputSchema,
+} as const
+export type WorkToolName = keyof typeof WORK_TOOL_INPUTS
+export const isWorkToolName = (name: string): name is WorkToolName => Object.hasOwn(WORK_TOOL_INPUTS, name)
+/** One parsed call, as the broker hands it on. */
+export type WorkToolCall = { [Name in WorkToolName]: { tool: Name; input: z.infer<(typeof WORK_TOOL_INPUTS)[Name]> } }[WorkToolName]
 
 export interface WorkToolContext {
   chatId: string
@@ -32,6 +79,7 @@ export interface WorkToolContext {
   /**
    * A project thread wake: it sees `start_work` so the thread's toolset stays the same
    * on every turn, but only the user's message or a handed-over brief may propose work.
+   * In a work thread the call goes through and counts against the Sessions it adds by itself.
    */
   noProposal?: true
   /**
@@ -55,6 +103,11 @@ export function proposedRuntime(input: WorkToolInput, off: readonly string[] = [
   if (provider === undefined || model === undefined || effort === undefined || runtimeReason === undefined) {
     throw new Error('A proposed runtime needs provider, model, effort and runtimeReason together, or none of them.')
   }
+  return { runtime: checkedRuntime({ provider, model, effort }, off), reason: runtimeReason }
+}
+
+/** A provider, model and effort from a tool call, refused with the valid choices when the catalog lacks them. */
+export function checkedRuntime({ provider, model, effort }: { provider: string; model: string; effort: string }, off: readonly string[] = []): SingleRuntime {
   const driver = SINGLE_DRIVERS.find((candidate) => candidate === provider)
   if (driver === undefined) throw new Error(`Unknown provider ${JSON.stringify(provider)}. Valid providers: ${SINGLE_DRIVERS.join(', ')}.`)
   const models = MODELS[driver].map((option) => option.value)
@@ -70,7 +123,7 @@ export function proposedRuntime(input: WorkToolInput, off: readonly string[] = [
   if (level === undefined || !efforts.includes(level)) {
     throw new Error(`Effort ${JSON.stringify(effort)} is not available on ${model}. Valid efforts: ${efforts.join(', ')}.`)
   }
-  return { runtime: { driver, model, effort: level }, reason: runtimeReason }
+  return { driver, model, effort: level }
 }
 
 export interface WorkRuntimes {

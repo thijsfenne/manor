@@ -31,6 +31,7 @@ import type {
   UserProfile,
   HouseSettings,
   WorkHandoff,
+  WorkThread,
   WorkCompletion,
   SearchMessageHit,
 } from '@manor/contracts'
@@ -371,6 +372,16 @@ export interface Store {
    */
   deleteExpiredArchivedChats(cutoff: number): Promise<string[]>
   deleteChat(chatId: string): Promise<void>
+  /** Every work thread, settled and rejected ones included. */
+  listWorkThreads(): Promise<WorkThread[]>
+  getWorkThread(threadId: string): Promise<WorkThread | undefined>
+  workThreadForChat(chatId: string): Promise<WorkThread | undefined>
+  createWorkThread(draft: Omit<WorkThread, 'id' | 'createdAt'>): Promise<WorkThread>
+  /**
+   * Reads, changes and writes one work thread in a single transaction. `change` returning
+   * undefined writes nothing, and that is what the call then returns.
+   */
+  updateWorkThread(threadId: string, change: (thread: WorkThread) => WorkThread | undefined): Promise<WorkThread | undefined>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
   /** The rows of `listWorkHandoffs` this chat started, in the same order, without parsing any other chat's. */

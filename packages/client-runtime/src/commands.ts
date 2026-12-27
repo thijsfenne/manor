@@ -32,6 +32,7 @@ import {
   withRoutineRunsRead,
 } from './workspaceActions'
 import type { WorkspaceState } from './workspaceState'
+import type { WorkThreadAction } from './workThreads'
 import {
   archivingMailThread,
   labelledMailThread,
@@ -156,6 +157,20 @@ export function createWorkAcceptance() {
         })) {
           finish('Not connected. Try again when connected.')
         }
+      })
+    },
+    /** Accept, Reject, Stop, Resume or Settle on a work thread, resolved on Manor's answer. */
+    workThread(send: (message: ClientMessage) => boolean, requestId: string, action: WorkThreadAction): Promise<void> {
+      return new Promise((resolve, reject) => {
+        const finish = (error?: string) => {
+          clearTimeout(timer)
+          pending.delete(requestId)
+          if (error === undefined) resolve()
+          else reject(new Error(error))
+        }
+        const timer = setTimeout(() => finish('No confirmation received. Try again.'), 30_000)
+        pending.set(requestId, finish)
+        if (!send({ ...action, requestId })) finish('Not connected. Try again when connected.')
       })
     },
     /**

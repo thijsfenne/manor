@@ -71,7 +71,7 @@ import { TodoList } from './TodoList'
 import { PinnedPlan, PlanDockProvider, usePlanDock } from './PinnedPlan'
 import { useTopBarSlot } from './TopBar'
 import { TurnActivity, type FoldToggle } from './TurnActivity'
-import { RowArrivalsContext, type RowArrivals } from './rowArrivals'
+import { RowArrivalsContext, arrivalKey, type RowArrivals } from './rowArrivals'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { INSTANT, POPOVER_CLOSING_SCALE, POPOVER_IN, POPOVER_OUT, POPOVER_PRE_SCALE, prefersReducedMotion } from '../motion'
 import { BotStack } from './inbox/BotStack'
@@ -82,6 +82,7 @@ import { useDismiss } from './ui/useDismiss'
 import type { WorkResultActions } from './WorkResultBody'
 import { NotesLine } from './NotesLine'
 import { WorkHandoffCard } from './WorkHandoffCard'
+import { GoalCard, WorkThreadDoor, WorkThreadStep, type WorkThreadControls } from './WorkThreadRows'
 import { Markdown } from './Markdown'
 import { useBotMentions } from './mentionMarkdown'
 import { useStableCallback } from '../useStableCallback'
@@ -243,6 +244,8 @@ interface TranscriptProps {
   onAcceptWork?: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
   /** Rejects the proposal without creating a Work thread. */
   onRejectWork?: (handoffId: string) => void
+  /** What a work thread's goal card and its last step act through. */
+  workThreadControls?: WorkThreadControls
   /** Opens a Session with its diff beside it, from a ready card's file count. */
   onOpenDiff?: (chatId: string) => void
   /** Confirm and Request changes on a Session's result card in the briefing chat. */
@@ -357,6 +360,7 @@ export function Transcript({
   emptyNote,
   onAcceptWork,
   onRejectWork,
+  workThreadControls,
   onOpenDiff,
   resultActions,
   onReply,
@@ -421,8 +425,8 @@ export function Transcript({
   useEffect(() => {
     if (!hasSnapshot) return
     const current = arrivals.current
-    if (current.ready && current.known.size === rows.length && rows.every((row) => current.known.has(row.key))) return
-    arrivals.current = { ready: true, known: new Set(rows.map((row) => row.key)) }
+    if (current.ready && current.known.size === rows.length && rows.every((row) => current.known.has(arrivalKey(row)))) return
+    arrivals.current = { ready: true, known: new Set(rows.map(arrivalKey)) }
   }, [rows, hasSnapshot])
   const [quoteAction, setQuoteAction] = useState<{ quote: MessageQuote; left: number; top: number } | null>(null)
   const prependAnchor = useRef<{ element: Element; top: number } | null>(null)
@@ -1116,6 +1120,12 @@ export function Transcript({
         onShowAll={() => openList(row.key)}
         {...(onOpenRelay === undefined ? {} : { onOpenChat: onOpenRelay })}
       />
+    ) : row.kind === 'work_thread_door' ? (
+      <WorkThreadDoor row={row} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
+    ) : row.kind === 'goal_card' ? (
+      workThreadControls === undefined ? null : <GoalCard key={row.plan.revision} row={row} controls={workThreadControls} />
+    ) : row.kind === 'work_thread_step' ? (
+      workThreadControls === undefined ? null : <WorkThreadStep key={row.step} row={row} controls={workThreadControls} />
     ) : (
       <TurnRow
         turn={row}

@@ -1,13 +1,14 @@
-import { useState, type MouseEvent } from 'react'
+import { Fragment, useState, type MouseEvent } from 'react'
 import { Delete02Icon, FolderAddIcon, PencilEdit02Icon, PlusSignIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons'
 import type { Project } from '@manor/contracts'
 import { markLetters, projectIcon } from '../../projectAppearance'
 import { ProjectMark } from '../ProjectMark'
 import { relativeTime } from '../../relativeTime'
-import type { ProjectThreadRow } from '../../state'
+import { threadCount, type ProjectThreadRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { Icon } from '../Icon'
 import { EmptyState } from '../ui/EmptyState'
+import { Branches } from '../ui/Branches'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { IconButton } from '../ui/IconButton'
 
@@ -98,8 +99,8 @@ export function ProjectThreadsSection({
           {rows.map((row) => {
             const selected = occupiedChatIds !== undefined ? occupiedChatIds.has(row.chat.id) : showSelection && row.selected
             return (
+              <Fragment key={row.chat.id}>
               <li
-                key={row.chat.id}
                 className={`relative rounded-lg ${selected ? 'bg-user-bg text-text' : 'text-muted hover:bg-surface-2 hover:text-text'}`}
                 onContextMenu={(event: MouseEvent<HTMLLIElement>) => {
                   event.preventDefault()
@@ -129,6 +130,33 @@ export function ProjectThreadsSection({
                   )}
                 </button>
               </li>
+              {row.threads.map((entry, index) => {
+                const { thread } = entry
+                const lit = occupiedChatIds !== undefined ? occupiedChatIds.has(entry.chat.id) : showSelection && entry.selected
+                return (
+                  // Under the project it belongs to, on the line a Session hangs from its group.
+                  <li key={thread.id} className="relative pl-8">
+                    <Branches className="left-[13px]" rows={[mobile ? 22 : 18]} onward={index < row.threads.length - 1} />
+                    <button
+                      type="button"
+                      className={`flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-3 text-left [font:inherit] ${mobile ? 'h-11' : 'h-9'} ${lit ? 'bg-user-bg text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'}`}
+                      aria-label={`Open work thread ${thread.title}, ${entry.done} of ${entry.total} Sessions done${entry.waiting ? ', needs you' : ''}`}
+                      aria-current={lit ? 'page' : undefined}
+                      data-sidebar-section="projects"
+                      onPointerDown={(event) => {
+                        if (event.button === 0) onPrefetch?.(entry.chat.id)
+                      }}
+                      onClick={() => onOpen(entry.chat.id)}
+                    >
+                      <Icon icon={projectIcon(thread.icon)} size={16} className="flex-none" />
+                      <span className="min-w-0 flex-1 truncate text-[14px]">{thread.title}</span>
+                      {entry.waiting ? <span title="Needs you" className="size-1.5 flex-none rounded-full bg-warn" /> : null}
+                      <span className="flex-none text-[12px] text-dim tabular-nums">{threadCount(entry)}</span>
+                    </button>
+                  </li>
+                )
+              })}
+              </Fragment>
             )
           })}
         </ul>
