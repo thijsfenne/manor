@@ -1491,8 +1491,8 @@ snapshots['chat-thread-kassa'] = [
   ...spoken('ks1', 60, 'Ik zet het klaar.'),
 ]
 
-// Atlas has two work threads: `Performance` runs, with a result, a question, a planned and an extra
-// Session, and `Accessibility` waits on its goal card. Accept, Reject, Stop, Resume and Settle react.
+// Atlas has two work threads: `Performance` runs, with a result, a question, a planned, an extra
+// and an unfinished Session, and `Accessibility` waits on its goal card. Accept, Reject, Stop, Resume and Settle react.
 projects.push({ id: 'project-atlas', name: 'Atlas', icon: 'globe', color: '#6F8FC9', repoPaths: [], threadChatId: 'chat-thread-atlas' })
 directory.chats.push({ ...chat({ id: 'chat-thread-atlas', projectId: 'project-atlas', title: 'Atlas', preview: 'The plan for accessibility is ready.', minutesAgo: 1 }), mode: 'single' })
 const atlasRuntimes = {
@@ -1512,6 +1512,7 @@ const startAtlasSession = (item, minutesAgo, extra = {}) => {
   return { ...item, origin: item.origin ?? 'plan', state: 'started', attempt: 1, handoffId: session.id }
 }
 const atlasExtra = { key: 'start', title: 'Shorter start of the app', summary: 'Finds what makes the start slow.', why: 'The first measurement showed a slow start.', after: [], runtime: atlasRuntimes.sonnet, origin: 'extra' }
+const atlasUnfinished = { ...atlasExtra, key: 'fonts', title: 'Fewer fonts at the start', summary: 'Loads only the fonts a screen shows.' }
 const atlasReady = {
   goalReachedAt: now - 3 * 60_000, goalReport: { result: 'Pictures in the list load at half the size.', points: ['Pictures load at half the size', 'The list keeps its place'] },
   goalCompletion: { status: 'ready', operation: 'commit', repos: [] },
@@ -1523,6 +1524,7 @@ directory.workThreads = [{
   items: [
     startAtlasSession(performancePlan[0], 37), startAtlasSession(performancePlan[1], 36), startAtlasSession(performancePlan[2], 35, atlasReady),
     { ...performancePlan[3], origin: 'plan', state: 'planned', attempt: 1 }, startAtlasSession(atlasExtra, 6),
+    startAtlasSession(atlasUnfinished, 5, { goalUnpublished: 'ended' }),
   ],
 }, {
   id: 'thread-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',

@@ -47,6 +47,19 @@ describe('a work thread in the right sidebar', () => {
     expect(asks).not.toContain('Open work thread')
   })
 
+  it('says on a row of its own only what the heading above it does not', () => {
+    const attention: Partial<SessionOverviewRow> = { ...ready, status: 'waiting', state: 'attention' }
+    const lifted = (extra: Partial<SessionOverviewRow>) => sections({ threads: [group([working('Render'), working('Memory', extra)])] })
+    const owed = lifted(attention)
+    // The heading is the one place that says it; the row shows its unread dot, as every other row there.
+    expect(owed['Needs you']!.match(/>Needs you</g)).toHaveLength(1)
+    expect(lifted({ ...attention, unread: true })['Needs you']).toContain('rounded-full bg-ok')
+    // Under the group's head no heading says it, so the word stays.
+    expect(owed.Working).toContain('aria-label="Open Memory, Needs you"')
+    expect(lifted(ready)['Needs you']).toMatch(/whitespace-nowrap[^>]*>Ready</)
+    expect(lifted({ ...attention, state: 'question' })['Needs you']).toMatch(/whitespace-nowrap[^>]*>Question</)
+  })
+
   it('moves whole to Needs you once nothing in it runs', () => {
     const { Working, 'Needs you': asks } = sections({ threads: [group([working('Memory', ready)])] })
     expect(asks).toContain('Open work thread Performance')

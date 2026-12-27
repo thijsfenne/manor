@@ -553,7 +553,7 @@ export const LiveRow = memo(function LiveRow({
             className={`relative h-5 flex-none duration-150 ease-arrive ${standingWidth} group-hover/chat-row:w-7 group-focus-within/chat-row:w-7 [@media(hover:none)]:w-7 motion-safe:transition-[width]`}
           >
             <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center justify-end text-right duration-150 ease-fade group-hover/chat-row:opacity-0 group-focus-within/chat-row:opacity-0 [@media(hover:none)]:opacity-0 motion-safe:transition-opacity">
-              {asks !== undefined ? <span className="text-[12px] font-medium text-warn">{asks}</span> : plan !== undefined ? (plan === null ? null : <PlanCount plan={plan} />) : checked ? (
+              {asks !== undefined ? <span className="text-[12px] font-medium whitespace-nowrap text-warn">{asks}</span> : plan !== undefined ? (plan === null ? null : <PlanCount plan={plan} />) : checked ? (
                 <Icon className="block size-4 flex-none text-dim" icon={CircleCheckIcon} size={STATUS_MARK_SIZE} aria-label="Done" />
               ) : (
                 <Standing
