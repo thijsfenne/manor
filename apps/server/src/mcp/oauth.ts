@@ -260,6 +260,11 @@ async function discover(resource: string): Promise<{
   if (!authorizationEndpoint || !tokenEndpoint || !registrationEndpoint) {
     throw new Error(`${resource} OAuth metadata is incomplete.`)
   }
+  // The Mac opens this address, and the remote server chose it: anything but a web page
+  // could start a local file or another app.
+  if (!URL.canParse(authorizationEndpoint) || !['http:', 'https:'].includes(new URL(authorizationEndpoint).protocol)) {
+    throw new Error(`${resource} named a sign-in page that is not a web address.`)
+  }
   return { authorizationEndpoint, tokenEndpoint, registrationEndpoint }
 }
 

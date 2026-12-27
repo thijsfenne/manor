@@ -43,6 +43,10 @@ describe('reading a file a persona delivers', () => {
     await mkdir(path.join(home, '.claude'), { recursive: true })
     await mkdir(path.join(home, 'work'), { recursive: true })
     await writeFile(path.join(home, '.claude', 'settings.json'), '{}')
+    await writeFile(path.join(home, '.claude.json'), '{}')
+    await writeFile(path.join(home, '.claude.json.backup.1'), '{}')
+    await mkdir(path.join(home, '.gemini'), { recursive: true })
+    await writeFile(path.join(home, '.gemini', 'oauth_creds.json'), '{}')
     await writeFile(path.join(home, 'work', '.env'), 'KEY=1')
     await writeFile(path.join(home, 'work', 'empty.txt'), '')
     await writeFile(path.join(home, 'work', 'huge.pdf'), '')
@@ -55,6 +59,9 @@ describe('reading a file a persona delivers', () => {
       [path.join(home, 'work', 'empty.txt'), /is empty/],
       [path.join(home, 'work', 'huge.pdf'), /the limit is 25\.0 MB/],
       [path.join(home, '.claude', 'settings.json'), /private or credentials folder/],
+      [path.join(home, '.claude.json'), /private or credentials folder/],
+      [path.join(home, '.claude.json.backup.1'), /private or credentials folder/],
+      [path.join(home, '.gemini', 'oauth_creds.json'), /private or credentials folder/],
       [path.join(home, 'work', '.env'), /private or credentials folder/],
     ]
     for (const [target, message] of cases) {

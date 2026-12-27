@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { contextEvents, modelTextOf, type BotConfig, type ThreadEvent, type TurnHandle } from '@manor/contracts'
 import type { EffectRequest } from './effectCapability.js'
 import type { SideAttempt } from './sideAttempts.js'
+import { approvesEffect } from './effectPolicy.js'
 import { effectReviewArguments } from './effectReviewInput.js'
 
 export type ReviewEffect = (request: EffectRequest, signal: AbortSignal) => Promise<boolean>
@@ -73,7 +74,7 @@ export function effectReviewContext(events: readonly ThreadEvent[]): string[] {
     if (event.type === 'user_message' && event.source === undefined && event.authorBotId === undefined) {
       messages.push(modelTextOf(event))
       denied = false
-    } else if (event.type === 'user_input_response' && event.answers.allow_effect !== undefined && event.answers.allow_effect !== 'Allow once') {
+    } else if (event.type === 'user_input_response' && event.answers.allow_effect !== undefined && !approvesEffect(event.answers.allow_effect)) {
       denied = true
     }
   }

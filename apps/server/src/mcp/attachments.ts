@@ -41,7 +41,8 @@ export async function withMcpOAuth(
   if (driver === 'grok') return [...attached]
   return Promise.all(attached.map(async (item) => {
     const url = mcpHttpUrl(item.server)
-    const token = url === undefined ? undefined : await accessTokenFor(url)
+    // A refresh that cannot reach its server costs this connector its login, never the turn.
+    const token = url === undefined ? undefined : await accessTokenFor(url).catch(() => undefined)
     if (token === undefined) return item
     const key = mcpBearerEnvKey(item.server.name)
     return {

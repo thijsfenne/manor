@@ -92,6 +92,9 @@ const REVIEWED_TRUSTED_WRITES = new Map<string, ReadonlySet<string>>([
   [APPLE_REMINDERS_MCP_NAME, new Set([REMINDER_CREATE_TOOL])],
 ])
 
+/** What an approval card offers unless it names its own answers. */
+export const ALLOW_ONCE = 'Allow once'
+
 /** The answers a human-only card offers instead of Allow once and Deny. */
 export interface HumanOnlyChoices {
   allow: { label: string; description: string }
@@ -133,6 +136,13 @@ const APPROVAL_CARDS = new Map<string, ReadonlyMap<string, ApprovalCard>>([
       reminderDeleteQuestion(parseReminderTarget(arguments_, REMINDER_DELETE_TOOL)), humanOnly: true }],
   ])],
 ])
+
+/** Every answer that allows a call, whichever card it was given on; anything else refuses it. */
+const ALLOWING = new Set<unknown>([
+  ALLOW_ONCE,
+  ...[...APPROVAL_CARDS.values()].flatMap((tools) => [...tools.values()].flatMap((card) => card.choices?.allow.label ?? [])),
+])
+export const approvesEffect = (answer: unknown): boolean => ALLOWING.has(answer)
 
 export function humanOnlyChoices(connector: string, tool: string): HumanOnlyChoices | undefined {
   return APPROVAL_CARDS.get(connector)?.get(tool)?.choices

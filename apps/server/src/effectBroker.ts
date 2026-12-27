@@ -2,10 +2,9 @@ import type { ReviewEffect } from './effectReviewer.js'
 import type { EffectRequest } from './effectCapability.js'
 import type { InteractionBroker } from './interactionBroker.js'
 import { CODEX_COMPUTER_MCP_NAME, COMPUTER_CALL_LIMIT, drivesDesktop } from './computerPolicy.js'
-import { approvalQuestion, humanOnlyChoices, humanOnlyWrite } from './effectPolicy.js'
+import { ALLOW_ONCE, approvalQuestion, humanOnlyChoices, humanOnlyWrite } from './effectPolicy.js'
 
 const APPROVAL_ID = 'allow_effect'
-const ALLOW_ONCE = 'Allow once'
 export const EFFECT_CALL_LIMIT = 60
 export const EFFECT_APPROVAL_LIMIT = 3
 

@@ -44,6 +44,20 @@ describe('withMcpOAuth', () => {
     }
     expect((await withMcpOAuth(attached, 'grok'))[0]?.runtimeEnv).toBeUndefined()
   })
+
+  it('starts the turn without the login when the token refresh cannot be reached', async () => {
+    vi.stubEnv('MANOR_DATA_DIR', mkdtempSync(path.join(tmpdir(), 'manor-oauth-')))
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')))
+    onTestFinished(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+    const resource = 'https://mcp.example.com/mcp'
+    await writeMcpOAuthTokens({
+      resource, clientId: 'c', clientSecret: 's', tokenEndpoint: 'https://example.com/token',
+      accessToken: 'old', refreshToken: 'ref', expiresAt: Date.now() - 1_000,
+    })
+    const attached = [{ server: { id: 'f', name: 'figma', url: resource, command: '', args: [], envKeys: [], tools: [], readOnlyTools: [], description: '', writes: false, effectPolicy: 'confirm_writes' as const, schemaChars: 0 }, disabledTools: [] }]
+    expect(await withMcpOAuth(attached, 'claude')).toEqual(attached)
+    expect((await readMcpOAuthTokens(resource))?.refreshToken).toBe('ref')
+  })
 })
 
 describe('mcp oauth token file', () => {
@@ -157,7 +171,7 @@ describe('beginMcpOAuth attempt lifecycle', () => {
    * A local authorization server; registration answers with `registerStatus` once
    * `registerTogether` registrations arrived, so overlapping starts overlap by construction.
    */
-  const authServer = async (registerStatus: number, registerTogether = 1) => {
+  const authServer = async (registerStatus: number, registerTogether = 1, authorizationEndpoint?: string) => {
     const registered: string[] = []
     const held: ServerResponse[] = []
     const server = createServer((request, response) => {
@@ -167,7 +181,7 @@ describe('beginMcpOAuth attempt lifecycle', () => {
         response.end(JSON.stringify({ authorization_servers: [base] }))
       } else if (request.url === '/.well-known/oauth-authorization-server') {
         response.end(JSON.stringify({
-          authorization_endpoint: `${base}/authorize`,
+          authorization_endpoint: authorizationEndpoint ?? `${base}/authorize`,
           token_endpoint: `${base}/token`,
           registration_endpoint: `${base}/register`,
         }))
@@ -218,6 +232,20 @@ describe('beginMcpOAuth attempt lifecycle', () => {
     }
     expect(as.registered).toHaveLength(1)
     await refuses(new URL(as.registered[0]!))
+    expect(pendingMcpOAuthLogins()).toBe(before)
+  })
+
+  it.each(['file:///tmp/page.html', 'someapp://authorize'])('never opens a sign-in address that is not a web page: %s', async (address) => {
+    const as = await authServer(201, 1, address)
+    const before = pendingMcpOAuthLogins()
+    const open = vi.fn(async () => undefined)
+    try {
+      await expect(beginMcpOAuth(as.resource, { open })).rejects.toThrow(/not a web address/)
+    } finally {
+      await as.close()
+    }
+    expect(open).not.toHaveBeenCalled()
+    expect(as.registered).toEqual([])
     expect(pendingMcpOAuthLogins()).toBe(before)
   })
 

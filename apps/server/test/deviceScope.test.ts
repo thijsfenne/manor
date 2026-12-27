@@ -1,8 +1,28 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ServerMessage } from '@manor/contracts'
-import { SCOPE_REFUSAL, guestMessage, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
+import { InteractionBroker } from '../src/interactionBroker.js'
+import { MAC_ONLY_REFUSAL, SCOPE_REFUSAL, guestMessage, macOnlyRefusal, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
 
 const scoped = (): ScopedSocket => ({ botId: 'bot-1', chatId: 'dm-1', personName: 'Guest', turns: new Set() })
+
+describe('a paired phone', () => {
+  it('cannot answer a card whose approval acts on the Mac, and still answers any other', async () => {
+    const requests: string[] = []
+    const interactions = new InteractionBroker({
+      request: async (_context, requestId) => { requests.push(requestId); return true },
+      response: async () => true,
+    })
+    const context = { chatId: 'dm-1', botId: 'bot-1', turnId: 'turn-1' }
+    const options = [{ label: 'Fill' }, { label: "Don't fill" }]
+    void interactions.request(context, [{ id: 'allow_effect', question: 'Fill the saved login?', options, desktopOnly: true }]).catch(() => undefined)
+    void interactions.request({ ...context, turnId: 'turn-2' }, [{ id: 'direction', question: 'Which?', options }]).catch(() => undefined)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    const answer = (requestId: string) => ({ type: 'answer_user_input' as const, chatId: 'dm-1', requestId, answers: { allow_effect: 'Fill' } })
+    expect(macOnlyRefusal(interactions, answer(requests[0]!))).toBe(MAC_ONLY_REFUSAL)
+    expect(macOnlyRefusal(interactions, answer(requests[1]!))).toBeUndefined()
+    expect(macOnlyRefusal(interactions, { type: 'stop', turnId: 'turn-1' })).toBeUndefined()
+  })
+})
 
 describe('a limited device', () => {
   it('may stop only a turn it saw running in its DM', () => {

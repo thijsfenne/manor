@@ -47,6 +47,21 @@ const resolvesTo = (address: string, family = 4) =>
     callback(null, [{ address, family }])) as never
 
 describe('pageTitle', () => {
+  it.each(['<title', '<title ', '<title>', '<svg ', '<meta name ', '<meta name="x">', '<title><'])('reads a page of repeated %s without holding the server up', (unit) => {
+    const page = unit.repeat(Math.ceil(512 * 1024 / unit.length))
+    for (const html of [page, `\u4e00${page}>`]) {
+      const started = performance.now()
+      pageTitle(html)
+      expect(performance.now() - started).toBeLessThan(1_000)
+    }
+  }, 60_000)
+
+  it('reads past a drawing\'s own title and takes the first card title', () => {
+    expect(pageTitle('<svg><title>icon</title></svg><title lang="en">Page</title >')).toBe('Page')
+    expect(pageTitle("<meta name='description' content='no'><meta content='First' name='twitter:title'><meta property='og:title' content='Second'>")).toBe('First')
+    expect(pageTitle('<title>open <meta property="og:title" content="Card">')).toBe('Card')
+  })
+
   it('reads the head title, else og:title, decoded and folded', () => {
     expect(pageTitle('<head><title> A  &quot;quoted&quot;\n title </title></head>')).toBe('A "quoted" title')
     expect(pageTitle('<head><meta property="og:title" content="From the card"></head><body><svg><title>icon</title></svg>')).toBe('From the card')

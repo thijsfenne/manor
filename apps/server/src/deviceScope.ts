@@ -1,4 +1,5 @@
 import type { ClientMessage, MessageSender, ServerMessage, ThreadEvent } from '@manor/contracts'
+import type { InteractionBroker } from './interactionBroker.js'
 
 /**
  * A socket from a paired device limited to one bot. It reaches that bot's DM and
@@ -41,6 +42,17 @@ export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): strin
     default:
       return SCOPE_REFUSAL
   }
+}
+
+export const MAC_ONLY_REFUSAL = 'Answer this card on the Mac.'
+
+/**
+ * Why no paired phone, limited or not, may send this frame: the card approves something
+ * that happens on the Mac. Phones hide its options, but an older build may not.
+ * A secret card is not answered this way: the user may type its value on a phone.
+ */
+export function macOnlyRefusal(interactions: Pick<InteractionBroker, 'isDesktopOnly'>, message: ClientMessage): string | undefined {
+  return message.type === 'answer_user_input' && interactions.isDesktopOnly(message.requestId) ? MAC_ONLY_REFUSAL : undefined
 }
 
 const pick = <T>(record: Record<string, T> | undefined, key: string): Record<string, T> | undefined =>

@@ -49,7 +49,7 @@ import { RuntimeDiagnostics, handleDiagnostics } from './runtimeDiagnostics.js'
 import { watchPrepRegression } from './prepRegression.js'
 import { PairedDevices, handlePairingRequest, handlesPairingRequest, type DeviceScope } from './pairedDevices.js'
 import { createPhoneAccess, refusesForwarded } from './phoneAccess.js'
-import { guestMessage, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
+import { guestMessage, macOnlyRefusal, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
 import { createTailscaleRunner, createTailscaleServe } from './tailscale.js'
 import { ensureLocalAccessToken, isLocalAccessToken } from './localAccess.js'
 import { createGate, createUpgradeGuard, rejectUpgrade } from './auth.js'
@@ -1928,6 +1928,7 @@ async function main(): Promise<void> {
       if (scopes.get(socket) !== scope) return
       // Of push addresses, only its own: the house's list holds the owner's too.
       const refused = scopeRefusal(scope, data)
+        ?? macOnlyRefusal(interactions, data)
         ?? (data.type === 'unregister_push_token' && devices.pushToken(deviceId!) !== data.token ? SCOPE_REFUSAL : undefined)
       if (refused !== undefined) {
         reply({ type: 'notice', kind: 'error', text: refused, ...('requestId' in data && data.requestId !== undefined ? { requestId: data.requestId } : {}) })
@@ -2102,6 +2103,11 @@ async function main(): Promise<void> {
         return
       }
       if (message.data.type === 'register_push_token') phone.notePushToken(socket, message.data.token)
+      const refused = deviceId === undefined ? undefined : macOnlyRefusal(interactions, message.data)
+      if (refused !== undefined) {
+        reply({ type: 'notice', kind: 'error', text: refused })
+        return
+      }
       const handled = phone.handles(message.data) ? phone.handle(socket, message.data, reply) : service.handle(message.data, reply)
       void handled.catch(failed(message.data))
     })
