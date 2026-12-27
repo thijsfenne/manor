@@ -127,6 +127,19 @@ describe('node-toolchain.conf pin', () => {
   })
 })
 
+describe('root scripts', () => {
+  it('never build a page for a test server into the folder the live server serves', () => {
+    const { scripts } = JSON.parse(readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+    const testBuilds = Object.values(scripts).filter((script) => script.includes('VITE_MANOR_WS=') && /\bbuild\b/.test(script))
+    expect(testBuilds).toHaveLength(2)
+    for (const script of testBuilds) {
+      const outDir = /--outDir (\/tmp\/\S+)/.exec(script)?.[1]
+      expect(outDir).toBeDefined()
+      expect(script).toContain(`MANOR_WEB_DIST=${outDir} `)
+    }
+  })
+})
+
 describe('ensure-node.sh', () => {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
 

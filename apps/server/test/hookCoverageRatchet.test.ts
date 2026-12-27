@@ -40,6 +40,37 @@ describe('pre-commit affected-test selector coverage', () => {
     ).toEqual([])
   })
 
+  it('never takes a commit with a watched file for docs only', async () => {
+    const { SOURCE_SCANNERS } = await loadSelector()
+    const outside = [...new Set(SOURCE_SCANNERS.flatMap((entry) => entry.watches))]
+      .filter((watch) => !/^(apps|packages)\//.test(watch))
+      .map((watch) => (watch.endsWith('/') ? `${watch}file` : watch))
+    expect(outside).toContain('scripts/ensure-node.sh')
+    const temp = mkdtempSync(path.join(os.tmpdir(), 'manor-hook-filter-'))
+    try {
+      const env = { PATH: '/usr/bin:/bin', HOME: temp, MANOR_HOOK_LOG: path.join(temp, 'log.jsonl') }
+      const git = (...args: string[]) => spawnSync('git', args, { cwd: temp, env, encoding: 'utf8' })
+      git('init', '-q')
+      // Without pnpm on PATH the hook ends at its first step after the docs-only exit.
+      const hook = () => spawnSync('sh', [path.join(repoRoot, '.githooks/pre-commit')], { cwd: temp, env, encoding: 'utf8' })
+      const stage = (file: string) => {
+        git('rm', '-rq', '--cached', '--ignore-unmatch', '.')
+        mkdirSync(path.dirname(path.join(temp, file)), { recursive: true })
+        writeFileSync(path.join(temp, file), 'x')
+        git('add', '--', file)
+      }
+      stage('README.md')
+      expect(hook().status).toBe(0)
+      const skipped = outside.filter((file) => {
+        stage(file)
+        return !hook().stderr.includes('pnpm is required')
+      })
+      expect(skipped).toEqual([])
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
+  })
+
   it('traces cross-package imports without dragging unrelated server tests into client-runtime edits', async () => {
     const { planAffectedTests } = await loadSelector()
     // transcriptState.ts exports `rowsOf`, which apps/server/test/toolActivity.test.ts imports via the state barrel.

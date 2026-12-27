@@ -420,6 +420,23 @@ function prepared(
   }
 }
 
+/**
+ * Puts the copied cookies in the browser's own store and returns how many it refused.
+ * Chromium turns some down on its own rules, such as a plain cookie over a Secure one of
+ * the same name that Manor still holds. That costs one site its login, never the browser.
+ */
+export async function installCookies(
+  store: { set(cookie: CookiesSetDetails): Promise<void> },
+  cookies: CookiesSetDetails[],
+): Promise<number> {
+  let refused = 0
+  for (const cookie of cookies) {
+    try { await store.set(cookie) }
+    catch { refused += 1 }
+  }
+  return refused
+}
+
 /** Last change per unpartitioned cookie in Manor's own database, keyed like Chromium's identity. */
 function cookieFreshness(databasePath: string): Map<string, bigint> {
   const database = new DatabaseSync(databasePath, { readOnly: true })

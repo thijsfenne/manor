@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BrowserProfileSnapshot, chromiumKey, decryptChromiumValue } from './browserProfileSnapshot'
+import { BrowserProfileSnapshot, chromiumKey, decryptChromiumValue, installCookies } from './browserProfileSnapshot'
 
 vi.mock('node:crypto', async (original) => {
   const crypto = await original<typeof import('node:crypto')>()
@@ -16,6 +16,21 @@ const roots: string[] = []
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+})
+
+describe('installCookies', () => {
+  it('keeps the other logins when Chromium refuses one cookie', async () => {
+    const held: string[] = []
+    const store = {
+      set: async (cookie: { name?: string }) => {
+        if (cookie.name === 'refused') throw new Error('Failed to set cookie with error: EXCLUDE_OVERWRITE_SECURE')
+        held.push(String(cookie.name))
+      },
+    }
+    const cookies = ['first', 'refused', 'last'].map((name) => ({ url: 'http://example.com/', name }))
+    expect(await installCookies(store, cookies)).toBe(1)
+    expect(held).toEqual(['first', 'last'])
+  })
 })
 
 describe('BrowserProfileSnapshot', () => {
