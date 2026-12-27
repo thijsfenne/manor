@@ -268,6 +268,22 @@ describe('Gmail outbound send', () => {
       submissionId,
     })).resolves.toEqual({ ok: false, certainty: 'safe', message: 'Slack could not send this draft: invalid_auth' })
   })
+
+  it.each([
+    [200, 'internal_error'],
+    [200, 'fatal_error'],
+    [503, 'service_unavailable'],
+  ])('keeps the card locked after a Slack server failure (%i %s), which may follow acceptance', async (status, error) => {
+    const send = new ConfirmedOutboundSend(
+      credentials,
+      vi.fn(),
+      async () => ({ token: 'test-token', cookie: 'test-cookie' }),
+      async () => ({ ok: status === 200, status, json: async () => ({ ok: false, error }) }),
+    )
+
+    await expect(send.send({ channel: 'slack', to: '#general', slackChannelId: 'C044BJUQ60T', body: 'Hello', submissionId }))
+      .resolves.toMatchObject({ ok: false, certainty: 'uncertain' })
+  })
 })
 
 

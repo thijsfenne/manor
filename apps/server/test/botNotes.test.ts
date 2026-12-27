@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { BotConfig, ThreadEvent } from '@manor/contracts'
@@ -110,6 +110,15 @@ describe('update_notes', () => {
     await s.writer.write(s.context(), { action: 'add', line: 'Write in Dutch' })
     expect(s.writer.takeTurnWrites('turn_1')).toEqual({ added: [`Write in Dutch (${today})`], removed: [] })
     expect(s.writer.takeTurnWrites('turn_1')).toEqual({ added: [], removed: [] })
+  })
+
+  it('refuses a write on a file it cannot read, and leaves its lines alone', async () => {
+    const s = await setup()
+    await s.writer.write(s.context(), { action: 'add', line: 'First' })
+    await chmod(s.notes, 0o000)
+    await expect(s.writer.write(s.context(), { action: 'add', line: 'Second' })).rejects.toThrow(/EACCES/)
+    await chmod(s.notes, 0o600)
+    expect(await readFile(s.notes, 'utf8')).toContain(`- First (${today})`)
   })
 
   it('redoes a write on the file as a hand edit left it', async () => {

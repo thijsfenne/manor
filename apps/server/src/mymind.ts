@@ -4,6 +4,7 @@ import type { MyMindConfig } from './config.js'
 
 const API_ORIGIN = 'https://api.mymind.com'
 const USER_AGENT = 'manor/1.0'
+const REQUEST_TIMEOUT_MS = 20_000
 const RESULT_PAGE_SIZE = 60
 const THUMBNAIL_SIZE = '1200x1200'
 const BOT_SEARCH_LIMIT = 12
@@ -59,7 +60,7 @@ export function signMyMindRequest(
 export function createMyMindClient(config: MyMindConfig, fetcher: Fetcher = fetch): MyMindClient {
   let spaces: Promise<MyMindSpace[]> | undefined
 
-  const fetchApi = (path: string, query?: URLSearchParams, accept = 'application/json') => {
+  const fetchApi = (path: string, query?: URLSearchParams, accept = 'application/json', signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)) => {
     const url = new URL(path, API_ORIGIN)
     if (query !== undefined) url.search = query.toString()
     return fetcher(url, {
@@ -68,7 +69,7 @@ export function createMyMindClient(config: MyMindConfig, fetcher: Fetcher = fetc
         Accept: accept,
         'User-Agent': USER_AGENT,
       },
-      signal: AbortSignal.timeout(20_000),
+      signal,
     })
   }
 
@@ -133,18 +134,32 @@ export function createMyMindClient(config: MyMindConfig, fetcher: Fetcher = fetc
       const params = new URLSearchParams({ contentAs: 'text/markdown' })
       const trimmed = query.trim()
       if (trimmed.length > 0) params.set('q', trimmed)
-      const [response, knownSpaces] = await Promise.all([
-        fetchApi('/objects', params, 'application/jsonl'),
-        listSpaces(),
-      ])
-      if (!response.ok) await throwMyMindError(response)
-
+      // The stream stays open between pages, so the limit runs per page and not while the user reads.
+      const stalled = new AbortController()
+      const limit = () => setTimeout(() => stalled.abort(new Error('mymind took too long to answer.')), REQUEST_TIMEOUT_MS)
+      let timer = limit()
       let page: MyMindArtifact[] = []
-      for await (const rawObject of jsonLines(response)) {
-        page.push(...normalizeObjects([rawObject], (id) => thumbnailCapability(config, id)))
-        if (page.length <= RESULT_PAGE_SIZE) continue
-        yield { objects: page.slice(0, RESULT_PAGE_SIZE), spaces: knownSpaces, hasMore: true }
-        page = page.slice(RESULT_PAGE_SIZE)
+      let knownSpaces: MyMindSpace[]
+      try {
+        const [response, answered] = await Promise.all([
+          fetchApi('/objects', params, 'application/jsonl', stalled.signal),
+          listSpaces(),
+        ])
+        knownSpaces = answered
+        if (!response.ok) await throwMyMindError(response)
+
+        for await (const rawObject of jsonLines(response)) {
+          page.push(...normalizeObjects([rawObject], (id) => thumbnailCapability(config, id)))
+          if (page.length <= RESULT_PAGE_SIZE) continue
+          clearTimeout(timer)
+          yield { objects: page.slice(0, RESULT_PAGE_SIZE), spaces: knownSpaces, hasMore: true }
+          timer = limit()
+          page = page.slice(RESULT_PAGE_SIZE)
+        }
+      } finally {
+        clearTimeout(timer)
+        // Ends an objects request still open because the spaces one failed.
+        stalled.abort()
       }
       yield { objects: page, spaces: knownSpaces, hasMore: false }
     },

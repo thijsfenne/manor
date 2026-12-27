@@ -500,12 +500,17 @@ function shows(reminder: Reminder, changes: ReminderChanges): boolean {
 /**
  * Whether a snapshot already shows a write. RemCTL's private metadata lands in
  * Apple's store a second or two after the command returns, so the first read after a
- * write can still hold the old tags or section.
+ * write can still hold the old tags or section. `before` is the reminder as it was read
+ * before the write: completing a repeating one keeps its id and moves its due date.
  */
-export function reflects(reminders: readonly Reminder[], action: ReminderWrite, createdId?: string): boolean {
+export function reflects(reminders: readonly Reminder[], action: ReminderWrite, createdId?: string, before?: Reminder): boolean {
   const find = (id: string) => reminders.find((reminder) => reminder.id === id)
   switch (action.kind) {
-    case 'complete':
+    case 'complete': {
+      const current = find(action.id)
+      return current === undefined || (before !== undefined &&
+        (current.due?.day !== before.due?.day || current.due?.time !== before.due?.time))
+    }
     case 'delete':
       return find(action.id) === undefined
     case 'uncomplete':

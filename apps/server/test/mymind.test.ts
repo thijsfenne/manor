@@ -136,6 +136,66 @@ describe('the read-only mymind client', () => {
     await expect(createMyMindClient(config, fetcher).list().next()).rejects.not.toThrow(config.secret)
   })
 
+  it('loads a later page after the reader waited longer than one request may take', async () => {
+    vi.useFakeTimers()
+    // `AbortSignal.timeout` runs on a clock fake timers do not reach.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), ms)
+      return controller.signal
+    })
+    try {
+      const lines = (from: number) => new TextEncoder().encode(Array.from({ length: 61 }, (_, index) => `${JSON.stringify({ id: `object_${from + index}`, title: 'x' })}\n`).join(''))
+      const chunks = [lines(0), lines(61), lines(122)]
+      const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (new URL(input.toString()).pathname === '/spaces') return Response.json([])
+        return new Response(new ReadableStream<Uint8Array>({
+          start: (controller) => { init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason)) },
+          pull: (controller) => {
+            const next = chunks.shift()
+            if (next === undefined) controller.close()
+            else controller.enqueue(next)
+          },
+        }, { highWaterMark: 0 }))
+      }) as unknown as typeof fetch
+      const pages = createMyMindClient(config, fetcher).list()
+      expect((await pages.next()).value).toMatchObject({ hasMore: true })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect((await pages.next()).value).toMatchObject({ hasMore: true })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('ends the objects request when the spaces one fails', async () => {
+    let signal: AbortSignal | null | undefined
+    const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(input.toString()).pathname === '/spaces') return Promise.resolve(Response.json({ detail: 'Try later' }, { status: 503 }))
+      signal = init?.signal
+      return new Promise<Response>(() => undefined)
+    }) as unknown as typeof fetch
+    await expect(createMyMindClient(config, fetcher).list().next()).rejects.toThrow('mymind answered 503')
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('gives up on a listing that stops sending', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (new URL(input.toString()).pathname === '/spaces') return Response.json([])
+        return new Response(new ReadableStream({
+          start: (controller) => { init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason)) },
+        }))
+      }) as unknown as typeof fetch
+      const stalled = expect(createMyMindClient(config, fetcher).list().next()).rejects.toThrow('mymind took too long to answer.')
+      await vi.advanceTimersByTimeAsync(20_000)
+      await stalled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('asks for the spaces again after a request that failed', async () => {
     let down = true
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {

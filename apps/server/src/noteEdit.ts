@@ -187,8 +187,10 @@ export function createNoteEditor({ resolve, ensureScratchDir, timeoutMs = NOTE_E
       }
       if (stopped) return null
       if (timedOut) return { status: 'failed', message: 'The edit took too long and was stopped. Try again, or select a smaller part.' }
+      // What streamed before an error is a cut-off note, not an edit to accept.
+      if (failure !== undefined && answer === '') return { status: 'failed', message: failure }
       const raw = answer || streamed
-      if (raw.trim() === '') return { status: 'failed', message: failure ?? 'The model returned nothing. Try again.' }
+      if (raw.trim() === '') return { status: 'failed', message: 'The model returned nothing. Try again.' }
       return { status: 'ready', text: fitNoteEdit(original, raw) }
     }
 

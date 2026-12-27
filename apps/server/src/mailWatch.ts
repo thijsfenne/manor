@@ -168,6 +168,8 @@ export class MailWatch {
   private screening: Promise<boolean> | undefined
   /** Set by the first tick: only the server that runs the watch screens for triage. */
   private ticking = false
+  /** Set once the state of an earlier on period is cleared, so ticks with the watch off write nothing more. */
+  private cleared = false
 
   constructor(private readonly options: MailWatchOptions) {}
 
@@ -175,13 +177,14 @@ export class MailWatch {
     return this.options.now?.() ?? Date.now()
   }
 
-  /** One check and dispatch. Never throws; does nothing while the watch is off. */
+  /** One check and dispatch. Never throws; while the watch is off it only forgets the last on period, once. */
   async tick(): Promise<void> {
     const settings = this.options.settings()
     this.ticking = true
-    if (!settings.on || this.running || this.screening !== undefined) return
+    if (this.running || this.screening !== undefined || (!settings.on && this.cleared)) return
     this.running = true
     try {
+      if (!settings.on) return await this.clear()
       await this.dispatch(settings, await this.screenOnce(settings))
     } catch (error: unknown) {
       console.warn(`[manor] the mail watch check failed: ${reason(error, 'unknown error')}`)
@@ -206,8 +209,22 @@ export class MailWatch {
     }
   }
 
+  /** Turned off: the next check starts from now, and mail still waiting from before is not reported later. */
+  private async clear(): Promise<void> {
+    const { store } = this.options
+    const now = this.now()
+    // `now + 1` also takes the rows a crash left in processing: nothing here is dispatching.
+    for (const event of await store.claimTriggerEvents(MAIL_WATCH_SOURCE, now, now + 1)) {
+      await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: 'The mail watch was turned off' })
+    }
+    // An empty value reads as no cursor.
+    if (await store.getTriggerCursor(MAIL_WATCH_SOURCE)) await store.setTriggerCursor(MAIL_WATCH_SOURCE, '')
+    this.cleared = true
+  }
+
   /** One screen at a time: the check reads and saves the cursor, so two beside each other would race. */
   private screenOnce(settings: MailWatchSettings): Promise<boolean> {
+    this.cleared = false
     const screening = this.screen(settings).finally(() => {
       if (this.screening === screening) this.screening = undefined
     })

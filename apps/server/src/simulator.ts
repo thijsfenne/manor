@@ -194,8 +194,10 @@ export function createSimulatorHost(options: {
       if (!enabled) return
       update({ pending: { udid, step: 'starting' } }, ['error'])
       if (hub === undefined) {
-        const started = await deps.startHub(entry(), udid, () => {
-          if (hub !== started) return
+        // Declared first: a helper that exits while it starts calls back before the await answers.
+        let started: Awaited<ReturnType<SimulatorDeps['startHub']>> | undefined
+        started = await deps.startHub(entry(), udid, () => {
+          if (started === undefined || hub !== started) return
           hub = undefined
           // The helper may have moved on to another device since it started.
           const watched = state.stream?.udid ?? udid
