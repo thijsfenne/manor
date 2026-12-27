@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 /** How long a request to the Mac may go unanswered before the screen says so. */
 export const MAC_ANSWER_WAIT_MS = 10_000
 
@@ -16,19 +18,30 @@ export function sendWaitLine(pendingRequestId: string | null, waitedOutRequestId
 
 /**
  * A question card after Send: open, sent and waiting for the thread to record the answer,
- * or sent when the connection dropped. A reconnect clears what the client knew of waiting
+ * or sent on a connection that is gone, also when a fresh socket took over without the
+ * status leaving live. A reconnect clears what the client knew of waiting
  * questions, so the card unlocks only on a fresh reading of its question from after the
  * drop: an answer that landed takes the question away instead, and nothing is sent twice.
  */
-export type SendLock = { kind: 'open' } | { kind: 'sent' } | { kind: 'dropped'; ask: unknown }
+export type SendLock = { kind: 'open' } | { kind: 'sent'; socket: number } | { kind: 'dropped'; ask: unknown }
 
 export const OPEN_SEND_LOCK: SendLock = { kind: 'open' }
-export const SENT_SEND_LOCK: SendLock = { kind: 'sent' }
 
 /** The lock for this render; `ask` is the question as the client derived it last. */
-export function settleSendLock(lock: SendLock, live: boolean, ask: unknown): SendLock {
+export function settleSendLock(lock: SendLock, live: boolean, socket: number, ask: unknown): SendLock {
   if (lock.kind === 'open') return lock
   // Offline, the newest reading is still from before the drop.
   if (!live) return lock.kind === 'dropped' && lock.ask === ask ? lock : { kind: 'dropped', ask }
-  return lock.kind === 'dropped' && lock.ask !== ask ? OPEN_SEND_LOCK : lock
+  if (lock.kind === 'sent') return lock.socket === socket ? lock : { kind: 'dropped', ask }
+  return lock.ask === ask ? lock : OPEN_SEND_LOCK
+}
+
+/**
+ * Whether an answer still waited for can no longer come: while the Mac is out of reach, and
+ * in the render that first sees another socket.
+ */
+export function useAnswersLost(live: boolean, socket: number): boolean {
+  const [seen, setSeen] = useState(socket)
+  if (seen !== socket) setSeen(socket)
+  return !live || seen !== socket
 }

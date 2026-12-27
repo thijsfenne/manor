@@ -13,7 +13,7 @@ import { ConnectGate } from '@/components/ConnectGate'
 import { ChatHeader } from '@/components/ChatHeader'
 import { SubagentConversation } from '@/components/SubagentConversation'
 import { Text } from '@/components/Text'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspace, useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 import { SubagentDirectory } from '@/lib/subagentContext'
 import { colors, fonts, spacing } from '@/theme'
 
@@ -41,6 +41,8 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
   const listedSubagents = workspace.subagents
   const directory = useMemo(() => (id: string) => listedSubagents.find((child) => child.id === id), [listedSubagents])
   const connected = status === 'live'
+  // A new socket holds neither thread, so what is shown is asked for again on it.
+  const socket = useWorkspaceSocket()
   const handoffCancelRef = useRef<(() => void) | null>(null)
   useEffect(() => () => {
     handoffCancelRef.current?.()
@@ -58,7 +60,7 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
   // on a finished >4 MB chat) so this screen never hangs on "Loading subagent…".
   const requestedLaunchRef = useRef<string | null>(null)
   useFocusEffect(useCallback(() => {
-    if (!connected || launchLoaded || chatId === '') {
+    if (!connected || socket === 0 || launchLoaded || chatId === '') {
       requestedLaunchRef.current = null
       return
     }
@@ -69,11 +71,11 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
       else openSubagentThread(chatId, rootId)
     }
     return () => { requestedLaunchRef.current = null }
-  }, [chatId, connected, launchLoaded, openSubagentThread, openThreadInBackground, rootId]))
+  }, [chatId, connected, socket, launchLoaded, openSubagentThread, openThreadInBackground, rootId]))
 
   useFocusEffect(useCallback(() => {
-    if (connected && childId !== undefined) openSubagentThread(childId, rootId)
-  }, [childId, connected, openSubagentThread, rootId]))
+    if (connected && socket > 0 && childId !== undefined) openSubagentThread(childId, rootId)
+  }, [childId, connected, socket, openSubagentThread, rootId]))
 
   const parentLabel = useMemo(() => {
     if (chatId !== rootId) return summaryOf(chatId)?.title ?? 'Subagent'

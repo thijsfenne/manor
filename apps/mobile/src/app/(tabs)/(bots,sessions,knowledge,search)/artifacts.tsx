@@ -15,7 +15,7 @@ import { ScrimFlatList } from '@/components/EdgeScrim'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { serverMediaUri } from '@/lib/connection'
 import { useBenchScreen } from '@/lib/bench'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspace, useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
@@ -41,28 +41,28 @@ function Library() {
   const { artifacts } = workspace
   const [query, setQuery] = useState('')
   const live = status === 'live'
-  const asked = useRef(false)
+  const socket = useWorkspaceSocket()
+  /** The last search sent and the socket it went out on; its answer dies with that socket. */
+  const asked = useRef<{ socket: number; query: string } | null>(null)
   useBenchScreen('artifacts', artifacts.status === 'none' || (artifacts.status === 'ready' && artifacts.askingQuery === null))
 
-  // A reply-only request dies with its socket. Let the new connection ask for the
-  // current search again instead of keeping a spinner for an answer that cannot land.
+  // At once on a new socket, and after the typing pauses for a new search. Compared with
+  // what was sent rather than with the answer, so a failed search is not sent on repeat.
+  const wanted = query.trim()
   useEffect(() => {
-    if (!live) asked.current = false
-  }, [live])
-
-  useEffect(() => {
-    if (!live || artifacts.status !== 'ready' || asked.current) return
-    asked.current = true
-    listArtifacts(query.trim())
-  }, [artifacts.status, listArtifacts, live, query])
-
-  // A search leaves after the typing pauses, not on every key.
-  useEffect(() => {
-    if (!live || artifacts.status !== 'ready' || !asked.current) return
-    if (query === artifacts.query && query === (artifacts.askingQuery ?? artifacts.query)) return
-    const timeout = setTimeout(() => listArtifacts(query.trim()), 300)
+    if (!live || artifacts.status !== 'ready') return
+    const last = asked.current
+    const ask = () => {
+      if (listArtifacts(wanted) !== null) asked.current = { socket, query: wanted }
+    }
+    if (last === null || last.socket !== socket) {
+      ask()
+      return
+    }
+    if (last.query === wanted) return
+    const timeout = setTimeout(ask, 300)
     return () => clearTimeout(timeout)
-  }, [artifacts.askingQuery, artifacts.query, artifacts.status, listArtifacts, live, query])
+  }, [artifacts.status, listArtifacts, live, socket, wanted])
 
   if (artifacts.status === 'none') {
     return (

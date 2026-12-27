@@ -50,6 +50,8 @@ export function SlackDraftEditor({ body, document, onChange }: { body: string; d
   const valid = SlackRichTextSchema.safeParse(rich).success
   const change = (next: DraftEditorState, focus = true) => {
     setState(next)
+    // Its selection names places in the text before this change.
+    setLink(null)
     if (focus) setResume(next.selection)
     onChange(draftDocument(next.blocks))
   }
@@ -79,8 +81,8 @@ export function SlackDraftEditor({ body, document, onChange }: { body: string; d
     {link && <View style={styles.linkForm}>
       <TextInput accessibilityLabel="Link URL" autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://" placeholderTextColor={colors.dim} value={link.url} onChangeText={(url) => setLink({ ...link, url })} style={styles.url} />
       <View style={styles.row}>
-        {button('Apply', () => { change(commitDraftEdit(state, formatDraftInline(state.blocks, link.selection, 'link', link.url), link.selection)); setLink(null) }, !validDraftLink(link.url))}
-        {button('Unlink', () => { change(commitDraftEdit(state, formatDraftInline(state.blocks, link.selection, 'link'), link.selection)); setLink(null) })}
+        {button('Apply', () => { change(commitDraftEdit(state, formatDraftInline(state.blocks, link.selection, 'link', link.url), link.selection)) }, !validDraftLink(link.url))}
+        {button('Unlink', () => { change(commitDraftEdit(state, formatDraftInline(state.blocks, link.selection, 'link'), link.selection)) })}
         {button('Cancel', () => setLink(null))}
       </View>
     </View>}

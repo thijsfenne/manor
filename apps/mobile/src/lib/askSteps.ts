@@ -25,6 +25,21 @@ export type AskAction =
 export const EMPTY_DRAFT: AskDraft = { selected: [], custom: '' }
 export const FIRST_STEP: AskSteps = { step: 0, drafts: {}, forward: true }
 
+/** Few questions wait at once; the oldest leave, so answered ones do not pile up. */
+const KEPT_ASKS = 20
+const kept = new Map<string, AskSteps>()
+
+/** Where the card of this question was left, for as long as the app runs. */
+export const keptSteps = (requestId: string): AskSteps => kept.get(requestId) ?? FIRST_STEP
+
+export function keepSteps(requestId: string, steps: AskSteps): void {
+  kept.delete(requestId)
+  if (steps === FIRST_STEP) return
+  kept.set(requestId, steps)
+  const oldest = kept.keys().next().value
+  if (kept.size > KEPT_ASKS && oldest !== undefined) kept.delete(oldest)
+}
+
 export const draftOf = (steps: AskSteps, questionId: string): AskDraft => steps.drafts[questionId] ?? EMPTY_DRAFT
 
 /**

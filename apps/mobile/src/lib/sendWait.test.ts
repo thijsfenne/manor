@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { OPEN_SEND_LOCK, SENT_SEND_LOCK, sendWaitLine, settleSendLock } from './sendWait'
+import { OPEN_SEND_LOCK, sendWaitLine, settleSendLock, type SendLock } from './sendWait'
 
 describe('sendWaitLine', () => {
   it('says nothing while no request waits', () => {
@@ -20,23 +20,31 @@ describe('sendWaitLine', () => {
 describe('settleSendLock', () => {
   const before = { requestId: 'ask-1' }
   const after = { requestId: 'ask-1' }
+  const sent: SendLock = { kind: 'sent', socket: 1 }
 
   it('keeps a sent card locked while the connection holds', () => {
-    expect(settleSendLock(SENT_SEND_LOCK, true, before)).toBe(SENT_SEND_LOCK)
-    expect(settleSendLock(OPEN_SEND_LOCK, false, before)).toBe(OPEN_SEND_LOCK)
+    expect(settleSendLock(sent, true, 1, before)).toBe(sent)
+    expect(settleSendLock(OPEN_SEND_LOCK, false, 1, before)).toBe(OPEN_SEND_LOCK)
   })
 
   it('unlocks after a drop only on a reading of the question from after the reconnect', () => {
-    const dropped = settleSendLock(SENT_SEND_LOCK, false, before)
+    const dropped = settleSendLock(sent, false, 1, before)
     expect(dropped).toEqual({ kind: 'dropped', ask: before })
-    expect(settleSendLock(dropped, false, before)).toBe(dropped)
+    expect(settleSendLock(dropped, false, 1, before)).toBe(dropped)
     // Live again, but the question is still the one read before the drop.
-    expect(settleSendLock(dropped, true, before)).toBe(dropped)
-    expect(settleSendLock(dropped, true, after)).toBe(OPEN_SEND_LOCK)
+    expect(settleSendLock(dropped, true, 1, before)).toBe(dropped)
+    expect(settleSendLock(dropped, true, 1, after)).toBe(OPEN_SEND_LOCK)
   })
 
   it('takes a reading made while still offline as from before the drop', () => {
-    const dropped = settleSendLock(settleSendLock(SENT_SEND_LOCK, false, before), false, after)
-    expect(settleSendLock(dropped, true, after)).toBe(dropped)
+    const dropped = settleSendLock(settleSendLock(sent, false, 1, before), false, 1, after)
+    expect(settleSendLock(dropped, true, 1, after)).toBe(dropped)
+  })
+
+  it('takes another socket for a drop, though the status never left live', () => {
+    const dropped = settleSendLock(sent, true, 2, before)
+    expect(dropped).toEqual({ kind: 'dropped', ask: before })
+    expect(settleSendLock(dropped, true, 2, before)).toBe(dropped)
+    expect(settleSendLock(dropped, true, 2, after)).toBe(OPEN_SEND_LOCK)
   })
 })

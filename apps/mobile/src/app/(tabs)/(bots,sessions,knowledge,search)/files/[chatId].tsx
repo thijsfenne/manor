@@ -10,7 +10,7 @@ import { FileLibrary } from '@/components/FileLibrary'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { leaveEventReveal } from '@/lib/threadReveal'
 import { useBenchScreen } from '@/lib/bench'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspace, useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 
 export default function DmFilesScreen() {
   return (
@@ -30,10 +30,11 @@ function DmFiles() {
   const botId = workspace.chats.find((chat) => chat.id === chatId)?.memberIds[0]
   const name = workspace.bots.find((bot) => bot.id === botId)?.name ?? 'this bot'
   const live = status === 'live'
+  const socket = useWorkspaceSocket()
   useBenchScreen('files', workspace.dmFiles[chatId] !== undefined)
   useFocusEffect(useCallback(() => {
-    if (live) getDmFiles(chatId)
-  }, [live, getDmFiles, chatId]))
+    if (live && socket > 0) getDmFiles(chatId)
+  }, [live, socket, getDmFiles, chatId]))
 
   return (
     <SectionScaffold onBack={back} title="Library">

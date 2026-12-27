@@ -48,7 +48,7 @@ import { TextInput } from '@/components/TextInput'
 
 import { ConnectGate } from '@/components/ConnectGate'
 import { useOffModels } from '@/useOffModels'
-import { Composer } from '@/components/Composer'
+import { Composer, type ComposerProps } from '@/components/Composer'
 import { AiBotHeadLookingIcon } from '@/components/customIcons'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { EmptyState } from '@/components/EmptyState'
@@ -58,11 +58,11 @@ import { RuntimeSheet, SingleRuntimeSheet } from '@/components/RuntimeSheet'
 import { ScrimFrame } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { useBenchScreen } from '@/lib/bench'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspace, useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
-import { MAC_ANSWER_WAIT_MS, sendWaitLine } from '@/lib/sendWait'
+import { MAC_ANSWER_WAIT_MS, sendWaitLine, useAnswersLost } from '@/lib/sendWait'
 
 type Stage = 'projects' | 'folders' | 'draft'
 
@@ -95,6 +95,7 @@ function NewChatFlow() {
     listRepoFiles,
     openChat,
   } = useWorkspace()
+  const answersLost = useAnswersLost(status === 'live', useWorkspaceSocket())
   const [stage, setStage] = useState<Stage>('projects')
   const [selectedProjectId, setSelectedProjectId] = useState('')
   const [message, setMessage] = useState('')
@@ -223,7 +224,7 @@ function NewChatFlow() {
     setChatError(workspace.notice.text)
   }
 
-  if (status !== 'live') {
+  if (answersLost) {
     if (pendingProjectRequestId !== null) {
       setPendingProjectRequestId(null)
       setFolderError('The connection to your Mac dropped before Manor confirmed the folder.')
@@ -739,8 +740,8 @@ function ChatDraft({
   onAutoChange: (checked: boolean) => void
   onMessageChange: (message: string) => void
   onModeChange: (mode: ChatMode) => void
-  onImagesChange: (images: ImageAttachment[]) => void
-  onTextFilesChange: (files: StagedFile[]) => void
+  onImagesChange: ComposerProps['onChangeImages']
+  onTextFilesChange: NonNullable<ComposerProps['onChangeTextFiles']>
   onPickProject: () => void
   onBots: () => void
   onSingleRuntime: () => void

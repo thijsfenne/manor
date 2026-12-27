@@ -74,6 +74,7 @@ import {
 } from 'react'
 import { AppState } from 'react-native'
 import { createBootRecorder, keepsOpenChat, threadMessage, withoutEndedTurns } from '@/lib/bootSnapshot'
+import { unstoredSends } from '@/lib/unstoredSends'
 import { bootSnapshot } from '@/lib/bootSnapshotFile'
 import { clearThreadDiskCache, openThreadDiskCache } from '@/lib/threadDiskCacheFile'
 import { noticeStore } from '@/lib/notices'
@@ -250,6 +251,7 @@ const WorkspaceDataContext = createContext<WorkspaceData | null>(null)
 const WorkspaceCreatedContext = createContext<WorkspaceCreated | null>(null)
 const WorkspaceLiveContext = createContext<WorkspaceStore | null>(null)
 const WorkspaceStatusContext = createContext<ConnectionStatus | null>(null)
+const WorkspaceSocketContext = createContext<number | null>(null)
 const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null)
 
 /** Extracted so React Compiler can compile `WorkspaceProvider` without bailing on try/catch/throw. */
@@ -364,6 +366,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => createWorkspaceStore(emptyWorkspace))
   const { update: applyWorkspace } = store
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
+  const [socket, setSocket] = useState(0)
   const liveRef = useRef(false)
   const [createdChat, setCreatedChat] = useState<{ chatId: string; requestId?: string } | null>(null)
   const [createdProject, setCreatedProject] = useState<{ projectId: string; requestId?: string } | null>(null)
@@ -465,6 +468,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // The old house's notices and what was announced from it go too.
       noticeStore.clear()
       sentNotices.clear()
+      unstoredSends.clear()
       setCreatedChat(null)
       setCreatedProject(null)
       // The Connect screen covers this state; a connection that becomes ready opens on connecting.
@@ -532,6 +536,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setStatus(next)
       },
       onOpen: () => {
+        setSocket((count) => count + 1)
+        unstoredSends.reconnected()
         linkTitles.setSender((message) => connection.send(message))
         setWorkspace((current) => clearArtifactRequest(clearRunningTurns(current)))
         const token = pushTokenRef.current
@@ -609,6 +615,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           }
         }
         opener.heard(message)
+        unstoredSends.heard(message)
         frames.push(message)
         // The snapshot the screen waits for is drawn now, not a frame later.
         const { pendingChatId, openChatId } = store.get()
@@ -1070,13 +1077,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceActionsContext.Provider value={actions}>
       <WorkspaceStatusContext.Provider value={status}>
-        <WorkspaceLiveContext.Provider value={store}>
-          <WorkspaceCreatedContext.Provider value={created}>
-            <WorkspaceDataBridge created={created} setChatSettled={setChatSettled} status={status} store={store}>
-              {children}
-            </WorkspaceDataBridge>
-          </WorkspaceCreatedContext.Provider>
-        </WorkspaceLiveContext.Provider>
+        <WorkspaceSocketContext.Provider value={socket}>
+          <WorkspaceLiveContext.Provider value={store}>
+            <WorkspaceCreatedContext.Provider value={created}>
+              <WorkspaceDataBridge created={created} setChatSettled={setChatSettled} status={status} store={store}>
+                {children}
+              </WorkspaceDataBridge>
+            </WorkspaceCreatedContext.Provider>
+          </WorkspaceLiveContext.Provider>
+        </WorkspaceSocketContext.Provider>
       </WorkspaceStatusContext.Provider>
     </WorkspaceActionsContext.Provider>
   )
@@ -1145,6 +1154,15 @@ export function useWorkspaceActions(): WorkspaceActions {
 /** The socket's connection status; changes only when the connection does. */
 export function useWorkspaceStatus(): ConnectionStatus {
   return required(useContext(WorkspaceStatusContext), 'useWorkspaceStatus')
+}
+
+/**
+ * Counts the sockets opened so far. Back in the app, a fresh socket can take over while the
+ * status stays `live`; what was asked on the one before it is never answered, so a screen
+ * that waits for an answer asks again, or stops waiting, when this changes.
+ */
+export function useWorkspaceSocket(): number {
+  return required(useContext(WorkspaceSocketContext), 'useWorkspaceSocket')
 }
 
 /** Recently created chat/project replies; changes only on creation acks and when one is cleared. */

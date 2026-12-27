@@ -17,9 +17,10 @@ import { UsageButton } from '@/components/UsageButton'
 import { Text } from '@/components/Text'
 import { listFace } from '@manor/client-runtime/face-activity'
 import { createRowsInView } from '@/lib/rowsInView'
+import { useAnswersLost } from '@/lib/sendWait'
 import { relativeTime } from '@/lib/time'
 import { useFaceState } from '@/lib/useFaceState'
-import { useWorkspaceActions, useWorkspaceCreated, useWorkspaceListed, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
+import { useWorkspaceActions, useWorkspaceCreated, useWorkspaceListed, useWorkspaceSelector, useWorkspaceSocket, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { benchMark } from '@/lib/bench'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -77,6 +78,7 @@ function DirectList() {
   }, [hasRows])
   // A list under an open chat stays mounted; its faces rest there rather than play to nobody.
   const focused = useIsFocused()
+  const answersLost = useAnswersLost(status === 'live', useWorkspaceSocket())
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -99,7 +101,7 @@ function DirectList() {
     setError(notice.text)
     setPending(null)
   }
-  if (pending !== null && status !== 'live') {
+  if (pending !== null && answersLost) {
     setError('The connection dropped before Manor confirmed the chat.')
     setPending(null)
   }

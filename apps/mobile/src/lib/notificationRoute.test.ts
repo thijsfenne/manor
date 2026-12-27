@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { notificationOpen, type StackState } from './notificationRoute'
+import { notificationOpen, tabsStand, type StackState } from './notificationRoute'
 
 const chat = (id: string) => ({ name: 'chat/[id]', params: { id } })
 /** Expo Router's shape: one root route holding the app's stack. */
@@ -41,5 +41,16 @@ describe('notificationOpen', () => {
 
   it('pushes before the navigator has a state', () => {
     expect(notificationOpen(undefined, 'b')).toBe('push')
+  })
+})
+
+describe('tabsStand', () => {
+  const root = (...routes: StackState['routes']): StackState => ({ type: 'stack', index: 0, routes: [{ name: '__root', state: { type: 'stack', index: 0, routes } }] })
+
+  it('waits for the tabs, and for the stack of the one in front', () => {
+    expect(tabsStand(undefined)).toBe(false)
+    expect(tabsStand(root({ name: '(tabs)' }))).toBe(false)
+    expect(tabsStand(root({ name: '(tabs)', state: { type: 'tab', index: 0, routes: [{ name: '(bots)' }, { name: '(sessions)' }] } }))).toBe(false)
+    expect(tabsStand(root({ name: '(tabs)', state: { type: 'tab', index: 0, routes: [{ name: '(bots)', state: { type: 'stack', index: 0, routes: [{ name: 'index' }] } }] } }))).toBe(true)
   })
 })

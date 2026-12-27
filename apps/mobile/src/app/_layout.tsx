@@ -12,12 +12,12 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardController, KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
-import { ConnectionProvider } from '@/providers/ConnectionProvider'
+import { ConnectionProvider, useConnection } from '@/providers/ConnectionProvider'
 import { WorkspaceProvider } from '@/providers/WorkspaceProvider'
 import { WindowInsetsProvider } from '@/lib/windowInsets'
 import { lockPortrait } from '@/lib/viewerOrientation'
 import { chatIdFromNotificationResponse, Notifications } from '@/lib/notifications'
-import { notificationOpen } from '@/lib/notificationRoute'
+import { notificationOpen, tabsStand } from '@/lib/notificationRoute'
 import { NoticeStack } from '@/components/NoticeStack'
 import { NotificationFaces } from '@/components/NotificationFaces'
 import { colors } from '@/theme'
@@ -104,25 +104,56 @@ function useOpenNotified() {
   }, [navigation])
 }
 
+/** Runs `then` once the tabs can take a push, which at a cold start is after the first screens. */
+function useWhenTabsStand() {
+  const navigation = useNavigationContainerRef()
+  return useCallback((then: () => void) => {
+    const stand = () => navigation.isReady() && tabsStand(navigation.getRootState())
+    if (stand()) {
+      then()
+      return
+    }
+    const stop = navigation.addListener('state', () => {
+      if (!stand()) return
+      stop()
+      then()
+    })
+    return stop
+  }, [navigation])
+}
+
 function NotificationNavigation() {
   const response = Notifications.useLastNotificationResponse()
+  const { ready, origin } = useConnection()
   const openNotified = useOpenNotified()
+  const whenTabsStand = useWhenTabsStand()
   const handled = useRef<string | null>(null)
+  const noMac = ready && origin === null
 
   useEffect(() => void benchTour(), [])
   useEffect(() => {
     const chatId = benchLaunchChat()
-    if (chatId !== null) openNotified(chatId)
-  }, [openNotified])
+    if (chatId !== null) return whenTabsStand(() => openNotified(chatId))
+  }, [openNotified, whenTabsStand])
 
   useEffect(() => {
     const chatId = chatIdFromNotificationResponse(response)
     const responseId = response?.notification.request.identifier ?? null
     if (chatId === null || responseId === null || handled.current === responseId) return
-    handled.current = responseId
-    void Notifications.clearLastNotificationResponseAsync()
-    openNotified(chatId)
-  }, [openNotified, response])
+    const take = () => {
+      handled.current = responseId
+      void Notifications.clearLastNotificationResponseAsync()
+    }
+    // Without a Mac there is no chat to open, and it must not open after the next pairing.
+    if (noMac) {
+      take()
+      return
+    }
+    return whenTabsStand(() => {
+      take()
+      openNotified(chatId)
+    })
+  }, [noMac, openNotified, response, whenTabsStand])
 
   return null
 }

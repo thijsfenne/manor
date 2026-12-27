@@ -51,6 +51,7 @@ import { shortModelName } from '@/components/modelPillLabel'
 import { ProviderMark } from '@/components/ProviderMark'
 import { ReplyContextChip } from '@/components/ReplyContextChip'
 import { QuoteContextChip } from '@/components/QuoteContextChip'
+import { stagePicked } from '@/lib/drafts'
 import { glassRise, glassSink } from '@/lib/glassMotion'
 import { Text } from '@/components/Text'
 import { ImageNumberBadge } from '@/components/Attachments'
@@ -130,14 +131,15 @@ export interface ComposerProps {
   draft: string
   onChangeDraft: (draft: string) => void
   images: ImageAttachment[]
-  onChangeImages: (images: ImageAttachment[]) => void
+  /** A picker that finishes later passes a function, so what changed meanwhile stands. */
+  onChangeImages: (images: ImageAttachment[] | ((current: ImageAttachment[]) => ImageAttachment[])) => void
   /**
    * Files staged on this draft: text read here, PDF and Word as originals the Mac
    * extracts. Named apart from `files`, which is this project's mentionable paths
    * and has nothing to do with what rides along.
    */
   textFiles?: StagedFile[]
-  onChangeTextFiles?: (files: StagedFile[]) => void
+  onChangeTextFiles?: (files: StagedFile[] | ((current: StagedFile[]) => StagedFile[])) => void
   placeholder: string
   /** The socket is down: the draft stays, nothing leaves. */
   disabled?: boolean
@@ -297,7 +299,9 @@ export function Composer({
   const [forced, setForced] = useState<{ start: number; end: number } | null>(null)
   /** What one message may still carry, pictures and text files counted together. */
   const room = MAX_ATTACHMENTS - images.length - textFiles.length
-  const canSend = !disabled && !submitting && (allowEmpty || draft.trim() !== '' || images.length > 0 || textFiles.length > 0 || quote !== undefined)
+  // Picked and still being read or resized: a send now would leave without it.
+  const [preparing, setPreparing] = useState(0)
+  const canSend = !disabled && !submitting && preparing === 0 && (allowEmpty || draft.trim() !== '' || images.length > 0 || textFiles.length > 0 || quote !== undefined)
   // Stop only while there is nothing to send: a follow-up typed during a turn queues
   // behind it, and taking the send button away would make that impossible.
   const showStop = busy && onStop !== undefined && draft.trim() === '' && images.length === 0 && textFiles.length === 0 && quote === undefined
@@ -517,6 +521,7 @@ export function Composer({
       return
     }
     if (result.canceled) return
+    setPreparing((picks) => picks + 1)
     let dropped = 0
     const picked: ImageAttachment[] = []
     for (const [index, asset] of result.assets.entries()) {
@@ -528,7 +533,8 @@ export function Composer({
       else picked.push(fitted)
     }
     if (dropped > 0) setPickError(dropped === 1 ? 'Manor could not shrink one photo enough, so it was not added.' : `Manor could not shrink ${dropped} photos enough, so they were not added.`)
-    onChangeImages([...images, ...picked].slice(0, images.length + room))
+    onChangeImages((current) => stagePicked(current, picked, textFiles.length))
+    setPreparing((picks) => picks - 1)
   }
 
   /**
@@ -553,12 +559,14 @@ export function Composer({
     if (result.canceled) return
     const asset = result.assets[0]
     if (asset === undefined) return
+    setPreparing((picks) => picks + 1)
     const fitted = await fitImage(asset.uri, 'photo.jpg').catch(() => undefined)
+    setPreparing((picks) => picks - 1)
     if (fitted === undefined) {
       setPickError('Manor could not shrink this photo enough.')
       return
     }
-    onChangeImages([...images, fitted])
+    onChangeImages((current) => stagePicked(current, [fitted], textFiles.length))
   }
 
   /**
@@ -577,6 +585,7 @@ export function Composer({
       return
     }
     if (result.canceled) return
+    setPreparing((picks) => picks + 1)
     const problems: string[] = []
     const picked: StagedFile[] = []
     for (const asset of result.assets.slice(0, room)) {
@@ -611,7 +620,8 @@ export function Composer({
       else problems.push(`${asset.name} cannot be attached.`)
     }
     if (result.assets.length > room) problems.push(`You can attach up to ${MAX_ATTACHMENTS} files.`)
-    if (picked.length > 0) onChangeTextFiles([...textFiles, ...picked])
+    if (picked.length > 0) onChangeTextFiles((current) => stagePicked(current, picked, images.length))
+    setPreparing((picks) => picks - 1)
     setPickError(problems[0] ?? null)
   }
 

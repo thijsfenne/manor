@@ -19,6 +19,7 @@ import { Markdown, type MarkdownLinks } from '@/components/Markdown'
 import { NoteText } from '@/components/NoteText'
 import { Text } from '@/components/Text'
 import { withVaultPictures, type VaultPictures } from '@/lib/noteImages'
+import { useWorkspaceSocket } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
 /** From this many files a listing gets a search field above the folders. */
@@ -83,6 +84,7 @@ interface FileBrowserProps {
 export function FileBrowser({ place, onPlace, files, truncated, preview, live, bots, onRead, emptyText, resolveWikilink, pictures }: FileBrowserProps) {
   const [query, setQuery] = useState('')
   const still = useReducedMotion()
+  const socket = useWorkspaceSocket()
 
   // The location owns loading, and only the location. That keeps Back, nested Markdown
   // links, and a reconnect from restoring a file name while leaving the previous
@@ -95,7 +97,7 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, b
   }, [onRead])
   useEffect(() => {
     if (live && place.file !== null) askRead.current(place.file)
-  }, [live, place.file])
+  }, [live, socket, place.file])
 
   const entries = useMemo<TreeEntry[]>(() => {
     const all = files ?? []

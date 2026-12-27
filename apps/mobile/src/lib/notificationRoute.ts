@@ -20,6 +20,17 @@ export function notificationOpen(root: StackState | undefined, chatId: string): 
   return stack.routes.length > 1 ? 'reset' : 'push'
 }
 
+/**
+ * Whether the tab in front has its stack. At a cold start the tabs wait for the saved
+ * connection, and a chat pushed before they stand lands beside them, in a second set of
+ * tabs whose room list is missing.
+ */
+export function tabsStand(root: StackState | undefined): boolean {
+  let tabs = root
+  while (tabs !== undefined && tabs.type !== 'tab') tabs = tabs.routes[tabs.index ?? tabs.routes.length - 1]?.state
+  return tabs?.routes[tabs.index ?? 0]?.state?.type === 'stack'
+}
+
 /** The deepest stack on the focused path; Expo Router wraps the app's stack in a root route. */
 function focusedStack(state: StackState | undefined): StackState | undefined {
   let stack: StackState | undefined
