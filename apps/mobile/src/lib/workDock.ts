@@ -1,4 +1,4 @@
-import { workCardInView, type ScreenSpan } from '@manor/client-runtime/state'
+import { workCardInView, workDecisionOpen, type Row, type ScreenSpan } from '@manor/client-runtime/state'
 
 /**
  * The open Session cards the thread counts as shown, so while all of them are,
@@ -23,3 +23,24 @@ export function workCardOut(card: ScreenSpan | undefined, view: ScreenSpan, sett
   if (settlingAtEnd && card.bottom > view.bottom) return false
   return !workCardInView(card, view)
 }
+
+/**
+ * Whether a row holds a card that waits on the user, or a Session that can still become one.
+ * The thread's end keeps the pill's room for both: made only when the result lands, that room
+ * would push the text up under the reader. A sent follow-up and a brief its project thread
+ * took over get their card elsewhere.
+ */
+export function holdsWorkCard(row: Row): boolean {
+  if (row.kind === 'session_list') return row.sessions.some(({ mark }) => mark !== 'done' && mark !== 'rejected')
+  const cards = row.kind === 'card_stack' ? row.cards : row.kind === 'work_handoff' ? [row] : []
+  return cards.some((card) => workDecisionOpen(card) ||
+    card.status === 'Working' && card.report === undefined && card.followUp === undefined && card.forwarded === undefined)
+}
+
+/**
+ * Whether a card waits above the thread's last row, or can still come there. A last row that
+ * is itself the card needs no pill at the end, but a list of Sessions does: it stays last
+ * when the card of one of its Sessions comes in above it.
+ */
+export const cardAboveThreadEnd = (rows: readonly Row[]): boolean =>
+  rows.some((row, index) => (index < rows.length - 1 || row.kind === 'session_list') && holdsWorkCard(row))

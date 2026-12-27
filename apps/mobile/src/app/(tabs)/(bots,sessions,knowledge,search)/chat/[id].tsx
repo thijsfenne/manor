@@ -7,7 +7,7 @@ import { KickoffCard } from '@/components/KickoffCard'
 import { FOOTER_GAP, KeyboardFooter, useFooterPadding } from '@/components/KeyboardFooter'
 import { WakeNotices } from '@/components/SubagentRow'
 import { SubagentDirectory, SubagentLaunchesContext, type SubagentLaunches } from '@/lib/subagentContext'
-import { WaitingDock, WorkDecisionDock } from '@/components/WorkDecisionDock'
+import { PILL_OVERHANG, WaitingDock, WorkDecisionDock } from '@/components/WorkDecisionDock'
 import { openWorkChanges, useDockedWorkChanges, workChangesDockable } from '@/components/WorkResultBody'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
@@ -51,7 +51,7 @@ import { useFaceState } from '@/lib/useFaceState'
 import { carryPendingKeys } from '@/lib/listKeys'
 import { DOTS_RETURN_MS, nextDots, NO_ARRIVALS, replyArrivals, tailArrivals } from '@/lib/arrival'
 import type { TextInput } from '@/components/TextInput'
-import { cardsShownInThread, workCardOut } from '@/lib/workDock'
+import { cardAboveThreadEnd, cardsShownInThread, holdsWorkCard, workCardOut } from '@/lib/workDock'
 import { Attachments, ImageViewer } from '@/components/Attachments'
 import { ConnectGate } from '@/components/ConnectGate'
 import { Blobatar } from '@/components/Blobatar'
@@ -145,6 +145,8 @@ const REVEAL_AGAIN_MS = 150
 const REVEAL_AGAIN_TIMES = 4
 /** The feed's own padding under its last row, `styles.feed`. */
 const FEED_END_GAP = spacing.xl
+/** The same while a card waits further up, or can still come there: the pill hangs over the feed there, and the last row stays as clear of it. */
+const FEED_END_GAP_UNDER_PILL = PILL_OVERHANG + FEED_END_GAP
 /** How much of the feed's width a sent bubble may take. */
 const SENT_BUBBLE_SHARE = 0.86
 /** One identity, so a chat that offers no skills does not re-render the composer. */
@@ -801,7 +803,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [pageRows],
   )
   // Every row counts here, not the page alone, or the end would move once the older rows are in.
-  const pillAtEnd = useMemo(() => visibleRows.slice(0, -1).some((row) => openCardsOf(row).length > 0), [visibleRows])
+  const cardAboveEnd = useMemo(() => cardAboveThreadEnd(visibleRows), [visibleRows])
+  // The room stays after the last card is decided, until a new row moves the end anyway: given
+  // back at once, the text at the end would drop the moment the pill goes.
+  const lastRowKey = visibleRows.at(-1)?.key
+  const [pillRoomAt, setPillRoomAt] = useState<string>()
+  if (cardAboveEnd && pillRoomAt !== lastRowKey) setPillRoomAt(lastRowKey)
+  const pillAtEnd = cardAboveEnd || (lastRowKey !== undefined && pillRoomAt === lastRowKey)
   const openCardKeys = useMemo(() => [...openCardRows.keys()], [openCardRows])
   const workCardsInView = useMemo(
     () => cardsOut !== null && cardsOut.chatId === chatId ? cardsShownInThread(openCardKeys, cardsOut.keys) : null,
@@ -882,7 +890,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     // The typing dots stand under the sent row, so it rests above their room. A turn
     // that holds for his answer shows none, and a message sent into it brings none.
     const dotsRoom = activeTurn === null || dmWork.dots ? DM_DOTS_ROOM : 0
-    const slotBottom = footer.y - FEED_END_GAP - dotsRoom
+    // Every row of now stands above the sent one, so any of them can ask for the pill's room.
+    const endGap = visibleRows.some(holdsWorkCard) ? FEED_END_GAP_UNDER_PILL : FEED_END_GAP
+    const slotBottom = footer.y + footer.height - threadFloorRef.current - endGap - dotsRoom
     return {
       dx: field.x + field.width - (screen.x + screen.width - spacing.lg),
       dy: field.y + field.height - slotBottom,
@@ -2520,9 +2530,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   // 24pt between messages, tried at 32 and turned down. Only the space under the last
   // one grew, so it rests clear of the composer rather than on it.
-  feed: { gap: spacing.xl, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
-  // Keeps the last line clear of the pill. It holds while a card waits, whether the pill shows or not, so no scroll moves the end.
-  feedUnderPill: { paddingBottom: spacing.xl + spacing.md },
+  feed: { gap: spacing.xl, paddingHorizontal: spacing.lg, paddingBottom: FEED_END_GAP },
+  // Keeps the last line clear of the pill. It holds from the start of a Session to its decision, whether the pill shows or not, so the end never moves for the pill.
+  feedUnderPill: { paddingBottom: FEED_END_GAP_UNDER_PILL },
   empty: { flex: 1, minHeight: 360, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
   emptyCopy: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15 },

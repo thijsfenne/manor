@@ -36,6 +36,8 @@ const PILL_INSET = spacing.xs
 const PILL_STRIP = PILL_HEIGHT + PILL_INSET * 2
 /** The open box's corner less that distance, so the two curves share a centre; the closed pill keeps it. */
 const PILL_RADIUS = radius.panel - PILL_INSET
+/** How far the closed pill reaches over the thread, above the footer the thread ends at (`styles.dock`). */
+export const PILL_OVERHANG = PILL_HEIGHT + FOOTER_GAP - spacing.md
 // The Mac's own arrive and leave, so the list opens and closes alike on both.
 const GROW = { duration: 220, easing: Easing.bezier(0.16, 1, 0.3, 1), reduceMotion: ReduceMotion.System }
 const SHRINK = { duration: 160, easing: Easing.bezier(0.4, 0, 1, 1), reduceMotion: ReduceMotion.System }
@@ -172,7 +174,7 @@ function DecisionPill({ open, expanded, room, onExpand, children }: {
                 accessibilityLabel="Needs you"
                 keyboardShouldPersistTaps="handled"
                 style={{ maxHeight: maxHeight + PILL_STRIP }}
-                contentContainerStyle={styles.list}
+                contentContainerStyle={[styles.list, styles.listUnderPill]}
               >
                 {children}
               </FadingScrollView>
@@ -417,7 +419,9 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 6,
   },
-  list: { paddingTop: spacing.xs, paddingBottom: spacing.xs + PILL_STRIP, paddingHorizontal: spacing.xs },
+  list: { padding: spacing.xs },
+  // Only the open pill's list scrolls behind the pill; a row that stands alone ends at its own padding.
+  listUnderPill: { paddingBottom: spacing.xs + PILL_STRIP },
   row: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingRight: spacing.xs },
   reveal: { flex: 1, minWidth: 0, height: '100%', justifyContent: 'center', paddingHorizontal: spacing.sm },
   line: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, minWidth: 0 },

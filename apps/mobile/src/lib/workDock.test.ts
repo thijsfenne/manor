@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { cardsShownInThread, workCardOut } from './workDock'
+import type { Row, SessionMark, WorkHandoffRow } from '@manor/client-runtime/state'
+
+import { cardAboveThreadEnd, cardsShownInThread, holdsWorkCard, workCardOut } from './workDock'
 
 // The visible part of the thread: under the header, above the bar or composer.
 const view = { top: 112, bottom: 600 }
@@ -32,5 +34,44 @@ describe('workCardOut', () => {
 
   it('does not list a card that shows', () => {
     expect(workCardOut({ top: 300, bottom: 440 }, view, false)).toBe(false)
+  })
+})
+
+const card = (fields: Partial<WorkHandoffRow>) => ({ kind: 'work_handoff', key: 'work:a', status: 'Working', acceptedAt: 1, ...fields }) as WorkHandoffRow
+const list = (...marks: SessionMark[]): Row => ({ kind: 'session_list', key: 'list', sessions: marks.map((mark) => ({ chatId: mark, title: mark, mark, at: 0, cardKeys: [] })) })
+const result = (decision: 'open' | 'accepted') => ({ decision }) as WorkHandoffRow['report']
+
+describe('holdsWorkCard', () => {
+  it('keeps the room the same when a running Session becomes ready', () => {
+    expect(holdsWorkCard(list('done', 'working'))).toBe(true)
+    expect(holdsWorkCard({ kind: 'card_stack', key: 'cards', cards: [card({ report: result('open') })] })).toBe(true)
+    expect(holdsWorkCard(card({}))).toBe(true)
+    expect(holdsWorkCard(card({ report: result('open') }))).toBe(true)
+  })
+
+  it('counts a proposal', () => {
+    expect(holdsWorkCard(card({ acceptedAt: null }))).toBe(true)
+  })
+
+  it('asks no room for what is finished, or gets its card elsewhere', () => {
+    expect(holdsWorkCard(list('done', 'rejected'))).toBe(false)
+    expect(holdsWorkCard(card({ report: result('accepted') }))).toBe(false)
+    expect(holdsWorkCard(card({ status: 'Settled' }))).toBe(false)
+    expect(holdsWorkCard(card({ followUp: { sessionChatId: 'chat', title: 'Session', sent: true } }))).toBe(false)
+    expect(holdsWorkCard(card({ forwarded: { threadChatId: null, phase: 'working' } }))).toBe(false)
+  })
+})
+
+describe('cardAboveThreadEnd', () => {
+  const stack: Row = { kind: 'card_stack', key: 'cards', cards: [card({ report: result('open') })] }
+
+  it('stays the same when a Session of the last list becomes ready and its card comes in above that list', () => {
+    expect(cardAboveThreadEnd([list('working')])).toBe(true)
+    expect(cardAboveThreadEnd([stack, list('waiting')])).toBe(true)
+  })
+
+  it('leaves out a card that is itself the last row', () => {
+    expect(cardAboveThreadEnd([list('done'), stack])).toBe(false)
+    expect(cardAboveThreadEnd([])).toBe(false)
   })
 })
