@@ -578,6 +578,44 @@ describe('Orchestrator', () => {
   })
 
   it.each([
+    ['a lost session', { type: 'error', message: `${RESUME_FAILURE_PREFIX}gone` }],
+    ['a transport reset', { type: 'error', message: 'temporary transport reset', retryable: true, sessionId: 'session-1' }],
+  ] as const)('still takes an addition into the answer that runs after %s', async (_name, failure) => {
+    const queues: AsyncQueue<RuntimeEvent>[] = []
+    const steered: string[] = []
+    const { orchestrator, store, projectId } = await harness({
+      startTurn() {
+        const queue = new AsyncQueue<RuntimeEvent>()
+        queues.push(queue)
+        if (queues.length === 1) {
+          queue.push(failure)
+          queue.close()
+        }
+        return {
+          events: queue,
+          stop() { queue.close() },
+          steer: async ({ text }) => {
+            steered.push(text)
+            return 'accepted' as const
+          },
+        }
+      },
+    })
+    const room = await store.createChat({ kind: 'project', mode: 'single', projectId })
+    await store.setSession(room.id, SINGLE_CHAT_VOICE.id, 'session-1', { driver: 'claude' })
+    const first = orchestrator.submitUserMessage(room.id, 'Inspect the files.')
+    await until(() => queues.length === 2, 'the second attempt')
+    const addition = orchestrator.submitUserMessage(room.id, 'Also do the tests.')
+    await until(() => steered.length > 0, 'the addition to join the running answer')
+    queues[1]?.push({ type: 'result', text: 'Done.', sessionId: 'session-2' })
+    queues[1]?.close()
+    expect(steered).toHaveLength(1)
+    expect(steered[0]).toContain('Also do the tests.')
+    expect(queues).toHaveLength(2)
+    await Promise.all([first, addition])
+  })
+
+  it.each([
     ['project', 'native'], ['project', 'restart'], ['dm', 'native'], ['dm', 'restart'],
   ] as const)('keeps the stream position for a %s addition using %s', async (kind, delivery) => {
     const queues: AsyncQueue<RuntimeEvent>[] = []
@@ -6842,6 +6880,36 @@ describe('a turn that used tools and said nothing', () => {
     const results = events.filter((event) => event.type === 'turn_result')
     expect(results).toHaveLength(1)
     expect(results[0]?.usage).toEqual({ inputTokens: 25, outputTokens: 7 })
+  })
+
+  it('replays the chat before the nudge when the report-back attempt lost its session', async () => {
+    const seen: TurnInput[] = []
+    const { orchestrator, store, chatId } = await harness(
+      scripted((_input, attempt) => {
+        if (attempt === 1) {
+          return [
+            { type: 'tool_use', toolCallId: 'edit-1', tool: 'Edit', detail: 'projectMemory.ts' },
+            { type: 'tool_result', toolCallId: 'edit-1', outcome: 'success' },
+            { type: 'result', text: '', sessionId: 'session-1' },
+          ]
+        }
+        if (attempt === 2) return [{ type: 'error', message: `${RESUME_FAILURE_PREFIX}session file is gone` }]
+        return [
+          { type: 'message', messageId: 'report', text: 'Added the fallback.' },
+          { type: 'result', text: 'Added the fallback.', sessionId: 'session-2' },
+        ]
+      }, seen),
+    )
+
+    await orchestrator.submitUserMessage(chatId, '@Sage do the thing')
+
+    expect(seen).toHaveLength(3)
+    expect(seen[2]?.sessionId).toBeUndefined()
+    // The new session holds nothing, so the nudge alone would leave the bot without the chat.
+    expect(seen[2]?.isFullCatchUp).toBe(true)
+    expect(seen[2]?.catchUp[0]).toMatchObject({ type: 'user_message', text: '@Sage do the thing' })
+    expect(seen[2]?.catchUp.at(-1)).toMatchObject({ text: REPORT_BACK_NUDGE })
+    expect(await sessionIdIn(store, chatId, 'sage')).toBe('session-2')
   })
 
   it('says so in the thread when the second attempt is silent too, and never tries a third', async () => {

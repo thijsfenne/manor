@@ -978,12 +978,35 @@ describe('composeCatchUp', () => {
       .toContain('y'.repeat(MAX_CATCH_UP_CHARS * 2))
   })
 
+  it('keeps a long request whole while no turn has finished since', () => {
+    const middle = 'THE REQUIREMENT IN THE MIDDLE'
+    const brief = `${'a'.repeat(MAX_CATCH_UP_EVENT_CHARS)}${middle}${'b'.repeat(MAX_CATCH_UP_EVENT_CHARS)}`
+    const request: ThreadEvent = { id: 'evt_000001', ts: 1, type: 'user_message', text: brief, mentions: [] }
+    const goOn: ThreadEvent = { id: 'evt_000009', ts: 9, type: 'user_message', text: 'go on', mentions: [] }
+    const stopped: ThreadEvent = { id: 'evt_000002', ts: 2, type: 'bot_message', botId: 'sage', turnId: 'turn_1', text: 'Starting.', interrupted: true }
+    const finished: ThreadEvent = { id: 'evt_000003', ts: 3, type: 'turn_result', botId: 'sage', turnId: 'turn_1' }
+
+    expect(composeCatchUp({ events: [request, stopped, goOn], bots, isFullCatchUp: true })).toContain(middle)
+    expect(composeCatchUp({ events: [request, stopped, finished, goOn], bots, isFullCatchUp: true })).not.toContain(middle)
+
+    // The second bot of `@Sage @Argus`, or a message that waited out a routine: another
+    // turn finished meanwhile, and this request is still the one being run.
+    const running: ThreadEvent = { ...request, dispatchState: 'started' }
+    expect(composeCatchUp({ events: [running, stopped, finished], bots, isFullCatchUp: true })).toContain(middle)
+
+    // One that no longer fits whole is still cut in the middle rather than dropped.
+    const huge = composeCatchUp({ events: [{ ...request, text: 'z'.repeat(MAX_CATCH_UP_CHARS + 1) }, goOn], bots, isFullCatchUp: true })
+    expect(huge).toContain('left out of this request')
+    expect(huge).not.toContain(TRIMMED_CATCH_UP_NOTE)
+  })
+
   it('cuts the middle out of an older outsized message, never out of the newest one', () => {
     const body = `${'head'.repeat(40)}${'m'.repeat(MAX_CATCH_UP_EVENT_CHARS)}${'tail'.repeat(40)}`
     const events: ThreadEvent[] = [
       { id: 'evt_000001', ts: 1, type: 'user_message', text: body, mentions: [] },
       { id: 'evt_000002', ts: 2, type: 'bot_message', botId: 'sage', turnId: 'turn_1', text: body },
-      { id: 'evt_000003', ts: 3, type: 'user_message', text: 'and now?', mentions: [] },
+      { id: 'evt_000003', ts: 2, type: 'turn_result', botId: 'sage', turnId: 'turn_1' },
+      { id: 'evt_000004', ts: 3, type: 'user_message', text: 'and now?', mentions: [] },
     ]
 
     const block = composeCatchUp({ events, bots, isFullCatchUp: false })

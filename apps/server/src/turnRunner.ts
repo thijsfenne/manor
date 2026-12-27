@@ -2014,8 +2014,13 @@ export class TurnRunner {
       let attemptSteerable = state.steerable
       const answering = answeredQuestions
       answeredQuestions = undefined
+      const retryNudge = nudgeOnly ? reportBackNudge(quietRoutine)
+        : workRetry ? workHandoffNudge(state.userAnswer !== undefined) : undefined
+      // Alone only in the session it follows up on. A fresh one, after that session was
+      // lost, holds nothing, so there the nudge comes after the whole thread.
+      const nudgeAlone = retryNudge !== undefined && !startedFresh
       const restoreRelayContext = relayReturn !== undefined && startedFresh &&
-        steeringCatchUpOverride === undefined && !recoveringProvider && !nudgeOnly && !workRetry && answering === undefined
+        steeringCatchUpOverride === undefined && !recoveringProvider && answering === undefined
       // Rebuilt per attempt because a fresh retry must receive the canonical thread
       // and side context from the top. Images are materialised only for the visible cut.
       const attemptDone = attemptPrep.start('prepareAttempt')
@@ -2039,11 +2044,9 @@ export class TurnRunner {
             ? { catchUpOverride: [questionAnswerNudge(answering)] }
             : recoveringProvider
             ? { catchUpOverride: [providerRecoveryNudge()] }
-            : nudgeOnly
-            ? { catchUpOverride: [reportBackNudge(quietRoutine)] }
-            : workRetry
-              ? { catchUpOverride: [workHandoffNudge(state.userAnswer !== undefined)] }
-              : {}),
+            : nudgeAlone
+            ? { catchUpOverride: [retryNudge] }
+            : {}),
         }),
         // Read per attempt from the Session's own checkout, so verify skills added mid-Session count at once.
         proofRouteOffer === undefined ? Promise.resolve<string[]>([]) : screenshotRoutes(repoPaths),
@@ -2067,19 +2070,20 @@ export class TurnRunner {
       repeatNudgeNext = undefined
       // Scaffolding like the other nudges: never stored, so the transcript shows only
       // the owner's continuation, and a recovery or report-back attempt skips it.
-      if (turn.goal?.nudge === true && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.goal?.nudge === true && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, goalNudge()]
       }
-      if (turn.relayHandoff === true && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.relayHandoff === true && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, relayHandoffNudge()]
       }
-      if (turn.relayPost !== undefined && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.relayPost !== undefined && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, relayPostNudge(turn.relayPost)]
       }
       // First attempt only: after steering or an answer, the user's newer word decides.
       if (turn.stallNudge === true && attempt === 1) {
         catchUp = [...catchUp, stallNudge()]
       }
+      if (retryNudge !== undefined && !nudgeAlone) catchUp = [...catchUp, retryNudge]
       steeringCatchUpOverride = undefined
       restartedForSteering = false
       // Skills, then the room's routine block, then house style as the suffix. Every
@@ -2610,6 +2614,9 @@ export class TurnRunner {
         sessionId = undefined
         seededThroughEventId = undefined
         parentSeededThroughEventId = undefined
+        // This attempt gives the answer, so an addition joins it as it would have the first.
+        state.steerable = attemptSteerable
+        delete state.closeOnAnswer
         continue
       }
 
@@ -2623,6 +2630,8 @@ export class TurnRunner {
         sessionId = recoverySessionId
         carriedUsage = sumUsage(carriedUsage, outcome.usage)
         carriedMemoryReads = mergeMemoryReads(carriedMemoryReads, outcome.memoryReads ?? [])
+        state.steerable = attemptSteerable
+        delete state.closeOnAnswer
         continue
       }
 

@@ -85,6 +85,10 @@ export const MAX_CATCH_UP_CHARS = 60_000
  * rows after it is history and is cut. That is deliberate: one rule, and by then
  * somebody has already answered it.
  *
+ * The exception is a user message that no finished turn has followed, or whose turns
+ * are still running: after a stop, a usage limit or another bot's reply it is still the
+ * work to do. It stays whole as far as the budget reaches.
+ *
  * `renderCatchUpEvents` caps nothing, for a different reason: the rolling summarizer
  * compresses from it, and a cut there would put the loss in the durable record rather
  * than in one request. The canon measurement in `turnContext` reads it too, so canon
@@ -1499,7 +1503,7 @@ export function composeCatchUp({
   imagePaths = [],
 }: CatchUpInput): string {
   const label = labelFor(bots)
-  const { from, trimmed } = catchUpCut({ events, bots })
+  const { from, trimmed, whole } = walkCatchUp(events, bots, MAX_CATCH_UP_CHARS, 'history')
 
   const kept = events.slice(from)
   const parts: { speaker: string; support: string; typed: boolean; trailing: boolean }[] = []
@@ -1510,7 +1514,7 @@ export function composeCatchUp({
     const event = kept[index]
     if (event === undefined) continue
     if (event.type === 'bot_message') answered = true
-    const speaker = catchUpSpeaker(event, label, parts.length > 0)
+    const speaker = catchUpSpeaker(event, label, !whole.has(event))
     if (speaker === undefined) continue
     const references = dmBotId === undefined || answered ? '' : dmReferenceNote(event, bots, dmBotId)
     const support = [catchUpSupport(event, label), references].filter((chunk) => chunk.length > 0).join('\n')
@@ -1959,20 +1963,39 @@ export function catchUpCut(
   budget: number = MAX_CATCH_UP_CHARS,
   cap: CatchUpCapPolicy = 'history',
 ): { from: number; trimmed: boolean } {
+  const { from, trimmed } = walkCatchUp(events, bots, budget, cap)
+  return { from, trimmed }
+}
+
+/** `catchUpCut`, with the entries it priced uncapped, which must be rendered uncapped too. */
+function walkCatchUp(
+  events: readonly ThreadEvent[],
+  bots: readonly BotConfig[],
+  budget: number,
+  cap: CatchUpCapPolicy,
+): { from: number; trimmed: boolean; whole: ReadonlySet<ThreadEvent> } {
   const label = labelFor(bots)
+  const whole = new Set<ThreadEvent>()
   let left = budget
   let from = events.length
-  let kept = 0
+  let finished = false
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event === undefined) continue
-    const line = catchUpLine(event, label, cap === 'all' || (cap === 'history' && kept > 0))
-    if (line === undefined) continue
+    if (event.type === 'turn_result') finished = true
+    const newest = from === events.length
+    const full = catchUpLine(event, label)
+    if (full === undefined) continue
+    const fits = full.length + ENTRY_SEPARATOR.length <= left
+    const uncapped = cap === 'none' ||
+      (cap === 'history' && (newest || (event.type === 'user_message' && fits &&
+        (!finished || event.dispatchState === 'started'))))
+    const line = uncapped ? full : catchUpLine(event, label, true) ?? full
     const cost = line.length + ENTRY_SEPARATOR.length
-    if (cost > left && kept > 0) return { from, trimmed: true }
+    if (cost > left && !newest) return { from, trimmed: true, whole }
+    if (uncapped) whole.add(event)
     left -= cost
-    kept += 1
     from = index
   }
-  return { from: kept === 0 ? events.length : from, trimmed: false }
+  return { from, trimmed: false, whole }
 }
