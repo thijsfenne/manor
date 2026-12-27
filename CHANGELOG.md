@@ -4,6 +4,12 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A phone that is limited to one bot can no longer approve what that bot wants to do. It shows the request without its options and gets no notification for it. You approve on the Mac or on your own phone.
+- When the mail watch cannot sort a new mail, for example because a usage limit is spent, it now tries once more after twenty minutes. Before, you never heard about that mail.
+- A message that waits behind a running bot is no longer lost when Manor restarts normally. It stays waiting and runs after the start.
+- Sending a large file over a slow connection no longer breaks off after half a minute. Manor now keeps a connection open as long as something still arrives on it.
+- Confirm on a Session with its own checkout no longer settles without a merge when you press it before Manor has looked up the branch. Manor now asks you to confirm again, and that Confirm merges.
+- A design edit whose save arrived while its answer got lost is now taken when the editor saves it again. Before, the editor refused it and said the design had changed elsewhere.
 - Confirm now also merges work a Session with its own checkout had already committed itself. Before, such a result only offered Close, and the work stayed on the Session's branch. When a changed file stays behind because its name says it may hold a secret, such as `.env.example`, the result card now names it, never what is in it.
 - The Changes of a Session that waits for Confirm now count what it had already committed in its own checkout, because Confirm merges that too. Before, those files stood under Not included. When a bot changes more than 500 files in one go, they are now part of the result; in a folder other chats share, the card says that some files may be missing.
 - Cleaning up a Session's checkout now leaves a folder that is locked or holds Git submodules in place. Commits that were on no branch are kept on a new branch, `manor/kept-` and the start of the commit's hash.

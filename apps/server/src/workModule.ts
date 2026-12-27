@@ -7,7 +7,7 @@ import { singleRuntime } from './singleChat.js'
 import type { ThreadSessionStart } from './workThreads.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import { BRIEF_KEY, liveProjectThread } from './projectThreads.js'
-import { currentBranch, effectiveRepoPaths, gitRoots } from './worktree.js'
+import { currentBranch, effectiveRepoPaths, gitRoots, sharedBranch } from './worktree.js'
 import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, uncommittedFiles, unconfirmedCompletion, undoCommit } from './workCompletion.js'
 import { MergeLanes, committedTips, mergeSession, troubleText, type MergeOutcome } from './workMerge.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
@@ -860,6 +860,9 @@ export class WorkModule {
       const moved = leftStartBranch(handoff.startBranches, [...completion.repos, ...await checkoutBranches(landed.map((repo) => repo.path))])
       if (moved !== undefined) throw new Error(moved)
       if (handoff.goalCompletion !== undefined) await assertSameWorkResult(handoff.goalCompletion, completion)
+      // Clicked before the client knew the branch: committing alone would settle the Session with its work off that branch.
+      const home = mergeInto === undefined && completion.operation !== 'none' ? await sharedBranch(worktrees.map((row) => row.sourcePath)) : null
+      if (home !== null) throw new MergeTargetMoved(chatId, `This result now merges into ${home}. Nothing was confirmed; confirm again.`)
       const lead = await this.addressee(handoff, chatId)
       await this.options.projectThreads?.assertSessionStatusWritable(chatId)
       // Manor commits a Session-owned worktree itself; a withheld merge needs the lead to tell the user why,

@@ -138,6 +138,14 @@ describe('Auto effect review', () => {
     expect(effectReviewContext([human, denial])).toEqual([])
     expect(effectReviewContext([human, denial, { ...human, source: 'bot_relay' }])).toEqual([])
     expect(effectReviewContext([human, denial, human])).toEqual([human.text, human.text])
+    // A phone limited to one bot cannot approve a card, so it cannot undo a refusal by writing either.
+    const guest: ThreadEvent = { ...human, text: 'Go ahead', sender: { name: 'Guest', guest: true } }
+    expect(effectReviewContext([human, denial, guest])).toEqual([])
+    // Nor do Manor's own lines, such as the one that continues after a usage limit, or a reaction, which names no phone.
+    const line: ThreadEvent = { ...human, text: '', instruction: '[Manor] Continue where you stopped.' }
+    expect(effectReviewContext([human, denial, line])).toEqual([])
+    expect(effectReviewContext([human, denial, { ...line, reactionTo: { eventId: 'message_1', emoji: '👍' } }])).toEqual([])
+    expect(effectReviewContext([human, denial, guest, human])).toEqual([human.text, guest.text, human.text])
   })
 
   it('keeps the human direction after an approval, whatever that card calls it', () => {

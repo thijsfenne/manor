@@ -515,6 +515,8 @@ export interface ActiveTurnSummary {
  * counts none of this and runs until its lead marks the goal reached.
  */
 export class Orchestrator {
+  /** Set at shutdown to the chats the user had already stopped; what waits in any other chat stays `pending`. */
+  private haltedAtShutdown?: ReadonlySet<ChatRuntime>
   private waitingRecovery: Promise<void> | undefined
   private readonly chats = new Map<string, ChatRuntime>()
   private directoryTimer: ReturnType<typeof setTimeout> | undefined
@@ -650,6 +652,7 @@ export class Orchestrator {
 
   /** Stop every running turn and keep queued work from starting during shutdown. */
   stopActiveTurns(): number {
+    this.haltedAtShutdown ??= new Set([...this.chats.values()].filter((chat) => chat.halted))
     const turns = [...this.chats.values()].flatMap((chat) => {
       chat.halted = true
       return chat.active === undefined ? [] : [chat.active.turnId]
@@ -1235,6 +1238,8 @@ export class Orchestrator {
         return
       }
       if (chat.discarded) return
+      // Still pending, so the next start runs it, unless the user had stopped or settled this chat.
+      if (this.haltedAtShutdown?.has(chat) === false) return
       if (chat.halted) {
         await this.setDispatchState(chatId, event, 'uncertain')
         return

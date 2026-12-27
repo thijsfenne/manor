@@ -44,6 +44,7 @@ export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): strin
   }
 }
 
+export const OWNER_ONLY_REFUSAL = 'Only the owner of this Manor can approve this.'
 export const MAC_ONLY_REFUSAL = 'Answer this card on the Mac.'
 
 /**
@@ -53,6 +54,11 @@ export const MAC_ONLY_REFUSAL = 'Answer this card on the Mac.'
  */
 export function macOnlyRefusal(interactions: Pick<InteractionBroker, 'isDesktopOnly'>, message: ClientMessage): string | undefined {
   return message.type === 'answer_user_input' && interactions.isDesktopOnly(message.requestId) ? MAC_ONLY_REFUSAL : undefined
+}
+
+/** Why a limited device may not send this frame: allowing what its bot does is for the owner alone. */
+export function ownerOnlyRefusal(interactions: Pick<InteractionBroker, 'isPermission'>, message: ClientMessage): string | undefined {
+  return message.type === 'answer_user_input' && interactions.isPermission(message.requestId) ? OWNER_ONLY_REFUSAL : undefined
 }
 
 const pick = <T>(record: Record<string, T> | undefined, key: string): Record<string, T> | undefined =>
@@ -67,6 +73,15 @@ const withoutPeer = (event: ThreadEvent): ThreadEvent => {
   if (event.type !== 'bot_relay') return event
   const { preview: _preview, ...rest } = event
   return { ...rest, peerBotId: '', pairChatId: '' }
+}
+
+/**
+ * A permission card is the owner's to answer. Marked `desktopOnly`, the device shows the
+ * question without its options, as every phone does for a card only the Mac may answer.
+ */
+const forGuest = (event: ThreadEvent): ThreadEvent => event.type !== 'user_input_request' ? withoutPeer(event) : {
+  ...event,
+  questions: event.questions.map((question) => question.optionsOnly === true ? { ...question, desktopOnly: true } : question),
 }
 
 const noteTurn = (scope: ScopedSocket, turnId: string, running: boolean) => {
@@ -118,13 +133,13 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
       if (message.chatId !== scope.chatId) return undefined
       return {
         ...message,
-        events: message.events.map(withoutPeer),
-        ...(message.replaced === undefined ? {} : { replaced: message.replaced.map(withoutPeer) }),
+        events: message.events.map(forGuest),
+        ...(message.replaced === undefined ? {} : { replaced: message.replaced.map(forGuest) }),
       }
     case 'older_events':
-      return message.chatId === scope.chatId ? { ...message, events: message.events.map(withoutPeer) } : undefined
+      return message.chatId === scope.chatId ? { ...message, events: message.events.map(forGuest) } : undefined
     case 'event':
-      return message.chatId === scope.chatId ? { ...message, event: withoutPeer(message.event) } : undefined
+      return message.chatId === scope.chatId ? { ...message, event: forGuest(message.event) } : undefined
     case 'delta':
     case 'turn_background':
     case 'turn_status':

@@ -365,12 +365,18 @@ describe('pushes to a device limited to one bot', () => {
     await notifier.notifyChatFinished(other.id, 0)
     await notifier.notifyChatFinished(dm.id, 0)
     await notifier.notifyHost('Manor', 'The Mac restarted')
+    const options = [{ label: 'Yes' }, { label: 'No' }]
+    await notifier.notifyAwaitingInput(dm.id, 'smith', [{ id: 'q', question: 'Which day?', options }])
+    await notifier.notifyAwaitingInput(dm.id, 'smith', [{ id: 'q', question: 'Allow this call?', options, optionsOnly: true }])
     macActive = true
     await notifier.notifyChatFinished(dm.id, 0)
     await notifier.notifyChatFinished(other.id, 0)
 
     expect(sentTo).toEqual([
       [TOKEN],
+      [TOKEN, GUEST],
+      [TOKEN],
+      // A question reaches both; a request for approval only the owner.
       [TOKEN, GUEST],
       [TOKEN],
       [GUEST],

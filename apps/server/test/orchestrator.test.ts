@@ -104,6 +104,8 @@ interface Harness {
 }
 
 interface HarnessOptions {
+  /** The store of an earlier harness, as a restarted server opens it. */
+  store?: ReturnType<typeof createMemoryStore>
   onStoredMessageSettled?: OrchestratorOptions['onStoredMessageSettled']
   selectAutoRuntime?: OrchestratorOptions['selectAutoRuntime']
   offModels?: OrchestratorOptions['offModels']
@@ -201,7 +203,7 @@ async function asProject(store: Store, chatId: string) {
 
 async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Harness> {
   const bots = options.bots ?? roster
-  const store = createMemoryStore({ bots })
+  const store = options.store ?? createMemoryStore({ bots })
   const { chatId, projectId } = await seededChat(store)
   const sent: ServerMessage[] = []
   const scratchDir = options.scratchDir
@@ -367,6 +369,41 @@ describe('Orchestrator', () => {
     expect(orchestrator.activeChatIds()).toEqual([])
     expect((await store.loadEvents(chatId)).some((event) => event.type === 'turn_result')).toBe(false)
     expect((await store.loadEvents(second.id)).some((event) => event.type === 'turn_result')).toBe(false)
+  })
+
+  it('keeps a message that still waits at shutdown for the next start, and runs it there', async () => {
+    const gate = gated()
+    const { orchestrator, store, chatId } = await harness(gate.driver)
+    const first = orchestrator.submitUserMessage(chatId, '@Sage first')
+    await until(() => gate.gates.length === 1, 'the first turn to start')
+    const second = orchestrator.submitUserMessage(chatId, '@Smith second')
+    const waiting = async () => (await store.loadEvents(chatId)).find((row) => row.type === 'user_message' && row.text === '@Smith second')
+    await vi.waitFor(async () => expect(await waiting()).toMatchObject({ dispatchState: 'pending' }))
+    orchestrator.stopActiveTurns()
+    await Promise.all([first, second])
+    expect(await waiting()).toMatchObject({ dispatchState: 'pending' })
+    expect(gate.gates).toHaveLength(1)
+
+    const seen: TurnInput[] = []
+    const restarted = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { store })
+    await restarted.orchestrator.recoverWaitingMessages()
+    await restarted.orchestrator.runExclusive(chatId, async () => {})
+    expect(seen.map((turn) => turn.bot.id)).toEqual(['smith'])
+    expect(await waiting()).toMatchObject({ dispatchState: 'completed' })
+  })
+
+  it('does not keep a waiting message for the next start when the chat was settled before the shutdown', async () => {
+    const gate = gated()
+    const { orchestrator, store, chatId } = await harness(gate.driver)
+    const first = orchestrator.submitUserMessage(chatId, '@Sage first')
+    await until(() => gate.gates.length === 1, 'the first turn to start')
+    const second = orchestrator.submitUserMessage(chatId, '@Smith second')
+    const waiting = async () => (await store.loadEvents(chatId)).find((row) => row.type === 'user_message' && row.text === '@Smith second')
+    await vi.waitFor(async () => expect(await waiting()).toMatchObject({ dispatchState: 'pending' }))
+    orchestrator.stopChat(chatId)
+    orchestrator.stopActiveTurns()
+    await Promise.all([first, second])
+    expect(await waiting()).toMatchObject({ dispatchState: 'uncertain' })
   })
 
   it('counts the chats with a running turn as active work, back to zero once they end', async () => {

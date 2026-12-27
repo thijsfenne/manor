@@ -62,6 +62,22 @@ describe('hand edits on the canvas', () => {
     expect((await open()).tree.layers[firstText(tree)]).toMatchObject({ text: 'Abc' })
   })
 
+  it('takes a save again whose answer was lost, and still refuses one over a change made elsewhere', async () => {
+    const { open, save, count, use, designId, frameId } = await harness()
+    const { revision, tree } = await open()
+    const word = (text: string) => setLayerText(tree, firstText(tree), text)
+    const landed = await save('edit-1', revision, word('A'))
+    // The connection dropped before the answer, so the editor still stands on the revision it opened.
+    expect(await save('edit-1', revision, word('Ab'))).toBeGreaterThan(landed)
+    expect(count()).toBe(2)
+    expect((await open()).tree.layers[firstText(tree)]).toMatchObject({ text: 'Ab' })
+
+    await expect(save('edit-2', revision, word('Other'))).rejects.toThrow('changed since you opened it')
+    await use('read_canvas', { designId }, 'turn_2')
+    await use('write_frame', { ...card, designId, frameId }, 'turn_2')
+    await expect(save('edit-1', revision, word('Abc'))).rejects.toThrow('changed since you opened it')
+  })
+
   it('stores a frame drawn beside the first and the places the user moved them to', async () => {
     const { open, store, designId } = await harness()
     const { revision, frame } = await open()
@@ -181,7 +197,7 @@ describe('hand edits through the service', () => {
       { type: 'canvas_overview', designs: [expect.objectContaining({ id: designId, chatId, undo: true })], folders: [] },
     ])
     sent.length = 0
-    await manor.handle({ ...message, requestId: 'r2' }, (reply) => sent.push(reply))
+    await manor.handle({ ...message, editId: 'e2', requestId: 'r2' }, (reply) => sent.push(reply))
     expect(sent).toEqual([{ type: 'notice', kind: 'error', text: expect.stringContaining('changed since you opened it'), requestId: 'r2' }])
   })
 })

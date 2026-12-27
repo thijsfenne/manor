@@ -41,6 +41,7 @@ import {
   type ThreadEvent,
 } from '@manor/contracts'
 import { WebSocket, WebSocketServer } from 'ws'
+import { createSocketPings } from './socketPings.js'
 import { sendSocketPayload, socketKind } from './socketSend.js'
 import { gitBinary } from './gitBinary.js'
 import { createDirectoryChannel } from './directoryChannel.js'
@@ -49,7 +50,7 @@ import { RuntimeDiagnostics, handleDiagnostics } from './runtimeDiagnostics.js'
 import { watchPrepRegression } from './prepRegression.js'
 import { PairedDevices, handlePairingRequest, handlesPairingRequest, type DeviceScope } from './pairedDevices.js'
 import { createPhoneAccess, refusesForwarded } from './phoneAccess.js'
-import { guestMessage, macOnlyRefusal, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
+import { guestMessage, macOnlyRefusal, ownerOnlyRefusal, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
 import { createTailscaleRunner, createTailscaleServe } from './tailscale.js'
 import { ensureLocalAccessToken, isLocalAccessToken } from './localAccess.js'
 import { createGate, createUpgradeGuard, rejectUpgrade } from './auth.js'
@@ -1821,18 +1822,8 @@ async function main(): Promise<void> {
   // A half-open socket stays readyState OPEN forever: it never errors, never closes,
   // and every send into it is swallowed. These two timers are what turn that into an
   // observable state, on the server by hanging up and on the client by going quiet.
-  const alive = new WeakSet<WebSocket>()
-  const ping = setInterval(() => {
-    for (const client of clients) {
-      if (!alive.has(client)) {
-        client.terminate()
-        clients.delete(client)
-        continue
-      }
-      alive.delete(client)
-      client.ping()
-    }
-  }, PING_INTERVAL_MS)
+  const pings = createSocketPings(clients)
+  const ping = setInterval(() => pings.round(), PING_INTERVAL_MS)
   ping.unref?.()
 
   let notesTicking = false
@@ -1895,8 +1886,7 @@ async function main(): Promise<void> {
     usage.setClientCount(clients.size)
     providerUpdates.setClientCount(clients.size)
     providerConnections.setClientCount(clients.size)
-    alive.add(socket)
-    socket.on('pong', () => alive.add(socket))
+    pings.watch(socket, request.socket)
     const browserHost = { send: (payload: string) => sendSocketPayload(socket, payload) }
     const reply = (message: ServerMessage) => {
       const outgoing = forClient(message)
@@ -1928,6 +1918,7 @@ async function main(): Promise<void> {
       if (scopes.get(socket) !== scope) return
       // Of push addresses, only its own: the house's list holds the owner's too.
       const refused = scopeRefusal(scope, data)
+        ?? ownerOnlyRefusal(interactions, data)
         ?? macOnlyRefusal(interactions, data)
         ?? (data.type === 'unregister_push_token' && devices.pushToken(deviceId!) !== data.token ? SCOPE_REFUSAL : undefined)
       if (refused !== undefined) {

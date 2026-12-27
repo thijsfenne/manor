@@ -1785,7 +1785,7 @@ export class ManorService {
         try {
           await this.workModule.confirmGoal(message.handoffId, message.mergeInto, message.version)
         } catch (error) {
-          // The button named a branch the linked folders left; the fresh status relabels it before the retry.
+          // The button named a branch the linked folders left, or none yet; the fresh status relabels it before the retry.
           if (error instanceof MergeTargetMoved) {
             await this.projectModule.handle({ type: 'checkout_status', chatId: error.chatId }, { send: sendReply, reply, ack: () => undefined })
           }

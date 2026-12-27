@@ -10,7 +10,7 @@ import { MailFixtureSource } from '../src/mailFixtureSource.js'
 import { UserInputCapabilities } from '../src/interactionCapability.js'
 import { MailFilterRequestSchema, MailFilterWriter } from '../src/mailFilterTool.js'
 import { MailModule } from '../src/mailModule.js'
-import { MAIL_WATCH_SOURCE, MailWatch, mailWatchWindowOpen } from '../src/mailWatch.js'
+import { MAIL_WATCH_PROCESSING_STALE_MS, MAIL_WATCH_SOURCE, MailWatch, mailWatchWindowOpen } from '../src/mailWatch.js'
 import { McpHttpHost } from '../src/mcp/httpHost.js'
 import type { OutboundSendPort } from '../src/outboundSend.js'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
@@ -57,7 +57,15 @@ async function setup(watch: Partial<MailWatchSettings> = {}) {
   const source = new MailFixtureSource({ now: clock - 60 * MINUTE })
   const inner = createMockDriver({ deltaDelayMs: 0 })
   const turns: TurnInput[] = []
-  const driver: Driver = { startTurn: (input) => { turns.push(input); return inner.startTurn(input) } }
+  let failures = 0
+  const driver: Driver = {
+    startTurn: (input) => {
+      turns.push(input)
+      if (failures === 0) return inner.startTurn(input)
+      failures -= 1
+      return { events: (async function* () { yield { type: 'error' as const, message: 'The usage limit is reached.' } })(), stop: () => undefined }
+    },
+  }
   const settings: MailWatchSettings = { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportBotId: marlow.id, ...watch }
   const send = new TrapSend()
   let watcher: MailWatch | undefined
@@ -102,6 +110,8 @@ async function setup(watch: Partial<MailWatchSettings> = {}) {
     store, source, mail, watcher, settings, send, reports, turns, deliver, rows, triagePrompts, clickTriage,
     at: (time: number) => { clock = time },
     advance: (ms: number) => { clock += ms },
+    /** The next `count` turns end on an error. */
+    failTriage: (count: number) => { failures = count },
   }
 }
 
@@ -308,6 +318,73 @@ describe('the rules before any triage run', () => {
     await watcher.tick()
     expect((await rows())[0]).toMatchObject({ status: 'dispatched', label: 'reply' })
     expect(reports).toHaveLength(1)
+  })
+})
+
+describe('a failed sort', () => {
+  it('is tried once more after a while, and then reported', async () => {
+    const { watcher, deliver, rows, reports, failTriage, advance, triagePrompts } = await setup()
+    await watcher.tick()
+    failTriage(1)
+    deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at seven?' })
+    await watcher.tick()
+    expect(reports).toEqual([])
+    // Not a minute later, when the same limit would still stand.
+    advance(MINUTE)
+    await watcher.tick()
+    expect(triagePrompts()).toHaveLength(1)
+    advance(MAIL_WATCH_PROCESSING_STALE_MS)
+    await watcher.tick()
+    expect((await rows())[0]).toMatchObject({ status: 'dispatched', label: 'reply' })
+    expect(reports).toHaveLength(1)
+  })
+
+  it('is not reported again when a newer mail in the same thread already was', async () => {
+    const { watcher, deliver, rows, reports, failTriage, advance } = await setup()
+    await watcher.tick()
+    failTriage(1)
+    deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at seven?' })
+    await watcher.tick()
+    advance(5 * MINUTE)
+    deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at eight?' })
+    await watcher.tick()
+    expect(reports).toHaveLength(1)
+    advance(MAIL_WATCH_PROCESSING_STALE_MS + MINUTE)
+    await watcher.tick()
+    expect(reports).toHaveLength(1)
+    expect((await rows()).map((row) => row.status)).toEqual(['filtered', 'dispatched'])
+  })
+
+  it('names the newest mail when two in one thread waited', async () => {
+    const { watcher, deliver, rows, reports, failTriage, advance } = await setup()
+    await watcher.tick()
+    failTriage(2)
+    deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at seven?' })
+    await watcher.tick()
+    advance(10 * MINUTE)
+    deliver({ subject: 'Dinner Friday', from: 'other@example.org', text: 'Can you please confirm Friday at eight?' })
+    await watcher.tick()
+    advance(MAIL_WATCH_PROCESSING_STALE_MS - 5 * MINUTE)
+    await watcher.tick()
+    expect(reports).toHaveLength(1)
+    expect(reports[0]!.text).toContain('other@example.org')
+    expect(reports[0]!.text).not.toContain('friend@example.org')
+    expect((await rows()).map((row) => row.status)).toEqual(['dispatched', 'filtered'])
+  })
+
+  it('ends after the second failure', async () => {
+    const { watcher, deliver, rows, reports, failTriage, advance, triagePrompts } = await setup()
+    await watcher.tick()
+    failTriage(2)
+    deliver({ subject: 'Dinner Friday', from: 'friend@example.org', text: 'Can you please confirm Friday at seven?' })
+    await watcher.tick()
+    for (let round = 0; round < 3; round += 1) {
+      advance(MAIL_WATCH_PROCESSING_STALE_MS + MINUTE)
+      await watcher.tick()
+    }
+    expect((await rows())[0]).toMatchObject({ status: 'failed' })
+    expect(triagePrompts()).toHaveLength(2)
+    expect(reports).toEqual([])
   })
 })
 

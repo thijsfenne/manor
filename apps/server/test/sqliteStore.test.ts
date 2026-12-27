@@ -1368,10 +1368,12 @@ describe('durable Work proposals', () => {
     expect(first?.text).toBe('')
     expect(execFileSync('git', ['show', 'main:a.ts'], { cwd: source, encoding: 'utf8' })).toBe('Merged\n')
 
-    // A client that showed no branch approved the commit alone.
+    // With the linked folder on no branch there is nothing to merge into, so the click approved the commit alone.
     const unmerged = await reachedInWorktree('Unmerged')
+    git('checkout', '--quiet', '--detach')
     await runtime.module.confirmGoal(unmerged)
     const second = await requestOf(unmerged)
+    git('switch', '--quiet', 'main')
     expect(second?.instruction).toContain('approval to commit, not to merge. Manor commits')
     expect(second?.instruction).toContain('leaves them unmerged')
     // Committed on the branch alone: main still holds the first Session's change.

@@ -7,7 +7,7 @@ import WebSocket from 'ws'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
 import { WIRE_VERSION, parsePairingLink } from '@manor/contracts'
 import { createWorkspaceConnection, type ConnectionStatus, type SocketAdapter } from '@manor/client-runtime/connection'
-import { SCOPE_REFUSAL } from '../src/deviceScope.js'
+import { OWNER_ONLY_REFUSAL, SCOPE_REFUSAL } from '../src/deviceScope.js'
 import { UPDATE_APP } from '../src/olderClients.js'
 
 /**
@@ -74,7 +74,7 @@ it('keeps a phone limited to one bot inside its DM, shares that DM with the owne
   writeFileSync(path.join(dataDir, '.env'), `MANOR_PORT=${port}\n`)
   server = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
     cwd: serverDir,
-    env: { ...withoutCheckoutSettings(), PATH: process.env.PATH ?? '', HOME: home, MANOR_DATA_DIR: dataDir, MANOR_DRIVER: 'mock', MANOR_HOST: '127.0.0.1' },
+    env: { ...withoutCheckoutSettings(), PATH: process.env.PATH ?? '', HOME: home, MANOR_DATA_DIR: dataDir, MANOR_DRIVER: 'mock', MANOR_EFFECT_MODE: 'confirm', MANOR_HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   server.stdout?.on('data', (chunk) => { log += String(chunk) })
@@ -222,6 +222,17 @@ it('keeps a phone limited to one bot inside its DM, shares that DM with the owne
   owner.send({ type: 'send_message', chatId: limitedDm, text: 'Hello from the owner' })
   const ownerMessage = await guest.next(sent(limitedDm, 'Hello from the owner'), 'owner message on the guest socket')
   expect((ownerMessage.event as { sender?: unknown }).sender).toEqual({ name: 'Owner' })
+
+  // A request for approval in the shared DM: the guest sees it and cannot answer it, the owner can.
+  owner.send({ type: 'send_message', chatId: limitedDm, text: 'mock lease card codex-computer' })
+  const asked = await guest.next((frame) => frame.type === 'event' && (frame.event as { type: string }).type === 'user_input_request', 'approval card')
+  const { requestId, questions } = asked.event as { requestId: string; questions: { id: string; desktopOnly?: boolean }[] }
+  expect(questions[0]!.desktopOnly).toBe(true)
+  const approval = { type: 'answer_user_input', chatId: limitedDm, requestId, answers: { [questions[0]!.id]: 'Allow once' } }
+  guest.send(approval)
+  expect(await guest.next((frame) => frame.type === 'notice' && frame.requestId === requestId, 'refused approval')).toMatchObject({ text: OWNER_ONLY_REFUSAL })
+  owner.send(approval)
+  await owner.next((frame) => botReply(limitedDm)(frame) && JSON.stringify(frame).includes('Allowed: codex-computer'), 'reply after the owner approved')
 
   // The live stream: the owner talks to the other bot while the guest is connected.
   owner.send({ type: 'send_message', chatId: otherDm, text: 'Second secret for the other bot' })

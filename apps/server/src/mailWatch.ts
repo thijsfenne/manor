@@ -16,7 +16,7 @@ export const MAIL_WATCH_INTERVAL_MS = 60_000
 export const MAIL_WATCH_ARRIVALS_MAX = 200
 /** How far back a renumbered Inbox is read before the last check: clocks and IMAP's whole seconds drift. Dedupe drops the overlap. */
 const RENUMBERED_OVERLAP_MS = 10 * 60_000
-/** A row a server left in processing this long ago died with it and is taken again. */
+/** A row left in processing this long is taken again: its server died, or its triage failed once. */
 export const MAIL_WATCH_PROCESSING_STALE_MS = 20 * 60_000
 /** How much of a mail's newest message the report turn sees. */
 const REPORT_SNIPPET_CHARS = 400
@@ -295,7 +295,7 @@ export class MailWatch {
     if (!refreshed) await mail.refresh()
     // A failed poll leaves the cache as it was: a mail missing from it is not proof it left the Inbox.
     if (mail.pollFailed()) {
-      for (const event of events) await store.settleTriggerEvent(event.id, { status: 'pending' })
+      for (const event of events) await store.settleTriggerEvent(event.id, { status: 'pending', filterReason: event.filterReason ?? undefined })
       return
     }
     const kept: { event: TriggerEvent; summary: MailWatchSummary; important: boolean }[] = []
@@ -325,7 +325,7 @@ export class MailWatch {
     if (kept.length === 0) return
     if (kept.some(({ summary }) => mail.label(summary.threadId) === undefined) && !await mail.runTriage()) {
       // Another triage run holds the mailbox; the next tick takes these again.
-      for (const { event } of kept) await store.settleTriggerEvent(event.id, { status: 'pending' })
+      for (const { event } of kept) await store.settleTriggerEvent(event.id, { status: 'pending', filterReason: event.filterReason ?? undefined })
       return
     }
     const passed: Passed[] = []
@@ -336,7 +336,8 @@ export class MailWatch {
         relabelled = true
       }
       if (label === undefined) {
-        await store.settleTriggerEvent(event.id, { status: 'failed', filterReason: 'The triage run gave this mail no label.' })
+        // Once more after the stale time, since the next tick would hit the same limit or outage. The kept reason marks the retry.
+        await store.settleTriggerEvent(event.id, { status: event.filterReason === null ? 'processing' : 'failed', filterReason: 'The triage run gave this mail no label.' })
       } else if (label === 'other') {
         await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: 'Labelled Other by triage', label })
       } else {
@@ -346,6 +347,15 @@ export class MailWatch {
     }
     if (relabelled) await mail.broadcastState().catch(() => undefined)
     if (passed.length === 0) return
+    // The report shows a thread's newest mail, so another one still waiting for its retry would repeat it.
+    for (const event of await store.listTriggerEvents(MAIL_WATCH_SOURCE)) {
+      if (event.status !== 'processing' || event.filterReason === null) continue
+      const summary = parseSummary(event.summary)
+      const entry = passed.find((candidate) => candidate.summary.threadId === summary?.threadId)
+      if (summary === undefined || entry === undefined) continue
+      if (summary.at > entry.summary.at) entry.summary = summary
+      await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: 'Reported with another mail in its thread' })
+    }
     for (const entry of passed) {
       if (entry.label !== 'reply') continue
       try {

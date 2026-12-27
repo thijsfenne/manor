@@ -146,7 +146,7 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
     }
   }
 
-  /** The owner's addresses and the limited ones that may hear about this chat (none for a host notice). */
+  /** The owner's addresses and the limited ones that may hear about this chat (none without one). */
   const audience = async (tokens: readonly string[], chatId: string | undefined) => {
     const owner: string[] = []
     const guests: string[] = []
@@ -165,12 +165,12 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
    * Both of `allowed`'s passes for one notice: the owner's addresses wait on the Mac,
    * the limited ones only on their chat. Undefined when nobody is left to tell.
    */
-  const recipients = async (kind: string, chatId: string | undefined, load: () => Promise<PushNotice | null>) => {
+  const recipients = async (kind: string, chatId: string | undefined, load: () => Promise<PushNotice | null>, ownerOnly = false) => {
     const tokens = await options.store.listPushTokens()
     // Until a phone opts in, completion adds no transcript read to every turn.
     if (tokens.length === 0) return
     const target = `chat=${chatId ?? '-'}`
-    const { owner, guests } = await audience(tokens, chatId)
+    const { owner, guests } = await audience(tokens, ownerOnly ? undefined : chatId)
     const ownerFirst = owner.length > 0 && allowed(kind, target, owner.length, false)
     if (!ownerFirst && guests.length === 0) return
     const notice = await load()
@@ -224,7 +224,9 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
       await recipients('chat-finished', chatId, () => completionNotice(options.store, options.bots(), chatId, startedAt))
     },
     async notifyAwaitingInput(chatId, botId, questions) {
-      await recipients('awaiting-input', chatId, () => awaitingInputNotice(options.store, options.bots(), chatId, botId, questions))
+      await recipients('awaiting-input', chatId, () => awaitingInputNotice(options.store, options.bots(), chatId, botId, questions),
+        // Only the owner may approve, so a limited phone is not told that something waits.
+        questions.some((question) => question.optionsOnly === true))
     },
     async notifyHost(title, body) {
       await recipients('host-notice', undefined, () => Promise.resolve({ title, body }))

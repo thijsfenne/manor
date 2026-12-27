@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ServerMessage } from '@manor/contracts'
 import { InteractionBroker } from '../src/interactionBroker.js'
-import { MAC_ONLY_REFUSAL, SCOPE_REFUSAL, guestMessage, macOnlyRefusal, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
+import { MAC_ONLY_REFUSAL, SCOPE_REFUSAL, guestMessage, macOnlyRefusal, OWNER_ONLY_REFUSAL, ownerOnlyRefusal, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
 
 const scoped = (): ScopedSocket => ({ botId: 'bot-1', chatId: 'dm-1', personName: 'Guest', turns: new Set() })
 
@@ -77,6 +77,32 @@ describe('a limited device', () => {
     expect(JSON.stringify(snapshot)).not.toMatch(/bot-2|pair-1|Private question/)
     expect(JSON.stringify(scopeOutbound(scope, { type: 'event', chatId: 'dm-1', event: relay } as never, false))).not.toMatch(/bot-2|pair-1|Private question/)
     expect(scopeOutbound(scope, { type: 'event', chatId: 'dm-2', event: said } as never, false)).toBeUndefined()
+  })
+
+  it('may answer a question but not a request for approval, which it sees without its options', async () => {
+    const requests: string[] = []
+    const interactions = new InteractionBroker({
+      request: async (_context, requestId) => { requests.push(requestId); return true },
+      response: async () => true,
+    })
+    const context = { chatId: 'dm-1', botId: 'bot-1', turnId: 'turn-1' }
+    const options = [{ label: 'Allow once' }, { label: 'Deny' }]
+    const permission = { id: 'allow_effect', question: 'Allow this call?', options, optionsOnly: true }
+    const question = { id: 'direction', question: 'Which?', options }
+    void interactions.request(context, [permission]).catch(() => undefined)
+    void interactions.request(context, [question]).catch(() => undefined)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    const answer = (requestId: string) => ({ type: 'answer_user_input' as const, chatId: 'dm-1', requestId, answers: { allow_effect: 'Allow once' } })
+    expect(ownerOnlyRefusal(interactions, answer(requests[0]!))).toBe(OWNER_ONLY_REFUSAL)
+    expect(ownerOnlyRefusal(interactions, answer(requests[1]!))).toBeUndefined()
+
+    const asked = (questions: object[]) => ({ id: 'e', ts: 1, type: 'user_input_request', botId: 'bot-1', turnId: 'turn-1', requestId: 'r', questions })
+    const shown = asked([{ ...permission, desktopOnly: true }])
+    const scope = scoped()
+    expect(scopeOutbound(scope, { type: 'event', chatId: 'dm-1', event: asked([permission]) } as never, false)).toMatchObject({ event: shown })
+    expect(scopeOutbound(scope, { type: 'snapshot', chatId: 'dm-1', events: [asked([permission]), asked([question])], usage: {} } as never, false))
+      .toMatchObject({ events: [shown, asked([question])] })
+    expect(scopeOutbound(scope, { type: 'event', chatId: 'dm-1', event: asked([question]) } as never, false)).toEqual({ type: 'event', chatId: 'dm-1', event: asked([question]) })
   })
 
   it('hears what its own bot is doing, and nothing of another chat', () => {

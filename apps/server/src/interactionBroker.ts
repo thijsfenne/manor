@@ -248,6 +248,11 @@ export class InteractionBroker implements OpenQuestions {
     return this.pending.get(requestId)?.questions.some((question) => question.desktopOnly === true) === true
   }
 
+  /** Whether this waiting card asks to allow something, rather than asking a question. */
+  isPermission(requestId: string): boolean {
+    return this.pending.get(requestId)?.questions.some((question) => question.optionsOnly === true) === true
+  }
+
   /** Takes a waiting secret card off the table for its one answer. False when nothing waits. */
   claimSecret(chatId: string, requestId: string): boolean {
     const pending = this.pending.get(requestId)

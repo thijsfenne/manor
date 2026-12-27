@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { contextEvents, modelTextOf, type BotConfig, type ThreadEvent, type TurnHandle } from '@manor/contracts'
+import { contextEvents, isModelOnlyMessage, modelTextOf, type BotConfig, type ThreadEvent, type TurnHandle } from '@manor/contracts'
 import type { EffectRequest } from './effectCapability.js'
 import type { SideAttempt } from './sideAttempts.js'
 import { approvesEffect } from './effectPolicy.js'
@@ -73,7 +73,8 @@ export function effectReviewContext(events: readonly ThreadEvent[]): string[] {
   for (const event of contextEvents(events)) {
     if (event.type === 'user_message' && event.source === undefined && event.authorBotId === undefined) {
       messages.push(modelTextOf(event))
-      denied = false
+      // Only the owner approves, so a guest does not undo the owner's refusal, and neither does a line Manor wrote.
+      if (event.sender?.guest !== true && !isModelOnlyMessage(event)) denied = false
     } else if (event.type === 'user_input_response' && event.answers.allow_effect !== undefined && !approvesEffect(event.answers.allow_effect)) {
       denied = true
     }

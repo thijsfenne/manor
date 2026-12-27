@@ -124,11 +124,12 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
 
   /**
    * The revisions this session stands on. The answer to a save comes before the list that
-   * carries it, so the list catching up is never taken for a change made elsewhere.
+   * carries it, so the list catching up is never taken for a change made elsewhere. One whose answer got
+   * lost looks like such a change until the save sent again makes it ours.
    */
   const mine = useRef<ReadonlySet<number>>(new Set([opened.revision]))
   useEffect(() => {
-    if (!mine.current.has(revision)) setStale(true)
+    setStale(!mine.current.has(revision))
   }, [revision])
 
   const mounted = useRef(true)

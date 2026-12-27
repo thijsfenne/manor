@@ -108,8 +108,8 @@ export interface CanvasDesignRow {
 }
 /** Every live design is listed with its chat and folder; the alias names the overview's use. */
 export type CanvasDesignPlace = CanvasDesignRow
-/** `body` is JSON text `{ frames }`, which the store keeps without reading it. */
-export interface StoredCanvasDesign extends CanvasDesignRow { body: string }
+/** `body` is JSON text `{ frames }`, which the store keeps without reading it; `turnId` names the turn or editor opening that made the revision. */
+export interface StoredCanvasDesign extends CanvasDesignRow { body: string; turnId: string }
 export interface CanvasDesignDraft { id: string; frames: string; body: string }
 export interface CanvasFolderRow { id: string; name: string; projectId: string | null }
 /** A position in the event log: the newest event when a boot sweep began. */
@@ -602,8 +602,11 @@ export interface Store {
    * servers only one gets each event.
    */
   claimTriggerEvents(source: string, now: number, staleBefore: number): Promise<TriggerEvent[]>
-  /** Ends a `processing` event, or puts it back (`pending`) for the next check. */
-  settleTriggerEvent(id: string, outcome: { status: 'pending' | 'filtered' | 'dispatched' | 'failed'; filterReason?: string; label?: string }): Promise<void>
+  /**
+   * Ends a `processing` event, puts it back (`pending`) for the next check, or leaves it
+   * `processing` with a reason, to be claimed again once that is stale.
+   */
+  settleTriggerEvent(id: string, outcome: { status: 'pending' | 'processing' | 'filtered' | 'dispatched' | 'failed'; filterReason?: string; label?: string }): Promise<void>
   getTriggerCursor(source: string): Promise<string | undefined>
   setTriggerCursor(source: string, value: string): Promise<void>
   /** The live designs made in a chat, oldest first, as their current revision. */

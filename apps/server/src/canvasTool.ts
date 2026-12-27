@@ -370,15 +370,17 @@ const frameName = (title: string) => title.trim().slice(0, CANVAS_NEW_FRAME.titl
  * editor opening carries the same `editId` and replaces the revision the one before made,
  * so a long editing stretch costs the design's history one revision, not one per drag.
  * Refused when the design no longer shows `baseRevision`, so a save never lands on a
- * bot's write the editor did not see. Every frame passes the same checks and allowlists
+ * bot's write the editor did not see. A revision this same opening made is its own save whose
+ * answer got lost, so the retry replaces it. Every frame passes the same checks and allowlists
  * as a bot's HTML. `saved` hears the new revision before the clients hear the list.
  */
 export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announce, saved }: { announce?: CanvasAnnounce; saved?: (revision: number) => void } = {}) {
   const { designId } = edit
+  const turnId = `edit:${edit.editId}`
   return inCanvasOrder(async () => {
     const held = await store.loadCanvasDesign(designId)
     if (held === undefined) throw notReached(designId)
-    if (held.revision !== edit.baseRevision) throw new Error('This design changed since you opened it. Your latest edits were not saved.')
+    if (held.revision !== edit.baseRevision && held.turnId !== turnId) throw new Error('This design changed since you opened it. Your latest edits were not saved.')
     let frames: CanvasDesignFrame[]
     try {
       // saveDesign checks the cleaned frames again: the allowlists can rewrite a style past what a stored tree may hold.
@@ -389,7 +391,7 @@ export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announc
         style: sanitizeStyle(frame.style).style,
         tree: sanitizeTree(frame.tree).tree,
       }))
-      await saveDesign(store, designId, { ...parsed, frames }, { turnId: `edit:${edit.editId}`, botId: HAND_EDIT_AUTHOR })
+      await saveDesign(store, designId, { ...parsed, frames }, { turnId, botId: HAND_EDIT_AUTHOR })
     } catch (error) {
       throw new Error(`The edited design was not saved: ${error instanceof Error ? error.message : String(error)}`)
     }

@@ -47,8 +47,8 @@ export class SqliteCanvas {
     return this.db.prepare(`SELECT ${ROW_COLUMNS} ${CURRENT_DESIGNS} ORDER BY changed_at DESC, d.rowid DESC`).all().map(rowOf)
   }
   load(designId: string): StoredCanvasDesign | undefined {
-    const row = this.db.prepare(`SELECT ${ROW_COLUMNS}, r.body ${CURRENT_DESIGNS} AND d.id = ?`).get(designId)
-    return row === undefined ? undefined : { ...rowOf(row), body: String(row.body) }
+    const row = this.db.prepare(`SELECT ${ROW_COLUMNS}, r.body, r.turn_id ${CURRENT_DESIGNS} AND d.id = ?`).get(designId)
+    return row === undefined ? undefined : { ...rowOf(row), body: String(row.body), turnId: String(row.turn_id) }
   }
   /**
    * Saves a design as its newest revision. A new id needs `place`: the chat it is made in and

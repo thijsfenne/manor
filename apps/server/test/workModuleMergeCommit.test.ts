@@ -2,6 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { MergeTargetMoved } from '../src/workModule.js'
 import { mergeFixture } from './workModuleHarness.js'
 
 describe('WorkModule merges confirmed worktree Sessions itself', () => {
@@ -251,10 +252,24 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     writeFileSync(path.join(repo.source, 'b.md'), 'main moved\n')
     git(repo.source, 'commit', '-qam', 'Elsewhere on main')
     git(s.worktree, 'merge', '-q', '--no-edit', 'main')
+    git(repo.source, 'checkout', '-q', '--detach')
     await reachAgain(repo, s, 'Unused message')
     const ready = (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)!
     await repo.h.module.confirmGoal(s.handoffId, undefined, ready.version)
     await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+  }, 20_000)
+
+  it('refuses a Confirm that names no branch while the linked folder is on one, and merges the next that does', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n' })
+    const s = await repo.session('Unnamed', { 'a.md': 'mine\n' })
+    const ready = (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)!
+    // The click came before the client heard which branch the folder is on.
+    await expect(repo.h.module.confirmGoal(s.handoffId, undefined, ready.version)).rejects.toBeInstanceOf(MergeTargetMoved)
+    expect((await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)?.goalConfirmedAt).toBeUndefined()
+    expect(git(s.worktree, 'log', '--format=%s')).toBe('Initial')
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Unnamed change\nInitial')
   }, 20_000)
 
   it('merges a commit no turn recorded, as one that only holds a secret-like name', async () => {
