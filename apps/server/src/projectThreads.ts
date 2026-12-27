@@ -110,7 +110,7 @@ export const ridesAlong = (event: ThreadEvent): boolean =>
 /** How long a question wake waits for others arriving with it, so they share one turn. */
 const QUESTION_SETTLE_MS = 1_000
 
-/** After three answers in a row from preferences, the next question goes to the user. */
+/** After three answers in a row from its thread, a Session's next question goes to the user. */
 export const SELF_ANSWER_STREAK_MAX = 3
 
 type AcceptOptions = Pick<Extract<ClientMessage, { type: 'accept_work_handoff' }>, 'checkout' | 'mode' | 'runtime'>
@@ -331,7 +331,9 @@ export interface FileWriteInput {
 export interface SessionAnswerInput {
   requestId: string
   answers: UserInputAnswers
-  preference: string
+  preference?: string | undefined
+  /** Only a work thread: why this is a practical matter inside the goal the user approved. */
+  why?: string | undefined
 }
 
 export interface ProjectReportInput {
@@ -598,13 +600,13 @@ export class ProjectThreads {
       kind: 'info',
       text: `${handoff.title} ${permission ? 'is waiting for your approval' : 'asks'}: ${questions.map((question) => question.question).join('; ').slice(0, QUESTION_TEXT_MAX)}`,
       sessionQuestion: { sessionChatId, requestId, botId, title: handoff.title.slice(0, 200), questions: [...questions] },
-      ...(permission || capped ? {} : { threadPending: questionPrompt(handoff.title, asker, requestId, questions) }),
+      ...(permission || capped ? {} : { threadPending: questionPrompt(handoff.title, asker, requestId, questions, linked.inWorkThread) }),
     })
     if (permission) return true
     if (capped) {
       await this.append(threadChatId, {
         type: 'system_note', kind: 'info',
-        text: `The previous ${SELF_ANSWER_STREAK_MAX} questions from “${handoff.title}” were answered from preferences.md. This one waits for you.`,
+        text: `The previous ${SELF_ANSWER_STREAK_MAX} questions from “${handoff.title}” were answered by this thread. This one waits for you.`,
       })
       return true
     }
@@ -667,7 +669,10 @@ export class ProjectThreads {
     }
   }
 
-  /** The thread answers a session's question from a preferences line it quotes. */
+  /**
+   * The thread answers a session's question from a preferences line it quotes, or, in a
+   * work thread, a practical one inside its approved goal with its reason (2026-12-27).
+   */
   async answerFromThread(context: UserInputContext, input: SessionAnswerInput): Promise<string> {
     const project = (await this.threadRoom(context.chatId))?.project
     if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
@@ -685,23 +690,34 @@ export class ProjectThreads {
       throw new Error('That question no longer waits for an answer.')
     }
     if ((this.streaks.get(question.sessionChatId) ?? 0) >= SELF_ANSWER_STREAK_MAX) {
-      throw new Error(`The last ${SELF_ANSWER_STREAK_MAX} questions of this session were answered from preferences. Leave this one for the user.`)
+      throw new Error(`The last ${SELF_ANSWER_STREAK_MAX} questions of this session were answered by this thread. Leave this one for the user.`)
     }
-    const paths = this.paths(project)
-    const preferences = await readThreadFile(paths.preferences)
-    // A line's detail lives on the card it links to, so a quote from that card covers too.
-    const file = quotesPreference(threadFileLines(preferences), input.preference)
-      ? 'preferences.md'
-      : (await linkedCardLines(paths, preferences)).find(({ line }) => quotesPreference([line], input.preference))?.file
-    if (file === undefined) {
-      throw new Error('`preference` must quote a line of preferences.md or of a card one of its lines links to. Without one, leave the question for the user.')
-    }
-    const fromPreference = { file, quote: input.preference.trim().slice(0, 2_000) }
-    if (!await this.options.answerQuestion(question.sessionChatId, input.requestId, input.answers, fromPreference)) {
+    const source = input.preference === undefined ? await this.goalAnswer(context.chatId, input.why) : await this.quotedSource(project, input.preference)
+    if (!await this.options.answerQuestion(question.sessionChatId, input.requestId, input.answers, source)) {
       throw new Error('The answer did not match the questions, or the question closed. Check the ids and options.')
     }
     this.streaks.set(question.sessionChatId, (this.streaks.get(question.sessionChatId) ?? 0) + 1)
     return 'Answered. The session continues.'
+  }
+
+  private async goalAnswer(chatId: string, why: string | undefined): Promise<PreferenceSource> {
+    const thread = await this.options.store.workThreadForChat(chatId)
+    if (thread?.approved === undefined || thread.state !== 'active') throw new Error('Quote the covering line in `preference`. Only a work thread with an approved goal may answer with `why` instead.')
+    if (why === undefined) throw new Error('Give `preference`, or in `why` one sentence on what makes this a practical matter inside the approved goal.')
+    return { file: 'the approved goal', quote: why }
+  }
+
+  private async quotedSource(project: Project, quote: string): Promise<PreferenceSource> {
+    const paths = this.paths(project)
+    const preferences = await readThreadFile(paths.preferences)
+    // A line's detail lives on the card it links to, so a quote from that card covers too.
+    const file = quotesPreference(threadFileLines(preferences), quote)
+      ? 'preferences.md'
+      : (await linkedCardLines(paths, preferences)).find(({ line }) => quotesPreference([line], quote))?.file
+    if (file === undefined) {
+      throw new Error('`preference` must quote a line of preferences.md or of a card one of its lines links to. Without one, leave the question for the user.')
+    }
+    return { file, quote: quote.trim().slice(0, 2_000) }
   }
 
   /** Every recorded answer to a forwarded question, from the user's card or from the thread's quoted line. */
@@ -1585,11 +1601,17 @@ function seedPrompt(projectName: string, paths: ProjectThreadPaths): string {
   ].join('\n')
 }
 
-function questionPrompt(title: string, asker: string, requestId: string, questions: readonly UserInputQuestion[]): string {
+/** What a work thread decides for its Sessions. The server never lets it answer a permission card. */
+export const WORK_THREAD_ANSWER_RULE =
+  'Also answer a practical question inside the approved goal yourself, such as how to check something, which tool or test route to use, or the order of steps: call answer_session_question with `why`, one sentence, instead of `preference`. After answering, write at most one short sentence. Always leave to the user: a choice about how the product looks or works, a change of scope or goal, credentials, spending, anything that cannot be undone, and anything you doubt.'
+
+function questionPrompt(title: string, asker: string, requestId: string, questions: readonly UserInputQuestion[], inWorkThread: boolean): string {
   return [
     `[Manor] The session “${title}” is waiting on a question from ${asker} (requestId ${requestId}):`,
     JSON.stringify(questions.map((question) => ({ id: question.id, question: question.question, options: question.options.map((option) => option.label), ...(question.multi ? { multi: true } : {}) }))),
-    'Check preferences.md. When one of its lines answers every question, call answer_session_question with this requestId, an answer per question id, and that line quoted in `preference`. Otherwise do not answer: the card waits for the user here, and your reply stands on it as your advice. Reply with the option you would pick and why, in one or two sentences, without restating the question; with no pick, say in one sentence what the user needs to weigh. Start no session and send nothing else to the session.',
+    'Check preferences.md. When one of its lines answers every question, call answer_session_question with this requestId, an answer per question id, and that line quoted in `preference`.',
+    ...(inWorkThread ? [WORK_THREAD_ANSWER_RULE] : []),
+    'Otherwise do not answer: the card waits for the user here, and your reply stands on it as your advice. Reply with the option you would pick and why, in one or two sentences, without restating the question; with no pick, say in one sentence what the user needs to weigh. Start no session and send nothing else to the session.',
   ].join('\n')
 }
 
@@ -1604,7 +1626,7 @@ function answerPrompt(title: string, questions: readonly UserInputQuestion[], an
 /** What the Session reads, in the user's voice, when they replace the thread's answer. */
 function changedAnswerMessage(questions: readonly UserInputQuestion[], answers: UserInputAnswers, before: UserInputAnswers): string {
   return [
-    'I am changing the answer Manor gave you from my preferences. Go with mine, and redo what rested on Manor\'s.',
+    'I am changing the answer Manor gave you. Go with mine, and redo what rested on Manor\'s.',
     ...questions.map((question) => {
       const was = before[question.id]
       return `${JSON.stringify(question.question)}: ${userInputAnswerText(answers[question.id]!)}${was === undefined ? '' : `, not ${userInputAnswerText(was)}`}`

@@ -2,6 +2,7 @@ import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, isOpenWorkThread, p
 import { plainPreview } from './plainPreview'
 import { PROVIDERS } from './runtimes'
 import { sessionStatus, QUIET_SESSION } from './sessionStatus'
+import { landingAsks } from './threadLanding'
 import { beforeHeld } from './threadState'
 import type { WorkspaceShape } from './quietState'
 import { providerPeak } from './usage'
@@ -243,7 +244,7 @@ export function eventNotices(before: WorkspaceShape, after: WorkspaceShape, msg:
     // The socket folds every patch into a whole directory. The first one on a socket
     // (`relight` still set) is a reading, also after a reconnect.
     case 'directory':
-      return before.relight === null ? [...handoffNotices(before, after), ...goalNotices(before, after), ...mergedNotices(before, after), ...helperAskNotices(before, after)] : []
+      return before.relight === null ? [...handoffNotices(before, after), ...goalNotices(before, after), ...landNotices(before, after), ...mergedNotices(before, after), ...helperAskNotices(before, after)] : []
     case 'routines':
       return before.unheard.includes('routines') ? [] : routineNotices(before, after)
     case 'provider_usage':
@@ -341,6 +342,21 @@ function goalNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[]
   })
 }
 
+/** A work thread whose work just came to wait for Confirm to main, or whose step there stopped. */
+function landNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[] {
+  return after.workThreads.flatMap((thread): AppNotice[] => {
+    const landing = landingAsks(after, thread)
+    if (landing === undefined) return []
+    const was = landingAsks(before, before.workThreads.find((item) => item.id === thread.id))
+    if (was !== undefined && was.problem === landing.problem) return []
+    return [{
+      key: `land:${thread.id}:${landing.problem === undefined ? 'ready' : 'blocked'}:${landing.sessions.map(({ key }) => key).join(',')}`, kind: 'ready', slot: thread.chatId, chatId: thread.chatId,
+      title: landing.problem === undefined ? `Ready for ${landing.into}` : OWED_TITLE.blocked, body: thread.title,
+      sticky: true, banner: null, target: { chatId: thread.chatId },
+    }]
+  })
+}
+
 /**
  * Manor's own merge after Confirm landed. A merge that stopped owes the user a step and
  * is `handoffNotices`' Commit needs you; this one is only news.
@@ -354,6 +370,8 @@ function mergedNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice
     const chat = chatOf(after, handoff.workChatId)
     if (chat === null) return []
     const branch = completion.repos.find((repo) => repo.mergeInto !== undefined)?.mergeInto
+    // Merges into a work thread's own branch follow each other all day and ask nothing.
+    if (after.workThreads.some((thread) => thread.branch !== undefined && thread.branch.name === branch)) return []
     return [{
       key: `merged:${handoff.id}:${handoff.goalConfirmedAt ?? handoff.version}`, kind: 'merged', slot: chat.id, chatId: chat.id,
       title: branch === undefined ? 'Merged' : `Merged into ${branch}`, body: noticeText(after, chat).title,

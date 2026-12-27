@@ -263,3 +263,68 @@ describe('the goal card', () => {
     expect(await decideGoal(card, 'reject', async () => undefined)).toBe(true)
   })
 })
+
+describe('a work thread on its own branch', () => {
+  const branch = { name: 'manor/0a1b2c3d', into: 'main' }
+  const merge = (status: 'complete' | 'pending' = 'complete'): Partial<WorkHandoff> => ({
+    ...reached, goalConfirmedAt: 4,
+    goalCompletion: {
+      status, operation: 'merge' as const, ...(status === 'complete' ? { completedAt: 5 } : {}),
+      repos: [{ path: '/w/a', branch: 'manor/11111111', before: 'b', tree: 't', files: ['a.md'], mergeInto: branch.name }],
+    },
+  })
+  const setup = (extra: Partial<WorkThread> = {}, handoffs = [handoff('a', merge()), handoff('b', merge())]) =>
+    workspace({ workThreads: [thread({ branch, items: [started('a'), started('b')], ...extra })], chats: [chat('a'), chat('b')], handoffs })
+  const step = (state: WorkspaceState) => withWorkThreads([], state, 'work').at(-1)
+  const lists = (state: WorkspaceState) => places(groupedOverview(projectSessionOverview(state, 'room')))
+
+  it('shows a merged Session as In thread and offers the step to main, with the user on turn once all are done', () => {
+    const state = setup()
+    expect(lists(state)).toEqual({ waiting: ['[Performance: a=merged, b=merged]'] })
+    expect(projectSessionOverview(state, 'work').settled.map((row) => row.line)).toEqual(['In thread', 'In thread'])
+    expect(projectThreads(state)[0]).toMatchObject({ waiting: true, threads: [{ done: 2, total: 2, waiting: true }] })
+    expect(step(state)).toMatchObject({ step: 'land', landing: { into: 'main', busy: false, finished: true, sessions: [{ key: 'a' }, { key: 'b' }] } })
+  })
+
+  it('leaves the user alone midway, but keeps the step there for an urgent one', () => {
+    const state = setup({}, [handoff('a', merge()), handoff('b')])
+    expect(waitingOnYou(projectSessionOverview(state, 'room'))).toBe(0)
+    expect(step(state)).toMatchObject({ step: 'land', landing: { finished: false, sessions: [{ key: 'a' }] } })
+  })
+
+  it('has only what is new on the card after a step, and settles once nothing waits', () => {
+    expect(step(setup({ landed: { a: 5 } }))).toMatchObject({ landing: { sessions: [{ key: 'b' }] } })
+    const state = setup({ landed: { a: 5, b: 5 } })
+    expect(step(state)).toMatchObject({ step: 'settle' })
+    expect(lists(state)).toEqual({ working: ['[Performance: a=done, b=done]'] })
+  })
+
+  it('says what it does while it merges, and why it stopped', () => {
+    const landing = { step: 'main' as const, state: 'pending' as const, keys: ['a', 'b'] }
+    expect(step(setup({ landing }))).toMatchObject({ landing: { busy: true } })
+    const stopped = setup({ landing: { ...landing, state: 'blocked', message: 'main moved on.' } })
+    expect(step(stopped)).toMatchObject({ landing: { busy: false, problem: 'main moved on.' } })
+    const directory = { type: 'directory' as const, projects: [], chats: [], workHandoffs: [], workThreads: [], awaitingInput: {} }
+    expect(eventNotices(setup({ landing }), stopped, directory, 9)).toMatchObject([{ kind: 'ready', title: 'Commit needs you', chatId: 'work' }])
+    expect(eventNotices(setup({}, [handoff('a', merge()), handoff('b', merge('pending'))]), setup(), directory, 9)).toMatchObject([{ title: 'Ready for main', chatId: 'work' }])
+  })
+
+  it('lets the last step wait for the final check, not a step midway', () => {
+    const check = item('check', { check: true })
+    const late = (b: WorkHandoff, extra: Partial<WorkThread> = {}) => step(setup({ items: [started('a'), started('b'), check], ...extra }, [handoff('a', merge()), b]))
+    expect(late(handoff('b'))).toMatchObject({ landing: { waits: false } })
+    expect(late(handoff('b', merge()))).toMatchObject({ landing: { waits: true } })
+    const landing = { step: 'check' as const, state: 'blocked' as const, keys: [], message: 'A conflict.' }
+    expect(late(handoff('b', merge()), { landing })).toMatchObject({ landing: { waits: false, action: 'Try again', problem: 'A conflict.' } })
+  })
+
+  it('counts a Session only once its merge is through', () => {
+    expect(projectThreads(setup({}, [handoff('a', merge()), handoff('b', merge('pending'))]))[0]?.threads).toMatchObject([{ done: 1, total: 2 }])
+  })
+
+  it('works on through a result it merges itself, and asks with the reason when it does not', () => {
+    const own = setup({}, [handoff('a', { ...reached, intoThread: {} }), handoff('b', { ...reached, intoThread: { hold: 'Its tests failed.' } })])
+    expect(projectSessionOverview(own, 'room').threads[0]?.rows.map((row) => [row.state, row.line])).toEqual([['working', ''], ['ready', 'Its tests failed.']])
+    expect(lists(own).waiting).toEqual(['b=ready (Performance)'])
+  })
+})

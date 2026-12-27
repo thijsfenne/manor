@@ -1515,16 +1515,24 @@ const atlasExtra = { key: 'start', title: 'Shorter start of the app', summary: '
 const atlasUnfinished = { ...atlasExtra, key: 'fonts', title: 'Fewer fonts at the start', summary: 'Loads only the fonts a screen shows.' }
 const atlasReady = {
   goalReachedAt: now - 3 * 60_000, goalReport: { result: 'Pictures in the list load at half the size.', points: ['Pictures load at half the size', 'The list keeps its place'] },
-  goalCompletion: { status: 'ready', operation: 'commit', repos: [] },
+  goalCompletion: { status: 'ready', operation: 'commit', repos: [] }, intoThread: { hold: 'Its tests failed.' },
+}
+// On the thread's own branch and not on main yet, so the card for main lists it.
+const atlasBranch = { name: 'manor/0a1b2c3d', into: 'main' }
+const atlasMerged = {
+  state: 'settled', result: 'Chats use half the memory.', resultAt: now - 9 * 60_000, goalReachedAt: now - 9 * 60_000, goalConfirmedAt: now - 8 * 60_000,
+  goalReport: { result: 'Chats use half the memory.', points: ['Chats use half the memory'] }, intoThread: {},
+  goalCompletion: { status: 'complete', operation: 'merge', completedAt: now - 8 * 60_000, repos: [{ path: '/fixture/atlas', branch: 'manor/11111111', before: 'b', tree: 't', files: ['chat.ts'], mergeInto: atlasBranch.name }] },
 }
 directory.workThreads = [{
   id: 'thread-performance', projectId: 'project-atlas', chatId: 'chat-work-performance', sourceChatId: 'chat-thread-atlas', title: 'Performance', icon: 'rocket', state: 'active',
-  createdAt: now - 40 * 60_000, extrasSinceUser: 1,
+  createdAt: now - 40 * 60_000, extrasSinceUser: 1, branch: atlasBranch,
   approved: { revision: 1, goal: 'Long chats open quickly and scrolling stays smooth.', items: performancePlan, runtime: atlasRuntimes.opus, acceptedAt: now - 38 * 60_000 },
   items: [
-    startAtlasSession(performancePlan[0], 37), startAtlasSession(performancePlan[1], 36), startAtlasSession(performancePlan[2], 35, atlasReady),
+    startAtlasSession(performancePlan[0], 37, atlasMerged), startAtlasSession(performancePlan[1], 36), startAtlasSession(performancePlan[2], 35, atlasReady),
     { ...performancePlan[3], origin: 'plan', state: 'planned', attempt: 1 }, startAtlasSession(atlasExtra, 6),
     startAtlasSession(atlasUnfinished, 5, { goalUnpublished: 'ended' }),
+    { key: 'final-check', title: 'Final check', summary: 'Checks the work together.', after: [], runtime: atlasRuntimes.opus, origin: 'plan', state: 'planned', attempt: 1, check: true },
   ],
 }, {
   id: 'thread-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',
@@ -1558,7 +1566,7 @@ snapshots['chat-work-performance'] = [
   note('ap-r1', 3, 'Pictures in the list load at half the size.', { workHandoffId: 'atlas-pictures', workHandoffVersion: 2 }),
 ]
 snapshots['chat-work-accessibility'] = [atlasNote('aa-c1', 1, 'Accessibility', 'thread-accessibility', 'card', 1)]
-/** What the real server does with a work thread's own four buttons, as far as the phone sees it. */
+/** What the real server does with a work thread's own buttons, as far as the phone sees it. */
 function actOnWorkThread(message) {
   const thread = directory.workThreads.find((entry) => entry.id === message.workThreadId)
   if (thread === undefined) return
@@ -1581,6 +1589,9 @@ function actOnWorkThread(message) {
     if (message.stopped) thread.stoppedAt = Date.now()
     else delete thread.stoppedAt
     line(message.stopped ? 'Stopped. Nothing new starts until you resume.' : 'Resumed.')
+  } else if (message.type === 'land_work_thread') {
+    thread.landed = { ...thread.landed, ...Object.fromEntries(message.sessions.map(({ key }) => [key, Date.now()])) }
+    console.log(`land_work_thread ${thread.id} ${message.sessions.map(({ key }) => key).join(' ')}`)
   } else {
     Object.assign(thread, { state: 'settled', settledAt: Date.now() })
   }
@@ -3074,7 +3085,7 @@ server.on('connection', (socket, request) => {
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
-    if (['accept_work_thread', 'reject_work_thread', 'set_work_thread_stopped', 'settle_work_thread'].includes(message.type)) {
+    if (['accept_work_thread', 'reject_work_thread', 'set_work_thread_stopped', 'settle_work_thread', 'land_work_thread'].includes(message.type)) {
       actOnWorkThread(message)
       send(socket, { type: 'ack', requestId: message.requestId })
       return

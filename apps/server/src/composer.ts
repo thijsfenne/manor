@@ -967,18 +967,24 @@ const GOAL_REPORT_RULE =
 const GOAL_COMMIT_RULE =
   `Do not commit this Session's changes yourself. The user's Confirm on the result card is their approval, and Manor then commits exactly this Session's files with the message you pass in ${GOAL_REACHED_TOOL} as report.commit. When this Session changed files, always pass it: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`
 
+/** The same for a Session that merges into its work thread's branch (2026-12-27): no Confirm stands in between. */
+const THREAD_COMMIT_RULE = [
+  `Do not commit this Session's changes yourself. Its base is the branch of its work thread, and the goal the user approved there covers merging into it. After ${GOAL_REACHED_TOOL} Manor commits exactly this Session's files with the message in report.commit and merges them there; the user confirms only the thread's step to main. When this Session changed files, always pass report.commit: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`,
+  'Always pass report.checks, and truthfully: tests is passed, failed or not_needed; review is passed when the required review ran and no must is open, open when it did not run or a must is open, and not_required when the change is not significant. A failed or open check, or a choice for the user, keeps the result out of the thread until the user decides, so list a choice only when it is really theirs.',
+].join(' ')
+
 /**
  * A Single Session opened from an accepted handoff (2026-10-11). It has the goal and the
  * result card Multiple has, without the team: one voice, no nudge and no chain, and
  * significant changes follow `singleSubagentRule`, without a server review gate.
  */
-export function withSingleGoalRule(bot: BotConfig): BotConfig {
+export function withSingleGoalRule(bot: BotConfig, intoThread = false): BotConfig {
   const block = [
     '[Manor] Goal of this Session:',
-    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; Manor then shows the user the result card with Confirm where this Session was started. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
+    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; ${intoThread ? 'Manor then merges the result into its work thread' : 'Manor then shows the user the result card with Confirm where this Session was started'}. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
     SESSION_PLAN_RULE,
     GOAL_REPORT_RULE,
-    GOAL_COMMIT_RULE,
+    intoThread ? THREAD_COMMIT_RULE : GOAL_COMMIT_RULE,
   ].join('\n')
   return { ...bot, character: `${bot.character}\n\n${block}` }
 }
@@ -1046,8 +1052,9 @@ export function withWorkThreadRule(bot: BotConfig, title: string, projectName: s
     'The plan is a start. Add a Session with start_work whenever the approved goal needs one, for example after a finding in another Session or when the user asks for it here, and drop a planned one with drop_session when the goal no longer needs it. The user sees the list beside this thread, not why it changed, so say that in one short sentence. Work outside the goal, or a change the user asks for in the goal, the plan or the models, is a new version of the card with plan_work_thread; running Sessions carry on meanwhile.',
     'Only add a Session that brings the goal closer. When the last results changed little, or you would only try the same again, add none: say what was reached, what is open and what you advise, and ask the user.',
     'Leave provider, model and effort to the user\'s model rules in your newest "runtimes" context: copy the category that fits, or leave them out when none does. A model the user names comes first. Never switch a Session to another model because a limit is low; it waits.',
-    'Questions of your Sessions come here: answer one with answer_session_question only when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line; otherwise leave the card for the user and give your advice. A lasting wish of the user goes to the project thread with report_to_project.',
-    'You never confirm, commit, merge or push. The user confirms each result on its card, and settles this thread when every Session is confirmed or dropped.',
+    'Questions of your Sessions come here. Answer one with answer_session_question when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line, or when it is a practical matter inside the approved goal, saying why. Product choices, scope, credentials and anything that cannot be undone are the user\'s: leave the card and give your advice. A lasting wish of the user goes to the project thread with report_to_project.',
+    'You never confirm, commit, merge or push. In a project with Git this thread has its own branch: Manor merges a finished Session into it once its tests and review hold, and runs a final check over the combined work, so plan no such Session yourself. The user confirms only the step to the main branch, midway or at the end, on the card in this thread. Where a result waits for them instead, its card says why.',
+    'Write little. The list beside this thread shows every state, so never write only to say that something started, merged, is fine or needs nothing.',
     'A correction or follow-up on the work of one of your Sessions goes to it with send_to_session, in their words. A turn Manor starts for news of a Session never calls send_to_session.',
     SESSION_MENTION_RULE,
   ].join('\n')

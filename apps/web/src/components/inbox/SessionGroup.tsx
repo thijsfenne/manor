@@ -160,14 +160,14 @@ function ChildRow({ row, now, selected, actions, onOpen }: {
   const { chat, state } = row
   const asks = needsUser(row.status)
   const working = state === 'working'
-  const quiet = state === 'done' || state === 'dropped' || state === 'waiting' || state === 'planned'
+  const quiet = state === 'done' || state === 'merged' || state === 'dropped' || state === 'waiting' || state === 'planned'
   const text = SESSION_ROW_TEXT[state]
   const since = chat === null ? null : relativeTime(working ? chat.createdAt : row.at, now)
   const standing = text !== undefined ? <span className={`text-[12px] ${asks ? 'font-medium text-warn' : 'text-dim'}`}>{text}</span>
     : state === 'done' ? <Icon icon={CircleCheckIcon} size={13} className="text-dim" />
       : state === 'waiting' ? <Icon icon={HourglassIcon} size={13} className="text-dim" />
         : since === null ? null : <span className="text-[12px] text-dim tabular-nums">{since}</span>
-  const settled = state === 'done' || state === 'dropped'
+  const settled = state === 'done' || state === 'merged' || state === 'dropped'
   return (
     <div onContextMenu={chat === null ? undefined : (event: MouseEvent) => {
       event.preventDefault()

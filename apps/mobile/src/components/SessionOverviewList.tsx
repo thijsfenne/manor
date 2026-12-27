@@ -258,7 +258,7 @@ function ChildRow({ row, onward, onPress }: { row: SessionOverviewRow; onward: b
   const { state, chat } = row
   const asks = needsUser(row.status)
   const working = state === 'working'
-  const quiet = state === 'done' || state === 'dropped' || state === 'waiting' || state === 'planned'
+  const quiet = state === 'done' || state === 'merged' || state === 'dropped' || state === 'waiting' || state === 'planned'
   const text = SESSION_ROW_TEXT[state]
   const mark = state === 'done' ? CircleCheckIcon : state === 'waiting' ? HourglassIcon : undefined
   const since = chat === null ? null : relativeTime(working ? chat.createdAt : row.at)

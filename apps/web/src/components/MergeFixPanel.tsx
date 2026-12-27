@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { WORK_RESULT_CONNECTION_LOST, mergeFixLines, workMergeFix, type WorkResult } from '../state'
+import { WORK_RESULT_CONNECTION_LOST, mergeFixLines, mergeTargetName, workMergeFix, type WorkResult } from '../state'
 import { useRequest } from '../useRequest'
 import { Button } from './ui/Button'
 import type { WorkResultActions } from './WorkResultBody'
@@ -36,7 +36,7 @@ export function MergeFixPanel({ result, actions, onOpenSession }: {
     setError(null)
     request.start((requestId) => approveFix(result.handoffId, fix.tip, requestId), { onNotice: (notice) => setError(notice.text) })
   }
-  const into = result.completion?.mergeInto ?? 'its branch'
+  const into = result.completion?.mergeInto === undefined ? 'its branch' : mergeTargetName(result.completion.mergeInto)
   const files = fix.files.length === 1 ? fix.files[0] : `${fix.files.length} files`
 
   return (

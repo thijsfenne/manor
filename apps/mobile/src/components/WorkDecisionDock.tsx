@@ -320,6 +320,7 @@ function ResultRow({ listed, row, result, onReveal, onRequestChanges }: {
       kind="Ready"
       row={row}
       error={error}
+      {...(result.hold === undefined ? {} : { extra: result.hold })}
       onReveal={onReveal}
       secondary={{
         label: labels.secondary,

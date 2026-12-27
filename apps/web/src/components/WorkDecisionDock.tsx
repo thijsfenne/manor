@@ -262,7 +262,8 @@ export function ResultRow({ listed = false, row, result, actions, readiness, onR
       kind="Ready"
       row={row}
       error={error}
-      {...(excluded === undefined || excluded === 0 ? {} : { extra: `${excluded} ${excluded === 1 ? 'file' : 'files'} not included` })}
+      {...(result.hold !== undefined ? { extra: result.hold }
+        : excluded === undefined || excluded === 0 ? {} : { extra: `${excluded} ${excluded === 1 ? 'file' : 'files'} not included` })}
       onReveal={onReveal}
       secondary={{
         label: labels.secondary,

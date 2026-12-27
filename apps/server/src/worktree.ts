@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, readlink, realpath, rm, stat, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { ChatWorktree } from './store.js'
+import { linkedFolder, type ChatWorktree } from './store.js'
 import { cloneDirectoryWithFallback, cloneFileWithFallback, type CloneOptions } from './apfsClone.js'
 import { setLru } from './setLru.js'
 import { gitBinary } from './gitBinary.js'
@@ -77,7 +77,7 @@ export function effectiveRepoPaths(
   mapping: readonly ChatWorktree[],
 ): string[] {
   if (mapping.length === 0) return [...projectPaths]
-  const bySource = new Map(mapping.map((row) => [row.sourcePath, row.worktreePath]))
+  const bySource = new Map(mapping.map((row) => [linkedFolder(row), row.worktreePath]))
   return projectPaths.map((source) => bySource.get(source) ?? source)
 }
 
@@ -1196,17 +1196,19 @@ export async function restoreWorktrees(
   let restored = 0
   for (const row of mapping) {
     if (await destExists(row.worktreePath)) continue
+    // The linked folder is a checkout of the same repository, also while a work thread's own folder is away.
+    const source = await isGitRoot(row.sourcePath) ? row.sourcePath : linkedFolder(row)
     // A source that is gone or no longer a repo cannot restore anything; the turn runs as before.
-    if (!(await isGitRoot(row.sourcePath))) continue
-    await git(row.sourcePath, ['worktree', 'prune'])
+    if (!(await isGitRoot(source))) continue
+    await git(source, ['worktree', 'prune'])
     await mkdir(path.dirname(row.worktreePath), { recursive: true })
     const base = `refs/heads/${worktreeBase(row)}`
-    const baseExists = (await git(row.sourcePath, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).ok
-    const added = await addWorktree(row.sourcePath, row.worktreePath, row.branch, baseExists ? base : undefined)
+    const baseExists = (await git(source, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).ok
+    const added = await addWorktree(source, row.worktreePath, row.branch, baseExists ? base : undefined)
     if (!added.ok) {
-      return { ok: false, message: `Manor could not restore the ${path.basename(row.sourcePath)} worktree: ${added.message}` }
+      return { ok: false, message: `Manor could not restore the ${path.basename(source)} worktree: ${added.message}` }
     }
-    await copyIncludes(row.sourcePath, row.worktreePath)
+    await copyIncludes(source, row.worktreePath)
     restored += 1
   }
   return { ok: true, restored }

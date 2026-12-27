@@ -42,6 +42,7 @@ import type {
 import type { PendingDocument } from './threadState'
 import { streamedMessages, type LiveTurnShape, type ThreadShape } from './quietState'
 import { QUIET_SESSION, sessionGroup, sessionMark, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
+import { mergeTargetName } from './threadLanding'
 import { isCompacting } from './compacting'
 import { completionFor, confirmRequestOf, confirmTasks, confirmTitle, confirmWork, planTasks, type ConfirmProgress, type TaskLine } from './confirmTasks'
 import { plainDraftText, plainPreview } from './plainPreview'
@@ -924,6 +925,8 @@ export interface WorkResult {
   }
   /** Screenshots the lead named, shown as thumbnails under the result. Empty when there are none. */
   evidence: readonly { name: string; src: string; width?: number; height?: number }[]
+  /** Why it did not merge into its work thread by itself, while it waits for the user. */
+  hold?: string
   /** Decisions the report leaves to the user. Absent when it names none. */
   choices?: readonly GoalChoice[]
 }
@@ -1877,6 +1880,7 @@ function workReport(
     ...(report.limitations === undefined ? {} : { limitations: report.limitations }),
     ...(report.points === undefined || report.points.length === 0 ? {} : { points: report.points }),
     ...(report.choices === undefined || report.choices.length === 0 ? {} : { choices: report.choices }),
+    ...(decision !== 'open' || handoff.intoThread?.hold === undefined ? {} : { hold: handoff.intoThread.hold }),
     leadBotName,
     files,
     ...(reviewed ? { reviewer: bots.find((bot) => bot.id === CODE_REVIEWER_ID)?.name ?? 'Argus' } : {}),
@@ -1944,7 +1948,7 @@ export function workConfirmTitle(result: WorkResult): string | undefined {
   const files = result.files === 1 ? `the ${reviewed}file` : `the ${result.files} ${reviewed}files`
   return result.mergeInto === undefined
     ? `Commits ${files}.`
-    : `Commits ${files} and merges ${result.files === 1 ? 'it' : 'them'} into ${result.mergeInto}.`
+    : `Commits ${files} and merges ${result.files === 1 ? 'it' : 'them'} into ${mergeTargetName(result.mergeInto)}.`
 }
 
 /**
@@ -2049,7 +2053,7 @@ export function workResultStatus(result: WorkResult): WorkStatus | null {
   if (completion === undefined || completion.operation === 'none') return { tone: 'ok', text: 'Confirmed' }
   const merge = completion.operation === 'merge'
   if (completion.status === 'complete') {
-    return { tone: 'ok', text: merge && completion.mergeInto !== undefined ? `Merged into ${completion.mergeInto}` : 'Committed' }
+    return { tone: 'ok', text: merge && completion.mergeInto !== undefined ? `Merged into ${mergeTargetName(completion.mergeInto)}` : 'Committed' }
   }
   // Git does not show it landing and the commit turn is over; the reason is `workBlockedReason`.
   if (completion.status === 'blocked') return { tone: 'warn', text: merge ? 'Merge blocked' : 'Commit blocked' }

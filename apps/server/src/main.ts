@@ -2758,7 +2758,10 @@ async function handleGoalClaimsRequest(
       const choices = report.error.issues.some((issue) => issue.path[0] === 'choices')
       const commit = report.error.issues.some((issue) => issue.path[0] === 'commit')
       const points = report.error.issues.some((issue) => issue.path[0] === 'points')
-      json(response, 422, { error: choices
+      const checks = report.error.issues.some((issue) => issue.path[0] === 'checks')
+      json(response, 422, { error: checks
+        ? 'checks takes { tests, review }: tests is passed, failed or not_needed, and review is passed, open or not_required.'
+        : choices
         ? `choices takes at most ${MAX_GOAL_CHOICES} of { title, question, options, recommended, noChange }: a short title, one plain question of at most ${GOAL_CHOICE_QUESTION_MAX} characters, two to four short options, an optional recommendation and the optional option that needs no change.`
         : points
           ? `points takes one to ${MAX_GOAL_POINTS} short lines of at most ${GOAL_POINT_MAX} characters each.`
@@ -2821,7 +2824,8 @@ const ProjectThreadRequestSchema = z.discriminatedUnion('action', [
     action: z.literal('answer'),
     requestId: z.string().min(1),
     answers: UserInputAnswersSchema,
-    preference: z.string().trim().min(8).max(500),
+    preference: z.string().trim().min(8).max(500).optional(),
+    why: z.string().trim().min(8).max(500).optional(),
   }),
   z.object({
     action: z.literal('report'),
@@ -2909,7 +2913,7 @@ async function handleProjectThreadRequest(
         ...(input.when === undefined ? {} : { when: input.when }),
       })
       : input.action === 'answer'
-        ? await service.projectThreads.answerFromThread(context, { requestId: input.requestId, answers: input.answers, preference: input.preference })
+        ? await service.projectThreads.answerFromThread(context, { requestId: input.requestId, answers: input.answers, preference: input.preference, why: input.why })
         : input.action === 'forward'
           ? await service.projectThreads.forwardToSession(context, {
             session: input.session, message: input.message,

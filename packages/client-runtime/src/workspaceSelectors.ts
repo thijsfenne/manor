@@ -5,7 +5,9 @@ import {
   DEFAULT_PROJECT_ICON,
   HOME_PROJECT_ID,
   SIDE_CHAT_VOICE,
+  isDoneWorkThreadItem,
   isDoneWorkThreadPhase,
+  isInThreadOnly,
   isOpenWorkThread,
   workThreadItemPhase,
   workThreadOf,
@@ -15,6 +17,7 @@ import { IDLE, type ChatActivity } from './activityState'
 import { projectLettersField } from './projectLetters'
 import { reuseRows } from './rowReuse'
 import { backgroundReason, needsUser, sessionGroup, sessionMark, sessionStatus, QUIET_SESSION, type SessionLive, type SessionStatus } from './sessionStatus'
+import { landingAsks } from './threadLanding'
 import { emptyThread, type ThreadState } from './threadState'
 import type { SessionMark } from './transcriptState'
 import type { WorkspaceState } from './workspaceState'
@@ -603,7 +606,7 @@ export type SessionOverviewGroup = 'waiting' | 'working' | 'background' | 'settl
 /** What a row says of its Session, in one word of its own. `SESSION_ROW_TEXT` holds the ones the user reads. */
 export type SessionRowState =
   | 'working' | 'question' | 'attention' | 'ready' | 'blocked' | 'proposed' | 'goal' | 'failed' | 'stopped'
-  | 'waiting' | 'planned' | 'idle' | 'done' | 'dropped'
+  | 'waiting' | 'planned' | 'idle' | 'merged' | 'done' | 'dropped'
 
 /** One row of a project thread's session overview, wearing the sidebar card's state marks. */
 export interface SessionOverviewRow extends ChatStanding {
@@ -731,7 +734,8 @@ function sessionRow(state: OverviewState, chat: Chat, handoff: WorkHandoff, live
   return {
     key: chat.id, title: chat.title, chat, status, mark, state: rowState(status, mark, live.asking), ...driverOf(chat),
     ...(handoff.fromSession === undefined ? {} : { sourceChatId: handoff.fromSession.chatId }),
-    line: status === 'background' ? backgroundReason(backgroundWorkOf(state, chat.id)) : chat.lastMessagePreview ?? '',
+    line: status === 'background' ? backgroundReason(backgroundWorkOf(state, chat.id))
+      : status === 'ready' && handoff.intoThread?.hold !== undefined ? handoff.intoThread.hold : chat.lastMessagePreview ?? '',
     at: orderAt(state, chat), ...overviewMarks(status, activityOf(state, chat.id).unread),
   }
 }
@@ -765,10 +769,12 @@ export function workThreadOverview(state: OverviewState, thread: WorkThread, liv
     const handoff = item.handoffId === undefined ? undefined : state.workHandoffs.find((entry) => entry.id === item.handoffId)
     const session = handoff?.workChatId == null ? undefined : chatOf(state, handoff.workChatId) ?? undefined
     const phase = workThreadItemPhase(item, handoff, session)
-    if (isDoneWorkThreadPhase(phase)) done += 1
+    if (thread.branch === undefined ? isDoneWorkThreadPhase(phase) : isDoneWorkThreadItem(phase, handoff)) done += 1
     if (item.state === 'started' && handoff !== undefined && session !== undefined) {
       const row = sessionRow(state, session, handoff, live(session.id))
-      return phase === 'closed' ? { ...row, status: 'settled', state: 'dropped' } : row
+      if (phase === 'closed') return { ...row, status: 'settled', state: 'dropped' }
+      // Done here, but its work is not on main yet.
+      return row.state === 'done' && isInThreadOnly(thread, item, handoff) ? { ...row, state: 'merged', line: 'In thread' } : row
     }
     const row = planned(item)
     switch (phase) {
@@ -804,8 +810,17 @@ function threadAsks(state: OverviewState, thread: WorkThread, chat: Chat): Sessi
     }
   }
   if (thread.stuckAt !== undefined) return { ...row, key: `asks:${thread.id}`, chat: null, state: 'attention', at: thread.stuckAt, line: 'Asks whether more Sessions still help.' }
-  return activityOf(state, chat.id).awaitingInput.length === 0 ? null
-    : { ...row, key: `asks:${thread.id}`, chat: null, state: 'question', at: orderAt(state, chat), line: chat.lastMessagePreview ?? '' }
+  if (activityOf(state, chat.id).awaitingInput.length > 0) {
+    return { ...row, key: `asks:${thread.id}`, chat: null, state: 'question', at: orderAt(state, chat), line: chat.lastMessagePreview ?? '' }
+  }
+  const landing = landingAsks(state, thread)
+  if (landing === undefined) return null
+  const { into, problem } = landing
+  return {
+    ...row, key: `land:${thread.id}`, chat: null, at: orderAt(state, chat), ...(problem === undefined
+      ? { status: 'ready', state: 'ready', line: `Merge into ${into}` }
+      : { status: 'blocked', state: 'blocked', line: problem }),
+  }
 }
 
 /** Every row of an overview, in no order: its own, and the Sessions and asks of its work threads. */

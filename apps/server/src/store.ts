@@ -913,7 +913,15 @@ export interface ChatWorktree {
   createdAt: number
   /** The linked folder's branch when Manor created the worktree; absent for older and resumed rows. */
   baseBranch?: string
+  /**
+   * The linked folder this row stands in for, when `sourcePath` is not that folder: a
+   * Session of a work thread starts from, and merges into, the thread's own worktree.
+   */
+  projectPath?: string
 }
+
+/** The linked folder a worktree stands in for. */
+export const linkedFolder = (row: Pick<ChatWorktree, 'sourcePath' | 'projectPath'>): string => row.projectPath ?? row.sourcePath
 
 /** What a caller may ask for; everything absent falls back to a project chat. */
 export interface ChatDraft {

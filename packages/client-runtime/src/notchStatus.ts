@@ -1,5 +1,6 @@
 import { NOTCH_ROW_LIMIT, projectThreadOf, workThreadOf, type Chat, type NotchGroupId, type NotchRow, type NotchStatus, type WorkHandoff } from '@manor/contracts'
 import { goalWaits, noticeTitle, standsDone } from './notices'
+import { landingAsks } from './threadLanding'
 import type { WorkspaceShape } from './quietState'
 import { needsUser, sessionStatus, QUIET_SESSION, type SessionStatus } from './sessionStatus'
 import { chatOf, handoffIndex, isHomeRoom, orderAt, sessionLiveOf, sitsSettled } from './workspaceSelectors'
@@ -53,7 +54,8 @@ export function notchStatus(state: NotchState): NotchStatus {
       continue
     }
     if (sitsSettled(state, chat, live)) continue
-    const group = (goalWaits(workThreadOf(state.workThreads, chat.id)) ? 'needs' : groupOf(status, session)) ?? (standsDone(state, chat, live) ? 'done' : null)
+    const own = workThreadOf(state.workThreads, chat.id)
+    const group = (goalWaits(own) || landingAsks(state, own) !== undefined ? 'needs' : groupOf(status, session)) ?? (standsDone(state, chat, live) ? 'done' : null)
     if (group === null) continue
     const thread = projectThreadOf(state.projects, chat)
     standing.push({

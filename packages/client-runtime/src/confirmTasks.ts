@@ -1,4 +1,5 @@
 import { CONFIRM_REQUEST_PREFIX, planProgress, type ConfirmRequest, type ThreadEvent, type TodoItem, type WorkCompletion, type WorkHandoff } from '@manor/contracts'
+import { mergeTargetName } from './threadLanding'
 
 /**
  * One line of a tasks card: a task in a plan, or a step the user's Confirm asked for.
@@ -147,8 +148,9 @@ export function confirmTasks(request: ConfirmRequest, progress: ConfirmProgress,
       text: several ? `Commit ${tree.folder} on ${tree.branch}` : `Commit this Session’s changes on ${tree.branch}`,
       done: shows(tree, completion?.committed),
     }))
-  const merges = request.mergeInto === undefined ? [] : request.worktrees.map((tree) => ({
-    text: several ? `Merge ${tree.folder} into ${request.mergeInto}` : `Merge into ${request.mergeInto}`,
+  const into = request.mergeInto === undefined ? undefined : mergeTargetName(request.mergeInto)
+  const merges = into === undefined ? [] : request.worktrees.map((tree) => ({
+    text: several ? `Merge ${tree.folder} into ${into}` : `Merge into ${into}`,
     done: shows(tree, completion?.merged),
   }))
   const withheld = request.variant === 'merge_withheld'

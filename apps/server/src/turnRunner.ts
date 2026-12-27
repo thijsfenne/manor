@@ -94,6 +94,7 @@ import { composeBotNotesBundle, notesUpdateOf, readNotesFile } from './botNotes.
 import { composeStandingContextBundle } from './standingContext.js'
 import { composeProjectMemoryBundle } from './projectMemory.js'
 import { composeStructuredMemoryBundle, type MemoryRowRanker, type StructuredMemoryBundle } from './structuredMemory.js'
+import { mergesIntoThread } from './threadMerge.js'
 import { effectiveRepoPaths, liveWorktreeBranch, restoreWorktrees } from './worktree.js'
 import { proofRouteBlock, screenshotRoutes, visibleOnlyFolders } from './verifySkills.js'
 import { captureFolderStats, captureTurnTree, changedFolderFiles, diffTurnTrees, namesFile, unmeasuredPaths } from './turnFileSnapshots.js'
@@ -2117,7 +2118,7 @@ export class TurnRunner {
       ]
       const routed = room?.kind === 'project' && !single
         ? withWorkRoutingRule(skilled, household, turn.goal?.owner)
-        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled)
+        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled, mergesIntoThread(mapping))
           : sessionLead ? withSessionPlanRule(skilled) : skilled
       const instructed = offersWork
           ? withWorkHandoffRule(routed, workProjects, room?.projectId, this.roster().filter((candidate) => candidate.placement === 'session'), threadTurn)

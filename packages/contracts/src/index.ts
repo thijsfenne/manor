@@ -2819,6 +2819,17 @@ export const GoalCommitSchema = z.object({
 })
 export type GoalCommit = z.infer<typeof GoalCommitSchema>
 
+/**
+ * What a Session of a work thread says about its own checks (2026-12-27). Manor merges it
+ * into the thread's branch without the user only when these hold, and checks what it can
+ * itself (`threadMergeHold` on the server). `open` and `failed` leave the result to the user.
+ */
+export const GoalChecksSchema = z.object({
+  tests: z.enum(['passed', 'failed', 'not_needed']),
+  review: z.enum(['passed', 'open', 'not_required']),
+})
+export type GoalChecks = z.infer<typeof GoalChecksSchema>
+
 export const GoalReportSchema = z.object({
   result: z.string().trim().min(1).max(600),
   limitations: z.string().trim().min(1).max(300).optional(),
@@ -2831,6 +2842,8 @@ export const GoalReportSchema = z.object({
   evidence: z.array(GoalEvidenceSchema).max(MAX_GOAL_EVIDENCE).optional(),
   // Not on the card: the message Confirm commits this result with.
   commit: GoalCommitSchema.optional(),
+  // Only from a Session of a work thread with its own branch.
+  checks: GoalChecksSchema.optional(),
 })
 export type GoalReport = z.infer<typeof GoalReportSchema>
 
@@ -4189,6 +4202,9 @@ export const WorkHandoffSchema = z.object({
   // A running Session proposed this card for separate work it found (2026-12-21). The card
   // lives in its project's thread like the thread's own; this names the Session it came from.
   fromSession: z.object({ chatId: z.string(), title: z.string().max(200) }).optional(),
+  // Filled in for clients only: this Session merges into its work thread by itself, unless
+  // `hold` says why its result waits for the user (2026-12-27).
+  intoThread: z.object({ hold: z.string().max(300).optional() }).optional(),
 })
 export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
 
@@ -4258,8 +4274,36 @@ export const WorkThreadItemSchema = WorkThreadPlanItemSchema.extend({
   told: z.string().max(100).optional(),
   // Stop ended its turn; Resume carries on with it.
   interrupted: z.literal(true).optional(),
+  // The last check over the combined work, which Manor puts at the end of the list itself.
+  check: z.literal(true).optional(),
+  // Why this result (its handoff `version`) does not merge into the thread by itself.
+  hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300) }).optional(),
 })
 export type WorkThreadItem = z.infer<typeof WorkThreadItemSchema>
+
+/**
+ * A work thread's own step to main, or its taking in of main (2026-12-27).
+ * - `pending`: queued or running, one at a time with every merge in the same folders.
+ * - `fixing`: main conflicts with the thread, or the hook failed; the thread's own chat
+ *   got one turn for it.
+ * - `blocked`: it stopped with `message`, and only the user's next Confirm tries again.
+ */
+export const WorkThreadLandingSchema = z.object({
+  // `main` is the step the user confirmed; `check` only takes main in before the final check.
+  step: z.enum(['main', 'check']),
+  state: z.enum(['pending', 'fixing', 'blocked']),
+  // The Sessions the user saw on the card when they confirmed; `check` names none.
+  keys: z.array(WorkThreadItemKeySchema).max(MAX_WORK_THREAD_ITEMS),
+  message: z.string().max(500).optional(),
+  // Per folder the commit the user confirmed, or the one a stop tells about. What the
+  // branch holds beyond it is not theirs to approve yet.
+  tips: z.record(z.string(), z.string()).optional(),
+  // They confirmed again after a stop told them about these very commits.
+  seen: z.literal(true).optional(),
+  // The thread had its one turn on a conflict or a failing hook; the next stop is the user's.
+  repaired: z.literal(true).optional(),
+})
+export type WorkThreadLanding = z.infer<typeof WorkThreadLandingSchema>
 
 export const WorkThreadSchema = z.object({
   id: z.string(),
@@ -4287,6 +4331,13 @@ export const WorkThreadSchema = z.object({
   // Every Session was confirmed or dropped, and the thread was told so.
   finishedAt: z.number().optional(),
   settledAt: z.number().optional(),
+  // The thread's own branch, which its Sessions start from and merge into (2026-12-27), and
+  // the branch the user brings it to. Absent on a thread from before, and in a project
+  // without a Git folder: there every Session waits for the user's Confirm.
+  branch: z.object({ name: z.string(), into: z.string() }).optional(),
+  // When the user last brought each Session's work to `branch.into`.
+  landed: z.record(WorkThreadItemKeySchema, z.number()).optional(),
+  landing: WorkThreadLandingSchema.optional(),
 })
 export type WorkThread = z.infer<typeof WorkThreadSchema>
 
@@ -4318,6 +4369,40 @@ export function workThreadItemPhase(
 /** Confirmed or dropped: what the count counts, and what lets the thread be settled. */
 export const isDoneWorkThreadPhase = (phase: WorkThreadItemPhase): boolean =>
   phase === 'confirmed' || phase === 'dropped' || phase === 'closed'
+/** Done, and its commit or merge is where the confirmation sent it. */
+export const isDoneWorkThreadItem = (phase: WorkThreadItemPhase, handoff: Pick<WorkHandoff, 'goalCompletion'> | undefined): boolean =>
+  isDoneWorkThreadPhase(phase) && (phase !== 'confirmed' || handoff?.goalCompletion === undefined ||
+    handoff.goalCompletion.operation === 'none' || handoff.goalCompletion.status === 'complete')
+
+/**
+ * When this Session last merged into the thread, while that work is not on main yet: what the
+ * card for main lists and the user confirms. A round that merged after the last step to main
+ * counts again.
+ */
+export function inThreadOnlySince(
+  thread: Pick<WorkThread, 'branch' | 'landed'>, item: Pick<WorkThreadItem, 'key'>,
+  handoff: Pick<WorkHandoff, 'goalCompletion' | 'goalConfirmations'> | undefined,
+): number | undefined {
+  const { branch } = thread
+  if (branch === undefined) return undefined
+  const merged = [handoff?.goalCompletion, ...(handoff?.goalConfirmations ?? []).map((round) => round.completion)].flatMap((round) =>
+    round?.operation === 'merge' && round.status === 'complete' && round.repos.some((repo) => repo.mergeInto === branch.name) &&
+    (round.completedAt ?? 0) > (thread.landed?.[item.key] ?? -1) ? [round.completedAt ?? 0] : [])
+  return merged.length === 0 ? undefined : Math.max(...merged)
+}
+/** Whether this Session's work sits on the thread's branch and not on main: "In thread" on its row. */
+export const isInThreadOnly = (...of: Parameters<typeof inThreadOnlySince>): boolean => inThreadOnlySince(...of) !== undefined
+
+/**
+ * The final check the last step to main waits for: every other Session is done and it is not.
+ * While others still work the step is midway and waits for none. One that could not start
+ * holds nothing up; the card says so.
+ */
+export function openFinalCheck<T extends { item: Pick<WorkThreadItem, 'check'>; phase: WorkThreadItemPhase; handoff?: Pick<WorkHandoff, 'goalCompletion'> | undefined }>(sessions: readonly T[]): T | undefined {
+  const check = sessions.filter(({ item, phase }) => item.check === true && phase !== 'dropped').at(-1)
+  if (check === undefined || check.phase === 'failed' || isDoneWorkThreadItem(check.phase, check.handoff)) return undefined
+  return sessions.every(({ item, phase, handoff }) => item.check === true || isDoneWorkThreadItem(phase, handoff)) ? check : undefined
+}
 
 /** Still in use: it can start or hold Sessions, or waits for its first approval. */
 export const isOpenWorkThread = (thread: Pick<WorkThread, 'state'>): boolean =>
@@ -5443,7 +5528,15 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // restart, until `stopped: false`.
   z.object({ type: z.literal('set_work_thread_stopped'), workThreadId: z.string(), stopped: z.boolean(), ...optionalRequestId }),
   // Only once every Session is confirmed or dropped.
-  z.object({ type: z.literal('settle_work_thread'), workThreadId: z.string(), ...optionalRequestId }),
+  // `unmerged` is the user's own word that work not on main yet stays off it; the branch keeps it.
+  z.object({ type: z.literal('settle_work_thread'), workThreadId: z.string(), unmerged: z.literal(true).optional(), ...optionalRequestId }),
+  // The user's Confirm for the step to main, for exactly the Sessions the card listed.
+  z.object({
+    type: z.literal('land_work_thread'), workThreadId: z.string(),
+    // The card as the user saw it: each Session with the merge it showed, so work that joined since is refused.
+    sessions: z.array(z.object({ key: WorkThreadItemKeySchema, mergedAt: z.number() })).min(1).max(MAX_WORK_THREAD_ITEMS),
+    ...optionalRequestId,
+  }),
   // The way out of a group ships with the way in. The whole desired membership, not an
   // add or a remove, so two clients editing one group cannot compose into a set neither
   // of them asked for. Groups only: a DM's single member is what the DM is.

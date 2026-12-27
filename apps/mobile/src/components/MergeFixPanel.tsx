@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { mergeFixLines, workMergeFix, type WorkResult } from '@manor/client-runtime/state'
+import { mergeFixLines, mergeTargetName, workMergeFix, type WorkResult } from '@manor/client-runtime/state'
 import { useWorkspaceActions, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 import { CardButton } from './CardButton'
@@ -35,7 +35,7 @@ export function MergeFixPanel({ result, onOpenSession }: { result: WorkResult; o
     busyRef.current = false
     setBusy(false)
   }
-  const into = result.completion?.mergeInto ?? 'its branch'
+  const into = result.completion?.mergeInto === undefined ? 'its branch' : mergeTargetName(result.completion.mergeInto)
   const files = fix.files.length === 1 ? fix.files[0] : `${fix.files.length} files`
 
   return (

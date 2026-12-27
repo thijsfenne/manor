@@ -3,6 +3,7 @@ import { isDoneWorkThreadPhase, workThreadCard, workThreadItemPhase, workThreadO
 import type { Row, SessionMark } from './transcriptState'
 import type { WorkspaceShape } from './quietState'
 import { needsUser } from './sessionStatus'
+import { threadFinished, threadLandingView, type ThreadLandingView } from './threadLanding'
 import { sessionLiveOf, workThreadOverview } from './workspaceSelectors'
 
 /** A work thread's goal card in the thread itself. Only the newest version is drawn. */
@@ -25,12 +26,17 @@ export interface WorkThreadDoorRow {
   total: number
 }
 
-/** The one step a work thread offers at its foot: carry on after Stop, or put it away once every Session is done. */
+/**
+ * The one step a work thread offers at its foot: carry on after Stop, bring its work to
+ * main, or put it away once every Session is done and nothing waits for main.
+ */
 export interface WorkThreadStepRow {
   kind: 'work_thread_step'
   key: string
   thread: WorkThread
-  step: 'resume' | 'settle'
+  step: 'resume' | 'settle' | 'land'
+  /** What goes along with `land`. */
+  landing?: ThreadLandingView
 }
 
 type ThreadRowsState = Pick<WorkspaceShape, 'workThreads' | 'projects' | 'chats' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork' | 'houseSettings'>
@@ -55,7 +61,7 @@ export function withWorkThreads(rows: readonly Row[], state: ThreadRowsState, ch
   })
   const own = workThreadOf(state.workThreads, chatId)
   const step = own === undefined ? undefined : stepOf(own, state)
-  if (own !== undefined && step !== undefined) shown.push({ kind: 'work_thread_step', key: `step:${own.id}`, thread: own, step })
+  if (own !== undefined && step !== undefined) shown.push({ kind: 'work_thread_step', key: `step:${own.id}`, thread: own, ...step })
   return shown
 }
 
@@ -71,11 +77,14 @@ function doorRow(state: ThreadRowsState, thread: WorkThread, key: string): WorkT
   }
 }
 
-function stepOf(thread: WorkThread, state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>): WorkThreadStepRow['step'] | undefined {
+function stepOf(thread: WorkThread, state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>): Pick<WorkThreadStepRow, 'step' | 'landing'> | undefined {
   if (thread.state !== 'active') return undefined
-  if (thread.stoppedAt !== undefined) return 'resume'
+  if (thread.stoppedAt !== undefined) return { step: 'resume' }
+  const landing = threadLandingView(state, thread)
+  if (landing !== undefined) return { step: 'land', landing }
   if (thread.proposal !== undefined || thread.items.length === 0) return undefined
-  return thread.items.every((item) => isDoneWorkThreadPhase(itemPhase(item, state))) ? 'settle' : undefined
+  const done = thread.branch === undefined ? thread.items.every((item) => isDoneWorkThreadPhase(itemPhase(item, state))) : threadFinished(state, thread)
+  return done ? { step: 'settle' } : undefined
 }
 
 function itemPhase(item: WorkThreadItem, state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>) {
@@ -100,7 +109,7 @@ export function runningWorkThread(state: Pick<WorkspaceShape, 'workThreads' | 'w
 const GOAL_ROWS = 5
 
 /** The planned Sessions a goal card draws. A list that folds always hides at least two, so the line saves a row. */
-export const shownPlan = (items: readonly WorkThreadPlanItem[], open: boolean): readonly WorkThreadPlanItem[] =>
+export const shownPlan = <T>(items: readonly T[], open: boolean): readonly T[] =>
   open || items.length <= GOAL_ROWS + 1 ? items : items.slice(0, GOAL_ROWS)
 
 /** "After Less memory in long chats": what a planned Session builds on, or undefined. */
@@ -146,7 +155,12 @@ export type WorkThreadAction =
   | { type: 'accept_work_thread'; workThreadId: string; revision: number; runtime: SingleRuntime; sessionRuntimes: Record<string, SingleRuntime> }
   | { type: 'reject_work_thread'; workThreadId: string; revision: number }
   | { type: 'set_work_thread_stopped'; workThreadId: string; stopped: boolean }
-  | { type: 'settle_work_thread'; workThreadId: string }
+  | { type: 'settle_work_thread'; workThreadId: string; unmerged?: true }
+  | { type: 'land_work_thread'; workThreadId: string; sessions: { key: string; mergedAt: number }[] }
+
+/** Confirm on the card for main: exactly the Sessions and merges it shows. */
+export const landAction = (thread: Pick<WorkThread, 'id'>, { sessions }: ThreadLandingView): WorkThreadAction =>
+  ({ type: 'land_work_thread', workThreadId: thread.id, sessions: sessions.map(({ key, mergedAt }) => ({ key, mergedAt })) })
 
 /** Decides a goal card once. A second press while one is on its way is ignored; a refusal stays on the card. */
 export async function decideGoal(

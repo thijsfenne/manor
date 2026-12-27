@@ -637,7 +637,7 @@ describe('project thread sessions', () => {
     expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected'])
     const self = (await notes(h, h.threadChatId)).find((note) => note.sessionAnswer?.by === 'thread')!
     expect(h.queued).toEqual([{ chatId: session, message: {
-      text: 'I am changing the answer Manor gave you from my preferences. Go with mine, and redo what rested on Manor\'s.\n"Square or round corners?": Square, not Round',
+      text: 'I am changing the answer Manor gave you. Go with mine, and redo what rested on Manor\'s.\n"Square or round corners?": Square, not Round',
       forwardedFrom: { threadChatId: h.threadChatId, eventId: self.id },
     } }])
     const changed = (await notes(h, h.threadChatId)).find((note) => note.sessionAnswer?.by === 'user')

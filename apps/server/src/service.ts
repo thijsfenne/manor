@@ -96,6 +96,8 @@ import type { MailBotRuntime } from './mailDraft.js'
 import type { MailSource } from './mailSource.js'
 import type { MailToolHost } from './mailTriage.js'
 import type { OutboundSendPort } from './outboundSend.js'
+import { ThreadLanding } from './threadLanding.js'
+import { checksRefusal } from './threadMerge.js'
 import { MergeTargetMoved, WorkModule } from './workModule.js'
 import { ProjectThreads, type FileWriteInput } from './projectThreads.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
@@ -513,6 +515,8 @@ export class ManorService {
       ...(options.memoryTarget === undefined ? {} : { memoryTarget: options.memoryTarget }),
       onChatIdle: (chatId) => {
         void this.workModule.resettleWhenQuiet(chatId).catch((error: unknown) => console.warn('[manor] could not settle a quiet Session again', error))
+        // A finished Session merges into its work thread once nothing runs there any more.
+        void this.workThreads.tick()
       },
       onGoalReached: (handoffId) => {
         void this.projectThreads.goalReached(handoffId).catch((error: unknown) => console.warn('[manor] project thread could not take the learnings', error))
@@ -621,6 +625,19 @@ export class ManorService {
         void this.continueStopped(chatId, threadId).catch((error: unknown) => console.warn('[manor] a resumed Session failed', error))
       },
       startKickoff: (chatId) => this.workModule.startKickoff(chatId),
+      openBranch: (chatId) => this.projectModule.openThreadBranch(chatId),
+      mergeResult: (handoffId, branch, version) => this.workModule.confirmGoal(handoffId, branch, version),
+      landing: new ThreadLanding({
+        store: options.store,
+        queue: (id, folders, run) => this.workModule.queueThreadStep(id, folders, run),
+        repair: (chatId, compose) => this.orchestrator.wakeProjectThread(chatId, { source: 'project_thread', reason: 'result' }, async () => {
+          const instruction = await compose()
+          return instruction === undefined ? undefined : { instruction, delivered: [] }
+        }),
+        dirtyOwners: (source, files) => this.workModule.dirtyOwners(source, files),
+        changed: () => this.projectModule.broadcast(),
+        now: Date.now,
+      }),
       wake: (chatId, compose) => {
         void this.orchestrator.wakeProjectThread(chatId, { source: 'project_thread', reason: 'result' }, compose)
           .catch((error: unknown) => console.warn('[manor] a work thread could not take up its news', error))
@@ -934,6 +951,8 @@ export class ManorService {
     for (const screenshot of screenshotPaths) {
       screenshots.push({ ...await readEvidenceImage(screenshot, worktrees), takenAt: (await stat(screenshot)).mtimeMs })
     }
+    const refused = await checksRefusal(this.options.store, context.chatId, report)
+    if (refused !== undefined) return { error: refused }
     return this.orchestrator.recordGoalClaims(context, claims, report, screenshots, notVisible)
   }
 
@@ -1778,7 +1797,13 @@ export class ManorService {
         ack()
         return
       case 'settle_work_thread':
-        await this.workThreads.settle(message.workThreadId)
+        await this.workThreads.settle(message.workThreadId, message.unmerged)
+        // Its folders go only once main holds everything on them.
+        await this.projectModule.releaseMergedWorktrees((await store.getWorkThread(message.workThreadId))!.chatId)
+        ack()
+        return
+      case 'land_work_thread':
+        await this.workThreads.land(message.workThreadId, message.sessions)
         ack()
         return
       case 'confirm_work_goal':

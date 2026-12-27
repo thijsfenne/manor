@@ -4,8 +4,8 @@ import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02I
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { projectIcon } from '@manor/client-runtime/project-icons'
 import { defaultSingleRuntime, readSingleRuntime, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
-import { decideGoal, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, threadOf, type GoalCardRow, type WorkThreadDoorRow, type WorkThreadStepRow } from '@manor/client-runtime/state'
-import { SINGLE_CHAT_VOICE, SingleRuntimeSchema, isOpenWorkThread, type BotConfig, type SingleRuntime } from '@manor/contracts'
+import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, threadOf, type GoalCardRow, type ThreadLandingView, type WorkThreadAction, type WorkThreadDoorRow, type WorkThreadStepRow } from '@manor/client-runtime/state'
+import { SINGLE_CHAT_VOICE, SingleRuntimeSchema, isOpenWorkThread, type BotConfig, type SingleRuntime, type WorkThread } from '@manor/contracts'
 import { useRouter } from 'expo-router'
 import { useState, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
@@ -22,6 +22,8 @@ import { colors, fonts, radius, spacing } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
 
 const ROW = 48
+/** A Session on the card for main, which names only its title. */
+const LANDING_ROW = 34
 const LINE = 18
 
 /**
@@ -188,29 +190,82 @@ export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen
   )
 }
 
-/** What the user can do with the thread itself: carry on after Stop, or put it away once every Session is done. */
-export function WorkThreadStep({ row, connected }: { row: WorkThreadStepRow; connected: boolean }) {
+/** One thing at a time asked of a work thread, with the refusal kept beside the button. */
+function useThreadAction() {
   const { actOnWorkThread } = useWorkspaceActions()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const settle = row.step === 'settle'
-  const press = async () => {
+  const run = async (action: WorkThreadAction) => {
     setBusy(true)
     setError(null)
     try {
-      await actOnWorkThread(settle
-        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
-        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })
+      await actOnWorkThread(action)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Manor did not answer. Try again.')
     }
     setBusy(false)
   }
+  return { busy, error, run }
+}
+
+/**
+ * What the user can do with the thread itself: carry on after Stop, bring its work to main,
+ * or put it away once every Session is done.
+ */
+export function WorkThreadStep({ row, connected }: { row: WorkThreadStepRow; connected: boolean }) {
+  const { busy, error, run } = useThreadAction()
+  if (row.landing !== undefined) return <LandingCard thread={row.thread} landing={row.landing} connected={connected} />
+  const settle = row.step === 'settle'
   return (
     <View style={styles.step}>
-      <CardButton label={settle ? 'Settle thread' : 'Resume'} variant={settle ? 'primary' : 'secondary'} disabled={busy || !connected} busy={busy} onPress={() => void press()} />
+      <CardButton label={settle ? 'Settle thread' : 'Resume'} variant={settle ? 'primary' : 'secondary'} disabled={busy || !connected} busy={busy} onPress={() => void run(settle
+        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
+        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })} />
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </View>
+  )
+}
+
+/** The step to main, the phone twin of the Mac's card (2026-12-27): what goes along, and Merge. */
+function LandingCard({ thread, landing, connected }: { thread: WorkThread; landing: ThreadLandingView; connected: boolean }) {
+  const { busy, error, run } = useThreadAction()
+  const [open, setOpen] = useState(false)
+  const { sessions, into, finished } = landing
+  const shown = shownPlan(sessions, open)
+  const { fontScale } = useWindowDimensions()
+  const centre = (LANDING_ROW * Math.max(1, fontScale)) / 2
+  const disabled = busy || landing.busy || !connected
+  const problem = error ?? landing.problem
+  return (
+    <GlassSurface radius={radius.panel} fallbackColor={colors.surface} style={styles.card}>
+      <View>
+        <Text numberOfLines={2} style={styles.theme}>Merge into {into}</Text>
+        <View accessibilityLabel="Sessions that go along">
+          {shown.map(({ key, title }) => (
+            <View key={key} style={styles.landingRow}>
+              <View style={[styles.icon, { height: centre * 2 }]}>
+                <HugeiconsIcon color={colors.muted} icon={CellsIcon} size={16} strokeWidth={1.7} />
+              </View>
+              <View style={[styles.words, styles.planned]}>
+                <Text numberOfLines={2} style={styles.title}>{title}</Text>
+              </View>
+            </View>
+          ))}
+          {shown.length === sessions.length ? null : (
+            <Pressable accessibilityRole="button" onPress={() => setOpen(true)} style={({ pressed }) => [styles.landingMore, pressed && styles.pressed]}>
+              <Text style={styles.moreText}>Show all {sessions.length}</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+      {problem === undefined ? null : <Text accessibilityRole="alert" style={styles.error}>{problem}</Text>}
+      <View style={styles.actions}>
+        {finished && !landing.busy ? (
+          <CardButton accessibilityHint="The work stays on the thread's branch" label="Settle without merging" variant="quiet" disabled={disabled} onPress={() => void run({ type: 'settle_work_thread', workThreadId: thread.id, unmerged: true })} />
+        ) : null}
+        <CardButton {...(landing.waits ? { accessibilityHint: 'The final check comes first' } : {})} label={landing.busy || busy ? 'Merging…' : landing.action} variant={finished ? 'primary' : 'secondary'} disabled={disabled || landing.waits} busy={landing.busy || busy} onPress={() => void run(landAction(thread, landing))} />
+      </View>
+    </GlassSurface>
   )
 }
 
@@ -242,5 +297,7 @@ const styles = StyleSheet.create({
   doorWords: { flexShrink: 1, minWidth: 0, gap: 1 },
   doorTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: 17 },
   count: { color: colors.muted, fontVariant: ['tabular-nums'] },
+  landingRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  landingMore: { minHeight: 44, justifyContent: 'center' },
   step: { alignItems: 'flex-end', gap: spacing.xs },
 })

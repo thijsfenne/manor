@@ -366,6 +366,9 @@ export function WorkResultBody({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ResultLines result={result} settled={settled} />
+      {open && result.hold !== undefined ? (
+        <p title={result.hold} className="m-0 line-clamp-2 text-[13px] text-muted [overflow-wrap:anywhere]">{result.hold}</p>
+      ) : null}
       {open ? <YourCall result={result} picked={picked} disabled={request.pending || !connected} onPick={pick} /> : null}
       {reason === undefined ? null : (
         <div className="flex min-w-0 items-center gap-3">

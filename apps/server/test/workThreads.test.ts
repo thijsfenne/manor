@@ -3,7 +3,9 @@ import { SINGLE_CHAT_VOICE } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ThreadWakeMessage } from '../src/projectThreads.js'
 import { CONTINUE_MARGIN_MS, localMoment } from '../src/usageContinuation.js'
-import { orderSessions, servesGoal, spentUntil, workThreadBlock, workThreadSessions, WorkThreads } from '../src/workThreads.js'
+import { ThreadLanding } from '../src/threadLanding.js'
+import { orderSessions, servesGoal, spentUntil, workThreadBlock, WorkThreads } from '../src/workThreads.js'
+import { workThreadSessions } from '../src/workThreadSessions.js'
 import type { PlanToolInput, WorkToolContext } from '../src/workTool.js'
 import { harness } from './workModuleHarness.js'
 
@@ -50,6 +52,10 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
     isIdle: (chatId) => !h.busy.has(chatId),
     continueSession: async (chatId) => { continued.push(chatId) },
     startKickoff: (chatId) => h.module.startKickoff(chatId),
+    // A project without Git: the thread gets no branch and every result waits for the user.
+    openBranch: async () => undefined,
+    mergeResult: async () => { throw new Error('Nothing merges by itself without a thread branch.') },
+    landing: new ThreadLanding({ store: h.store, queue: () => undefined, repair: async () => undefined, changed: async () => undefined, now: () => clock.now }),
     wake: (chatId, compose) => { wakes.push({ chatId, compose }) },
     emit: () => undefined, broadcastDirectory: async () => undefined, now: () => clock.now,
   })

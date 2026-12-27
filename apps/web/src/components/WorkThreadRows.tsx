@@ -2,11 +2,11 @@ import { useContext, useState, useSyncExternalStore, type ReactNode } from 'reac
 import { motion } from 'motion/react'
 import { CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
 import { sessionRuntimeLabel, subscribeOffModels } from '@manor/client-runtime/runtime-choices'
-import { SingleRuntimeSchema, isOpenWorkThread, type ChatOverride, type SingleRuntime } from '@manor/contracts'
+import { SingleRuntimeSchema, isOpenWorkThread, type ChatOverride, type SingleRuntime, type WorkThread } from '@manor/contracts'
 import { CARD_RESHAPE } from '../motion'
 import { projectIcon } from '../projectAppearance'
 import { readSingleRuntime } from '../runtimeChoices'
-import { decideGoal, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, type GoalCardRow, type WorkThreadAction, type WorkThreadDoorRow, type WorkThreadStepRow } from '../state'
+import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, type GoalCardRow, type ThreadLandingView, type WorkThreadAction, type WorkThreadDoorRow, type WorkThreadStepRow } from '../state'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
 import { SingleRuntimeControl } from './SingleRuntimeControl'
@@ -187,29 +187,96 @@ export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen
   )
 }
 
-/** What the user can do with the thread itself: carry on after Stop, or put it away once every Session is done. */
-export function WorkThreadStep({ row, controls }: { row: WorkThreadStepRow; controls: WorkThreadControls }): ReactNode {
+/** One thing at a time asked of a work thread, with the refusal kept beside the button. */
+function useThreadAction(act: WorkThreadControls['act']) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const settle = row.step === 'settle'
-  const press = async () => {
+  const run = async (action: WorkThreadAction) => {
     setBusy(true)
     setError(null)
     try {
-      await controls.act(settle
-        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
-        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })
+      await act(action)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Manor did not answer. Try again.')
     }
     setBusy(false)
   }
+  return { busy, error, run }
+}
+
+/**
+ * What the user can do with the thread itself: carry on after Stop, bring its work to main,
+ * or put it away once every Session is done.
+ */
+export function WorkThreadStep({ row, controls }: { row: WorkThreadStepRow; controls: WorkThreadControls }): ReactNode {
+  const { busy, error, run } = useThreadAction(controls.act)
+  if (row.landing !== undefined) return <LandingCard thread={row.thread} landing={row.landing} controls={controls} />
+  const settle = row.step === 'settle'
   return (
     <div className="flex flex-col items-end gap-1.5">
-      <Button size="compact" variant={settle ? 'primary' : 'secondary'} disabled={busy || !controls.connected} onClick={() => void press()}>
+      <Button size="compact" variant={settle ? 'primary' : 'secondary'} disabled={busy || !controls.connected} onClick={() => void run(settle
+        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
+        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })}
+      >
         {settle ? 'Settle thread' : 'Resume'}
       </Button>
       {error === null ? null : <p role="alert" className="m-0 text-[13px] text-danger">{error}</p>}
     </div>
+  )
+}
+
+/**
+ * The step to main (2026-12-27): which Sessions go along, and Merge. It stands at the foot while anything waits, so an urgent fix can go early.
+ */
+function LandingCard({ thread, landing, controls }: { thread: WorkThread; landing: ThreadLandingView; controls: WorkThreadControls }) {
+  const { busy, error, run } = useThreadAction(controls.act)
+  const [open, setOpen] = useState(false)
+  const { sessions, into, finished } = landing
+  const shown = shownPlan(sessions, open)
+  const disabled = busy || landing.busy || !controls.connected
+  const problem = error ?? landing.problem
+  return (
+    <section
+      aria-label={`Merge into ${into}`}
+      data-reveal-target
+      tabIndex={-1}
+      className={`mx-auto flex w-full max-w-[620px] scroll-mt-16 scroll-mb-[var(--composer-dock,0px)] flex-col gap-2 rounded-xl ${SIDE_SURFACE} px-4 py-3 shadow-pill outline-none`}
+    >
+      <div>
+        <div className="flex min-h-7 items-center">
+          <span className="min-w-0 truncate text-[14px] font-medium text-text">Merge into {into}</span>
+        </div>
+        <ul aria-label="Sessions that go along" className="m-0 flex list-none flex-col p-0">
+          {shown.map(({ key, title }) => (
+            <li key={key} className="flex h-7 min-w-0 items-center gap-2 text-[13px] text-text">
+              <Icon icon={CellsIcon} size={15} className="flex-none text-muted" />
+              <span className="truncate" title={title}>{title}</span>
+            </li>
+          ))}
+          {shown.length === sessions.length ? null : (
+            <li>
+              <button
+                type="button"
+                className="h-7 cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-[13px] text-muted [font-family:inherit] hover:text-text"
+                onClick={() => setOpen(true)}
+              >
+                Show all {sessions.length}
+              </button>
+            </li>
+          )}
+        </ul>
+      </div>
+      {problem === undefined ? null : <p role="alert" className="m-0 text-[13px] text-danger [overflow-wrap:anywhere]">{problem}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {finished && !landing.busy ? (
+          <Button size="compact" variant="ghost" title="The work stays on the thread's branch." disabled={disabled} onClick={() => void run({ type: 'settle_work_thread', workThreadId: thread.id, unmerged: true })}>
+            Settle without merging
+          </Button>
+        ) : null}
+        <Button size="compact" variant={finished ? 'primary' : 'secondary'} title={landing.waits ? 'The final check comes first.' : undefined} disabled={disabled || landing.waits} onClick={() => void run(landAction(thread, landing))}>
+          {landing.busy || busy ? 'Merging…' : landing.action}
+        </Button>
+      </div>
+    </section>
   )
 }

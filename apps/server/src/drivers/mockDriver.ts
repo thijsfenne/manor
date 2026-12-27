@@ -746,7 +746,9 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
     }
   }
   const folder = input.repoPaths[0]
-  const goal = /\bmock (goal|report):\s*([^|\n]+)(?:\|\s*([^\n]+))?/i.exec(line)
+  // The final check of a work thread gets a brief from Manor, not a script, and always passes.
+  const finalCheck = line.includes('\nCheck the combined work of the work thread')
+  const goal = /\bmock (goal|report):\s*([^|\n]+)(?:\|\s*([^\n]+))?/i.exec(finalCheck ? 'mock report: The parts work together.' : line)
   const manor = input.mcpServers?.find(({ server }) => server.id === 'builtin_manor' && server.tools.includes('goal_reached'))
   if (goal !== null && manor !== undefined && folder !== undefined) {
     const goalUrl = brokerFlag(manor, '--goal-url')
@@ -792,6 +794,8 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
             claims: [{ claim: result, level: 'reproduced', ref: MOCK_RESULT_FILE }],
             report: {
               result,
+              // Read only in a work thread's Session; "tests failed" in the line keeps it from merging by itself.
+              checks: { tests: !finalCheck && /\btests failed\b/i.test(line) ? 'failed' : 'passed', review: 'not_required' },
               ...(limitations === undefined || limitations === '' ? {} : { limitations }),
               ...(learned === null ? {} : { learnings: [{ kind: 'preference', text: learned[1]!.trim(), quote: learned[1]!.trim() }] }),
               ...(choices === undefined || choices.length === 0 ? {} : { choices }),

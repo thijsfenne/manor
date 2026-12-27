@@ -5,7 +5,7 @@ import { overviewGroup, type SessionOverview, type SessionOverviewGroup, type Se
 /** What a row under a group's head says of itself, the same on the Mac and the phone. A working one says how long. */
 export const SESSION_ROW_TEXT: Partial<Record<SessionRowState, string>> = {
   question: 'Question', attention: 'Needs you', ready: 'Ready', blocked: 'Blocked', proposed: 'Proposed', goal: 'Approve',
-  failed: 'Failed', stopped: 'Stopped', planned: 'Planned', dropped: 'Dropped',
+  failed: 'Failed', stopped: 'Stopped', planned: 'Planned', merged: 'In thread', dropped: 'Dropped',
 }
 
 /** What a row by itself in Needs you says beside its title. The heading already says it needs the user, so only a word that says more stands there. */
@@ -38,8 +38,8 @@ export interface GroupName {
   chatId?: string
 }
 
-/** The card a row without a Session leads to in its thread. A work thread has one, its goal card. */
-export const threadCardKey = (row: Pick<SessionOverviewRow, 'key'>): string => row.key.replace(/^(?:item|asks):([^:]+).*$/, 'goal:$1')
+/** The card a row without a Session leads to in its thread: a work thread's goal, or its step to main. */
+export const threadCardKey = (row: Pick<SessionOverviewRow, 'key'>): string => row.key.startsWith('land:') ? row.key.replace('land:', 'step:') : row.key.replace(/^(?:item|asks):([^:]+).*$/, 'goal:$1')
 
 /** One place in a Sessions list. */
 export type SessionEntry =
@@ -57,7 +57,7 @@ const entryAt = (entry: SessionEntry): number => entry.kind === 'group' ? entry.
 /** While nothing runs, a group's rows stand by what asks most of the user, else by what comes first. */
 const REST_ORDER: Record<SessionRowState, number> = {
   goal: 0, question: 0, attention: 0, blocked: 0, failed: 0, ready: 1, proposed: 1,
-  planned: 2, working: 3, idle: 3, stopped: 3, waiting: 4, done: 5, dropped: 6,
+  planned: 2, working: 3, idle: 3, stopped: 3, waiting: 4, merged: 5, done: 6, dropped: 7,
 }
 
 function sessionGroup(input: Pick<SessionGroup, 'key' | 'title' | 'head' | 'children' | 'asks' | 'done' | 'total'>, at: number): SessionGroup {

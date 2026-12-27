@@ -3,7 +3,7 @@ import { HOME_PROJECT_ID, defaultSingleRuntime, isFolder, isProjectThreadFile, S
 import { readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { singleRuntime, singleRuntimeRequired } from './singleChat.js'
-import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage, WorkThread, WorkThreadPlan } from '@manor/contracts'
+import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage, WorkHandoff, WorkThread, WorkThreadPlan } from '@manor/contracts'
 import {
   ARCHIVE_RETENTION_MS,
   DEFAULT_PROJECT_COLOR,
@@ -19,7 +19,7 @@ import { validateRepoPaths } from './repo.js'
 import { findRepoIcon, keptRepoIcon, repoIconRef } from './repoIcons.js'
 import { listRepoFiles, readRepoFile, resolveInRepo, writeRepoFile } from './repoFiles.js'
 import type { ExternalFileOpener } from './externalFiles.js'
-import type { ChatWorktree, Store } from './store.js'
+import { linkedFolder, type ChatWorktree, type Store } from './store.js'
 import { notesRows, shortNoteId } from './noteMarkers.js'
 import { projectThreadPaths, readThreadFile, threadFilePath } from './projectFiles.js'
 import { scratchDirectoryName } from './scratch.js'
@@ -28,6 +28,7 @@ import { cleanScratchFolder } from './scratchCleanup.js'
 import { subagentDirectory } from './subagents.js'
 import {
   attachWorktrees,
+  currentBranch,
   cachedCurrentBranch,
   effectiveRepoPaths,
   gitRoots,
@@ -43,12 +44,15 @@ import {
   restoreWorktrees,
   revertSwitches,
   sweepWorktrees,
+  worktreeBase,
   type ExistingBranches,
 } from './worktree.js'
 
 const CHECKOUT_BUSY = 'Manor cannot change the checkout while this chat has a turn queued or running.'
 const CHECKOUT_FROZEN =
   'This chat already has a checkout. Start a new chat to work in a different worktree, or discard this one.'
+
+const THREAD_CHECKOUT_FIXED = 'This branch belongs to a work thread, which starts its Sessions from it and merges them into it.'
 
 /** How many `create_chat` request ids stay remembered; a retry follows its first try within a few creates. */
 const REMEMBERED_CREATES = 100
@@ -137,6 +141,24 @@ function listedWorkThread(thread: WorkThread): WorkThread {
     ...(thread.proposal === undefined ? {} : { proposal: plan(thread.proposal) }),
     ...(thread.approved === undefined ? {} : { approved: plan(thread.approved) }),
   }
+}
+
+/** Tells clients which Sessions merge into their work thread by themselves, and why one does not. */
+function intoThreads(handoffs: readonly WorkHandoff[], threads: readonly WorkThread[]): WorkHandoff[] {
+  const byChat = new Map(threads.flatMap((thread) => thread.state === 'active' && thread.branch !== undefined ? [[thread.chatId, thread] as const] : []))
+  return handoffs.map((handoff) => {
+    const thread = byChat.get(handoff.sourceChatId)
+    if (thread === undefined) return handoff
+    const hold = thread.items.find((item) => item.handoffId === handoff.id)?.hold
+    const reason = hold !== undefined && hold.version === handoff.version ? hold.reason : thread.stoppedAt === undefined ? undefined : 'Its work thread is stopped.'
+    return { ...handoff, intoThread: reason === undefined ? {} : { hold: reason } }
+  })
+}
+
+/** A row whose source is a work thread's own folder also names the linked one behind it. */
+function withLinkedFolder(row: ChatWorktree, linked: ReadonlyMap<string, string>): ChatWorktree {
+  const projectPath = linked.get(row.sourcePath)
+  return projectPath === undefined ? row : { ...row, projectPath }
 }
 
 export class ProjectModule {
@@ -247,7 +269,8 @@ export class ProjectModule {
     if (orchestrator.backgroundChatIds([chatId]).length > 0) return 0
     const settled = async () => {
       const chat = await store.getChat(chatId)
-      return chat !== undefined && chat.projectId !== null && chat.settledAt !== null
+      return chat !== undefined && chat.projectId !== null &&
+        (chat.settledAt !== null || (await store.workThreadForChat(chatId))?.state === 'settled')
     }
     const outcome = await orchestrator.tryRunExclusive(chatId, async () => {
       if (!(await settled())) return 0
@@ -255,6 +278,7 @@ export class ProjectModule {
       if (mapping.length === 0) return 0
       const released = await releaseMergedWorktrees(mapping, async (live) => {
         if (live.some((row, index) => row.branch !== mapping[index]!.branch)) await store.replaceChatWorktrees(chatId, live)
+        if ((await store.workThreadForChat(chatId)) !== undefined) await this.handSessionsToMain(chatId, live)
         // Reopen does not wait on this queue; its own restore is queued behind this
         // release, so a reopen that lands now gets the folder back right after.
         return settled()
@@ -262,6 +286,66 @@ export class ProjectModule {
       return released.ok ? released.removed : 0
     }).catch(() => ({ occupied: true as const }))
     return outcome.occupied ? 0 : outcome.value
+  }
+
+  /**
+   * A settled work thread's folder goes once everything on its branch is where the user
+   * brought it. Its Sessions then belong to the linked folder like any other, so one that
+   * is opened again merges there, with the user's Confirm.
+   */
+  private async handSessionsToMain(threadChatId: string, threadRows: readonly ChatWorktree[]): Promise<void> {
+    const { store } = this.options
+    for (const { workChatId } of await store.workHandoffsFrom(threadChatId)) {
+      if (workChatId === null) continue
+      const rows = await store.loadChatWorktrees(workChatId)
+      const next = rows.map((row): ChatWorktree => {
+        const from = threadRows.find((held) => held.worktreePath === row.sourcePath)
+        if (from === undefined) return row
+        const { projectPath: _projectPath, baseBranch: _base, ...rest } = row
+        return { ...rest, sourcePath: linkedFolder(from), baseBranch: worktreeBase(from) }
+      })
+      if (next.some((row, index) => row !== rows[index])) await store.replaceChatWorktrees(workChatId, next)
+    }
+  }
+
+  /**
+   * Gives a work thread its own branch and folders (2026-12-27): one worktree per linked
+   * Git folder, which its Sessions start from and merge into. Undefined in a project
+   * without one, where the thread works in the linked folders as before. Asked again it
+   * answers with what is there. It never waits for a turn in the thread: that turn may be
+   * waiting for the same list of Sessions.
+   */
+  async openThreadBranch(threadChatId: string): Promise<{ name: string; into: string } | undefined> {
+    const { store } = this.options
+    const chat = await store.getChat(threadChatId)
+    if (chat === undefined) return undefined
+    if ((await store.loadChatWorktrees(threadChatId)).length === 0) {
+      const project = chat.projectId === null ? undefined : await store.getProject(chat.projectId)
+      const roots = await gitRoots(project?.repoPaths ?? [])
+      if (this.options.worktreesRoot === undefined || roots.length === 0) return undefined
+      for (const root of roots) {
+        if (await currentBranch(root) === null) throw new Error(`${basename(root)} is not on a branch, so this thread has none to work toward. Switch it to one and accept again.`)
+      }
+      const attached = await this.isolate(chat)
+      if (!attached.ok) throw new Error(attached.message)
+      // Its next turn runs in the new folders, where no earlier provider session belongs.
+      await store.clearSessions([threadChatId])
+    }
+    const rows = await store.loadChatWorktrees(threadChatId)
+    if (rows[0] === undefined) return undefined
+    return { name: rows[0].branch, into: [...new Set(rows.map(worktreeBase))].join(' and ') }
+  }
+
+  /** The folders a chat's worktrees start from: the linked ones, or its work thread's own. */
+  private async worktreeSources(chat: Chat, repoPaths: readonly string[]): Promise<{ paths: string[]; linked: ReadonlyMap<string, string> }> {
+    const { store } = this.options
+    const threadChatId = (await store.workHandoffForTarget(chat.id))?.sourceChatId
+    const thread = threadChatId === undefined ? undefined : await store.workThreadForChat(threadChatId)
+    if (thread?.branch === undefined) return { paths: [...repoPaths], linked: new Map() }
+    const rows = await store.loadChatWorktrees(thread.chatId)
+    const restored = await restoreWorktrees(rows)
+    if (!restored.ok) throw new Error(restored.message)
+    return { paths: effectiveRepoPaths(repoPaths, rows), linked: new Map(rows.map((row) => [row.worktreePath, linkedFolder(row)])) }
   }
 
   /** Reopen brings a released folder back before Files or Changes read it. */
@@ -285,8 +369,13 @@ export class ProjectModule {
     let buildFoldersRemoved = 0
     let worktreesReleased = 0
     const existing = readExistingBranches()
+    const settledThreads = new Set((await this.options.store.listWorkThreads()).flatMap((thread) => thread.state === 'settled' ? [thread.chatId] : []))
     for (const chat of chats) {
       if (chat.projectId === null) continue
+      if (settledThreads.has(chat.id)) {
+        worktreesReleased += await this.releaseMergedWorktrees(chat.id, existing)
+        continue
+      }
       if (chat.settledAt === null && chat.archivedAt === null) continue
       if (chat.settledAt !== null) worktreesReleased += await this.releaseMergedWorktrees(chat.id, existing)
       const outcome = await this.options.orchestrator.tryRunExclusive(chat.id, async () => {
@@ -826,6 +915,7 @@ export class ProjectModule {
             return { ok: false as const, message: CHECKOUT_FROZEN }
           }
           if (current.checkout.mode === 'current') return { ok: false as const, message: CHECKOUT_FROZEN }
+          if (await this.inWorkThread(current.id)) return { ok: false as const, message: THREAD_CHECKOUT_FIXED }
           const isolated = await this.canIsolate(current.kind, current.projectId ?? undefined)
           if (!isolated.ok) return isolated
           const attached = await this.isolate(current, message.checkout.branch)
@@ -847,6 +937,8 @@ export class ProjectModule {
         const discarded = await this.options.orchestrator.tryRunExclusive(message.chatId, async () => {
           const current = await store.getChat(message.chatId)
           if (current === undefined) return { ok: false as const, message: 'That chat no longer exists.' }
+          const theme = await store.workThreadForChat(current.id)
+          if (theme !== undefined && isOpenWorkThread(theme)) return { ok: false as const, message: WORK_THREAD_OPEN }
           const removed = await this.removeChatWorktrees(current, message.force === true)
           if (!removed.ok) return removed
           await store.replaceChatWorktrees(current.id, [])
@@ -1056,7 +1148,7 @@ export class ProjectModule {
         const branch = branchByProject.get(chat.projectId) ?? null
         return branch === chat.checkout.branch ? chat : { ...chat, checkout: { mode: 'current' as const, branch } }
       }),
-      workHandoffs: workHandoffs.filter((handoff) => handoff.version > 0 || handoff.state === 'deleted'),
+      workHandoffs: intoThreads(workHandoffs.filter((handoff) => handoff.version > 0 || handoff.state === 'deleted'), workThreads),
       workThreads: workThreads.map(listedWorkThread),
       runningTurns,
       ...subagentDirectory(chats, runningTurns, this.options.orchestrator.subagents.nativeRunning(), this.options.orchestrator.subagents.openAsks(), stopping),
@@ -1115,6 +1207,14 @@ export class ProjectModule {
     if (outcome.occupied) throw new Error(CHECKOUT_BUSY)
   }
 
+  /** Its branch is the one Manor starts from and merges into, so nobody switches it. */
+  private async inWorkThread(chatId: string): Promise<boolean> {
+    const { store } = this.options
+    if (await store.workThreadForChat(chatId) !== undefined) return true
+    const from = (await store.workHandoffForTarget(chatId))?.sourceChatId
+    return from !== undefined && (await store.workThreadForChat(from))?.branch !== undefined
+  }
+
   private async isolate(
     chat: Chat,
     branch?: string,
@@ -1127,17 +1227,19 @@ export class ProjectModule {
     if (project === undefined) return { ok: false, message: 'That project is gone, so there was nothing to isolate.' }
     const previous = commit === undefined ? undefined : await this.options.store.loadChatWorktrees(chat.id)
     try {
+      const sources = await this.worktreeSources(chat, project.repoPaths)
       const attached = await attachWorktrees({
         worktreesRoot: this.options.worktreesRoot,
         projectId: project.id,
         chatId: chat.id,
-        repoPaths: project.repoPaths,
+        repoPaths: sources.paths,
         ...(branch === undefined ? {} : { branch }),
       })
       if (!attached.ok) return attached
+      const mapping = attached.mapping.map((row) => withLinkedFolder(row, sources.linked))
       let mappingSaved = false
       try {
-        await this.options.store.replaceChatWorktrees(chat.id, attached.mapping)
+        await this.options.store.replaceChatWorktrees(chat.id, mapping)
         mappingSaved = true
         await commit?.()
       } catch (error: unknown) {
@@ -1271,7 +1373,9 @@ export class ProjectModule {
     if (root === undefined) return { ok: true }
     const addedRoots = await gitRoots(after.filter((folder) => !before.includes(folder)))
     const dropped = before.filter((folder) => !after.includes(folder))
-    const chats = await this.options.store.chatsForProject(projectId)
+    // A work thread first: its Sessions take a new folder from the thread's own copy of it.
+    const threads = new Set((await this.options.store.listWorkThreads()).map((thread) => thread.chatId))
+    const chats = [...await this.options.store.chatsForProject(projectId)].sort((a, b) => Number(threads.has(b.id)) - Number(threads.has(a.id)))
     const applied: { chatId: string; created: ChatWorktree[] }[] = []
 
     for (const chat of chats) {
@@ -1292,20 +1396,21 @@ export class ProjectModule {
               message: 'This chat\'s worktrees do not share a readable branch, so Manor cannot isolate a new folder onto them.',
             }
           }
+          const sources = await this.worktreeSources(chat, addedRoots)
           const attached = await attachWorktrees({
             worktreesRoot: root,
             projectId,
             chatId: chat.id,
-            repoPaths: addedRoots,
+            repoPaths: sources.paths,
             branch,
           })
           if (!attached.ok) return attached
           createdHere.push(...attached.created)
           switchedHere = [...attached.switched]
-          next = [...mapping, ...attached.mapping]
+          next = [...mapping, ...attached.mapping.map((row) => withLinkedFolder(row, sources.linked))]
         }
-        const kept = next.filter((row) => !dropped.includes(row.sourcePath))
-        const gone = next.filter((row) => dropped.includes(row.sourcePath))
+        const kept = next.filter((row) => !dropped.includes(linkedFolder(row)))
+        const gone = next.filter((row) => dropped.includes(linkedFolder(row)))
         try {
           await this.options.store.replaceChatWorktrees(chat.id, kept)
         } catch (error: unknown) {
@@ -1316,7 +1421,7 @@ export class ProjectModule {
           const why = error instanceof Error ? error.message : String(error)
           return { ok: false as const, message: `Manor could not save the worktree mapping: ${why}` }
         }
-        for (const row of gone) await removeWorktree(row.sourcePath, row.worktreePath)
+        for (const row of gone) await removeWorktree(linkedFolder(row), row.worktreePath)
         return { ok: true as const, created: createdHere }
       })
       if (!outcome.ok) {

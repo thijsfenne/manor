@@ -117,6 +117,29 @@ describe('the other rows of a work thread', () => {
     expect(act_).toHaveBeenLastCalledWith({ type: 'set_work_thread_stopped', workThreadId: 'step', stopped: false })
   })
 
+  it('confirms exactly the Sessions on the card for main, and settles without them only when asked', async () => {
+    const sent: WorkThreadAction[] = []
+    const controls = { connected: true, runtime: { override: opus, fallback: opus, onChange: vi.fn() }, act: async (action: WorkThreadAction) => { sent.push(action) }, onOpenChat: vi.fn() }
+    const landing = { into: 'main', sessions: [{ key: 'a', title: 'Less memory', mergedAt: 5 }, { key: 'b', title: 'Faster start', mergedAt: 6 }], busy: false, waits: false, action: 'Merge' as const, finished: true }
+    const card = (extra: Partial<typeof landing> & { problem?: string } = {}) =>
+      <WorkThreadStep row={{ kind: 'work_thread_step', key: 's', thread: thread('land', { state: 'active' }), step: 'land', landing: { ...landing, ...extra } }} controls={controls} />
+    act(() => { tree = create(card()) })
+    expect(words()).toMatch(/^\s*Merge into\s+main\s+Less memory\s+Faster start\s+Settle without merging\s+Merge\s*$/)
+    await act(async () => { await button('Merge')!.props.onClick() })
+    await act(async () => { await button('Settle without merging')!.props.onClick() })
+    expect(sent).toEqual([
+      { type: 'land_work_thread', workThreadId: 'land', sessions: [{ key: 'a', mergedAt: 5 }, { key: 'b', mergedAt: 6 }] },
+      { type: 'settle_work_thread', workThreadId: 'land', unmerged: true },
+    ])
+    act(() => tree.update(card({ finished: false, problem: 'main moved on.' })))
+    expect(button('Settle without merging')).toBeUndefined()
+    expect(words()).toContain('main moved on.')
+    act(() => tree.update(card({ waits: true })))
+    expect(button('Merge')!.props.disabled).toBe(true)
+    act(() => tree.update(card({ busy: true })))
+    expect(button('Merging…')!.props.disabled).toBe(true)
+  })
+
   it('hangs under its project in the left sidebar, with its count and a dot when it needs the user', () => {
     const project: Project = { id: 'p1', name: 'Garden', color: '#8A8F98', icon: 'home', memoryScope: 'project', repoPaths: [], threadChatId: 'room' }
     const chat: Chat = {

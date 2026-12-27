@@ -371,6 +371,9 @@ export function WorkResultBody({ result, docked: inDock = false, blocked = false
   return (
     <View style={styles.body}>
       <ResultLines result={result} settled={settled} />
+      {open && result.hold !== undefined ? (
+        <ExpandableText style={styles.limitation} tapText text={result.hold} />
+      ) : null}
       {open ? <YourCall result={result} picked={feedback} disabled={busy || !connected} onPick={pick} /> : null}
       {reason === undefined ? null : (
         <View style={styles.blocked}>

@@ -16,6 +16,7 @@ import { goalReviewBlock, sessionChangedFiles } from './goalReview.js'
 import { loadHandoffAttachments, resolveHandoffAttachments, type HandoffAttachmentContent } from './handoffAttachments.js'
 import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage, unreviewedCommits } from './sessionGit.js'
 import type { WriteCommitMessage } from './commitMessage.js'
+import { mergesIntoThread } from './threadMerge.js'
 
 type WorkAcceptanceOptions = Pick<Extract<ClientMessage, { type: 'accept_work_handoff' }>, 'checkout' | 'mode' | 'runtime' | 'task'>
 
@@ -96,6 +97,11 @@ const names = (values: readonly string[]): string => values.length === 0 ? 'none
 /** Every Confirm commit runs the pre-commit hook; a failing hook is fixed or reported, never skipped. */
 const HOOK_RULE = 'Let the pre-commit hook run: never pass --no-verify or skip it any other way. If it fails, fix the cause and commit again; if you cannot, stop with a real failure.'
 
+/** Whose word lets this change land: the user's Confirm, or the goal they approved for a work thread (`threadMergeHold`). */
+const approvalLine = (worktrees: readonly ChatWorktree[], scope: string): string => mergesIntoThread(worktrees)
+  ? `This Session's result is ready, and the goal the user approved for its work thread is their approval ${scope}, the thread's own branch.`
+  : `The user confirmed the ready result, and that is their approval ${scope}.`
+
 /** How a stop reaches the user: its category, then the one thing they have to do. */
 const STOP_RULE = 'If you stop, open the report with "Your choice:" when the user has to pick between versions or commits, or "Real failure:" when something is broken, followed by what blocks in at most twelve words, since their card shows that sentence (for example "Real failure: the pre-commit hook failed in apps/web tests."). Then name the one action they need to take.'
 
@@ -130,7 +136,7 @@ export function commitRequest(lead: string | undefined, worktrees: readonly Chat
     return `[Manor] The user confirmed the ready result, and that is their approval to commit, not to merge. ${to(`commit this Session's ${changes} on each worktree's branch below and leave them unmerged. Do not push.`)} ${HOOK_RULE} ${STOP_RULE}\n${trees}`
   }
   return [
-    `[Manor] The user confirmed the ready result, and that is their approval to commit and to merge into ${mergeInto}. ${to(`commit this Session's ${changes} on each worktree's branch below.`)} ${HOOK_RULE}`,
+    `[Manor] ${approvalLine(worktrees, `to commit and to merge into ${mergeInto}`)} ${to(`commit this Session's ${changes} on each worktree's branch below.`)} ${HOOK_RULE}`,
     `Do not rebase, merge or push: when your turn ends Manor rebases each branch onto ${mergeInto} and merges it, and comes back to you only if that fails. ${STOP_RULE}`,
     trees,
   ].join('\n')
@@ -144,9 +150,9 @@ export function commitRequest(lead: string | undefined, worktrees: readonly Chat
  */
 export function manorCommitRequest(worktrees: readonly ChatWorktree[], mergeInto: string | undefined): string {
   const trees = worktrees.map((row) => `- worktree ${row.worktreePath} on branch ${row.branch}, linked folder ${row.sourcePath}`).join('\n')
-  const approval = mergeInto === undefined ? 'their approval to commit, not to merge' : `their approval to commit and to merge into ${mergeInto}`
+  const approval = approvalLine(worktrees, mergeInto === undefined ? 'to commit, not to merge' : `to commit and to merge into ${mergeInto}`)
   const then = mergeInto === undefined ? 'and leaves them unmerged' : `and then merges them into ${mergeInto}`
-  return `[Manor] The user confirmed the ready result, and that is ${approval}. Manor commits this Session's changes on each worktree's branch below itself ${then}; nothing is asked of you.\n${trees}`
+  return `[Manor] ${approval} Manor commits this Session's changes on each worktree's branch below itself ${then}; nothing is asked of you.\n${trees}`
 }
 
 /**
@@ -167,13 +173,13 @@ export function commitHandOverRequest(lead: string | undefined, worktrees: reado
  * then what to do in the worktree. The lead fixes and commits; Manor merges again once
  * the turn ends, and shows the user a conflict resolution that did more than keep both sides.
  */
-export function mergeTroubleRequest(lead: string | undefined, trouble: Pick<NonNullable<WorkMerge['trouble']>, 'kind' | 'text' | 'repo'>, branch: string, mergeInto: string): string {
+export function mergeTroubleRequest(lead: string | undefined, trouble: Pick<NonNullable<WorkMerge['trouble']>, 'kind' | 'text' | 'repo'>, branch: string, mergeInto: string, intoThread = false): string {
   const to = (rest: string) => lead === undefined ? `${rest[0]!.toUpperCase()}${rest.slice(1)}` : `@${lead}, ${rest}`
   const hands = `Do not merge, push or touch the linked folder: the merge stays Manor's.`
   const said = `\n\`\`\`\n${trouble.text}\n\`\`\`\n`
   switch (trouble.kind) {
     case 'conflict':
-      return `[Manor] Manor could not merge this Session's confirmed change into ${mergeInto}.${said}${to(`in the worktree ${trouble.repo}, rebase ${branch} onto ${mergeInto} yourself and resolve the conflict so this Session's change and the conflicting commits on ${mergeInto} both keep their behaviour. Run the focused tests for this change and the tests covering the files those commits changed, and if you fix anything, amend it into your commit. Do not run an empty git commit --amend just to rerun the hook after rebasing: Manor runs pre-commit on the rebased tip automatically when your turn ends.`)} ${HOOK_RULE} ${hands} When your turn ends Manor shows the user how you resolved the conflict, unless you only kept both sides' lines, runs the pre-commit hook on the rebased tip, and merges after that. If the only fix drops one side's behaviour, leave ${branch} as it is and stop as the user's choice. ${STOP_RULE}`
+      return `[Manor] Manor could not merge this Session's confirmed change into ${mergeInto}.${said}${to(`in the worktree ${trouble.repo}, rebase ${branch} onto ${mergeInto} yourself and resolve the conflict so this Session's change and the conflicting commits on ${mergeInto} both keep their behaviour. Run the focused tests for this change and the tests covering the files those commits changed, and if you fix anything, amend it into your commit. Do not run an empty git commit --amend just to rerun the hook after rebasing: Manor runs pre-commit on the rebased tip automatically when your turn ends.`)} ${HOOK_RULE} ${hands} When your turn ends Manor ${intoThread ? '' : "shows the user how you resolved the conflict, unless you only kept both sides' lines, "}runs the pre-commit hook on the rebased tip, and merges after that. If the only fix drops one side's behaviour, leave ${branch} as it is and stop as the user's choice. ${STOP_RULE}`
     case 'hook':
       return `[Manor] Manor rebased ${branch} onto ${mergeInto}, and the pre-commit hook failed on the result.${said}${to(`fix the cause in the worktree ${trouble.repo} and amend it into your commit.`)} ${HOOK_RULE} ${hands} Manor runs the hook again and merges when your turn ends. ${STOP_RULE}`
     case 'rebase':
@@ -258,6 +264,8 @@ export class WorkModule {
    * that request finishes. Set before any await, so an outcome arriving meanwhile sees it.
    */
   private readonly lifecycleIntents = new Map<string, { settled: boolean }>()
+  /** Git steps of a work thread that wait in the merge line, by the id they wait under. */
+  private readonly threadSteps = new Map<string, () => Promise<void>>()
   private blockedPoll: ReturnType<typeof setTimeout> | undefined
   /** The blocked cards' last read, and the one read waiting behind it. */
   private recheck: Promise<void> = Promise.resolve()
@@ -267,7 +275,7 @@ export class WorkModule {
    * lives in memory: after a restart the confirmed completions, whose stage the store
    * keeps, queue again in the order they were confirmed (`reconcileCompletion`).
    */
-  private readonly lanes = new MergeLanes((id) => this.runMerge(id), () => { void this.publishQueue().catch(() => undefined) })
+  private readonly lanes = new MergeLanes((id) => this.threadSteps.get(id)?.() ?? this.runMerge(id), () => { void this.publishQueue().catch(() => undefined) })
 
   constructor(private readonly options: WorkModuleOptions) {}
 
@@ -1370,6 +1378,14 @@ export class WorkModule {
     this.lanes.add(handoffId, mergeFolders(held))
   }
 
+  /** Puts a work thread's own Git step in the same line as every merge in its folders (`threadLanding.ts`). */
+  queueThreadStep(id: string, folders: readonly string[], run: () => Promise<void>): void {
+    const key = `work-thread:${id}`
+    this.threadSteps.set(key, run)
+    // Asked for while its last one still runs, it goes once more after it, so no step is lost.
+    this.lanes.add(key, folders)
+  }
+
   /** Writes each waiting merge's place, "after" the Session directly ahead of it, for its card. */
   private async publishQueue(): Promise<void> {
     const places = this.lanes.positions()
@@ -1461,6 +1477,7 @@ export class WorkModule {
     }
     const { merge, ...rest } = held
     const { approved, conflicts } = merge
+    const intoThread = mergesIntoThread(await store.loadChatWorktrees(chatId))
     const kept = { ...(approved === undefined ? {} : { approved }), ...(conflicts === undefined ? {} : { conflicts }), ...(merge.repairs === undefined ? {} : { repairs: merge.repairs }) }
     if (outcome.kind === 'merged' || outcome.kind === 'blocked') {
       const seen = await observeWorkCompletion(rest, await store.loadEvents(chatId), (source, files) => this.dirtyOwners(source, files, chatId))
@@ -1477,6 +1494,14 @@ export class WorkModule {
       return undefined
     }
     if (outcome.kind === 'approve') {
+      // Into a work thread the approved goal covers the fix; the user judges it with the
+      // step to main. Queued again behind this run, whose lane it still holds.
+      if (intoThread) {
+        const next = { ...held, merge: { ...withoutQueue(merge), stage: 'queued' as const, ...kept, verified: outcome.verified, approved: { ...approved, [outcome.fix.repo]: outcome.fix.tip } } }
+        await store.updateWorkCompletion(handoffId, next)
+        this.enqueueMerge(handoffId, next)
+        return undefined
+      }
       await store.updateWorkCompletion(handoffId, { ...held, merge: {
         stage: 'approve', ...kept, verified: outcome.verified, fix: outcome.fix, ...(merge.trouble === undefined ? {} : { trouble: merge.trouble }),
       } })
@@ -1487,7 +1512,7 @@ export class WorkModule {
     const event = await store.appendEvent(chatId, {
       type: 'user_message',
       text: '',
-      instruction: mergeTroubleRequest(await this.addressee(handoff, chatId), outcome.trouble, repo?.branch ?? 'the branch', repo?.mergeInto ?? 'the target'),
+      instruction: mergeTroubleRequest(await this.addressee(handoff, chatId), outcome.trouble, repo?.branch ?? 'the branch', repo?.mergeInto ?? 'the target', intoThread),
       mentions: single ? [] : [handoff.leadBotId],
       dispatchState: 'pending',
       mergeTrouble: { handoffId, kind: outcome.trouble.kind },
@@ -1849,7 +1874,7 @@ export class WorkModule {
    * Maps dirty repo-relative files in a linked folder to the shared-checkout Session(s)
    * whose turns touched them, so a blocked merge names both the files and who left them.
    */
-  private async dirtyOwners(
+  async dirtyOwners(
     sourcePath: string,
     files: readonly string[],
     excludeChatId?: string,
