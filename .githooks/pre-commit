@@ -20,7 +20,7 @@ fi
 
 # Docs-only commits (markdown other than the mirrored reviewer prompt) exit immediately
 # without waiting on the lock or creating a snapshot.
-needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|\.claude/|\.codex/|\.githooks/|\.cursor/skills/verify-[^/]*/SKILL\.md$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
+needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|scripts/|\.claude/|\.codex/|\.githooks/|\.cursor/skills/verify-[^/]*/SKILL\.md$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
 if [ -z "$needs_check" ]; then
   hook_write_log skip docs-only
   exit 0

@@ -6,6 +6,7 @@ import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { acceptWorkProposal, setWorkChangesOpen } from '@manor/client-runtime/work-proposals'
 import { WORK_RESULT_CONNECTION_LOST, openWorkDecisions, workConfirmTitle, workDecisionCounts, workDecisionsShown, workResultActionLabels, type OpenWorkDecision, type Row, type WorkHandoffRow, type WorkResult } from '../state'
 import { EASE_OUT } from '../motion'
+import { LOST_ANSWER } from '../lostConnection'
 import { useRequest } from '../useRequest'
 import { useWorkProposal } from '../useWorkProposal'
 import { Icon } from './Icon'
@@ -252,7 +253,7 @@ export function ResultRow({ listed = false, row, result, actions, readiness, onR
       cancel()
       setError(WORK_RESULT_CONNECTION_LOST)
     }
-    if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST ? null : current)
+    if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST || current === LOST_ANSWER ? null : current)
   }, [connected, pending, cancel])
 
   return (

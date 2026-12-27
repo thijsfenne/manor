@@ -146,8 +146,43 @@ const decodeEntities = (text: string) => text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|
   return NAMED[name!.toLowerCase()] ?? whole
 })
 
-const META_TITLE = /<meta\s[^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["'][^>]*>/i
+const HEAD_TAG = /<(title|svg|meta)(?=[\s>/])/gi
+const META_TITLE = /^<meta\s[^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["']/i
 const CONTENT = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+/** Far above any real title or card tag, so what is matched below stays small. */
+const MAX_TAG_CHARS = 4_096
+
+/**
+ * The head's first complete `<title>`, else its first card title. The page is a stranger's
+ * and this runs on the server's own thread, so it walks the head once: a tag that never
+ * closes ends the search for its kind instead of being looked for again from every start.
+ */
+function rawTitle(head: string): string | undefined {
+  const closing = { title: /<\/title\s*>/gi, svg: /<\/svg>/gi }
+  const missing = new Set<string>()
+  let card: string | undefined
+  HEAD_TAG.lastIndex = 0
+  for (let tag = HEAD_TAG.exec(head); tag !== null; tag = HEAD_TAG.exec(head)) {
+    const kind = tag[1]!.toLowerCase() as 'title' | 'svg' | 'meta'
+    if (missing.has(kind)) continue
+    const end = head.indexOf('>', tag.index)
+    if (end === -1) break
+    if (kind === 'meta') {
+      const text = card === undefined && end - tag.index < MAX_TAG_CHARS ? head.slice(tag.index, end + 1) : ''
+      const content = META_TITLE.test(text) ? CONTENT.exec(text) : null
+      card = content?.[1] ?? content?.[2] ?? card
+      HEAD_TAG.lastIndex = end + 1
+      continue
+    }
+    closing[kind].lastIndex = end + 1
+    const close = closing[kind].exec(head)
+    if (close === null) missing.add(kind)
+    else if (kind === 'title') return head.slice(end + 1, Math.min(close.index, end + 1 + MAX_TAG_CHARS))
+    // A drawing's own title is not the page's.
+    else HEAD_TAG.lastIndex = close.index + close[0].length
+  }
+  return card
+}
 
 /**
  * The title a page gives itself: its `<title>`, else its `og:title` or `twitter:title`,
@@ -155,13 +190,7 @@ const CONTENT = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i
  * Null when the page names none. An `<svg>`'s own `<title>` sits in the body and is not read.
  */
 export function pageTitle(html: string): string | null {
-  const head = html.split(/<body[\s>]/i)[0] ?? html
-  const raw = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(head.replace(/<svg[\s\S]*?<\/svg>/gi, ''))?.[1]
-    ?? (() => {
-      const meta = META_TITLE.exec(head)?.[0]
-      const content = meta === undefined ? undefined : CONTENT.exec(meta)
-      return content?.[1] ?? content?.[2]
-    })()
+  const raw = rawTitle(html.split(/<body[\s>]/i)[0] ?? html)
   if (raw === undefined) return null
   const title = decodeEntities(raw.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
   if (title === '') return null

@@ -1,10 +1,11 @@
 import { insideVaultEntry, movedVaultPath } from '@manor/client-runtime/state'
+import type { SaveAttempt } from '../../unsavedText'
 import type { EditorState } from './NoteDocument'
 
 export type RenameRequest = { requestId: string; path: string; newPath: string; phase: 'waiting' | 'sent' | 'retry'; baseRevision?: string }
 
 /** Tab-lifetime drafts survive switching rail destinations and chats. */
-export const editorMemory = new Map<string, { editor: EditorState; fresh: string | null; renameRequest: RenameRequest | null }>()
+export const editorMemory = new Map<string, { editor: EditorState; fresh: string | null; renameRequest: RenameRequest | null; attempt?: SaveAttempt | null; savedOver?: string | null }>()
 
 export function renameKnowledgeDrafts(path: string, newPath: string) {
   for (const [key, draft] of editorMemory) {

@@ -17,6 +17,8 @@ export type RequestResponse =
 export interface RequestEvents {
   /** A listener returns true for a notice it shows in place, so the workspace toast stays quiet. */
   subscribe: (listener: (response: RequestResponse) => boolean | void) => () => void
+  /** Requests still owed an answer. A connection that drops refuses each of them. */
+  waiting?: Set<string>
 }
 
 interface RequestCallbacks {
@@ -51,6 +53,7 @@ export function useRequest(events: RequestEvents) {
       const request = current.current
       if (request === null || requestOutcome(request.requestId, response) === null) return
       current.current = null
+      events.waiting?.delete(request.requestId)
       setPending(false)
       if (response.type === 'ack') request.onAck?.()
       else if (response.type === 'notice') {
@@ -63,9 +66,15 @@ export function useRequest(events: RequestEvents) {
   )
 
   const cancel = useCallback(() => {
+    if (current.current !== null) events.waiting?.delete(current.current.requestId)
     current.current = null
     setPending(false)
-  }, [])
+  }, [events])
+
+  // Nothing is left to hear the answer once the asking view is gone.
+  useEffect(() => () => {
+    if (current.current !== null) events.waiting?.delete(current.current.requestId)
+  }, [events])
 
   const start = useCallback(
     (send: (requestId: string) => boolean, callbacks: RequestCallbacks = {}) => {
@@ -73,12 +82,15 @@ export function useRequest(events: RequestEvents) {
       const requestId = crypto.randomUUID()
       current.current = { requestId, ...callbacks }
       setPending(true)
-      if (send(requestId)) return true
+      if (send(requestId)) {
+        events.waiting?.add(requestId)
+        return true
+      }
       current.current = null
       setPending(false)
       return false
     },
-    [],
+    [events],
   )
 
   return { pending, start, cancel }

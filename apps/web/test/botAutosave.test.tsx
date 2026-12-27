@@ -99,6 +99,35 @@ describe('bot settings autosave', () => {
     mount()
     act(() => hook.edit({ memoryScope: false }))
     expect(hook.state.kind).toBe('failed')
+    save.mockReturnValue(true)
+  })
+
+  it('sends an edit made while offline once the connection is back, though the panel closed', () => {
+    save.mockReturnValue(false)
+    mount()
+    act(() => hook.edit({ memoryScope: false }))
+    act(() => renderer.unmount())
+    const tries = save.mock.calls.length
+    save.mockReturnValue(true)
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(sent(tries)).toMatchObject({ memoryScope: false })
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(save).toHaveBeenCalledTimes(tries + 1)
+    mount()
+    expect(hook.state.kind).toBe('saved')
+  })
+
+  it('shows the edit a closed panel could not send, and sends it once from there', () => {
+    save.mockReturnValue(false)
+    mount()
+    act(() => hook.edit({ memoryScope: false }))
+    act(() => renderer.unmount())
+    act(() => { renderer = create(<Harness bot={iris} status="offline" />) })
+    expect(hook.draft.memoryScope).toBe(false)
+    save.mockReset().mockReturnValue(true)
+    rerender(iris, 'live')
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   it('takes a change from elsewhere while idle, but never over an edit not yet saved', () => {

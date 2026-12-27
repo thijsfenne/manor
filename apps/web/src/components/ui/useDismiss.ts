@@ -14,6 +14,11 @@ interface DismissWhen {
    */
   layoutMoved?: boolean
   /**
+   * What the overlay was placed from. With it, `layoutMoved` counts only a scroll that moves
+   * this element: a reply streaming in elsewhere scrolls too, and closed every open menu.
+   */
+  anchor?: RefObject<Element | null>
+  /**
    * The overlay's own body, for one that scrolls long content but takes no press
    * dismissal: its scroll is not `layoutMoved`. `within` does the same and more.
    */
@@ -40,7 +45,7 @@ interface DismissWhen {
  * pass them inline without re-subscribing on every render.
  */
 export function useDismiss(active: boolean, onDismiss: () => void, when: DismissWhen = {}): void {
-  const { within, layoutMoved = false, scrollsInside, escape = false, onEscape, windowBlur = false, contextMenu = false } = when
+  const { within, layoutMoved = false, anchor, scrollsInside, escape = false, onEscape, windowBlur = false, contextMenu = false } = when
 
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
@@ -48,6 +53,8 @@ export function useDismiss(active: boolean, onDismiss: () => void, when: Dismiss
   inside.current = within
   const body = useRef(scrollsInside)
   body.current = scrollsInside
+  const placedFrom = useRef(anchor)
+  placedFrom.current = anchor
   // Read through a ref so a handler closing over changing state (which step of a
   // popover is open, say) is never the one captured when the overlay first opened.
   const escaped = useRef(onEscape)
@@ -83,6 +90,8 @@ export function useDismiss(active: boolean, onDismiss: () => void, when: Dismiss
     const onScroll = (event: Event) => {
       if (contained(event.target)) return
       if (event.target instanceof Node && body.current?.current?.contains(event.target) === true) return
+      const from = placedFrom.current?.current ?? null
+      if (from?.isConnected === true && event.target instanceof Node && !event.target.contains(from)) return
       dismiss.current()
     }
     const onKeyDown = (event: KeyboardEvent) => {

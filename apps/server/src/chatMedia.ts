@@ -195,7 +195,12 @@ export function createChatMedia(options: {
     forClient(message) {
       if (message.type === 'snapshot') {
         noteUserImages(message.chatId, [...message.events, ...(message.replaced ?? [])], message.after === undefined && message.older === undefined)
-        return { ...message, events: message.events.map((event) => linkEvent(message.chatId, event)) }
+        const link = (event: ThreadEvent) => linkEvent(message.chatId, event)
+        return {
+          ...message,
+          events: message.events.map(link),
+          ...(message.replaced === undefined ? {} : { replaced: message.replaced.map(link) }),
+        }
       }
       if (message.type === 'older_events') {
         noteUserImages(message.chatId, message.events, false)

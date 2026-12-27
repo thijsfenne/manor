@@ -6,7 +6,9 @@ import { afterEach, expect, it } from 'vitest'
 import WebSocket from 'ws'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
 import { WIRE_VERSION, parsePairingLink } from '@manor/contracts'
+import { createWorkspaceConnection, type ConnectionStatus, type SocketAdapter } from '@manor/client-runtime/connection'
 import { SCOPE_REFUSAL } from '../src/deviceScope.js'
+import { UPDATE_APP } from '../src/olderClients.js'
 
 /**
  * A phone limited to one bot, end to end: the real server process with the mock
@@ -130,6 +132,35 @@ it('keeps a phone limited to one bot inside its DM, shares that DM with the owne
   expect((guestListing.chats as { id: string }[]).map((chat) => chat.id)).toEqual([limitedDm])
   expect(guestListing.projects).toEqual([])
   expect(guestListing.workHandoffs).toEqual([])
+
+  // The app's own connection, on this version, goes live and gets its listing.
+  const statuses: ConnectionStatus[] = []
+  const received: string[] = []
+  const app = createWorkspaceConnection({
+    url: `ws://127.0.0.1:${port}/ws`,
+    auth: { getToken: () => guestToken },
+    sockets: { openState: WebSocket.OPEN, create: (url) => new WebSocket(url) as unknown as SocketAdapter },
+    onStatus: (status) => statuses.push(status),
+    onMessage: (message) => received.push(message.type),
+  })
+  try {
+    await expect.poll(() => statuses.includes('host_outdated') || received.includes('directory')).toBe(true)
+    expect(statuses).not.toContain('host_outdated')
+    expect(statuses.at(-1)).toBe('live')
+  } finally {
+    app.dispose()
+  }
+
+  // It learns the server's version and nothing else about the Mac.
+  expect(await guest.next((frame) => frame.type === 'host_capabilities', 'host capabilities'))
+    .toEqual({ type: 'host_capabilities', externalBrowser: null, wire: WIRE_VERSION })
+
+  // A build from before the wire version is still told to update, and gets nothing of the DM.
+  const older = client(`ws://127.0.0.1:${port}/ws?token=${guestToken}`)
+  expect(await older.next((frame) => frame.type === 'notice', 'update notice')).toMatchObject({ kind: 'error', text: UPDATE_APP })
+  older.send({ type: 'open_chat', chatId: limitedDm })
+  const turnedAway = await older.next((frame) => frame.type === 'snapshot', 'update note')
+  expect(turnedAway.events).toMatchObject([{ type: 'system_note', text: UPDATE_APP }])
 
   // Both sides learn at once that two people write there, before the guest wrote a word.
   const sharedIds = (frame: Frame) => (frame.chats as { id: string; shared?: true }[]).filter((chat) => chat.shared === true).map((chat) => chat.id)

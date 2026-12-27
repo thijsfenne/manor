@@ -154,7 +154,8 @@ export function TurnActivity({
   const pendingFold = foldToggle !== undefined && foldToggle.id !== playedFold
   // A turn opening or closing itself mid-fold wins: the fold settles where the turn put it.
   const folding = pendingFold && !reduce && foldOpen === foldToggle.opens
-  const closingAway = folding && !foldToggle.opens && !foldOpen && folded.length === 0
+  // A Browsing line stays when folded, so then the list does not close onto nothing.
+  const closingAway = folding && !foldToggle.opens && !foldOpen && folded.length === 0 && browsed === undefined
   const open = foldOpen || closingAway
   const displayed = open ? blocks : folded
   const tailBlock = blocks.at(-1)

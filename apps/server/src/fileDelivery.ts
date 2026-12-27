@@ -11,7 +11,7 @@ import { isPreviewablePath } from './repoFiles.js'
 export class FileDeliveryError extends Error {}
 
 /** Home folders that hold provider sign-ins or other credentials. Always refused. */
-const CREDENTIAL_HOME_DIRS = ['.claude', '.codex', '.grok', '.cursor', '.config', 'Library/Keychains']
+const CREDENTIAL_HOME_DIRS = ['.claude', '.claude.json', '.gemini', '.codex', '.grok', '.cursor', '.config', 'Library/Keychains']
 /**
  * Manor's own state, refused except for `~/.manor/scratch`, where most turns write
  * their output, and a goal Session's own worktree for its screenshots. The exception
@@ -100,7 +100,8 @@ async function privateRoots(home: string, worktrees: readonly string[]): Promise
 function isPrivatePath(target: string, roots: PrivateRoots): boolean {
   if (!isPreviewablePath(target.split(path.sep).join('/'))) return true
   const inAny = (list: string[]) => list.some((root) => within(target, root))
-  if (inAny(roots.credentials)) return true
+  // Copies beside them hold the same login, such as `.claude.json.backup`.
+  if (inAny(roots.credentials) || roots.credentials.some((root) => target.startsWith(`${root}.`))) return true
   return inAny(roots.manor) && !inAny(roots.open)
 }
 

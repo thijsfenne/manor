@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -38,6 +38,18 @@ describe('replaceTextFile', () => {
     expect(results.filter((result) => result.kind === 'stale')).toHaveLength(9)
     expect(hashBytes(readFileSync(target))).toBe(saved[0]?.kind === 'saved' ? saved[0].revision : '')
     expect(readdirSync(dir).filter((name) => name.endsWith('.manor-tmp'))).toEqual([])
+  })
+
+  // Setting an older time than the birth time moves the birth time only on macOS volumes.
+  it.runIf(process.platform === 'darwin')('keeps the creation date across a save', async () => {
+    const { target, revision } = fixture('note.md', 'before')
+    const written = new Date('2024-01-02T03:04:05Z')
+    utimesSync(target, written, written)
+
+    await replaceTextFile(target, Buffer.from('after'), revision)
+
+    expect(statSync(target).birthtime).toEqual(written)
+    expect(Date.now() - statSync(target).mtimeMs).toBeLessThan(60_000)
   })
 
   it.each([0o600, 0o755])('keeps mode %o across a save', async (mode) => {

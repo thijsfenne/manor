@@ -5,7 +5,7 @@ import path from 'node:path'
 import { ChatSchema, ProjectSchema, WorkHandoffSchema, type ServerMessage, type ThreadEvent, type WorkCompletion } from '@manor/contracts'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { SessionModule } from '../src/sessionModule.js'
-import { liveSessionFiles, pullRequestLink, readSessionDiff, readSessionStatus, repoRemote, signInRefusal } from '../src/sessionGit.js'
+import { liveSessionFiles, pullRequestLink, readSessionDiff, readSessionStatus, repoRemote, signInRefusal, unmeasuredFiles } from '../src/sessionGit.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
 
 const dirs: string[] = []
@@ -465,6 +465,68 @@ describe('Whole-Session diff', () => {
     const status = await readSessionStatus(checkout)
     expect(status).toMatchObject({ changes: { files: 1 }, excluded: 1 })
     expect((await readSessionStatus({ ...checkout, liveFiles: [path.join(root, 'a.txt')] })).excluded).toBeUndefined()
+  })
+
+  it('counts what a worktree Session committed earlier with the waiting result, because Confirm merges it too', async () => {
+    const { root } = fixture()
+    const worktree = path.join(temp('manor-session-tree-'), 'tree')
+    git(root, 'worktree', 'add', '-b', 'manor/session', worktree)
+    const mapping = [{ sourcePath: root, worktreePath: worktree, branch: 'manor/session', createdAt: 1 }]
+    writeFileSync(path.join(worktree, 'a.txt'), 'committed earlier\n')
+    writeFileSync(path.join(worktree, 'other.txt'), 'committed earlier\n')
+    git(worktree, 'commit', '-am', 'Earlier work')
+    writeFileSync(path.join(worktree, 'b.txt'), 'b.txt committed\n')
+    git(worktree, 'commit', '-am', 'Start on b')
+    writeFileSync(path.join(worktree, 'b.txt'), 'published\n')
+    const files = ['a.txt', 'b.txt', 'other.txt'].map((name) => path.join(worktree, name))
+    const completion = { ...await prepareWorkCompletion([worktree], files, mapping), status: 'ready' as const }
+    expect(completion.repos[0]?.files).toEqual(['b.txt'])
+    // An edit after the result stays behind; the commit under it does not.
+    writeFileSync(path.join(worktree, 'other.txt'), 'edited after the result\n')
+    const checkout = { repoPaths: [worktree], mapping, sessionFiles: [path.join(worktree, 'b.txt')], waiting: completion, liveFiles: files }
+
+    const diff = await readSessionDiff(checkout, false)
+    expect(diff.files.map((file) => [file.path, file.excluded === true, file.hunks.flatMap((hunk) => hunk.lines)])).toEqual([
+      ['b.txt', false, ['-b.txt before', '+published']],
+      ['a.txt', false, ['-a.txt before', '+committed earlier']],
+      ['other.txt', true, ['-committed earlier', '+edited after the result']],
+    ])
+    expect(await readSessionStatus(checkout)).toMatchObject({ changes: { files: 2, added: 2, removed: 2 }, excluded: 1 })
+  })
+
+  it('names what a turn it could not measure may have left out, also for a linked subfolder and too many files to list', async () => {
+    const { root } = fixture()
+    const failed = (roots: string[]): ThreadEvent => ({ id: 'evt_1', ts: 1, type: 'turn_result', botId: 'wren', turnId: 'turn_1', fileChangesFailed: true, fileChangeRoots: roots })
+    const line = 'Not every changed file could be measured, so some may not be included.'
+    const sub = path.join(root, 'sub')
+    mkdirSync(sub)
+    expect(await unmeasuredFiles([failed([])], [sub], [])).toEqual({ files: [], line })
+    // The failure was in a folder outside Git; this checkout itself was measured.
+    expect(await unmeasuredFiles([failed([root])], [root, temp('manor-session-loose-')], [])).toEqual({ files: [] })
+
+    const worktree = path.join(temp('manor-session-tree-'), 'tree')
+    git(root, 'worktree', 'add', '-b', 'manor/session', worktree)
+    const mapping = [{ sourcePath: root, worktreePath: worktree, branch: 'manor/session', createdAt: 1 }]
+    writeFileSync(path.join(worktree, 'new.txt'), 'made\n')
+    expect(await unmeasuredFiles([failed([])], [worktree], mapping)).toEqual({ files: [path.join(worktree, 'new.txt')] })
+    // Past what one Git call takes, the card says so instead of blocking the result.
+    const long = 'x'.repeat(230)
+    for (let at = 0; at < 5_000; at += 1) writeFileSync(path.join(worktree, `${long}${at}`), '')
+    expect(await unmeasuredFiles([failed([])], [worktree], mapping)).toEqual({ files: [], line })
+  }, 30_000)
+
+  it('leaves commits the Session did not make under Not included, because they hold the merge back', async () => {
+    const { root } = fixture()
+    const worktree = path.join(temp('manor-session-tree-'), 'tree')
+    git(root, 'worktree', 'add', '-b', 'manor/session', worktree)
+    writeFileSync(path.join(worktree, 'a.txt'), 'from before this Session\n')
+    git(worktree, 'commit', '-am', 'Foreign work')
+    const mapping = [{ sourcePath: root, worktreePath: worktree, branch: 'manor/session', createdAt: Date.now() + 60_000 }]
+    writeFileSync(path.join(worktree, 'b.txt'), 'published\n')
+    const completion = { ...await prepareWorkCompletion([worktree], [path.join(worktree, 'b.txt')], mapping), status: 'ready' as const }
+
+    const diff = await readSessionDiff({ repoPaths: [worktree], mapping, sessionFiles: [], waiting: completion, liveFiles: [] }, false)
+    expect(diff.files.map((file) => [file.path, file.excluded === true])).toEqual([['b.txt', false], ['a.txt', true]])
   })
 
   it('takes all of a worktree since its branch left home, commits and edits outside a turn too', async () => {

@@ -31,7 +31,7 @@ vi.mock('motion/react', () => {
   return { motion, AnimatePresence: ({ children }: { children: ReactNode }) => children, useReducedMotion: () => true }
 })
 // The shared composer needs a browser editor; its own tests cover it.
-vi.mock('../Composer', () => ({ Composer: ({ placeholder }: { placeholder?: string }) => createElement('div', { 'data-composer': placeholder }) }))
+vi.mock('../Composer', () => ({ Composer: ({ placeholder, onSend }: { placeholder?: string; onSend?: unknown }) => createElement('div', { 'data-composer': placeholder, 'data-send': onSend }) }))
 
 const card = (threadId: string, at: number, label?: MailLabel): MailCard => ({
   threadId, subject: `Subject ${threadId}`, from: { name: 'Robin Example', address: 'robin@example.com' }, at, unread: true, messageCount: 1,
@@ -543,6 +543,20 @@ describe('MailView', () => {
     // Stopped, the text it reached is the reply's.
     expect(replyText().props.value).toBe('Half of a')
     expect(replyText().props.readOnly).toBe(false)
+  })
+
+  it('keeps the whole reply when a draft for another mail stops its new version halfway', () => {
+    mount()
+    press('j')
+    press('r')
+    drafted(0, 'done', 'My whole reply.')
+    act(() => host((node) => typeof node.props['data-send'] === 'function')[0]!.props['data-send']('Shorter'))
+    drafted(1, 'streaming', 'Dear')
+    press('j')
+    press('r')
+    drafted(1, 'done', 'Dear')
+    press('k')
+    expect(replyText().props.value).toBe('My whole reply.')
   })
 
   it('ends the reply of an archived thread and stops its draft', () => {

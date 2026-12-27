@@ -26,6 +26,7 @@ vi.mock('@/providers/WorkspaceProvider', async () => {
     useWorkspaceSelector: useRead,
     useWorkspaceListed: () => useRead(workspace.listed as (state: QuietWorkspace) => unknown),
     useWorkspaceStatus: () => 'live',
+    useWorkspaceSocket: () => 1,
     useWorkspaceCreated: () => ({ createdChat: null }),
     useWorkspaceActions: () => actions,
   }

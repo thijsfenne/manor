@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkChangesField } from '../src/components/WorkChangesField'
 import { WorkResultBody, type WorkResultActions } from '../src/components/WorkResultBody'
 import { Button } from '../src/components/ui/Button'
+import { LOST_ANSWER, lostAnswer } from '../src/lostConnection'
 import type { RequestEvents, RequestResponse } from '../src/useRequest'
 import { sendWorkChanges } from '../src/workChanges'
 
@@ -87,6 +88,24 @@ describe('Request changes drafts', () => {
     expect(readWorkChangesOpen('a')).toBe(false)
     expect(view.root.findAllByType(WorkChangesField)).toHaveLength(0)
     expect(buttons(view)).toEqual(expect.arrayContaining(['Request changes', 'Confirm']))
+    act(() => view.unmount())
+  })
+
+  it('takes the dropped connection off the card once Manor is back', () => {
+    const { events, answer } = socket()
+    let sentAs = ''
+    const result = { handoffId: 'a', workChatId: 'w', version: 1, result: 'Done.', leadBotName: 'Wren', files: 1, operation: 'commit', worktree: false, decision: 'open', evidence: [] } as const
+    const card = (connected: boolean) => <WorkResultBody result={result} actions={{
+      requestEvents: events, connected, retry: () => true, askCheckout: () => undefined, revise: () => true,
+      accept: (_handoffId, _mergeInto, _version, requestId) => { sentAs = requestId!; return true },
+    }} />
+    let view!: ReturnType<typeof create>
+    act(() => { view = create(card(true)) })
+    act(() => view.root.findAllByType(Button).find((button) => button.props.children === 'Confirm')!.props.onClick())
+    act(() => { answer(lostAnswer(sentAs)); view.update(card(false)) })
+    expect(JSON.stringify(view.toJSON())).toContain(LOST_ANSWER)
+    act(() => view.update(card(true)))
+    expect(JSON.stringify(view.toJSON())).not.toContain(LOST_ANSWER)
     act(() => view.unmount())
   })
 })

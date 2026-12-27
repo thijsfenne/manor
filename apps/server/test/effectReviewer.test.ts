@@ -140,6 +140,14 @@ describe('Auto effect review', () => {
     expect(effectReviewContext([human, denial, human])).toEqual([human.text, human.text])
   })
 
+  it('keeps the human direction after an approval, whatever that card calls it', () => {
+    const answered = (answer: string): ThreadEvent => ({ id: 'answer', ts: 2, type: 'user_input_response',
+      botId: 'sage', turnId: 'turn_1', requestId: 'request_1', answers: { allow_effect: answer } })
+    expect(effectReviewContext([human, answered('Allow once')])).toEqual([human.text])
+    expect(effectReviewContext([human, answered('Fill')])).toEqual([human.text])
+    expect(effectReviewContext([human, answered("Don't fill")])).toEqual([])
+  })
+
   it('does not start a review with missing, oversized, or secret-bearing input', async () => {
     const { review, driver } = setup([{ type: 'result', text: 'ALLOW' }])
     for (const reviewArguments of [undefined, { text: 'x'.repeat(16_001) }, { nested: { api_key: 'secret' } }]) {

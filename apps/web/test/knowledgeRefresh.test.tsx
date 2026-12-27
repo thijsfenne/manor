@@ -34,8 +34,8 @@ afterEach(() => {
 })
 
 /** The panel over the real store, commands and reducer, with a one-note disk behind them. */
-function open({ quiet }: { quiet: boolean }) {
-  const disk = new Map<string, string>([['a.md', 'one']])
+function open({ quiet, text = 'one' }: { quiet: boolean; text?: string }) {
+  const disk = new Map<string, string>([['a.md', text]])
   const revision = (text: string) => `rev:${text}`
   const read = (path: string): RepoFileResult => {
     const content = disk.get(path)
@@ -135,6 +135,18 @@ describe('an open note re-read from disk every second', () => {
     note.answer()
     note.wait(NOTE_REFRESH_MS)
     expect(note.reads.length - reads).toBe(2)
+    note.close()
+  })
+
+  it('opens on what was written elsewhere while the panel was away, and saves an edit without a conflict', () => {
+    open({ quiet: true }).close()
+    const note = open({ quiet: true, text: 'written elsewhere' })
+    expect(note.seen()).toMatchObject({ text: 'written elsewhere', base: 'rev:written elsewhere' })
+    act(() => note.doc().onChange('written elsewhere, and here'))
+    note.wait(NOTE_AUTOSAVE_MS)
+    note.answer()
+    expect(note.disk.get('a.md')).toBe('written elsewhere, and here')
+    expect(note.seen().conflict).toBeNull()
     note.close()
   })
 

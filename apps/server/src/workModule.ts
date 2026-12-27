@@ -7,14 +7,14 @@ import { singleRuntime } from './singleChat.js'
 import type { ThreadSessionStart } from './workThreads.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import { BRIEF_KEY, liveProjectThread } from './projectThreads.js'
-import { commitsNotIn, currentBranch, effectiveRepoPaths, gitRoots } from './worktree.js'
-import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, ownCommitsSince, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, unconfirmedCompletion, undoCommit } from './workCompletion.js'
+import { currentBranch, effectiveRepoPaths, gitRoots } from './worktree.js'
+import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, uncommittedFiles, unconfirmedCompletion, undoCommit } from './workCompletion.js'
 import { MergeLanes, committedTips, mergeSession, troubleText, type MergeOutcome } from './workMerge.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { proposedRuntime, type WorkToolContext, type WorkToolInput } from './workTool.js'
 import { goalReviewBlock, sessionChangedFiles } from './goalReview.js'
 import { loadHandoffAttachments, resolveHandoffAttachments, type HandoffAttachmentContent } from './handoffAttachments.js'
-import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage } from './sessionGit.js'
+import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage, unreviewedCommits } from './sessionGit.js'
 import type { WriteCommitMessage } from './commitMessage.js'
 
 type WorkAcceptanceOptions = Pick<Extract<ClientMessage, { type: 'accept_work_handoff' }>, 'checkout' | 'mode' | 'runtime' | 'task'>
@@ -222,24 +222,6 @@ async function assertMergeTarget(chatId: string, worktrees: readonly ChatWorktre
       throw new MergeTargetMoved(chatId, `${row.sourcePath} is on ${live ?? 'no branch'} now, not ${mergeInto}. Nothing was confirmed; confirm again.`)
     }
   }
-}
-
-/**
- * Commits the worktree branches carry beyond `mergeInto` that this Session did not make.
- * The Session's own commits since its worktree was created (an earlier round Manor or
- * the lead committed, a rebase of only those) were reviewed with it; the branch's reflog
- * tells them apart from commits a reused branch already carried or that came from elsewhere.
- */
-async function unreviewedCommits(worktrees: readonly ChatWorktree[], mergeInto: string): Promise<string[]> {
-  const lines: string[] = []
-  for (const row of worktrees) {
-    // A row without its creation time (0) proves no authorship.
-    const own = row.createdAt > 0 ? await ownCommitsSince(row.worktreePath, row.branch, row.createdAt) : new Set<string>()
-    const commits = await commitsNotIn(row.worktreePath, mergeInto, own)
-    if (commits === null) lines.push(`- ${row.branch}: Manor could not read its history`)
-    else lines.push(...commits.map((commit) => `- ${row.branch}: ${commit}`))
-  }
-  return lines
 }
 
 /** A published proposal nobody accepted or rejected yet; a later revision of its assignment replaces it. */
@@ -860,7 +842,8 @@ export class WorkModule {
       const blocked = room?.mode === 'single' ? undefined : goalReviewBlock(events, 'Argus')
       if (blocked !== undefined) throw new Error('The Session changed after review. Use Request changes on the result to get an updated one before confirming.')
     }
-    const changed = handoff.goalConfirmedAt === undefined && chatId !== null && await changedFiles(store, chatId)
+    const changed = handoff.goalConfirmedAt === undefined && chatId !== null &&
+      ((handoff.goalCompletion?.repos.length ?? 0) > 0 || await changedFiles(store, chatId))
     const worktrees = changed && chatId !== null ? await store.loadChatWorktrees(chatId) : []
     if (changed && chatId !== null && mergeInto !== undefined) await assertMergeTarget(chatId, worktrees, mergeInto)
     const unreviewed = changed && mergeInto !== undefined ? await unreviewedCommits(worktrees, mergeInto) : []
@@ -879,9 +862,11 @@ export class WorkModule {
       if (handoff.goalCompletion !== undefined) await assertSameWorkResult(handoff.goalCompletion, completion)
       const lead = await this.addressee(handoff, chatId)
       await this.options.projectThreads?.assertSessionStatusWritable(chatId)
-      // Manor commits a Session-owned worktree itself; a withheld merge needs the lead to tell the user why.
+      // Manor commits a Session-owned worktree itself; a withheld merge needs the lead to tell the user why,
+      // and so does work that is committed already with no one branch to merge it into.
       const manor = completion.operation !== 'none' && unreviewed.length === 0 && worktrees.length > 0 &&
-        completion.repos.every((repo) => repo.sourcePath !== undefined)
+        completion.repos.every((repo) => repo.sourcePath !== undefined) &&
+        (mergeInto !== undefined || (await Promise.all(completion.repos.map(uncommittedFiles))).every((files) => files.length > 0))
       const confirmed = completion.operation === 'none'
         ? await store.confirmWorkGoal(handoff.id, version, completion)
         : await store.confirmWorkGoal(handoff.id, version, completion,
@@ -1017,10 +1002,13 @@ export class WorkModule {
       if (!await approvalHolds(repo)) {
         return { kind: 'blocked' as const, reason: `The Session's files changed after Confirm, so Manor did not commit them. Request a new result in the Session.` }
       }
-      const message = written ?? await this.writtenMessage(chatId, repo.path, repo.files)
+      // What the Session committed itself needs no second commit, and goes on to the merge.
+      const files = await uncommittedFiles(repo)
+      if (files.length === 0) continue
+      const message = written ?? await this.writtenMessage(chatId, repo.path, files)
       const parent = await repoHead(repo.path)
       try {
-        await commitFiles(repo.path, repo.files, message)
+        await commitFiles(repo.path, files, message)
       } catch (error) {
         const reason = error instanceof SessionGitError && error.output !== undefined ? troubleText(error.message, error.output)
           : error instanceof Error ? error.message : String(error)
@@ -1081,9 +1069,9 @@ export class WorkModule {
 
   /**
    * What Manor's own commit holds beyond the approval, once Git shows it on the branch
-   * and before the merge: the backstop for a restart that cut Manor's check short. Its one
-   * commit sits on `before`, so the branch tip says it all. A lead's commit turn is not
-   * judged here.
+   * and before the merge: the backstop for a restart that cut Manor's check short. That
+   * commit and the Session's own sit on `before`, so the branch tip says it all. A lead's
+   * commit turn is not judged here.
    */
   private async beyondScope(held: WorkCompletion, seen: WorkCompletion): Promise<string | undefined> {
     for (const repo of held.repos) {

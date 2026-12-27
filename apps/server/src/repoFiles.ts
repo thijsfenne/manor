@@ -31,15 +31,17 @@ const SENSITIVE_FILES = new Set([
 ])
 const SENSITIVE_DIRS = new Set(['.aws', '.gnupg', '.kube', '.ssh'])
 
+const SENSITIVE_GLOBS = [
+  '**/.env',
+  '**/.env.*',
+  ...[...SENSITIVE_FILES].map((name) => `**/${name}`),
+  ...[...SENSITIVE_DIRS].map((name) => `**/${name}/**`),
+]
+
 /** Keep temporary Git snapshots aligned with the Files panel's secret boundary. */
-export function sensitiveGitPathspecExcludes(): string[] {
-  return [
-    ':(exclude,glob)**/.env',
-    ':(exclude,glob)**/.env.*',
-    ...[...SENSITIVE_FILES].map((name) => `:(exclude,glob)**/${name}`),
-    ...[...SENSITIVE_DIRS].map((name) => `:(exclude,glob)**/${name}/**`),
-  ]
-}
+export const sensitiveGitPathspecExcludes = (): string[] => SENSITIVE_GLOBS.map((glob) => `:(exclude,glob)${glob}`)
+/** The same boundary the other way round: only the files a snapshot leaves out. */
+export const sensitiveGitPathspecs = (): string[] => SENSITIVE_GLOBS.map((glob) => `:(glob)${glob}`)
 
 export interface RepoFileListing {
   files: string[]

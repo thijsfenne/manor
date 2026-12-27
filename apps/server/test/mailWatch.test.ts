@@ -163,6 +163,32 @@ describe('the mail watch check', () => {
     expect(turns).toEqual([])
     expect(settings.on).toBe(false)
   })
+
+  it('starts from now when it is turned on again, and drops what waited from before', async () => {
+    const { store, watcher, deliver, rows, settings, reports, at } = await setup()
+    const saturday = Date.UTC(2026, 10, 28, 9)
+    at(saturday)
+    await watcher.tick()
+    deliver({ subject: 'Before', from: 'friend@example.org', text: 'Can you please call me?' })
+    await watcher.tick()
+    expect((await rows()).map((row) => row.status)).toEqual(['held'])
+
+    // A row a server was still dispatching when it died goes too.
+    await store.claimTriggerEvents(MAIL_WATCH_SOURCE, saturday, 0)
+    settings.on = false
+    await watcher.tick()
+    deliver({ subject: 'While off', from: 'friend@example.org', text: 'Can you please call me?' })
+    await watcher.tick()
+
+    settings.on = true
+    at(saturday + 48 * 60 * MINUTE)
+    await watcher.tick()
+    expect((await rows()).map((row) => row.status)).toEqual(['filtered'])
+    deliver({ subject: 'After', from: 'friend@example.org', text: 'Can you please call me?' })
+    await watcher.tick()
+    expect((await rows()).map((row) => [JSON.parse(row.summary).subject, row.status])).toEqual([['Before', 'filtered'], ['After', 'dispatched']])
+    expect(reports).toHaveLength(1)
+  })
 })
 
 describe('the mail filter', () => {

@@ -227,7 +227,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     }
     for (const [handoffId, handoff] of workHandoffs) {
       if (handoff.sourceChatId === chatId) {
-        workHandoffs.delete(handoffId)
+        const session = handoff.acceptedAt === null || handoff.workChatId === chatId ? null : handoff.workChatId
+        // An accepted Session outlives the chat that proposed it, result and Confirm included:
+        // it becomes its own source, as a goal set with `/goal` is.
+        if (session !== null && chats.has(session)) workHandoffs.set(handoffId, { ...handoff, sourceChatId: session })
+        else workHandoffs.delete(handoffId)
       }
       else if (handoff.workChatId === chatId) {
         workHandoffs.set(handoffId, {
@@ -732,7 +736,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         if (project.threadChatId !== undefined) pendingWork.add(project.threadChatId)
       }
       // Nor is an open work thread, or a Session it still counts: settling one by its age
-      // would read as the user closing it, and free its slot.
+      // would read as the user closing it.
       const openThreads = new Set([...workThreads.values()].filter(isOpenWorkThread).map((thread) => thread.chatId))
       for (const chatId of openThreads) pendingWork.add(chatId)
       for (const handoff of workHandoffs.values()) {

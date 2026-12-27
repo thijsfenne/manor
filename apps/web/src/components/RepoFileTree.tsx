@@ -52,6 +52,18 @@ export function repoTreeEntries(files: readonly string[]): RepoTreeEntry[] {
   }))
 }
 
+/** Gives the tree a new listing with every folder open or folded as the user left it. */
+export function relist(model: ReturnType<typeof useFileTree>['model'], paths: readonly string[]): void {
+  const folder = (path: string) => {
+    const item = model.getItem(path)
+    return item !== null && 'isExpanded' in item ? item : null
+  }
+  const known = [...new Set(paths.flatMap((path) => path.split('/').slice(0, -1).map((_, depth, parts) => parts.slice(0, depth + 1).join('/'))))]
+    .flatMap((path) => folder(path) === null ? [] : [{ path, open: folder(path)!.isExpanded() }])
+  model.resetPaths(paths, { initialExpandedPaths: known.filter(({ open }) => open).map(({ path }) => path) })
+  for (const { path, open } of known) if (!open) folder(path)?.collapse()
+}
+
 interface RepoFileTreeProps {
   files: readonly string[]
   /** The open file, which the tree keeps selected. */
@@ -95,7 +107,7 @@ export function RepoFileTree({ files, selectedPath = null, onSelect, onOpenInNew
   useEffect(() => {
     if (initialFiles.current === files) return
     initialFiles.current = files
-    model.resetPaths(displayPaths)
+    relist(model, displayPaths)
   }, [files, model])
 
   useEffect(() => {

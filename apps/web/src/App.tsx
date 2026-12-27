@@ -236,6 +236,7 @@ function Workspace({
     dismissNotice: manor.dismissNotice,
     createChat: manor.createChat,
     requestEvents: manor.requestEvents,
+    mayLandRef: manor.mayLandRef,
     pendingChatId: workspace.pendingChatId,
     openChatId: workspace.openChatId,
     notice: workspace.notice,

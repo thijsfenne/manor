@@ -357,7 +357,8 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
 
   const placement = usePlacement(triggerRef, open)
 
-  useDismiss(open, hide, { layoutMoved: true, escape: true, windowBlur: true })
+  const cardRef = useRef<HTMLDivElement>(null)
+  useDismiss(open, hide, { layoutMoved: true, scrollsInside: cardRef, escape: true, windowBlur: true })
 
   // Generated rather than derived from the trace: two turns that both read nothing
   // would otherwise share one id, and a transcript is full of both.
@@ -375,7 +376,8 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
         {...(open ? { 'aria-describedby': cardId } : {})}
         onPointerEnter={(event) => scheduleShow(event.pointerType)}
         onPointerLeave={scheduleHide}
-        onFocus={show}
+        // A press focuses the mark too, and its click would then close what focus opened.
+        onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) show() }}
         onBlur={hide}
         onClick={() => (open ? hide() : show())}
       />
@@ -383,6 +385,7 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
         ? null
         : createPortal(
             <Popover
+              ref={cardRef}
               open={open && placement !== null}
               {...cardFrame(placement)}
               role="tooltip"

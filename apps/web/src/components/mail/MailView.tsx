@@ -97,7 +97,9 @@ export function MailView({ mail, bots, projects, chats, chatDoor, status, comman
   // A reply belongs to its thread and outlives the view, another mail and a pick of several:
   // its draft keeps arriving in `mail.drafts`. Close, a confirmed send and Archive end it.
   const stopDraft = (draftId: string | undefined) => {
-    if (draftId !== undefined && mail.drafts[draftId]?.status === 'streaming') commands.stopMailDraft(draftId)
+    if (draftId === undefined || mail.drafts[draftId]?.status !== 'streaming') return
+    for (const [threadId, entry] of Object.entries(replies)) if (entry.draftId === draftId) changeMailReply(threadId, { stopped: draftId })
+    commands.stopMailDraft(draftId)
   }
   const endReplies = (threadIds: readonly string[]) => {
     for (const threadId of threadIds) stopDraft(replies[threadId]?.draftId)

@@ -4,6 +4,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { RepoFileApp, ServerMessage, SessionRepo } from '@manor/contracts'
 import { failedFilesStill } from '@manor/client-runtime/state'
+import { LOST_ANSWER } from '../../lostConnection'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { ExternalLink } from '../ExternalLink'
 import { Icon } from '../Icon'
@@ -302,8 +303,8 @@ function BranchLine({ repo, named, waiting, running, connected, committing: comm
   const { pending: sendingCommit, cancel: dropCommit } = commit
   useEffect(() => {
     if (connected) {
-      setLast((current) => current?.error === SESSION_CONNECTION_LOST ? null : current)
-      setCommitError((current) => current === SESSION_CONNECTION_LOST ? null : current)
+      setLast((current) => current?.error === SESSION_CONNECTION_LOST || current?.error === LOST_ANSWER ? null : current)
+      setCommitError((current) => current === SESSION_CONNECTION_LOST || current === LOST_ANSWER ? null : current)
       return
     }
     if (pushing) {

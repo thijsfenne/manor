@@ -116,7 +116,7 @@ function EditingSession({ design, opened, save, onRename, full, onFull, onClose,
   const session = useEditorSession({ title: design.title, onRename, revision: design.revision, opened, save, ...(stepRevision === undefined ? {} : { stepRevision }) })
 
   // Nothing of the user's would be lost, so the newest revision is loaded without asking.
-  const follow = session.stale && !session.touched && session.saveState.state === 'saved'
+  const follow = session.stale && !session.touched && session.editingText === null && session.saveState.state === 'saved'
   useEffect(() => {
     if (follow) onReload()
   }, [follow, onReload])

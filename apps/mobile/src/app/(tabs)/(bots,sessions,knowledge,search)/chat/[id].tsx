@@ -38,7 +38,7 @@ import { providerSwitches, type ProviderSwitch } from '@manor/client-runtime/pro
 import { pageStart } from '@manor/client-runtime/history-window'
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { Alert, Platform, Pressable, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native'
 import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
@@ -94,7 +94,8 @@ import { takeEventReveal } from '@/lib/threadReveal'
 import { footerPin } from '@/lib/footerScrollPin'
 import { isLongMessage } from '@/lib/longMessage'
 import { readsLatest, type TranscriptScroll } from '@/lib/readsLatest'
-import { EMPTY_DRAFT, readDraft, writeDraft } from '@/lib/drafts'
+import { EMPTY_DRAFT, readDraft, watchDrafts, writeDraft } from '@/lib/drafts'
+import { unstoredSends } from '@/lib/unstoredSends'
 import { glassRise, glassSink } from '@/lib/glassMotion'
 import { useScreenCovered } from '@/lib/useScreenCovered'
 import { useLiveThread, useWorkspace, useWorkspaceData, useWorkspaceSelector } from '@/providers/WorkspaceProvider'
@@ -241,8 +242,8 @@ const openCardsOf = (row: Row) =>
 function ChatContent({ chatId }: { chatId: string | undefined }) {
   const hostAuto = useHostAuto()
   const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, prepareSubagentRetain, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, actOnWorkThread, listRepoFiles, readRepoFile } = useWorkspace()
-  const [replyTo, setReplyTo] = useState<MessageReply | undefined>(() => readDraft(chatId).replyTo)
-  const [quote, setQuote] = useState<MessageQuote | undefined>(() => readDraft(chatId).quote)
+  const replyTo = useSyncExternalStore(watchDrafts, () => readDraft(chatId).replyTo)
+  const quote = useSyncExternalStore(watchDrafts, () => readDraft(chatId).quote)
   const [quoteSelection, setQuoteSelection] = useState<QuoteSelectionSource | null>(null)
   const [sheet, setSheet] = useState<'bots' | 'subagents' | 'files' | 'settings' | 'model' | null>(null)
   // Files opens from the settings sheet; iOS presents it only once settings is gone.
@@ -315,7 +316,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // The reply and the quote are set from the transcript, so they live here. What is
   // typed and staged lives in `ChatComposer`, and all of it shares one stored draft.
   const chooseReply = useCallback((reply: MessageReply) => {
-    setReplyTo(reply)
     writeDraft(chatId, { ...readDraft(chatId), replyTo: reply })
   }, [chatId])
   const react = useCallback((eventId: string, emoji: string | null) => {
@@ -324,16 +324,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       noticeStore.push(actionNotice('error', error instanceof Error ? error.message : 'Could not react')))
   }, [chatId, setReaction])
   const removeReply = useCallback(() => {
-    setReplyTo(undefined)
     const current = readDraft(chatId)
     writeDraft(chatId, { text: current.text, images: current.images, files: current.files, ...(current.quote === undefined ? {} : { quote: current.quote }) })
   }, [chatId])
   const chooseQuote = useCallback((next: MessageQuote) => {
-    setQuote(next)
     writeDraft(chatId, { ...readDraft(chatId), quote: next })
   }, [chatId])
   const removeQuote = useCallback(() => {
-    setQuote(undefined)
     const current = readDraft(chatId)
     writeDraft(chatId, { text: current.text, images: current.images, files: current.files, ...(current.replyTo === undefined ? {} : { replyTo: current.replyTo }) })
   }, [chatId])
@@ -937,8 +934,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       setFieldFlight({ id, text, field: flight.field, textWidth: flight.textWidth })
       setTimeout(() => setFieldFlight((current) => current?.id === id ? null : current), FIELD_FLIGHT_MS)
     }
-    setReplyTo(undefined)
-    setQuote(undefined)
+    unstoredSends.sent({ chatId, text: placed.text.trim(), draft: readDraft(chatId), after: thread?.events.at(-1)?.id })
     writeDraft(chatId, EMPTY_DRAFT)
     if (showJump) followSend.current = true
     setJumpForChat(null)
@@ -1432,6 +1428,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           ) : ask !== null && askTurn !== null && ask.questions[0]?.secret !== undefined ? (
             <SecretCard
               key={ask.requestId}
+              ask={ask}
               question={ask.questions[0]}
               who={workspace.bots.find((bot) => bot.id === ask.botId)?.name ?? 'A bot'}
               onAnswer={(value) => answerSecretRequest(chatId, ask.requestId, value)}
@@ -1446,6 +1443,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           ) : ask === null && threadQuestion !== null && threadQuestion.questions[0]?.secret !== undefined ? (
             <SecretCard
               key={threadQuestion.requestId}
+              ask={threadQuestion}
               question={threadQuestion.questions[0]}
               who={threadQuestion.title}
               onAnswer={(value) => answerSecretRequest(threadQuestion.sessionChatId, threadQuestion.requestId, value)}
@@ -1628,7 +1626,7 @@ type ChatComposerProps = Omit<ComposerProps, 'draft' | 'onChangeDraft' | 'images
 }
 
 /**
- * The composer of an open chat. It holds what is typed and staged, so a keystroke
+ * The composer of an open chat. It alone reads what is typed and staged, so a keystroke
  * redraws the composer and not the screen around it.
  *
  * A draft belongs to its conversation, not to this screen: walking back to the list
@@ -1638,26 +1636,15 @@ type ChatComposerProps = Omit<ComposerProps, 'draft' | 'onChangeDraft' | 'images
  * that takes the composer's place is the same case.
  */
 function ChatComposer({ chatId, recipientsOf, onSend, ...composer }: ChatComposerProps) {
-  const [draft, setDraft] = useState(() => readDraft(chatId).text)
-  const [images, setImages] = useState(() => readDraft(chatId).images)
-  const [textFiles, setTextFiles] = useState(() => readDraft(chatId).files)
-  const changeDraft = (text: string) => {
-    setDraft(text)
-    writeDraft(chatId, { ...readDraft(chatId), text })
+  const { text: draft, images, files: textFiles } = useSyncExternalStore(watchDrafts, () => readDraft(chatId))
+  const changeDraft = (text: string) => writeDraft(chatId, { ...readDraft(chatId), text })
+  const changeImages: ComposerProps['onChangeImages'] = (next) => {
+    const current = readDraft(chatId)
+    writeDraft(chatId, { ...current, images: typeof next === 'function' ? next(current.images) : next })
   }
-  const changeImages = (next: ImageAttachment[]) => {
-    setImages(next)
-    writeDraft(chatId, { ...readDraft(chatId), images: next })
-  }
-  const changeTextFiles = (next: StagedFile[]) => {
-    setTextFiles(next)
-    writeDraft(chatId, { ...readDraft(chatId), files: next })
-  }
-  const send = (text: string, sessions?: SessionMention[]) => {
-    if (!onSend(text, images, textFiles, sessions)) return
-    setDraft('')
-    setImages([])
-    setTextFiles([])
+  const changeTextFiles: NonNullable<ComposerProps['onChangeTextFiles']> = (next) => {
+    const current = readDraft(chatId)
+    writeDraft(chatId, { ...current, files: typeof next === 'function' ? next(current.files) : next })
   }
   const recipients = recipientsOf?.(draft)
   return (
@@ -1669,7 +1656,7 @@ function ChatComposer({ chatId, recipientsOf, onSend, ...composer }: ChatCompose
       onChangeDraft={changeDraft}
       onChangeImages={changeImages}
       onChangeTextFiles={changeTextFiles}
-      onSend={send}
+      onSend={(text, sessions) => { onSend(text, images, textFiles, sessions) }}
       {...(recipients === undefined ? {} : { recipients })}
     />
   )

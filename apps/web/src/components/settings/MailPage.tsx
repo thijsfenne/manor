@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { MailWatchSettingsSchema, SIDE_CHAT_DEFAULTS, isAttendedOnly, type BotConfig, type HouseSettings, type MailWatchSettings } from '@manor/contracts'
 import { cosOf } from '../../persona'
 import { activeModel } from '../../runtimeChoices'
@@ -84,25 +84,31 @@ export function MailPage({ settings, bots, notice, requestEvents, onSave, onDism
   onDirtyChange: (dirty: boolean) => void
 }) {
   const request = useRequest(requestEvents)
-  // Null while the form shows the saved settings as they are; an edit starts a draft.
-  const [edit, setEdit] = useState<WatchDraft | null>(null)
+  // Only the fields changed here, so a filter a bot rewrites meanwhile is shown and never saved over.
+  const [edit, setEdit] = useState<Partial<WatchDraft>>({})
+  const latestEdit = useRef(edit)
+  latestEdit.current = edit
   const [offline, setOffline] = useState(false)
   const saved = settings === null ? null : draftOf(settings.mailWatch)
-  const draft = edit ?? saved
-  const dirty = edit !== null && saved !== null && !sameDraft(edit, saved)
+  const draft = saved === null ? null : { ...saved, ...edit }
+  const dirty = draft !== null && saved !== null && !sameDraft(draft, saved)
   useUnsavedGuard(dirty, onDirtyChange)
   const checked = draft === null ? null : watchOf(draft)
   const problem = checked !== null && !checked.success ? checked.error.issues[0]?.message : undefined
 
   const change = (patch: Partial<WatchDraft>) => {
-    if (draft !== null) setEdit({ ...draft, ...patch })
+    if (draft !== null) setEdit((current) => ({ ...current, ...patch }))
   }
   const save = () => {
     if (settings === null || checked === null || !checked.success || !dirty) return
     setOffline(false)
     onDismissNotice()
     const next = { ...settings, mailWatch: checked.data }
-    if (!request.start((requestId) => onSave(next, requestId), { onAck: () => setEdit(null) })) setOffline(true)
+    const sent = edit
+    // Typing goes on while the save is out, so only what it carried is done.
+    const onAck = () => setEdit(Object.fromEntries(Object.entries(latestEdit.current)
+      .filter(([field, value]) => value !== sent[field as keyof WatchDraft])))
+    if (!request.start((requestId) => onSave(next, requestId), { onAck })) setOffline(true)
   }
 
   const cos = cosOf(bots)
@@ -201,7 +207,7 @@ export function MailPage({ settings, bots, notice, requestEvents, onSave, onDism
           />
         </SettingsRow>
       </SettingsGroup>
-      <SaveBar dirty={dirty} pending={request.pending} canSave={problem === undefined} onSave={save} onDiscard={() => setEdit(null)} />
+      <SaveBar dirty={dirty} pending={request.pending} canSave={problem === undefined} onSave={save} onDiscard={() => setEdit({})} />
     </SettingsPage>
   )
 }

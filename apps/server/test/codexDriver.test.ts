@@ -315,6 +315,29 @@ describe('Codex app-server requests', () => {
     expect(child.signals).toEqual(['SIGTERM'])
   })
 
+  it('reports an addition as read when Codex hands it to the model, not when it accepts it', async () => {
+    const read = vi.fn()
+    await run({ bot: sage, onReady: async (handle, process) => {
+      let clientId: unknown
+      process.stdin.on('data', (chunk: Buffer) => {
+        const request = JSON.parse(chunk.toString()) as { id: number; method: string; params: Record<string, unknown> }
+        if (request.method !== 'turn/steer') return
+        clientId = request.params['clientUserMessageId']
+        process.stdout.write(`${JSON.stringify({ id: request.id, result: { turnId: 'turn-1' } })}\n`)
+      })
+      const message = (id: unknown) => process.stdout.write(`${JSON.stringify({ method: 'item/started', params: {
+        threadId: 'thread-1', turnId: 'turn-1', item: { type: 'userMessage', id: 'item', clientId: id, content: [] },
+      } })}\n`)
+      expect(await handle.steer?.({ id: 'addition', ts: 1, type: 'user_message', text: 'Correction', mentions: [] }, read)).toBe('accepted')
+      message(null)
+      await tick()
+      expect(read).not.toHaveBeenCalled()
+      message(clientId)
+      await tick()
+      expect(read).toHaveBeenCalledOnce()
+    } })
+  })
+
   it.each([false, true])('pins house style on a steer only outside Single (single: %s)', async (singleSession) => {
     // Single turns always carry a model; its helper config names it.
     const { requests } = await run({ bot: { ...sage, model: 'gpt-5.6-sol' }, input: { singleSession }, onReady: async (handle, process) => {

@@ -140,8 +140,9 @@ export async function serializedPerFolder<T>(folder: string, run: () => Promise<
  * ever sees a half-written file. Dot-prefixed so Obsidian ignores it and so a
  * `git status` run mid-save shows nothing worth reading. The temporary name is
  * unique and opened exclusively without following links, so a planted symlink or a
- * concurrent save can never redirect or clobber it. Ownership and ACLs are not
- * carried over; for a single-user checkout they already match the process.
+ * concurrent save can never redirect or clobber it. The creation date is kept where
+ * the volume allows it. Ownership and ACLs are not carried over; for a single-user
+ * checkout they already match the process.
  */
 async function writeReplacing(target: string, bytes: Buffer): Promise<boolean> {
   const temporary = path.join(
@@ -151,7 +152,7 @@ async function writeReplacing(target: string, bytes: Buffer): Promise<boolean> {
   let handle
   let owned = false
   try {
-    const mode = (await lstat(target)).mode & 0o7777
+    const { mode, birthtime } = await lstat(target)
     handle = await open(
       temporary,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
@@ -159,7 +160,15 @@ async function writeReplacing(target: string, bytes: Buffer): Promise<boolean> {
     )
     owned = true
     await handle.writeFile(bytes)
-    await handle.chmod(mode)
+    await handle.chmod(mode & 0o7777)
+    if (process.platform === 'darwin') {
+      // On macOS a time before the birth time moves the birth time back to it. A volume that refuses still saves.
+      try {
+        await handle.utimes(birthtime, birthtime)
+        const now = new Date()
+        await handle.utimes(now, now)
+      } catch { /* The save matters more than its date. */ }
+    }
     await handle.sync()
     await rename(temporary, target)
     owned = false

@@ -8,6 +8,9 @@ export const SESSION_ROW_TEXT: Partial<Record<SessionRowState, string>> = {
   failed: 'Failed', stopped: 'Stopped', planned: 'Planned', dropped: 'Dropped',
 }
 
+/** What a row by itself in Needs you says beside its title. The heading already says it needs the user, so only a word that says more stands there. */
+export const ownRowText = (state: SessionRowState): string | undefined => state === 'attention' ? undefined : SESSION_ROW_TEXT[state]
+
 /** Several Sessions under one head: a work thread, or the Session that proposed the others. */
 export interface SessionGroup {
   /** The work thread's id or the head Session's own key, which its fold is remembered under. */

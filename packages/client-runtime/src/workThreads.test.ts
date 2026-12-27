@@ -190,11 +190,11 @@ describe('the rows of a work thread', () => {
   })
   const rows = [note('v1', { id: 'wt', as: 'card', revision: 1 }), note('said', { id: 'wt', as: 'line' }), note('v2', { id: 'wt', as: 'card', revision: 2 })]
 
-  it('draws only the newest version of the goal card', () => {
+  it('draws only the newest version of the goal card, and none of the lines Manor keeps for the thread', () => {
     const state = workspace({ workThreads: [thread({ proposal: plan(2, ['a']) })] })
-    expect(withWorkThreads(rows, state, 'work').map((row) => row.key)).toEqual(['said', 'goal:wt'])
+    expect(withWorkThreads(rows, state, 'work').map((row) => row.key)).toEqual(['goal:wt'])
     // Rejecting the new version brings the approved card back.
-    expect(withWorkThreads(rows, workspace({}), 'work').map((row) => row.key)).toEqual(['goal:wt', 'said'])
+    expect(withWorkThreads(rows, workspace({}), 'work').map((row) => row.key)).toEqual(['goal:wt'])
   })
 
   it('offers to settle only when every Session is confirmed or dropped, and to resume after Stop', () => {

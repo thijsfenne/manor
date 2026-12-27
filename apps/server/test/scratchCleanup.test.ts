@@ -68,6 +68,23 @@ describe('cleanScratchFolder', () => {
     for (const gone of ['out', 'log.txt', 'other', 'proto/node_modules']) expect(has(gone), gone).toBe(false)
   })
 
+  it('keeps a checkout whose own setting hides its new files from git status', async () => {
+    const { root, clean, has } = work()
+    const remote = path.join(temp(), 'remote.git')
+    git(root, 'init', '--quiet', '--bare', '-b', 'main', remote)
+    git(root, 'clone', '--quiet', remote, 'app')
+    const checkout = path.join(root, 'app')
+    git(checkout, 'checkout', '--quiet', '-B', 'main')
+    put(checkout, 'app.ts')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '--quiet', '-m', 'init')
+    git(checkout, 'push', '--quiet', '-u', 'origin', 'main')
+    git(checkout, 'config', 'status.showUntrackedFiles', 'no')
+    put(checkout, 'draft.ts')
+    await clean()
+    expect(has('app/draft.ts')).toBe(true)
+  })
+
   it('keeps a checkout with work that exists nowhere else, whole, and drops one the remote holds', async () => {
     const { root, clean, has } = work()
     const remote = path.join(temp(), 'remote.git')

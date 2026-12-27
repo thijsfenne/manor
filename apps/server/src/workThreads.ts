@@ -1,32 +1,26 @@
 import {
-  MAX_WORK_THREAD_ITEMS, PROVIDER_NAME, SINGLE_CHAT_VOICE, WORK_THREAD_CAP, WORK_THREAD_EXTRA_CAP, WORK_THREAD_MIN_LEFT,
+  MAX_WORK_THREAD_ITEMS, PROVIDER_NAME, SINGLE_CHAT_VOICE, WORK_THREAD_EXTRA_CAP,
   isDoneWorkThreadPhase, isOpenWorkThread, modelLabel, workSingleDefault, workThreadItemPhase,
   type BotConfig, type Chat, type Project, type ProviderUsage, type ServerMessage, type SingleRuntime, type ThreadEvent,
   type UsageWindow, type WorkAttachment, type WorkHandoff, type WorkThread, type WorkThreadItem, type WorkThreadItemPhase,
   type WorkThreadPlan, type WorkThreadPlanItem,
 } from '@manor/contracts'
-import { remainingPercent, resetSinceRead } from '@manor/client-runtime/usage'
 import { resolveHandoffAttachments } from './handoffAttachments.js'
 import { liveProjectThread, type ThreadWakeMessage } from './projectThreads.js'
 import { singleRuntime } from './singleChat.js'
 import type { Store } from './store.js'
+import { CONTINUE_MARGIN_MS, localMoment } from './usageContinuation.js'
 import { reachedBase } from './workCompletion.js'
 import { checkedRuntime, type DropToolInput, type PlanToolInput, type WorkToolContext, type WorkToolInput } from './workTool.js'
 
 /**
  * Work threads (2026-12-26): a temporary thread for one theme of a project. The user
  * approves its goal; after that it starts its own Sessions. This module owns that start and
- * every guard on it: the approved goal, the cap, the limit stop per provider, dependencies,
+ * every guard on it: the approved goal, a spent limit per provider, dependencies,
  * Stop, one start per Session and the brake on Sessions the thread adds by itself. The
  * prompt explains these rules, nothing here relies on it.
  */
 
-/** A limit reading older than this is not used to start work: two background refreshes are 30 minutes. */
-const READING_FRESH_MS = 20 * 60_000
-/** How long an asked-for reading may take before the Session is said to wait for it. */
-const READING_WAIT_MS = 45_000
-/** A provider that does not answer is asked again this often. */
-const READING_RETRY_MS = 5 * 60_000
 /** Resets, readings and merges made outside Manor announce nothing. */
 const TICK_MS = 60_000
 
@@ -49,8 +43,8 @@ export interface WorkThreadsOptions {
   store: Store
   bots: () => readonly BotConfig[]
   offModels: () => readonly string[]
-  /** The last reading per provider, and a way to ask for a new one. Absent reads as "cannot be read". */
-  usage?: { read: () => readonly ProviderUsage[]; refresh: (provider: ProviderUsage['provider']) => void }
+  /** The last reading per provider. */
+  usage?: () => readonly ProviderUsage[]
   isActiveTurn: (chatId: string, botId: string, turnId: string) => boolean
   startSession: (start: ThreadSessionStart) => Promise<string>
   /** Ends what runs in a chat and holds what is queued. */
@@ -154,18 +148,16 @@ function relevantWindows(runtime: SingleRuntime, windows: readonly UsageWindow[]
   })
 }
 
-export type HeadroomVerdict = { kind: 'free' } | { kind: 'limit'; left: number; label: string; resetsAt?: number } | { kind: 'unread' }
-
-/** Whether a new Session may start on this runtime. A missing, old or pre-reset reading says nothing. */
-export function headroom(runtime: SingleRuntime, readings: readonly ProviderUsage[], now: number): HeadroomVerdict {
+/**
+ * When the limit this runtime spends from is back, or undefined when it may start now. Only
+ * a window read as full holds a start, until the latest reset among those: a missing or old
+ * reading does not, because a turn the limit stops waits for the reset by itself.
+ */
+export function spentUntil(runtime: SingleRuntime, readings: readonly ProviderUsage[], now: number): number | undefined {
   const usage = readings.find((reading) => reading.provider === runtime.driver)
-  if (usage === undefined || usage.status !== 'ok' || now - usage.fetchedAt > READING_FRESH_MS) return { kind: 'unread' }
-  const windows = relevantWindows(runtime, usage.windows)
-  if (windows.length === 0 || windows.some((window) => resetSinceRead(window, usage.fetchedAt, now))) return { kind: 'unread' }
-  const fullest = windows.reduce((held, window) => window.usedPercent > held.usedPercent ? window : held)
-  const left = remainingPercent(fullest)
-  return left > WORK_THREAD_MIN_LEFT ? { kind: 'free' }
-    : { kind: 'limit', left, label: fullest.label, ...(fullest.resetsAt === undefined ? {} : { resetsAt: fullest.resetsAt }) }
+  const resets = relevantWindows(runtime, usage?.windows ?? []).flatMap(({ usedPercent, resetsAt }) =>
+    usedPercent >= 100 && resetsAt !== undefined && resetsAt + CONTINUE_MARGIN_MS > now ? [resetsAt] : [])
+  return resets.length === 0 ? undefined : Math.max(...resets)
 }
 
 export const runtimeText = (runtime: SingleRuntime): string => `${modelLabel(runtime.driver, runtime.model)}, ${runtime.effort[0]!.toUpperCase()}${runtime.effort.slice(1)}`
@@ -182,10 +174,8 @@ export class WorkThreads {
   private readonly now: () => number
   /** Every change to a thread's list runs one at a time, so a tick never sees half a decision. */
   private tail: Promise<void> = Promise.resolve()
-  private tickQueued = false
+  private queuedTick: Promise<void> | undefined
   private timer: ReturnType<typeof setInterval> | undefined
-  /** When each provider was last asked for a reading a start needed. */
-  private readonly asked = new Map<ProviderUsage['provider'], number>()
   /** Threads with a wake waiting in their chat's queue; it reads the news when it runs. */
   private readonly waking = new Set<string>()
 
@@ -225,18 +215,20 @@ export class WorkThreads {
 
   /**
    * Looks at every running thread and starts what may start. Cheap when no thread runs,
-   * and coalesced, so any change in the house may simply call it.
+   * and coalesced, so any change in the house may simply call it. A thread starts one
+   * Session per look, so a drop, a new version or an extra gets its turn between two starts.
    */
   tick(): Promise<void> {
-    if (this.tickQueued) return this.tail
-    this.tickQueued = true
-    return this.exclusive(async () => {
-      this.tickQueued = false
+    return this.queuedTick ??= this.exclusive(async () => {
+      this.queuedTick = undefined
+      let more = false
       const active = (await this.options.store.listWorkThreads()).filter((thread) => thread.state === 'active')
       for (const thread of active) {
-        await this.advance(thread.id).catch((error: unknown) => console.warn(`[manor] work thread ${quoted(thread.title)} could not go on`, error))
+        await this.advance(thread.id).then((started) => { more ||= started })
+          .catch((error: unknown) => console.warn(`[manor] work thread ${quoted(thread.title)} could not go on`, error))
       }
-    })
+      return more
+    }).then((more) => more ? this.tick() : undefined)
   }
 
   private async append(chatId: string, text: string, workThread: ThreadNote, kind: 'info' | 'error' = 'info'): Promise<void> {
@@ -244,6 +236,7 @@ export class WorkThreads {
     this.options.emit({ type: 'event', chatId, event })
   }
 
+  /** Kept for the thread's own context: the user sees the same in the Sessions list, not here. */
   private line(thread: WorkThread, text: string, kind: 'info' | 'error' = 'info'): Promise<void> {
     return this.append(thread.chatId, text, { id: thread.id, as: 'line' }, kind)
   }
@@ -256,15 +249,17 @@ export class WorkThreads {
 
   // Starting
 
-  private async advance(threadId: string): Promise<void> {
+  /** Starts the first Session that may start. Answers whether it did, so the next look follows at once. */
+  private async advance(threadId: string): Promise<boolean> {
     const { store } = this.options
     let thread = await store.getWorkThread(threadId)
-    if (thread === undefined || thread.state !== 'active') return
+    if (thread === undefined || thread.state !== 'active') return false
     const project = await store.getProject(thread.projectId)
     // A hidden project starts nothing; its thread carries on once it is back.
-    if (project === undefined || await liveProjectThread(store, project) === undefined) return
-    if ((await store.getChat(thread.chatId))?.archivedAt !== null) return
+    if (project === undefined || await liveProjectThread(store, project) === undefined) return false
+    if ((await store.getChat(thread.chatId))?.archivedAt !== null) return false
     let changed = false
+    let started = false
     for (const key of thread.items.map((item) => item.key)) {
       // Read fresh for each: a Stop lands between two starts.
       thread = await store.getWorkThread(threadId)
@@ -278,18 +273,18 @@ export class WorkThreads {
         if (session.phase === 'starting') await this.patchItem(thread.id, key, (held) => ({ ...held, state: 'planned' }))
         // A new version of the card may give it another model, brief or place, or leave it out.
         if (thread.proposal !== undefined) continue
-        const running = sessions.filter(({ phase, item }) => item.key !== key && (phase === 'running' || phase === 'starting')).length
-        if (running >= WORK_THREAD_CAP) continue
         if (!await this.dependenciesMet(session.item, sessions)) continue
         const verdict = await this.mayStart(thread, session.item)
         if (verdict !== 'start') { changed ||= verdict === 'held'; continue }
       }
       await this.startItem(thread, project, session.item)
       changed = true
+      if (!accepted) { started = true; break }
     }
     thread = await store.getWorkThread(threadId)
-    if (thread !== undefined) await this.wakeForNews(thread)
+    if (thread !== undefined && !started) await this.wakeForNews(thread)
     if (changed) await this.options.broadcastDirectory().catch(() => undefined)
+    return started
   }
 
   private async wasAccepted(thread: WorkThread, item: WorkThreadItem): Promise<boolean> {
@@ -307,29 +302,21 @@ export class WorkThreads {
   }
 
   /**
-   * The limit stop. Says so in the thread once, when a Session that could start has to wait:
-   * `held` is that moment, `waits` every look after it.
+   * Whether the provider's limit is spent. Notes it in the thread once, when a Session that
+   * could start has to wait, and again only when the moment it named passed: `held` is that
+   * moment, `waits` every look in between.
    */
   private async mayStart(thread: WorkThread, item: WorkThreadItem): Promise<'start' | 'held' | 'waits'> {
     const now = this.now()
-    const provider = item.runtime.driver
-    const verdict = headroom(item.runtime, this.options.usage?.read() ?? [], now)
-    if (verdict.kind === 'free') return 'start'
-    if (verdict.kind === 'unread') {
-      const asked = this.asked.get(provider)
-      if (asked === undefined || now - asked > READING_RETRY_MS) {
-        this.asked.set(provider, now)
-        this.options.usage?.refresh(provider)
-        if (this.options.usage !== undefined) return 'waits'
-      } else if (now - asked < READING_WAIT_MS) return 'waits'
-    }
-    const reason = verdict.kind
-    if (item.held?.reason === reason) return 'waits'
-    const resetsAt = verdict.kind === 'limit' ? verdict.resetsAt : undefined
-    await this.patchItem(thread.id, item.key, (held) => ({ ...held, held: { reason, at: now, ...(resetsAt === undefined ? {} : { resetsAt }) } }))
-    await this.line(thread, verdict.kind === 'limit'
-      ? `${quoted(item.title)} waits: ${PROVIDER_NAME[provider]} has ${verdict.left}% of its ${verdict.label.replace(/ limit$/i, '').toLowerCase()} limit left. It starts by itself once there is more than ${WORK_THREAD_MIN_LEFT}%.`
-      : `${quoted(item.title)} waits: Manor cannot read how much of the ${PROVIDER_NAME[provider]} limit is left. It starts by itself once it can.`)
+    const readings = this.options.usage?.() ?? []
+    const resetsAt = spentUntil(item.runtime, readings, now)
+    const promised = item.held?.resetsAt !== undefined && now < item.held.resetsAt + CONTINUE_MARGIN_MS
+    // Right after a restart nothing is read yet, and the promised moment still stands.
+    const known = readings.some((reading) => reading.provider === item.runtime.driver && reading.status === 'ok')
+    if (resetsAt === undefined) return promised && !known ? 'waits' : 'start'
+    if (promised) return 'waits'
+    await this.patchItem(thread.id, item.key, (held) => ({ ...held, held: { reason: 'limit', at: now, resetsAt } }))
+    await this.line(thread, `${quoted(item.title)} waits: the ${PROVIDER_NAME[item.runtime.driver]} usage limit is spent. It starts by itself at ${localMoment(resetsAt + CONTINUE_MARGIN_MS, now)}, after the limit resets.`)
     return 'held'
   }
 
@@ -683,7 +670,7 @@ export class WorkThreads {
       return {
         session: item.title, key: item.key, runtime: runtimeText(item.runtime), after: item.after,
         next: session === undefined
-          ? 'It is on the list and starts by itself when a place, its dependencies and the limit allow. The thread already shows one line about it, so do not repeat that.'
+          ? 'It is on the list and starts by itself when its dependencies and the limit allow. The list beside the thread shows it, not why: say in one short sentence what you added and why.'
           : 'It is on the list of your work thread, which starts it. Do not wait for it: carry on with your own goal and mention it in your report in one line.',
       }
     }).finally(() => void this.tick())
@@ -700,9 +687,13 @@ export class WorkThreads {
       if (item.state === 'dropped') return { session: item.title, state: 'dropped' }
       if (item.state !== 'planned' && item.state !== 'failed') throw new Error(`${quoted(item.title)} has started. Only the user ends a started Session.`)
       await this.patchItem(thread.id, item.key, ({ held: _held, ...rest }) => ({ ...rest, state: 'dropped', why: input.why }))
+      // What waited for it now waits for what it waited for itself.
+      for (const row of thread.items.filter((row) => row.after.includes(item.key))) {
+        await this.patchItem(thread.id, row.key, (held) => ({ ...held, after: [...new Set(held.after.flatMap((key) => key === item.key ? item.after : [key]))] }))
+      }
       await this.line(thread, `Dropped ${quoted(item.title)}: ${sentence(input.why)}`)
       await this.options.broadcastDirectory().catch(() => undefined)
-      return { session: item.title, state: 'dropped', next: 'The thread already shows one line about it, so do not repeat that.' }
+      return { session: item.title, state: 'dropped', next: 'Say in one short sentence that you dropped it and why.' }
     }).finally(() => void this.tick())
   }
 
@@ -791,7 +782,7 @@ export async function workThreadBlock(store: Store, threadId: string): Promise<s
   }
   if (sessions.length > 0) {
     lines.push(`Sessions, ${sessions.filter(({ phase }) => isDoneWorkThreadPhase(phase)).length}/${sessions.length} confirmed or dropped:`,
-      ...sessions.map(({ item, phase }) => `- ${item.key}: ${item.title}. ${PHASE_TEXT[phase]}${phase === 'planned' && item.held !== undefined ? ', held by the limit of its provider' : ''}${
+      ...sessions.map(({ item, phase }) => `- ${item.key}: ${item.title}. ${PHASE_TEXT[phase]}${phase === 'planned' && item.held !== undefined ? ', waits for the usage limit of its provider to reset' : ''}${
         phase === 'planned' && item.after.length > 0 ? `, after ${item.after.join(', ')}` : ''}. ${runtimeText(item.runtime)}.`))
   }
   if (thread.stoppedAt !== undefined) lines.push('The user stopped this thread: nothing new starts until they press Resume.')

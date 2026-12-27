@@ -55,7 +55,7 @@ const FILES = { type: 'array', items: { type: 'string', minLength: 1, maxLength:
 const addSession = {
   name: WORK_TOOL_NAME,
   description:
-    'Add one Session to this work thread, within the goal the user approved. It needs no Accept: Manor puts it on the list and starts it in its own worktree when a place, its dependencies and the limit of its provider allow. ' +
+    'Add one Session to this work thread, within the goal the user approved. It needs no Accept: Manor puts it on the list and starts it in its own worktree when its dependencies and the limit of its provider allow. ' +
     'Copy into serves the words of the approved goal it serves; a call that quotes nothing from the goal is refused. Work outside the goal is not for this tool. ' +
     'Call it again with the key of a Session that could not start to try that one again.',
   inputSchema: {
@@ -119,7 +119,7 @@ const planWorkThread = {
 
 const dropSession = {
   name: DROP_TOOL_NAME,
-  description: 'Take a Session off the list of this work thread before it starts, because the goal no longer needs it. The thread shows one line with your reason. A Session that has started is the user\'s to end.',
+  description: 'Take a Session off the list of this work thread before it starts, because the goal no longer needs it. A Session that has started is the user\'s to end.',
   inputSchema: {
     type: 'object',
     properties: {

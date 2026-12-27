@@ -217,7 +217,8 @@ export async function writeThreadFile(file: string, content: string, expected?: 
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`)
   try {
     await writeFile(temporary, content)
-    if (expected !== undefined && await readOrEmpty(file) !== expected) return false
+    // Only a missing file reads as empty here: one that exists but cannot be read would be replaced, lines and all.
+    if (expected !== undefined && (await readSetupFile(file) ?? '') !== expected) return false
     await rename(temporary, file)
     return true
   } finally {

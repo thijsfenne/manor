@@ -57,6 +57,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/memoryRecorder.test.ts', watches: ['scripts/record-memory.mjs', 'scripts/lib/memoryRecorder.mjs', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
   { test: 'apps/server/test/passRecord.test.ts', watches: ['.githooks/', ...Object.keys(RUNTIME_INPUTS)] },
   { test: 'apps/server/test/privateFile.test.ts', watches: ['apps/server/src/'] },
+  { test: 'apps/server/test/publicChecks.test.ts', watches: ['scripts/check-public.sh', 'scripts/check-outgoing.sh', 'scripts/lib/private-names.sh'] },
   { test: 'apps/server/test/serverLifecycleLog.test.ts', watches: ['apps/server/src/main.ts'] },
   { test: 'apps/server/test/setLruRatchet.test.ts', watches: ['apps/server/src/'] },
   { test: 'apps/server/test/sqliteStore.test.ts', watches: ['apps/server/sqlite/migrations/', 'apps/server/src/stores/sqliteDatabase.ts'] },

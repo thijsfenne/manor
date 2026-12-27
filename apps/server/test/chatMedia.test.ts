@@ -61,6 +61,22 @@ describe('chat media', () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(png(640, 480))
   })
 
+  it('links the files of an event a reconnect brings again because it was rewritten', () => {
+    const media = createChatMedia({ loadEvents: async () => events, loadDocument: async () => undefined })
+    const delivery = {
+      id: 'evt_000003', ts: 3, type: 'file_delivery', botId: 'smith', turnId: 't1',
+      file: { id: 'file_1', name: 'report.pdf', mime: 'application/pdf', size: 10 },
+    } as ThreadEvent
+    const snapshot = media.forClient({
+      type: 'snapshot', chatId: 'chat 1', events: [], after: 'evt_000003', replaced: [events[0], delivery], usage: {},
+    } as unknown as ServerMessage)
+    if (snapshot.type !== 'snapshot') throw new Error('not a snapshot')
+    expect(JSON.stringify(snapshot)).not.toContain('base64')
+    const [message, file] = snapshot.replaced ?? []
+    expect(message?.type === 'user_message' && message.images?.[0]?.src).toMatch(/^\/media\//)
+    expect(file?.type === 'file_delivery' && file.file.src).toMatch(/^\/media\//)
+  })
+
   it('refuses a link it did not sign, and one that points past the pictures', async () => {
     const media = createChatMedia({ loadEvents: async () => events, loadDocument: async () => undefined })
     const frame = media.forClient({ type: 'event', chatId: 'chat 1', event: events[0]! })

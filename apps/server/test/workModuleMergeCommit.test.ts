@@ -174,4 +174,98 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
       message: 'The commit holds extra.md beyond what Confirm approved. Request a new result in the Session.' })
     expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Initial')
   }, 20_000)
+
+  /** Publishes the result again, from a worktree old enough that the reflog proves who committed since. */
+  const reachAgain = async (repo: Awaited<ReturnType<typeof linkedFolder>>, s: Awaited<ReturnType<Awaited<ReturnType<typeof linkedFolder>>['session']>>, subject: string) => {
+    const rows = [{ sourcePath: repo.source, worktreePath: s.worktree, branch: s.branch, createdAt: Date.now() - 60_000 }]
+    await repo.h.store.replaceChatWorktrees(s.workChatId, rows)
+    const held = (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)!
+    await repo.h.store.reviseWorkGoal(s.handoffId, held.version, 'Again.')
+    await s.reach({ subject }, rows)
+  }
+
+  it('merges what the Session already committed on its own branch, without a second commit', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' })
+    const s = await repo.session('Early', { 'a.md': 'mine\n' })
+    git(s.worktree, 'commit', '-qam', 'Committed by the Session')
+    await reachAgain(repo, s, 'Unused message')
+    expect(await completionOf(repo.h, s.handoffId)).toMatchObject({ operation: 'merge', repos: [{ files: ['a.md'] }] })
+    writeFileSync(path.join(repo.source, 'b.md'), 'main moved\n')
+    git(repo.source, 'commit', '-qam', 'Elsewhere on main')
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    expect(repo.requests()).toEqual([])
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Committed by the Session\nElsewhere on main\nInitial')
+  }, 20_000)
+
+  it('merges earlier commits along with the uncommitted work it approves', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'gone.md': 'gone\n' })
+    const s = await repo.session('Mixed', { 'a.md': 'mine\n' })
+    git(s.worktree, 'rm', '-q', 'gone.md')
+    git(s.worktree, 'commit', '-qm', 'Drop the old file')
+    await reachAgain(repo, s, 'Mixed change')
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    expect(repo.requests()).toEqual([])
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Mixed change\nDrop the old file\nInitial')
+    expect(git(repo.source, 'ls-files')).toBe('a.md')
+  }, 20_000)
+
+  it('still holds the merge back when the branch also carries a commit the Session did not make', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' })
+    const s = await repo.session('Carried', { 'a.md': 'mine\n' })
+    git(repo.source, 'switch', '-qc', 'other')
+    writeFileSync(path.join(repo.source, 'b.md'), 'someone else\n')
+    git(repo.source, 'commit', '-qam', 'Not reviewed here')
+    git(repo.source, 'switch', '-q', 'main')
+    git(s.worktree, 'stash', '-q')
+    git(s.worktree, 'cherry-pick', 'other')
+    git(s.worktree, 'stash', 'pop', '-q')
+    git(s.worktree, 'commit', '-qam', 'Committed by the Session')
+    await reachAgain(repo, s, 'Unused message')
+    expect((await completionOf(repo.h, s.handoffId))?.repos[0]?.files).toEqual(['a.md'])
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    expect(repo.requests()).toHaveLength(1)
+    expect(repo.requests()[0]!.confirmRequest?.variant).toBe('merge_withheld')
+    expect((await completionOf(repo.h, s.handoffId))?.operation).toBe('commit')
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Initial')
+  }, 20_000)
+
+  it('never takes an older committed version for the approved one when the commit is refused', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' }, { 'pre-commit': 'grep -q refuse a.md && exit 1; exit 0' })
+    const s = await repo.session('Older', { 'a.md': 'first\n', 'b.md': 'final\n' })
+    git(s.worktree, 'commit', '-qam', 'Committed by the Session')
+    writeFileSync(path.join(s.worktree, 'a.md'), 'second, refuse\n')
+    await reachAgain(repo, s, 'Second version')
+    s.scripted.commit = () => undefined
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('blocked'), { timeout: 10_000 })
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Initial')
+  }, 20_000)
+
+  it('completes a commit-only Confirm of committed work whose branch merged main in between', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' })
+    const s = await repo.session('Synced', { 'a.md': 'mine\n' })
+    git(s.worktree, 'commit', '-qam', 'Committed by the Session')
+    writeFileSync(path.join(repo.source, 'b.md'), 'main moved\n')
+    git(repo.source, 'commit', '-qam', 'Elsewhere on main')
+    git(s.worktree, 'merge', '-q', '--no-edit', 'main')
+    await reachAgain(repo, s, 'Unused message')
+    const ready = (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)!
+    await repo.h.module.confirmGoal(s.handoffId, undefined, ready.version)
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+  }, 20_000)
+
+  it('merges a commit no turn recorded, as one that only holds a secret-like name', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n' })
+    const s = await repo.session('Unrecorded', {})
+    writeFileSync(path.join(s.worktree, '.env.example'), 'EXAMPLE_KEY=\n')
+    git(s.worktree, 'add', '-A')
+    git(s.worktree, 'commit', '-qm', 'Add the example settings')
+    await reachAgain(repo, s, 'Unused message')
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Add the example settings\nInitial')
+  }, 20_000)
 })

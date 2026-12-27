@@ -8,13 +8,14 @@ import {
   type SessionDiffHunk,
   type SessionFileStat,
   type SessionRepo,
+  type ThreadEvent,
   type WorkCompletion,
 } from '@manor/contracts'
 import type { ChatWorktree } from './store.js'
 import { folderLabels, isPreviewablePath } from './repoFiles.js'
 import { captureTurnTree, parseNumstat, parseStatuses } from './turnFileSnapshots.js'
-import { resolvedEntry } from './workCompletion.js'
-import { currentBranch, gitRoots } from './worktree.js'
+import { ownCommitsSince, resolvedEntry } from './workCompletion.js'
+import { commitsNotIn, currentBranch, gitRoots } from './worktree.js'
 import { childProcessEnv } from './childEnv.js'
 import { gitBinary } from './gitBinary.js'
 
@@ -117,6 +118,8 @@ interface ScopedRepo {
   mapping?: ChatWorktree
   /** While a result waits: the Session's changed files it leaves out, measured live. */
   excluded?: { base: string; target: string; files: string[] }
+  /** While a result waits: files only earlier commits changed, which Confirm merges along with it. */
+  merged?: { base: string; target: string; files: string[] }
 }
 
 async function sameDir(left: string, right: string): Promise<boolean> {
@@ -154,7 +157,8 @@ async function changedBetween(top: string, from: string, to: string, files: read
  * In a shared checkout only this Session's files, the same set Confirm and a reached
  * goal take, because the checkout also holds other chats' work. A worktree is this
  * chat's alone, so everything in it counts, a commit or an edit made outside a turn too.
- * While a result waits, what that live scope holds beyond it is `excluded`.
+ * While a result waits, what that live scope holds beyond it is `excluded`, or `merged`
+ * where the branch already holds it and Confirm takes the branch along.
  */
 async function scopeOf(checkout: SessionCheckout): Promise<ScopedRepo[]> {
   const labels = folderLabels(checkout.repoPaths)
@@ -179,9 +183,48 @@ async function scopeOf(checkout: SessionCheckout): Promise<ScopedRepo[]> {
         }
     if (liveMeasured === undefined) return scoped
     const live = await liveScope(top, head, mapping, inRepo(top, liveMeasured))
+    const committed = mapping === undefined ? [] : [...await changedBetween(top, live.base, head, 'all')]
+    if (committed.length > 0 && await mergesCommits(checkout.mapping)) {
+      const left = live.uncommitted.filter((file) => !scoped.files.includes(file))
+      const merged = committed.filter((file) => !scoped.files.includes(file) && !left.includes(file))
+      return {
+        // An approved file may hold earlier commits too, so it is shown from where the branch left home.
+        ...scoped, base: live.base,
+        ...(merged.length === 0 ? {} : { merged: { base: live.base, target: head, files: merged } }),
+        ...(left.length === 0 ? {} : { excluded: { base: head, target: live.target, files: left } }),
+      }
+    }
     const excluded = live.files.filter((file) => !scoped.files.includes(file))
     return excluded.length === 0 ? scoped : { ...scoped, excluded: { base: live.base, target: live.target, files: excluded } }
   }))
+}
+
+/**
+ * Whether Confirm takes the commits already on these worktree branches along: every
+ * linked folder is on one branch to merge into, and no other commit holds the merge back.
+ */
+async function mergesCommits(worktrees: readonly ChatWorktree[]): Promise<boolean> {
+  const homes = new Set(await Promise.all(worktrees.map((row) => currentBranch(row.sourcePath))))
+  const [home] = homes
+  return homes.size === 1 && home != null && (await unreviewedCommits(worktrees, home)).length === 0
+}
+
+/**
+ * Commits the worktree branches carry beyond `mergeInto` that this Session did not make.
+ * The Session's own commits since its worktree was created (an earlier round Manor or
+ * the lead committed, a rebase of only those) were reviewed with it; the branch's reflog
+ * tells them apart from commits a reused branch already carried or that came from elsewhere.
+ */
+export async function unreviewedCommits(worktrees: readonly ChatWorktree[], mergeInto: string): Promise<string[]> {
+  const lines: string[] = []
+  for (const row of worktrees) {
+    // A row without its creation time (0) proves no authorship.
+    const own = row.createdAt > 0 ? await ownCommitsSince(row.worktreePath, row.branch, row.createdAt) : new Set<string>()
+    const commits = await commitsNotIn(row.worktreePath, mergeInto, own)
+    if (commits === null) lines.push(`- ${row.branch}: Manor could not read its history`)
+    else lines.push(...commits.map((commit) => `- ${row.branch}: ${commit}`))
+  }
+  return lines
 }
 
 /**
@@ -350,6 +393,7 @@ export async function readSessionStatus(checkout: SessionCheckout): Promise<Sess
   const changes = { files: 0, added: 0, removed: 0 }
   const repos = await Promise.all(scope.map(async (repo): Promise<SessionRepo> => {
     const stats = await fileStats(repo.top, repo.base, repo.target, repo.files)
+    if (repo.merged !== undefined) stats.push(...await fileStats(repo.top, repo.merged.base, repo.merged.target, repo.merged.files))
     changes.files += stats.length
     for (const file of stats) {
       changes.added += file.added
@@ -455,6 +499,7 @@ export async function readSessionDiff(checkout: SessionCheckout, ignoreWhitespac
     }
   }
   for (const repo of scope) await add(repo, repo.base, repo.target, repo.files, false)
+  for (const repo of scope) if (repo.merged !== undefined) await add(repo, repo.merged.base, repo.merged.target, repo.merged.files, false)
   for (const repo of scope) if (repo.excluded !== undefined) await add(repo, repo.excluded.base, repo.excluded.target, repo.excluded.files, true)
   return { files, partial }
 }
@@ -490,6 +535,33 @@ export async function commitFiles(top: string, files: readonly string[], message
     throw new SessionGitError(failingChecks(lines, 'commit') ?? lines.at(-1) ?? 'Git failed.', committed.output)
   }
   return (await git(top, ['rev-parse', 'HEAD'])).trim()
+}
+
+/**
+ * What the turns Manor could not measure, such as one that changed more than 500 files,
+ * left out of the Session's record. A worktree is this chat's alone, so every uncommitted
+ * file there counts. A shared checkout cannot say whose they are, so the card's `line` does.
+ */
+export async function unmeasuredFiles(
+  events: readonly ThreadEvent[], repoPaths: readonly string[], mapping: readonly ChatWorktree[],
+): Promise<{ files: string[]; line?: string }> {
+  const failed = events.filter((event) => (event.type === 'turn_result' || event.type === 'system_note') && event.fileChangesFailed === true)
+  if (failed.length === 0) return { files: [] }
+  // A turn's own list of measured folders clears those; what failed was elsewhere.
+  const roots = repoPaths.filter((root) =>
+    failed.some((event) => event.type !== 'turn_result' || event.fileChangeRoots?.includes(root) !== true))
+  // Undefined where the files stay unknown: a shared checkout, or more than one Git call can list.
+  const found = await Promise.all(roots.map(async (root) => {
+    // Nothing outside a repository is ever committed.
+    if (await tryGit(root, ['rev-parse', '--show-toplevel']) === undefined) return []
+    if (!mapping.some((row) => row.worktreePath === root)) return undefined
+    const repo = await commitCandidates({ repoPaths: [root], mapping, sessionFiles: [] }, root).catch(() => undefined)
+    return repo?.files.map((file) => path.join(root, file))
+  }))
+  return {
+    files: found.flatMap((files) => files ?? []),
+    ...(!found.includes(undefined) ? {} : { line: 'Not every changed file could be measured, so some may not be included.' }),
+  }
 }
 
 /** A plain message for a commit nobody wrote one for, when no model could. */

@@ -1,7 +1,7 @@
 import { SKIPPED_ANSWER, type UserInputQuestion } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { FIRST_STEP, pickAdvances, reduceAsk, type AskAction, type AskSteps } from './askSteps'
+import { FIRST_STEP, keepSteps, keptSteps, pickAdvances, reduceAsk, type AskAction, type AskSteps } from './askSteps'
 
 const questions: UserInputQuestion[] = [
   { id: 'corners', question: 'Round or square corners?', options: [{ label: 'Round' }, { label: 'Square' }] },
@@ -76,5 +76,22 @@ describe('reduceAsk', () => {
     const { send } = play([{ kind: 'skip' }, { kind: 'pick', label: 'PDF' }, { kind: 'next' }, { kind: 'skip' }], true)
     expect(send).toEqual({ format: 'PDF' })
     expect(play([{ kind: 'skip' }, { kind: 'skip' }, { kind: 'skip' }], true).send).toBeNull()
+  })
+})
+
+describe('keptSteps', () => {
+  it('gives a card that comes back the answers it held, and another question none', () => {
+    const { steps } = play([{ kind: 'pick', label: 'Round' }, { kind: 'next' }, { kind: 'type', text: 'Plain text' }])
+    keepSteps('ask-1', steps)
+    expect(keptSteps('ask-1')).toBe(steps)
+    expect(keptSteps('ask-2')).toBe(FIRST_STEP)
+  })
+
+  it('lets the oldest go', () => {
+    const { steps } = play([{ kind: 'pick', label: 'Round' }])
+    keepSteps('old', steps)
+    for (let index = 0; index < 20; index += 1) keepSteps(`new-${index}`, steps)
+    expect(keptSteps('old')).toBe(FIRST_STEP)
+    expect(keptSteps('new-0')).toBe(steps)
   })
 })

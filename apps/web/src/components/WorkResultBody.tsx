@@ -6,6 +6,7 @@ import { readWorkChangesOpen, setWorkChangesOpen, subscribeWorkProposals } from 
 import type { GoalChoice } from '@manor/contracts'
 import { WORK_RESULT_CONNECTION_LOST, evidenceThumbnailRatio, evidenceVisibleCount, workBlockedReason, workCardStatus, workConfirmTitle, workConfirmWait, pickWorkChoice, workChangesAsked, workChoicePicked, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type WorkHandoffRow, type WorkResult, type WorkStatus } from '../state'
 import { TEXT_SWAP, TEXT_SWAP_ABOVE, TEXT_SWAP_BELOW, TEXT_SWAP_REST } from '../motion'
+import { LOST_ANSWER } from '../lostConnection'
 import { useRequest, type RequestEvents } from '../useRequest'
 import { sendWorkChanges } from '../workChanges'
 import { Icon } from './Icon'
@@ -310,7 +311,7 @@ export function WorkResultBody({
       cancel()
       setError(WORK_RESULT_CONNECTION_LOST)
     }
-    if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST ? null : current)
+    if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST || current === LOST_ANSWER ? null : current)
   }, [connected, pending, cancel])
 
   const accept = () => {

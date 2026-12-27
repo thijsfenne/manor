@@ -1,6 +1,8 @@
 #!/bin/bash
 # Fails when a commit about to be pushed carries a private mail address as author or
-# committer, or a private name in its message. A pushed commit is public for good.
+# committer, or a private name in its message, in a line it adds or in a file name, and
+# when a pushed branch or tag is named after one. A pushed commit is public for good,
+# also when a later one takes the name out again.
 #
 # The push hook runs this with the remote's name as argument and git's list of pushed
 # refs on stdin. The names are the same ones `scripts/check-public.sh` reads, from
@@ -10,21 +12,32 @@
 # GitHub's noreply addresses are fine and are skipped. Commit under one with
 # `git config user.email <id>+<login>@users.noreply.github.com`.
 set -euo pipefail
+lib="$(cd "$(dirname "$0")" && pwd)/lib"
 cd "$(git rev-parse --show-toplevel)"
 
 remote="${1:-origin}"
-names_file="${MANOR_PRIVATE_NAMES_FILE:-$HOME/.config/manor/private-names}"
-[ -r "$names_file" ] || exit 0
-private="$(head -n 1 "$names_file")"
+. "$lib/private-names.sh"
 [ -n "$private" ] || exit 0
 
-# The app id and the repository address carry the publisher's name by design.
-publisher='com\.thijsfenne\.manor[a-z-]*|github\.com/thijsfenne/[A-Za-z-]+'
+# What a commit adds, as `path:line:text`: its lines, and the names of its files.
+added() {
+  local show=(git -c core.quotePath=false show --format= --no-renames --no-color --no-ext-diff --no-textconv)
+  "${show[@]}" --unified=0 --src-prefix=a/ --dst-prefix=b/ "$1" -- . ':!pnpm-lock.yaml' | LC_ALL=C awk '
+    /^diff / { header = 1; next }
+    /^@@/ { header = 0; next }
+    header && /^\+\+\+ / { file = $0; sub(/^\+\+\+ (b\/)?/, "", file); sub(/\t$/, "", file); next }
+    !header && /^\+/ { print file ":1:" substr($0, 2) }' || return 1
+  "${show[@]}" --name-only --diff-filter=d "$1" | awk 'NF { print $0 ":0:" $0 }'
+}
 
 failed=0
-while read -r _ local_oid _ remote_oid; do
+while read -r _ local_oid remote_ref remote_oid; do
   # A deleted ref pushes no commits.
   if [[ "$local_oid" =~ ^0+$ ]]; then continue; fi
+  if printf '%s\n' "$remote_ref" | grep -E -i "$private" >/dev/null; then
+    echo "check-outgoing: the name of a pushed branch or tag holds a private name" >&2
+    failed=1
+  fi
   if [[ "$remote_oid" =~ ^0+$ ]]; then
     range=("$local_oid" --not "--remotes=$remote")
   else
@@ -41,11 +54,27 @@ while read -r _ local_oid _ remote_oid; do
   fi
 
   for commit in $(git log --format=%h "${range[@]}"); do
-    if git show -s --format=%B "$commit" | sed -E "s#($publisher)##g" | grep -q -E -i "$private"; then
+    # Not `grep -q`: it stops at the first hit, and the broken pipe would read as no hit.
+    if git show -s --format=%B "$commit" | sed -E "s#($publisher)##g" | grep -E -i "$private" >/dev/null; then
       echo "check-outgoing: the message of $commit holds a private name" >&2
       failed=1
     fi
+    files="$(added "$commit" | private_lines | cut -d: -f1 | sort -u)"
+    if [ -n "$files" ]; then
+      echo "check-outgoing: $commit adds a private name in:" >&2
+      echo "$files" >&2
+      failed=1
+    fi
   done
+
+  # A tag with a message is an object of its own, with its own mail address.
+  if [ "$(git cat-file -t "$local_oid")" = tag ]; then
+    if git cat-file tag "$local_oid" | sed -E -e '1,/^$/{/^tagger /!d;s/^[^<]*<//;s/>.*//;s/.*@users\.noreply\.github\.com$//;}' -e "s#($publisher)##g" \
+      | grep -E -i "$private" >/dev/null; then
+      echo "check-outgoing: the tag $local_oid holds a private name or mail address" >&2
+      failed=1
+    fi
+  fi
 done
 
 if [ "$failed" -ne 0 ]; then

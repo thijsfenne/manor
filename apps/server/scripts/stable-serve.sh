@@ -2,7 +2,9 @@
 # Runs the built Manor server from a local checkout, keeping the checkout's
 # .env, default data/, and auto-runtime.json. Rebuilds atomically before exec
 # whenever the bundle is missing, built from a different commit, or older than
-# server/shared source files, so it never silently serves stale code.
+# server/shared source files, so it never silently serves stale code. A tree that
+# does not build leaves the last good bundle running, and says so in the log: the
+# LaunchAgent would otherwise retry the failing build while Manor stays down.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 server_dir="${repo}/apps/server"
@@ -70,10 +72,15 @@ if [ -n "$needs_build" ]; then
   previous="${bundle}.old.$$"
   cleanup() { rm -rf "$staging" "$previous"; }
   trap cleanup EXIT
-  "$node_bin" "${server_dir}/scripts/build-bundle.mjs" "$staging" >&2
-  if [ -d "$bundle" ]; then mv "$bundle" "$previous"; fi
-  mv "$staging" "$bundle"
-  rm -rf "$previous"
+  if "$node_bin" "${server_dir}/scripts/build-bundle.mjs" "$staging" >&2; then
+    if [ -d "$bundle" ]; then mv "$bundle" "$previous"; fi
+    mv "$staging" "$bundle"
+  elif [ -f "$entry" ]; then
+    say "the server did not build; starting the previous bundle. Fix the build, then run: pnpm stable:restart"
+  else
+    exit 1
+  fi
+  cleanup
   trap - EXIT
 fi
 

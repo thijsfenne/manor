@@ -35,6 +35,10 @@ const NEVER_COPY = new Set([
 ])
 
 const DIRTY_REMOVE = 'That worktree has uncommitted changes. Discard it with force, or commit them first.'
+const REFUSED_REMOVE =
+  'Git refused to remove that worktree, so it stays on disk. It may be locked or hold submodules. Discard it with force if the directory should go.'
+const DETACHED_REMOVE =
+  'That worktree has commits on no branch and Manor could not make one for them, so it stays on disk.'
 const UNKNOWN_REMOVE =
   'Manor could not read that worktree, so it was not deleted. Discard it with force if the directory should go.'
 
@@ -211,7 +215,8 @@ export async function treeStatus(dir: string): Promise<TreeStatus> {
   } catch {
     return 'missing'
   }
-  const result = await git(dir, ['status', '--porcelain'])
+  // Explicit, so a repo-local `status.showUntrackedFiles=no` cannot hide new files.
+  const result = await git(dir, ['status', '--porcelain', '--untracked-files=all'])
   if (!result.ok) return 'unknown'
   return result.stdout.length > 0 ? 'dirty' : 'clean'
 }
@@ -221,17 +226,18 @@ export async function branchExists(dir: string, branch: string): Promise<boolean
   return result.ok
 }
 
-async function listedWorktrees(source: string): Promise<{ dest: string; branch: string | null }[]> {
+async function listedWorktrees(source: string): Promise<{ dest: string; branch: string | null; head?: string }[]> {
   const listed = await git(source, ['worktree', 'list', '--porcelain'])
   if (!listed.ok) return []
-  const rows: { dest: string; branch: string | null }[] = []
+  const rows: { dest: string; branch: string | null; head?: string }[] = []
   for (const block of listed.stdout.split('\n\n')) {
     const destLine = block.split('\n').find((line) => line.startsWith('worktree '))
     if (destLine === undefined) continue
     const branchLine = block.split('\n').find((line) => line.startsWith('branch '))
     const branch =
       branchLine === undefined ? null : branchLine.slice('branch '.length).replace(/^refs\/heads\//, '')
-    rows.push({ dest: destLine.slice('worktree '.length), branch })
+    const head = block.split('\n').find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length)
+    rows.push({ dest: destLine.slice('worktree '.length), branch, ...(head === undefined ? {} : { head }) })
   }
   return rows
 }
@@ -321,7 +327,8 @@ async function destExists(dest: string): Promise<boolean> {
 async function sourceOfWorktree(dest: string): Promise<string | undefined> {
   const common = await git(dest, ['rev-parse', '--git-common-dir'])
   if (!common.ok || common.stdout.length === 0) return undefined
-  return path.resolve(dest, common.stdout, '..')
+  // Not its parent: a submodule or a separate Git directory lies outside the checkout.
+  return path.resolve(dest, common.stdout)
 }
 
 export type WorktreeSwitch = { dest: string; previous: string }
@@ -807,6 +814,10 @@ export async function removeWorktree(
     }
   }
 
+  if (live && source !== undefined && !(await keepDetachedCommits(source, worktreePath, force))) {
+    return { ok: false, dirty: false, message: DETACHED_REMOVE }
+  }
+
   if (status === 'missing' && live && source !== undefined) {
     await git(source, ['worktree', 'prune'])
     return { ok: true }
@@ -815,7 +826,7 @@ export async function removeWorktree(
   if (source !== undefined) {
     const args = force
       ? ['worktree', 'remove', '--force', worktreePath]
-      : ['worktree', 'remove', worktreePath]
+      : ['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', worktreePath]
     const removed = await git(source, args)
     if (removed.ok) {
       await rmIfPresent(worktreePath)
@@ -824,11 +835,28 @@ export async function removeWorktree(
     if (!force && /contains modified or untracked files/i.test(removed.stderr)) {
       return { ok: false, dirty: true, message: DIRTY_REMOVE }
     }
+    // A plain delete is for a folder Git no longer knows, never a way around its refusal.
+    if (!force && live) return { ok: false, dirty: false, message: REFUSED_REMOVE }
   }
 
   await rmIfPresent(worktreePath)
   if (source !== undefined) await git(source, ['worktree', 'prune'])
   return { ok: true }
+}
+
+/**
+ * Commits under a detached HEAD hang on the worktree alone, so before it goes they get
+ * a `manor/kept-<hash>` branch, unless a branch or tag holds them already. False when
+ * they could not be kept; `force` gives up only on a HEAD Git cannot read.
+ */
+async function keepDetachedCommits(source: string, worktreePath: string, force: boolean): Promise<boolean> {
+  for (const row of await listedWorktrees(source)) {
+    if (row.branch !== null || row.head === undefined || !(await samePath(row.dest, worktreePath))) continue
+    const loose = await git(source, ['rev-list', '-n', '1', row.head, '--not', '--branches', '--tags', '--remotes'])
+    if (!loose.ok) return force
+    return loose.stdout.length === 0 || (await git(source, ['branch', `manor/kept-${row.head.slice(0, 8)}`, row.head])).ok
+  }
+  return true
 }
 
 async function rmIfPresent(worktreePath: string): Promise<void> {

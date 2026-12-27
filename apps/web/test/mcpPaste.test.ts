@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMcpPaste, pasteNote, type McpPasteOutcome } from '../src/mcpPaste'
+import { argsOf, argsText, parseMcpPaste, pasteNote, type McpPasteOutcome } from '../src/mcpPaste'
 
 /**
  * The snippet shapes real READMEs hand out, and the one rule that is not cosmetic:
@@ -17,6 +17,22 @@ const failure = (text: string): string => {
   if (result.ok) throw new Error('expected a refusal')
   return result.message
 }
+
+describe('arguments on one line', () => {
+  it.each([
+    [['-y', '@scope/server']],
+    [['--root', '/Users/sam/My notes', '']],
+    [['--say', 'he said "hi" and left', 'C:\\\\tools dir\\\\x']],
+    [['"quoted"', "it's"]],
+  ])('come back as they were: %j', (args) => {
+    expect(argsOf(argsText(args))).toEqual(args)
+  })
+
+  it('take what is typed, plain or quoted, and an unclosed quote as it stands', () => {
+    expect(argsOf('  -y  "/a b"  c ')).toEqual(['-y', '/a b', 'c'])
+    expect(argsOf('"open end')).toEqual(['"open', 'end'])
+  })
+})
 
 describe('parseMcpPaste, the shapes people paste', () => {
   it('reads the Claude Code and Claude Desktop mcpServers block', () => {

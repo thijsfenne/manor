@@ -174,7 +174,7 @@ export function ProjectPicker({
 
   // Escape is not in here: the search field's own key handler takes it, because that
   // path hands focus back to the trigger rather than dropping it on the body.
-  useDismiss(open, () => setOpen(false), { within: [triggerRef, popupRef], layoutMoved: true })
+  useDismiss(open, () => setOpen(false), { within: [triggerRef, popupRef], layoutMoved: true, anchor: triggerRef })
 
   // Keeps the arrow keys' row in view when the list is longer than the popup.
   useEffect(() => {

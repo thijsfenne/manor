@@ -57,6 +57,11 @@ describe('note edit job', () => {
     await expect(failing({ note: NOTE, instruction: 'x' }, { model: 'claude-sonnet-5-5', effort: 'medium' }).result).resolves.toEqual({ status: 'failed', message: 'provider unavailable' })
   })
 
+  it('never offers the part that streamed before a provider error as a finished note', async () => {
+    const cut = createNoteEditor({ resolve: () => scripted(() => [{ type: 'delta', messageId: 'm1', text: NOTE.slice(0, 40) }, { type: 'error', message: 'usage limit reached' }], []), ensureScratchDir: scratch })
+    await expect(cut({ note: NOTE, instruction: 'x' }, { model: 'claude-sonnet-5-5', effort: 'medium' }).result).resolves.toEqual({ status: 'failed', message: 'usage limit reached' })
+  })
+
   it('refuses a whole note past the cap without starting a turn', async () => {
     const seen: TurnInput[] = []
     const edit = createNoteEditor({ resolve: () => scripted(() => [], seen), ensureScratchDir: scratch })

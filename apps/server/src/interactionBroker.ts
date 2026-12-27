@@ -243,6 +243,11 @@ export class InteractionBroker implements OpenQuestions {
     return this.settle(requestId, pending, { answers, ...(fromPreference === undefined ? {} : { fromPreference }) })
   }
 
+  /** Whether this waiting card may be answered only at the Mac. */
+  isDesktopOnly(requestId: string): boolean {
+    return this.pending.get(requestId)?.questions.some((question) => question.desktopOnly === true) === true
+  }
+
   /** Takes a waiting secret card off the table for its one answer. False when nothing waits. */
   claimSecret(chatId: string, requestId: string): boolean {
     const pending = this.pending.get(requestId)

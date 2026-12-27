@@ -9,9 +9,9 @@ import { CardButton } from '@/components/CardButton'
 import { FadingScrollView } from '@/components/FadingScrollView'
 import { GlassSurface } from '@/components/GlassSurface'
 import { Text } from '@/components/Text'
-import { answerOf, draftOf, FIRST_STEP, pickAdvances, reduceAsk, type AskAction } from '@/lib/askSteps'
-import { MAC_ANSWER_WAIT_MS, MAC_SILENT_LINE, OPEN_SEND_LOCK, SENT_SEND_LOCK, settleSendLock } from '@/lib/sendWait'
-import { useWorkspaceStatus } from '@/providers/WorkspaceProvider'
+import { answerOf, draftOf, FIRST_STEP, keepSteps, keptSteps, pickAdvances, reduceAsk, type AskAction } from '@/lib/askSteps'
+import { MAC_ANSWER_WAIT_MS, MAC_SILENT_LINE, OPEN_SEND_LOCK, settleSendLock } from '@/lib/sendWait'
+import { useWorkspaceSocket, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
 /**
@@ -47,7 +47,9 @@ export function AskCard({
    */
   onCancel?: () => void
 }) {
-  const [steps, setSteps] = useState(FIRST_STEP)
+  const keep = onCancel !== undefined
+  // Answers given so far outlast the card: a reconnect or a look at another chat takes it away.
+  const [steps, setSteps] = useState(() => keep ? FIRST_STEP : keptSteps(ask.requestId))
   // A fresh ask starts over; adjusted in render, so the card and the ask never
   // disagree for a frame.
   const [activeRequest, setActiveRequest] = useState(ask.requestId)
@@ -55,12 +57,16 @@ export function AskCard({
   const [sendLock, setSendLock] = useState(OPEN_SEND_LOCK)
   if (activeRequest !== ask.requestId) {
     setActiveRequest(ask.requestId)
-    setSteps(FIRST_STEP)
+    setSteps(keep ? FIRST_STEP : keptSteps(ask.requestId))
     setSendLock(OPEN_SEND_LOCK)
   }
+  useEffect(() => {
+    if (!keep) keepSteps(ask.requestId, steps)
+  }, [ask.requestId, keep, steps])
   // An answer lost with the connection unlocks the card once the Mac says the question still waits.
   const live = useWorkspaceStatus() === 'live'
-  const settledLock = settleSendLock(sendLock, live, ask)
+  const socket = useWorkspaceSocket()
+  const settledLock = settleSendLock(sendLock, live, socket, ask)
   if (settledLock !== sendLock) setSendLock(settledLock)
   const sent = settledLock.kind !== 'open'
   // An answer the Mac has not recorded after a while says so. The card stays locked, since a
@@ -85,7 +91,6 @@ export function AskCard({
   useEffect(() => clearAdvance, [ask.requestId])
 
   const questions = ask.questions
-  const keep = onCancel !== undefined
   const total = questions.length
   const question = questions[Math.min(steps.step, total - 1)]
   const last = steps.step >= total - 1
@@ -111,7 +116,7 @@ export function AskCard({
     }
     // Locked once the socket takes it: the card stays until the thread records the answer,
     // and a second tap meanwhile would answer twice.
-    if (!sent && onAnswer(result.send)) setSendLock(SENT_SEND_LOCK)
+    if (!sent && onAnswer(result.send)) setSendLock({ kind: 'sent', socket })
   }
 
   const pick = (label: string) => {

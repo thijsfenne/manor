@@ -2,7 +2,8 @@ import type { ProviderUsage, SingleRuntime, ThreadEvent, WorkThread } from '@man
 import { SINGLE_CHAT_VOICE } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ThreadWakeMessage } from '../src/projectThreads.js'
-import { headroom, orderSessions, servesGoal, workThreadBlock, workThreadSessions, WorkThreads } from '../src/workThreads.js'
+import { CONTINUE_MARGIN_MS, localMoment } from '../src/usageContinuation.js'
+import { orderSessions, servesGoal, spentUntil, workThreadBlock, workThreadSessions, WorkThreads } from '../src/workThreads.js'
 import type { PlanToolInput, WorkToolContext } from '../src/workTool.js'
 import { harness } from './workModuleHarness.js'
 
@@ -30,7 +31,6 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
   await h.store.setProjectThread(h.projectId, room.id)
   const clock = { now: NOW }
   const usage = { readings: options.usage === undefined ? [reading('claude', 10), reading('codex', 10)] : options.usage ?? [] }
-  const refreshed: string[] = []
   const wakes: { chatId: string; compose: () => Promise<ThreadWakeMessage | undefined> }[] = []
   const stopped: string[] = []
   const continued: string[] = []
@@ -39,7 +39,7 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
   /** A second server on the same store: what a restart is. */
   const boot = () => new WorkThreads({
     store: h.store, bots: () => [], offModels: () => [],
-    ...(options.usage === null ? {} : { usage: { read: () => usage.readings, refresh: (provider) => { refreshed.push(provider) } } }),
+    ...(options.usage === null ? {} : { usage: () => usage.readings }),
     isActiveTurn: () => true,
     startSession: async (start) => {
       starts.push(start.assignmentKey)
@@ -82,7 +82,7 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
   const lines = async (chatId?: string) => (await notes(chatId)).filter((note) => note.workThread?.as === 'line').map((note) => note.text)
   /** A turn in the work thread: the user's own message, or one Manor started. */
   const turn = async (own: boolean): Promise<WorkToolContext> => ({ chatId: (await thread()).chatId, botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_work', ...(own ? {} : { noProposal: true as const }) })
-  return { h, room, clock, usage, refreshed, wakes, stopped, continued, starts, hooks, boot, threads, inRoom, thread, plan, accept, phases, handoffOf, ready, confirm, notes, lines, turn }
+  return { h, room, clock, usage, wakes, stopped, continued, starts, hooks, boot, threads, inRoom, thread, plan, accept, phases, handoffOf, ready, confirm, notes, lines, turn }
 }
 
 describe('the goal card', () => {
@@ -141,12 +141,13 @@ describe('the goal card', () => {
 
   it('starts nothing new while a new version waits, so a model picked on it is the one that runs', async () => {
     const t = await setup()
-    await t.plan(['a', 'b', 'c', 'd'].map((key) => session(key)))
+    await t.plan([session('a'), session('b'), session('c'), session('d', { after: ['a'] })])
     await t.accept()
     await t.threads.plan(await t.turn(true), { title: 'Performance', goal: GOAL, sessions: [session('d')] } as PlanToolInput)
     await t.ready('a')
+    await t.confirm('a')
     await t.boot().tick()
-    expect(await t.phases()).toEqual({ a: 'ready', b: 'running', c: 'running', d: 'planned' })
+    expect(await t.phases()).toEqual({ a: 'confirmed', b: 'running', c: 'running', d: 'planned' })
     await expect(t.threads.add(await t.turn(true), add('x'))).rejects.toThrow('Version 2 of the goal waits for the user')
     await t.accept(2, opus, { d: sol })
     expect((await t.h.store.loadChatOverrides((await t.handoffOf('d')).workChatId!))[SINGLE_CHAT_VOICE.id]).toMatchObject(sol)
@@ -159,15 +160,24 @@ describe('the goal card', () => {
 })
 
 describe('starting Sessions', () => {
-  it('runs three at once, and a ready result frees its place', async () => {
-    const t = await setup()
-    await t.plan(['a', 'b', 'c', 'd', 'e'].map((key) => session(key)))
+  it('starts every Session that may start at once, each one time, and holds only what a guard holds', async () => {
+    const t = await setup({ usage: [reading('claude', 10), reading('codex', 100)] })
+    const free = ['a', 'b', 'c', 'd', 'e', 'f']
+    await t.plan([
+      ...free.map((key) => session(key, { files: [`apps/${key}`] })),
+      session('ordered', { after: ['a'] }),
+      session('samefile', { files: ['apps/b/src/App.tsx'] }),
+      session('low', { provider: sol.driver, model: sol.model, effort: sol.effort }),
+    ])
     await t.accept()
-    expect(await t.phases()).toEqual({ a: 'running', b: 'running', c: 'running', d: 'planned', e: 'planned' })
     await Promise.all([t.threads.tick(), t.threads.tick(), t.threads.tick()])
-    expect(t.starts).toEqual(['a', 'b', 'c'])
+    await t.boot().tick()
+    expect(t.starts).toEqual(free)
+    expect(t.h.started.map(({ text }) => text).sort()).toEqual(free.map((key) => `Brief of ${key}.`))
+    expect(await t.phases()).toMatchObject({ f: 'running', ordered: 'planned', samefile: 'planned', low: 'planned' })
     await t.ready('b')
-    expect(await t.phases()).toEqual({ a: 'running', b: 'ready', c: 'running', d: 'running', e: 'planned' })
+    await t.confirm('b')
+    expect(t.starts).toEqual([...free, 'samefile'])
   })
 
   it('waits for a dependency until its result is confirmed and in the base', async () => {
@@ -214,53 +224,87 @@ describe('starting Sessions', () => {
   })
 })
 
-describe('the limit stop', () => {
-  it('holds only the provider that is low, says so once, and goes on by itself', async () => {
-    const t = await setup({ usage: [reading('claude', 75), reading('codex', 10)] })
+describe('a spent limit', () => {
+  const RESET = NOW + 3_600_000
+  const START = RESET + CONTINUE_MARGIN_MS
+
+  it('starts on what little is left, and holds only the provider whose limit is spent', async () => {
+    const t = await setup({ usage: [reading('claude', 100), reading('codex', 99)] })
     await t.plan([session('a'), session('b', { provider: sol.driver, model: sol.model, effort: sol.effort })])
     await t.accept()
     await t.threads.tick()
-    await t.threads.tick()
     expect(await t.phases()).toEqual({ a: 'planned', b: 'running' })
-    expect(await t.lines()).toEqual(['“Title a” waits: Claude has 25% of its weekly limit left. It starts by itself once there is more than 25%.'])
-    expect((await t.thread()).items[0]).toMatchObject({ held: { reason: 'limit' }, runtime: opus })
-    // The hold is on record, so a restart neither starts it nor says it again.
+    expect(await t.lines()).toEqual([`“Title a” waits: the Claude usage limit is spent. It starts by itself at ${localMoment(START, NOW)}, after the limit resets.`])
+    expect((await t.thread()).items[0]).toMatchObject({ held: { reason: 'limit', resetsAt: RESET }, runtime: opus })
+    // The hold is on record, so a restart, with nothing read yet, neither starts it nor says it again.
+    t.usage.readings = []
     await t.boot().tick()
+    expect((await t.phases()).a).toBe('planned')
     expect((await t.lines()).length).toBe(1)
-    t.usage.readings = [reading('claude', 74), reading('codex', 10)]
+    // A reading that shows room again ends the hold early.
+    t.usage.readings = [reading('claude', 1)]
     await t.threads.tick()
     expect((await t.phases()).a).toBe('running')
   })
 
-  it('stays silent about a low provider while the Session waits for something else', async () => {
-    const t = await setup({ usage: [reading('claude', 90), reading('codex', 10)] })
+  it('starts by itself after the reset, also when nobody read the limits again', async () => {
+    const t = await setup({ usage: [reading('claude', 100)] })
+    await t.plan([session('a'), session('b')])
+    await t.accept()
+    t.clock.now = START - 1
+    await t.threads.tick()
+    expect(t.starts).toEqual([])
+    t.clock.now = START
+    await t.boot().tick()
+    expect(t.starts).toEqual(['a', 'b'])
+    expect((await t.thread()).items.map(({ held }) => held)).toEqual([undefined, undefined])
+  })
+
+  it('names the new moment when another limit is still spent after the reset', async () => {
+    const t = await setup({ usage: [reading('claude', 100)] })
+    await t.plan([session('a')])
+    await t.accept()
+    t.clock.now = START
+    const weekly = NOW + 3 * 86_400_000
+    t.usage.readings = [reading('claude', 0, { windows: [{ label: 'Weekly', usedPercent: 100, resetsAt: weekly }] as ProviderUsage['windows'] })]
+    await t.threads.tick()
+    await t.threads.tick()
+    expect(t.starts).toEqual([])
+    expect((await t.lines()).slice(1)).toEqual([expect.stringContaining(localMoment(weekly + CONTINUE_MARGIN_MS, START))])
+  })
+
+  it('looks at the limit again before each of many starts', async () => {
+    const t = await setup()
+    t.hooks.beforeStart = (key) => { if (key === 'c') t.usage.readings = [reading('claude', 100), reading('codex', 10)] }
+    await t.plan(['a', 'b', 'c', 'd', 'e'].map((key) => session(key)))
+    await t.accept()
+    expect(t.starts).toEqual(['a', 'b', 'c'])
+    expect(await t.phases()).toMatchObject({ c: 'running', d: 'planned', e: 'planned' })
+  })
+
+  it('stays silent about a spent limit while the Session waits for something else', async () => {
+    const t = await setup({ usage: [reading('claude', 100), reading('codex', 10)] })
     await t.plan([session('b', { provider: sol.driver, model: sol.model, effort: sol.effort }), session('a', { after: ['b'] })])
     await t.accept()
     expect(await t.lines()).toEqual([])
   })
 
-  it('does not guess from a missing or old reading: it asks for one and waits', async () => {
-    const t = await setup({ usage: [reading('claude', 10, { fetchedAt: NOW - 3 * 3_600_000 })] })
+  it('starts without a reading, since the turn itself waits out a limit it runs into', async () => {
+    const t = await setup({ usage: null })
     await t.plan([session('a')])
     await t.accept()
-    await t.threads.tick()
-    expect(t.refreshed).toEqual(['claude'])
-    expect(t.starts).toEqual([])
-    expect(await t.lines()).toEqual([])
-    t.clock.now += 60_000
-    await t.threads.tick()
-    await t.threads.tick()
-    expect(await t.lines()).toEqual(['“Title a” waits: Manor cannot read how much of the Claude limit is left. It starts by itself once it can.'])
-    t.usage.readings = [reading('claude', 10, { fetchedAt: t.clock.now })]
-    await t.threads.tick()
     expect(t.starts).toEqual(['a'])
   })
 
-  it('reads the fullest window that is this model\'s own', () => {
-    const windows = [{ label: 'Session', usedPercent: 20 }, { label: 'Weekly Sonnet limit', usedPercent: 95 }] as ProviderUsage['windows']
-    expect(headroom(opus, [reading('claude', 0, { windows })], NOW)).toEqual({ kind: 'free' })
-    expect(headroom({ ...opus, model: 'claude-sonnet-5-6' }, [reading('claude', 0, { windows })], NOW)).toMatchObject({ kind: 'limit', left: 5 })
-    expect(headroom(opus, [reading('claude', 90, { windows: [{ label: 'Weekly', usedPercent: 90, resetsAt: NOW - 1 }] as ProviderUsage['windows'] })], NOW)).toEqual({ kind: 'unread' })
+  it('waits for the last of the spent windows that are this model\'s own', () => {
+    const windows = [
+      { label: 'Session', usedPercent: 100, resetsAt: NOW + 1_000 }, { label: 'Weekly Sonnet limit', usedPercent: 100, resetsAt: NOW + 9_000 },
+      { label: 'Weekly', usedPercent: 99, resetsAt: NOW + 20_000 },
+    ] as ProviderUsage['windows']
+    expect(spentUntil(opus, [reading('claude', 0, { windows })], NOW)).toBe(NOW + 1_000)
+    expect(spentUntil({ ...opus, model: 'claude-sonnet-5-6' }, [reading('claude', 0, { windows })], NOW)).toBe(NOW + 9_000)
+    expect(spentUntil(opus, [reading('claude', 0, { windows })], NOW + 1_000 + CONTINUE_MARGIN_MS)).toBeUndefined()
+    expect(spentUntil(sol, [reading('claude', 0, { windows })], NOW)).toBeUndefined()
   })
 })
 
@@ -285,20 +329,18 @@ describe('Sessions on the fly', () => {
     await expect(t.threads.add(await t.turn(true), add('b'))).rejects.toThrow('has not approved the goal')
   })
 
-  it('counts them under the same cap, limit and order', async () => {
-    const t = await setup({ usage: [reading('claude', 80), reading('codex', 10)] })
+  it('holds them to the same limit and order', async () => {
+    const t = await setup({ usage: [reading('claude', 100), reading('codex', 10)] })
     const codex = { provider: sol.driver, model: sol.model, effort: sol.effort }
-    await t.plan([session('a', codex), session('b', codex), session('c', codex)])
+    await t.plan([session('a', codex)])
     await t.accept()
     const turn = await t.turn(true)
     await t.threads.add(turn, add('d', codex))
     await t.threads.add(turn, add('e', { provider: opus.driver, model: opus.model, effort: opus.effort }))
     await t.threads.add(turn, add('f', { ...codex, after: ['a'] }))
     await t.threads.tick()
-    expect(t.starts).toEqual(['a', 'b', 'c'])
-    await t.ready('b')
-    await t.ready('c')
-    expect(await t.phases()).toMatchObject({ a: 'running', d: 'running', e: 'planned', f: 'planned' })
+    expect(t.starts).toEqual(['a', 'd'])
+    expect(await t.phases()).toEqual({ a: 'running', d: 'running', e: 'planned', f: 'planned' })
   })
 
   it('stops an endless chain: three by itself, then it waits for the user, also after a restart', async () => {
@@ -355,6 +397,20 @@ describe('Sessions on the fly', () => {
     await expect(t.threads.drop(await t.turn(false), { session: 'a', why: 'x' })).rejects.toThrow('has started')
   })
 
+  it('lets a Session wait for what a dropped one waited for', async () => {
+    const t = await setup()
+    const files = ['src/x.ts']
+    await t.plan([session('a', { files }), session('b', { after: ['a'], files }), session('c', { after: ['b'], files })])
+    await t.accept()
+    await t.threads.drop(await t.turn(false), { session: 'b', why: 'Not needed.' })
+    await t.threads.tick()
+    expect(await t.phases()).toEqual({ a: 'running', b: 'dropped', c: 'planned' })
+    expect((await t.thread()).items.at(-1)?.after).toEqual(['a'])
+    await t.ready('a')
+    await t.confirm('a')
+    expect(await t.phases()).toEqual({ a: 'confirmed', b: 'dropped', c: 'running' })
+  })
+
   it('needs real words of the goal', () => {
     expect(servesGoal(GOAL, '“uses less memory”')).toBe(true)
     expect(servesGoal(GOAL, 'memory')).toBe(false)
@@ -388,7 +444,7 @@ describe('restart, Stop and settling', () => {
   it('checks the limit again when a restart cut a start off before the Session was accepted', async () => {
     const t = await setup()
     await t.plan([session('a')])
-    t.usage.readings = [reading('claude', 80)]
+    t.usage.readings = [reading('claude', 100)]
     const id = (await t.thread()).id
     await t.accept()
     await t.h.store.updateWorkThread(id, (thread) => ({ ...thread, items: thread.items.map((item) => ({ ...item, state: 'starting' as const })) }))
@@ -418,7 +474,7 @@ describe('restart, Stop and settling', () => {
 
   it('stops the thread and its Sessions, starts nothing until Resume, also after a restart', async () => {
     const t = await setup()
-    await t.plan(['a', 'b', 'c', 'd'].map((key) => session(key)))
+    await t.plan([session('a'), session('b'), session('c'), session('d', { after: ['b'] })])
     await t.accept()
     const [a, b] = [(await t.handoffOf('a')).workChatId!, (await t.handoffOf('b')).workChatId!]
     t.h.busy.add(a)
@@ -426,13 +482,14 @@ describe('restart, Stop and settling', () => {
     await t.threads.setStopped(id, true)
     expect(t.stopped).toEqual([(await t.thread()).chatId, a])
     await t.ready('b')
+    await t.confirm('b')
     await t.boot().tick()
     expect(t.starts).toEqual(['a', 'b', 'c'])
     expect(t.wakes).toEqual([])
     t.h.busy.delete(a)
     await t.threads.setStopped(id, false)
     await t.threads.tick()
-    // Only the one Stop ended goes on, and the free place is used.
+    // Only the one Stop ended goes on, and what became ready to start meanwhile starts.
     expect(t.continued).toEqual([a])
     expect(t.continued).not.toContain(b)
     expect(t.starts).toEqual(['a', 'b', 'c', 'd'])
@@ -456,10 +513,25 @@ describe('restart, Stop and settling', () => {
 
   it('a Stop during a start holds the ones after it', async () => {
     const t = await setup()
-    await t.plan([session('a'), session('b')])
-    t.hooks.beforeStart = async () => { void t.threads.setStopped((await t.thread()).id, true) }
+    await t.plan(['a', 'b', 'c', 'd', 'e'].map((key) => session(key)))
+    t.hooks.beforeStart = async (key) => { if (key === 'c') void t.threads.setStopped((await t.thread()).id, true) }
     await t.accept()
-    expect(t.starts).toEqual(['a'])
+    expect(t.starts).toEqual(['a', 'b', 'c'])
+  })
+
+  it('lets a drop and a new version in between two of many starts', async () => {
+    const t = await setup()
+    await t.plan(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => session(key)))
+    const inThread = await t.turn(true)
+    const calls: Promise<unknown>[] = []
+    t.hooks.beforeStart = (key) => {
+      if (key === 'a') calls.push(t.threads.drop(inThread, { session: 'd', why: 'Not needed.' }))
+      if (key === 'c') calls.push(t.threads.plan(inThread, { title: 'Performance', goal: GOAL, sessions: [session('h')] } as PlanToolInput))
+    }
+    await t.accept()
+    await Promise.all(calls)
+    await t.threads.tick()
+    expect(await t.phases()).toMatchObject({ a: 'running', b: 'running', c: 'running', d: 'dropped', g: 'planned', h: 'planned' })
   })
 
   it('tells the thread once per round of news, and once when all is done', async () => {

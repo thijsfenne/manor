@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { modalOpen } from './modalOpen'
 
 /** The gutter a docked panel keeps from the stage's edges and from the panel beside it. */
 export const DOCK_PANEL_GAP = 8
@@ -606,7 +607,7 @@ export function useRightPanel(
     if (!shortcutsActive) return
     const onKeyDown = (event: KeyboardEvent) => {
       const shortcut = rightPanelShortcut(event)
-      if (shortcut === null || chatId === null || shortcutsBlocked.current(chatId)) return
+      if (shortcut === null || chatId === null || modalOpen() || shortcutsBlocked.current(chatId)) return
       event.preventDefault()
       if (shortcut === 'toggle') toggle()
       else if (offersSideRef.current(chatId)) toggleFor(chatId, 'side')

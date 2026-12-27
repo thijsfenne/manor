@@ -37,6 +37,38 @@ const validUrl = (value: string) => {
 }
 
 /**
+ * The text a field holds until you leave it. Only what was typed is ever written: an
+ * untouched field follows the snapshot, focused or not, so leaving it cannot put an old
+ * value back over a change made on the phone. Typed text also goes out when a shortcut
+ * takes the whole view away, which fires no blur.
+ */
+function useCommitDraft(value: string, write: (draft: string) => void) {
+  const [draft, setDraft] = useState(value)
+  const typed = useRef<string | null>(null)
+  const latest = useRef(write)
+  latest.current = write
+  useEffect(() => {
+    if (typed.current === null) setDraft(value)
+  }, [value])
+  const commit = () => {
+    const text = typed.current
+    typed.current = null
+    if (text !== null) latest.current(text)
+  }
+  useEffect(() => commit, [])
+  const type = (text: string) => {
+    typed.current = text
+    setDraft(text)
+  }
+  /** Puts back what the reminder says; the blur that follows has nothing left to write. */
+  const reset = () => {
+    typed.current = null
+    setDraft(value)
+  }
+  return { draft, type, commit, reset }
+}
+
+/**
  * A text field that writes when you leave it, not on every key: each write is a trip
  * through RemCTL that takes a few seconds. Enter commits, Escape puts back what the
  * reminder says. While it is not being edited it follows the snapshot, so a change
@@ -59,23 +91,14 @@ function CommitField({
   className: string
   onCommit: (value: string) => void
 }) {
-  const [draft, setDraft] = useState(value)
-  const focused = useRef(false)
-  // Set by Escape: the blur it causes still holds the edited draft and must not save it.
-  const cancelled = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setDraft(value)
-  }, [value])
-
-  const commit = () => {
-    if (draft !== value) onCommit(draft)
-  }
+  const { draft, type, commit, reset } = useCommitDraft(value, (text) => {
+    if (text !== value) onCommit(text)
+  })
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      setDraft(value)
-      cancelled.current = true
+      reset()
       event.currentTarget.blur()
       return
     }
@@ -92,16 +115,8 @@ function CommitField({
       placeholder={placeholder}
       disabled={disabled}
       className={`resize-none [field-sizing:content] ${className}`}
-      onFocus={() => {
-        focused.current = true
-        cancelled.current = false
-      }}
-      onBlur={() => {
-        focused.current = false
-        if (cancelled.current) cancelled.current = false
-        else commit()
-      }}
-      onChange={(event) => setDraft(multiline ? event.target.value : event.target.value.replace(/\n/g, ' '))}
+      onBlur={commit}
+      onChange={(event) => type(multiline ? event.target.value : event.target.value.replace(/\n/g, ' '))}
       onKeyDown={onKeyDown}
     />
   )
@@ -125,16 +140,10 @@ function CommitInput({
   className?: string
   onCommit: (value: string) => void
 }) {
-  const [draft, setDraft] = useState(value)
-  const focused = useRef(false)
-  const cancelled = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setDraft(value)
-  }, [value])
-  const commit = () => {
-    if (draft !== value && valid(draft)) onCommit(draft)
-    else setDraft(value)
-  }
+  const { draft, type: edit, commit, reset } = useCommitDraft(value, (text) => {
+    if (text !== value && valid(text)) onCommit(text)
+    else reset()
+  })
   return (
     <input
       type={type}
@@ -143,16 +152,8 @@ function CommitInput({
       disabled={disabled}
       placeholder={type === 'url' ? 'https://' : undefined}
       className={`${formInputClass} disabled:opacity-45 ${className}`}
-      onFocus={() => {
-        focused.current = true
-        cancelled.current = false
-      }}
-      onBlur={() => {
-        focused.current = false
-        if (cancelled.current) cancelled.current = false
-        else commit()
-      }}
-      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onChange={(event) => edit(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -160,8 +161,7 @@ function CommitInput({
         } else if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
-          setDraft(value)
-          cancelled.current = true
+          reset()
           event.currentTarget.blur()
         }
       }}
@@ -242,7 +242,12 @@ export function ReminderDetails({
     { value: 'yearly', label: 'Yearly' },
   ]
 
-  useEffect(() => setConfirming(false), [reminder.id])
+  useEffect(() => {
+    setConfirming(false)
+    // The panel stays for the next reminder; a half-typed tag or subtask was meant for this one.
+    setTag('')
+    setSubtask('')
+  }, [reminder.id])
 
   const addTag = () => {
     const next = tag.trim().replace(/^#+/, '')

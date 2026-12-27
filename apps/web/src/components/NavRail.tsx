@@ -24,6 +24,7 @@ import {
 } from '@manor/client-runtime/solid-icons'
 import type { BotConfig, ProviderConnection, ProviderUpdate, ProviderUsage } from '@manor/contracts'
 import type { NavDestination } from '../navDestination'
+import { modalOpen } from '../modalOpen'
 import type { ThemeChoice } from '../useTheme'
 import { INSTANT, SEGMENTED_SLIDE } from '../motion'
 import { AccountPopover } from './AccountPopover'
@@ -204,7 +205,7 @@ function NavRailDoors({
     const onKeyDown = (event: KeyboardEvent) => {
       const index = doorShortcut(event)
       // Dialogs claim their own digits first; the search palette uses them for rows.
-      if (index === null || event.defaultPrevented) return
+      if (index === null || event.defaultPrevented || modalOpen()) return
       const door = doors[index]
       if (door === undefined) return
       event.preventDefault()

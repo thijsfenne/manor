@@ -123,7 +123,9 @@ export function MailDraftPane({ thread, bot, reply, drafts, onChange, onClose, o
   // also when the draft finished while the pane was away.
   const settled = draft === undefined || streaming ? undefined : `${draft.draftId}:${draft.status}`
   const unsettled = settled !== undefined && settled !== reply.settled
-  const fills = unsettled && draft?.text !== ''
+  // Half a new version is no reason to drop the reply it was to replace.
+  const cutShort = draft?.status === 'error' || (draft !== undefined && draft.draftId === reply.stopped)
+  const fills = unsettled && draft?.text !== '' && !(cutShort && reply.body !== '')
   const body = fills && draft !== undefined ? draft.text : reply.body
   useEffect(() => {
     if (unsettled) onChange({ settled, body })

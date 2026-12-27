@@ -42,6 +42,7 @@ import {
   roster,
   sage,
   scratchFor,
+  scripted,
   seededChat,
   sessionIdIn,
   until,
@@ -87,6 +88,7 @@ function service(
       registry = next
     },
     resolveDriver: () => driver,
+    usageLimitResetAt: () => undefined,
     ensureScratchDir: scratchFor,
     broadcast: (message) => broadcast.push(message),
     hostEnv: {
@@ -153,6 +155,35 @@ describe('ManorService', () => {
       forChat(target)[0]?.finish()
     }
     await until(() => broadcast.some((message) => message.type === 'turn_state' && message.chatId === target && message.state === 'done'), 'the kickoff to finish')
+  })
+
+  it('stops a Session of a work thread that waits for a usage limit, and Resume carries it on', async () => {
+    const store = createMemoryStore({ bots: roster })
+    const { projectId } = await seededChat(store)
+    const chat = await store.createChat({ kind: 'project', projectId, mode: 'single' })
+    const { handoff } = await store.reserveWorkHandoff({
+      sourceChatId: chat.id, sourceTurnId: 'source', projectId, projectName: 'Manor',
+      title: 'Faster start', task: 'Make it start faster.', authorBotId: 'sage',
+      leadBotId: 'sage', leadBotName: 'Sage', supportingBotIds: [], supportingBotNames: [],
+    })
+    const seen: TurnInput[] = []
+    const { manor, reply } = service(store, scripted((_input, attempt) => attempt === 1
+      ? [{ type: 'error', message: 'Usage limit reached.', usageLimit: { resetsAt: Date.now() + 3_600_000 } }]
+      : [{ type: 'message', messageId: 'm', text: 'Went on.' }, { type: 'result', text: 'Went on.' }], seen))
+    const runtime = { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' } as const
+    await manor.handle({ type: 'accept_work_handoff', handoffId: handoff.id, requestId: 'accept', mode: 'single', runtime }, reply)
+    await vi.waitFor(async () => expect(await store.listUsageContinuations()).toHaveLength(1))
+    const thread = await store.createWorkThread({
+      projectId, chatId: chat.id, sourceChatId: 'room', title: 'Performance', icon: 'rocket', state: 'active', extrasSinceUser: 0,
+      items: [{ key: 's', title: 'Faster start', summary: 'Starts faster.', task: 'Make it start faster.', runtime,
+        after: [], files: [], origin: 'plan', state: 'started', handoffId: handoff.id, attempt: 1 }],
+    })
+    const press = (stopped: boolean) => manor.handle({ type: 'set_work_thread_stopped', workThreadId: thread.id, stopped }, reply)
+    await press(true)
+    await vi.waitFor(async () => expect(await store.listUsageContinuations()).toEqual([]))
+    expect(seen).toHaveLength(1)
+    await press(false)
+    await vi.waitFor(() => expect(seen).toHaveLength(2))
   })
 
   it.each(['after', 'before'] as const)('keeps a Session of a work thread stopped when Stop follows Resume and its turn ends %s Stop looks', async (order) => {

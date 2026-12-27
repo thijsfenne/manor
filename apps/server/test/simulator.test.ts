@@ -171,6 +171,23 @@ describe('simulator host', () => {
     expect(last()?.stream).toBeUndefined()
   })
 
+  it('shows a helper that exits while it starts as an error, without throwing from its exit event', async () => {
+    let thrown: unknown
+    const { host, deps, last } = setup({
+      startHub: async (_entry: string, _udid: string, onExit: () => void) => {
+        try { onExit() } catch (error) { thrown = error }
+        throw new Error('the helper exited at start')
+      },
+    })
+    const dist = path.join(deps.toolsDir, 'serve-sim', '0.1.49', 'node_modules', 'serve-sim', 'dist')
+    mkdirSync(dist, { recursive: true })
+    writeFileSync(path.join(dist, 'serve-sim.js'), '')
+    host.setEnabled(true)
+    await host.handle('watch', BOOTED)
+    expect(thrown).toBeUndefined()
+    expect(last()).toMatchObject({ error: 'The simulator screen could not start: the helper exited at start', errorUdid: BOOTED })
+  })
+
   it('refuses to boot or turn off a device the iOS listing does not hold', async () => {
     const { host, commands, last } = setup()
     host.setEnabled(true)

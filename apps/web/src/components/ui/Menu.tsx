@@ -62,7 +62,7 @@ export function useMenu({ maxHeight, minHeight, minWidth, disabled = false, onCl
     if (refocus) trigger.current?.focus()
   }
   const placement = usePopupPlacement({ open, triggerRef: trigger, maxHeight, minHeight, minWidth, align: 'end' })
-  useDismiss(open, () => close(false), { within: [trigger, popup], onEscape: () => close(), layoutMoved: true })
+  useDismiss(open, () => close(false), { within: [trigger, popup], onEscape: () => close(), layoutMoved: true, anchor: trigger })
   // Keyed on `disabled` alone: the menu closes when its trigger goes dead, not on every render it is dead.
   useEffect(() => { if (disabled && open) close(false) }, [disabled])
   // After it is placed: a sheet still hidden while it measures cannot take focus.

@@ -140,12 +140,15 @@ export function WorkspaceDialogs({
           notice={workspace.notice}
           requestEvents={manor.requestEvents}
           onSubmit={(memberIds) => {
-            onCloseGroup()
-            return manor.setChatMembers(groupDialog.chatId, memberIds)
+            // Not sent keeps the picks on screen; the server's word closes nothing either way.
+            const sent = manor.setChatMembers(groupDialog.chatId, memberIds)
+            if (sent) onCloseGroup()
+            return sent
           }}
           onDelete={() => {
-            onCloseGroup()
-            manor.deleteChat(groupDialog.chatId)
+            const sent = manor.deleteChat(groupDialog.chatId)
+            if (sent) onCloseGroup()
+            return sent
           }}
           onClose={onCloseGroup}
         />

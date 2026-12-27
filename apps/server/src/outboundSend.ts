@@ -199,6 +199,9 @@ function recipient(value: string): string | undefined {
   return undefined
 }
 
+/** Slack's own errors about itself, which say nothing about whether the message was posted. */
+const SLACK_SERVER_FAILURES = new Set(['internal_error', 'fatal_error', 'service_unavailable'])
+
 /**
  * The human-confirmed Gmail path. Bots still cannot send: they can only leave a
  * draft in the transcript, and only the user's Submit or Send reaches `send`.
@@ -382,7 +385,9 @@ export class ConfirmedOutboundSend implements OutboundSendPort {
         const reason = isRecord(payload) && typeof payload['error'] === 'string'
           ? payload['error']
           : `HTTP ${response.status}`
-        return { ok: false, certainty: 'safe', message: `Slack could not send this draft: ${reason}` }
+        // A failure on Slack's side can come after it took the message; only a refusal reopens the card.
+        const certainty = response.status >= 500 || SLACK_SERVER_FAILURES.has(reason) ? 'uncertain' : 'safe'
+        return { ok: false, certainty, message: `Slack could not send this draft: ${reason}` }
       }
       return { ok: true, delivery: 'delivered' }
     } catch (error: unknown) {

@@ -46,6 +46,8 @@ export interface MailReply {
   body: string
   /** `draftId:status` of the finished draft last copied into `body`, so it is copied once. */
   settled?: string
+  /** The draft that was stopped halfway, here or by a draft for another mail: it replaces no text. */
+  stopped?: string
 }
 
 let view: MailViewState = { selectedId: null, tab: 'reply', query: '', picked: [], archived: null, relabelled: null, replies: {} }

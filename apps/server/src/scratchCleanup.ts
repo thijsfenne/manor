@@ -70,7 +70,8 @@ async function savedElsewhere(checkout: string): Promise<boolean> {
   try {
     // A `.git` Git does not accept would answer for a repository further up.
     if (await git('rev-parse', '--show-prefix') !== '') return false
-    return await git('status', '--porcelain') === ''
+    // Explicit, so the checkout's own `status.showUntrackedFiles=no` cannot hide new files.
+    return await git('status', '--porcelain', '--untracked-files=all') === ''
       && await git('stash', 'list') === ''
       && await git('rev-list', '-n', '1', 'HEAD', '--branches', '--reflog', '--not', '--remotes') === ''
   } catch {

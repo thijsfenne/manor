@@ -34,7 +34,7 @@ import { DICTATION_CATALOG } from './dictationCatalog'
 import { pushDictationModels, registerDictationIpc } from './dictationIpc'
 import { DictationModelStore } from './dictationModels'
 import { DictationService } from './dictationService'
-import { BrowserProfileSnapshot, IMPORT_BROWSER_IDS, type PreparedBrowserProfile } from './browserProfileSnapshot'
+import { BrowserProfileSnapshot, IMPORT_BROWSER_IDS, installCookies, type PreparedBrowserProfile } from './browserProfileSnapshot'
 import { registerComputerStopIpc } from './computerStop'
 import { NotchSurface, notchHelperPath, registerNotchIpc } from './notchSurface'
 import { raiseChat, registerNotifyIpc } from './notify'
@@ -763,9 +763,8 @@ async function installBrowserManager(
   ownedBrowserAdblock().attach(profile)
   if (prepared !== null && prepared !== undefined) {
     try {
-      for (const cookie of prepared.cookies) {
-        await profile.cookies.set(cookie)
-      }
+      const refused = await installCookies(profile.cookies, prepared.cookies)
+      if (refused > 0) console.warn(`[manor] ${refused} of ${prepared.cookies.length} copied browser cookies were refused`)
       profile.flushStorageData()
     } catch (error: unknown) {
       // A fresh copy holds only the source's state, so a half import is wiped. A kept

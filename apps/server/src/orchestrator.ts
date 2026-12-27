@@ -107,8 +107,8 @@ import { lostConnectionNote, type RecoveryInputs } from './turnSweep.js'
 import { CODE_REVIEWER_ID, changedAfterResult, decidesRequest, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
 import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from './goalEvidence.js'
 import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer, visibleOnlyFolders } from './verifySkills.js'
-import { checkoutBranches, leftStartBranch, prepareWorkCompletion } from './workCompletion.js'
-import { liveSessionFiles } from './sessionGit.js'
+import { checkoutBranches, leftStartBranch, prepareWorkCompletion, secretFilesLine } from './workCompletion.js'
+import { liveSessionFiles, unmeasuredFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
 import { eventsAfter, newestEvents } from './chatTail.js'
@@ -526,8 +526,8 @@ export class Orchestrator {
   private readonly queuedTakeUps = new Set<string>()
   /** Turns waiting out a usage limit, by chat and persona; the store is the truth, this the directory's copy. */
   private readonly limitPauses = new Map<string, UsageContinuation>()
-  /** Continuations started in a row per chat and persona, for the loop guard; a finished turn clears it. */
-  private readonly limitAttempts = new Map<string, number>()
+  /** The continuation each chat and persona ran last, for the loop guard; a finished turn clears it. */
+  private readonly limitResumes = new Map<string, UsageContinuation>()
   readonly subagents: Subagents
   readonly reactions: Reactions
 
@@ -596,7 +596,8 @@ export class Orchestrator {
           this.limitPauses.set(continuationKey(continuation.chatId, continuation.botId), continuation)
           this.liveChanged()
         },
-        attempts: (chatId, botId) => this.limitAttempts.get(continuationKey(chatId, botId)) ?? 0,
+        last: (chatId, botId) => this.limitResumes.get(continuationKey(chatId, botId)),
+        waiting: (chatId, botId) => this.limitPauses.get(continuationKey(chatId, botId)),
       },
     )
   }
@@ -1094,10 +1095,10 @@ export class Orchestrator {
           return
         }
         // Marked before delivery: the provider may act on the addition before its ack.
-        active.steered = true
+        active.additions += 1
         const handle = active.handle
         if (handle?.steer !== undefined && !needsNewCapabilities) {
-          const delivery = await handle.steer(event).catch(() => 'uncertain' as const)
+          const delivery = await handle.steer(event, () => { active.additionsRead += 1 }).catch(() => 'uncertain' as const)
           if (delivery === 'accepted') {
             // As on a restart: an open card no longer holds the turn once this attempt ends.
             this.options.openQuestions?.supersede(active.turnId)
@@ -1613,13 +1614,16 @@ export class Orchestrator {
   ): Promise<boolean> {
     let completion
     let changedFiles: string[] | undefined
+    let leftOut: string | undefined
     if (outcome.goalReport !== undefined) {
       const project = await this.options.store.getProject(handoff.projectId)
       const mappings = await this.options.store.loadChatWorktrees(chatId)
       const repoPaths = effectiveRepoPaths(project?.repoPaths ?? [], mappings)
       try {
-        const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events)])]
+        const hidden = await unmeasuredFiles(events, repoPaths, mappings)
+        const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events), ...hidden.files])]
         completion = { ...await prepareWorkCompletion(repoPaths, recorded, mappings), status: 'ready' as const, completedAt: undefined }
+        leftOut = [await secretFilesLine(mappings), hidden.line].filter((line) => line !== undefined).join(' ') || undefined
         // The result counts what differs now, not every file a turn once wrote; a checkout
         // it cannot read live keeps the whole record.
         changedFiles = await liveSessionFiles({ repoPaths, mapping: mappings }, recorded, completion.repos).catch(() => recorded)
@@ -1639,9 +1643,10 @@ export class Orchestrator {
     const shots = outcome.goalReport === undefined ? [] : (outcome.goalScreenshots ?? []).map(({ bytes, takenAt: _, ...shot }) => ({
       evidence: { id: `evidence_${randomUUID()}`, ...shot }, bytes,
     }))
+    const lead = [offScreen, leftOut].filter((line) => line !== undefined).join(' ').slice(0, 300)
     const report = outcome.goalReport === undefined ? undefined : {
       ...outcome.goalReport,
-      ...(offScreen === undefined ? {} : { limitations: offScreenLimitation(outcome.goalReport.limitations, offScreen) }),
+      ...(lead.length === 0 ? {} : { limitations: offScreenLimitation(outcome.goalReport.limitations, lead) }),
       ...(shots.length === 0 ? {} : { evidence: shots.map((shot) => shot.evidence) }),
     }
     const note = {
@@ -1772,6 +1777,8 @@ export class Orchestrator {
     const ended = { error: 'This turn has already ended, so the goal was not marked reached.' }
     const active = live()
     if (active === undefined) return ended
+    // Read at the call: an addition that reaches the model while this measures came too late for it.
+    const sawAdditions = active.additionsRead
     // The turn's own edits have no turn_result yet; the checkout measurement names them.
     const measured: { changedFiles?: string[]; fileChangesFailed?: true } =
       await active.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
@@ -1797,6 +1804,7 @@ export class Orchestrator {
       active.goalOpen = true
       active.singleGoal = true
     }
+    active.goalSawAdditions = sawAdditions
     active.goalClaims = claims
     active.goalReport = report
     active.goalScreenshots = screenshots
@@ -1952,14 +1960,15 @@ export class Orchestrator {
   }
 
   /**
-   * Nothing runs or waits to run in this chat: no turn, queued message or wake, and no
-   * Manor child or live-session background work its turns started.
+   * Nothing runs or waits to run in this chat: no turn, queued message or wake, no turn
+   * that continues after a usage limit resets, and no Manor child or live-session
+   * background work its turns started.
    */
   isIdle(chatId: string): boolean {
     const chat = this.chats.get(chatId)
     const quiet = chat === undefined ||
       (chat.inflight === 0 && chat.active === undefined && chat.pendingWakes.size === 0 && !chat.wakeRunning)
-    return quiet && !this.subagents.runsUnder(chatId) && this.options.liveSessions?.busyWork().has(chatId) !== true
+    return quiet && !this.waitsOutLimit(chatId) && !this.subagents.runsUnder(chatId) && this.options.liveSessions?.busyWork().has(chatId) !== true
   }
 
 
@@ -2091,15 +2100,15 @@ export class Orchestrator {
    */
   private async cancelLimitPauses(chatId: string, said = false): Promise<boolean> {
     // Only this server pauses turns, and it read the store at boot: no entry, no write.
-    if (![...this.limitPauses.values()].some((pause) => pause.chatId === chatId)) return false
+    if (!this.waitsOutLimit(chatId)) return false
     for (const [key, pause] of this.limitPauses) {
       if (pause.chatId === chatId) {
         this.limitPauses.delete(key)
-        this.limitAttempts.delete(key)
+        this.limitResumes.delete(key)
       }
     }
     const gone = await this.options.store.cancelUsageContinuations(chatId).catch(() => [])
-    for (const pause of gone) this.limitAttempts.delete(continuationKey(pause.chatId, pause.botId))
+    for (const pause of gone) this.limitResumes.delete(continuationKey(pause.chatId, pause.botId))
     if (gone.length === 0) return false
     this.liveChanged()
     // A DM shows no stop lines; the Waiting state going away says it there.
@@ -2111,6 +2120,10 @@ export class Orchestrator {
     return true
   }
 
+  private waitsOutLimit(chatId: string): boolean {
+    return [...this.limitPauses.values()].some((pause) => pause.chatId === chatId)
+  }
+
   /** Whether this continuation still waits: a new message or Stop since the claim drops it. */
   limitPauseHeld(continuation: UsageContinuation): boolean {
     return this.limitPauses.get(continuationKey(continuation.chatId, continuation.botId))?.turnId === continuation.turnId
@@ -2118,12 +2131,12 @@ export class Orchestrator {
 
   /**
    * A continuation the tick claimed is starting, here or through the routine scheduler:
-   * it leaves the directory, and its attempt is what the loop guard counts from now on.
+   * it leaves the directory, and the loop guard counts on from it.
    */
   noteLimitResume(continuation: UsageContinuation): void {
     const key = continuationKey(continuation.chatId, continuation.botId)
     this.limitPauses.delete(key)
-    this.limitAttempts.set(key, continuation.attempt)
+    this.limitResumes.set(key, continuation)
     this.liveChanged()
   }
 
@@ -2141,6 +2154,15 @@ export class Orchestrator {
     const room = await this.options.store.getChat(chatId)
     const chat = this.runtimeFor(chatId)
     if (room === undefined || chat.discarded) return false
+    // A thread's wake stays one: it may not do what only the user's own message allows.
+    if (continuation.wake !== undefined) {
+      chat.halted = false
+      // A work thread stopped while this waits behind another turn drops it.
+      void this.wakeProjectThread(chatId, { source: 'project_thread', reason: continuation.wake },
+        async () => chat.halted ? undefined : ({ instruction: CONTINUE_AFTER_LIMIT_INSTRUCTION, delivered: [] })).catch((error: unknown) =>
+        console.warn('manor: the thread wake after the usage limit did not finish', chatId, error))
+      return true
+    }
     const event = await this.appendEvent(chat, chatId, {
       type: 'user_message', text: '', instruction: CONTINUE_AFTER_LIMIT_INSTRUCTION, dispatchState: 'pending',
       mentions: isSoloRoom(room) ? [] : [botId],
@@ -2283,6 +2305,7 @@ export class Orchestrator {
   /** Stop, Settle, the wake cap and a reached goal: children stop and nothing wakes. */
   private stopBackground(chat: ChatRuntime, chatId: string, reason: string): string[] {
     chat.wakeHold = true
+    delete chat.resultOwed
     chat.pendingWakes.clear()
     this.clearWakeHolds(chat)
     chat.liveEnded.clear()
@@ -2781,7 +2804,7 @@ export class Orchestrator {
       })
       if (outcome.kind === 'discarded') break
       // Any end but a failure closes the errand the loop guard counts continuations for.
-      if (outcome.kind !== 'error') this.limitAttempts.delete(continuationKey(chatId, next.bot.id))
+      if (outcome.kind !== 'error') this.limitResumes.delete(continuationKey(chatId, next.bot.id))
       // A child that ended during the turn and was never read wakes its persona now.
       if (chainWakes) this.wakeWhenReady(chat, chatId, next.bot.id)
       ran.add(next.bot.id)
@@ -2830,13 +2853,15 @@ export class Orchestrator {
       }
 
       if (outcome.kind !== 'answered') {
+        delete chat.resultOwed
         // A failure ends the goal chain, turns already queued included: a provider
         // that keeps failing would otherwise loop the owner through re-summons
         // without end, and a later turn could mark the goal reached over the failure.
         if (goalOwner !== undefined && !goalDone && !single) {
           const dropped = queue.splice(0)
           if (dropped.length > 0) await traceNote(`${formatNames(dropped.map((queued) => queued.bot.name))} did not run because this turn failed.`)
-          await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId: goalOwner.id, text: stoppedBeforeFinishing(next.bot.name) })
+          // A turn that waits for the usage limit has said when it goes on.
+          if (!this.waitsOutLimit(chatId)) await this.append(chat, chatId, { type: 'system_note', kind: 'info', botId: goalOwner.id, text: stoppedBeforeFinishing(next.bot.name) })
           // A stopped chain is not restarted by a child ending. What already came back
           // stays unread and reaches its persona with the user's reply.
           const leftover = this.stopBackground(chat, chatId, 'Stopped when the chain stopped.')
@@ -2917,15 +2942,20 @@ export class Orchestrator {
       // in Manor to spend the delegation budget. The mentions in this reply are
       // simply not acted on.
       if (single) {
-        if (origin?.source !== 'background_wake' && goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
+        if (outcome.goalVoided === true && goalOwner !== undefined && !goalDone && !chat.wakeHold) chat.resultOwed = true
+        // A wake asks for no result of its own, only for one an addition voided before it.
+        if ((origin?.source !== 'background_wake' || chat.resultOwed === true || next.goalNudge === true) &&
+          goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
           !this.subagents.wakePending(chatId, next.bot.id) && this.options.liveSessions?.info(chatId, next.bot.id) === undefined) {
           const events = await eventsAfter(this.options.store, chatId, userEventId)
           const edited = events.some((event) => 'turnId' in event && event.turnId === turnId &&
             (sessionChangedFiles([event]).length > 0 || ('fileChangesFailed' in event && event.fileChangesFailed === true)))
-          if (edited && next.goalNudge !== true) {
+          // A request that ends on nothing is not repeated, unless an addition voided its result.
+          if (outcome.goalVoided === true || (next.goalNudge !== true && (chat.resultOwed === true || edited))) {
             queue.push({ bot: goalOwner, delegated: true, reviewHop: true, goalNudge: true, skillIds: [] })
             continue
           } else if (next.goalNudge === true) {
+            delete chat.resultOwed
             await traceNote(stoppedBeforeFinishing(next.bot.name))
           }
         }
@@ -3106,11 +3136,11 @@ export class Orchestrator {
 
   /**
    * Tells the card that the work since the user's last message changed files and left the
-   * round without a result, and why. Background work still running wakes the Session, and
-   * the chain of that wake decides then.
+   * round without a result, and why. Background work still running wakes the Session, and a
+   * turn a usage limit stopped continues by itself; the chain of either decides then.
    */
   private async leaveUnpublished(chatId: string, why: GoalUnpublished): Promise<void> {
-    if (this.subagents.runsUnder(chatId) || this.options.liveSessions?.busyWork().has(chatId) === true) return
+    if (this.waitsOutLimit(chatId) || this.subagents.runsUnder(chatId) || this.options.liveSessions?.busyWork().has(chatId) === true) return
     const held = await this.options.store.workHandoffForTarget(chatId)
     if (held === undefined || held.acceptedAt === null || held.goalReachedAt !== undefined) return
     const changed = await this.requestChangedFiles(chatId, await this.requestEvents(chatId, held.id), held.id)

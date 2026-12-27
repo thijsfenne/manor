@@ -182,6 +182,13 @@ export function purgeEndedRoutines(store: Store, now: number = Date.now()): Prom
 }
 
 /**
+ * The runs this process is still seeing through. A turn has no overall time limit, so
+ * one can outlive its lease; a crash empties this, and only then is a dead lease lost.
+ */
+const inFlight = new Set<string>()
+const inFlightKey = (routineId: string, lease: number) => `${routineId}:${lease}`
+
+/**
  * Recover a lost scheduler completion from durable, serialised turn boundaries.
  *
  * A one-time routine also ends here once its lease is dead with nothing to show: the
@@ -194,7 +201,7 @@ export async function recoverFinishedRoutines(store: Store, now: number = Date.n
     const lease = routine.runningSince
     if (lease === null) continue
     const oneTime = routine.runAt !== null
-    const leaseDead = oneTime && now - lease >= ROUTINE_LEASE_MS
+    const leaseDead = oneTime && now - lease >= ROUTINE_LEASE_MS && !inFlight.has(inFlightKey(routine.id, lease))
     const chatId = routine.chatId ?? (await store.listRuns(routine.id))
       .find((run) => run.createdAt >= lease)?.id
     const events = chatId === undefined ? [] : await store.loadEvents(chatId)
@@ -357,6 +364,21 @@ async function runRoutine(
   claimed: ClaimedRoutine,
   now: number,
   /** The thread of the run the usage limit stopped, continued rather than started anew. */
+  resume?: { chatId: string },
+): Promise<RoutineTick> {
+  const key = inFlightKey(claimed.routine.id, claimed.lease)
+  inFlight.add(key)
+  try {
+    return await runLeased(options, claimed, now, resume)
+  } finally {
+    inFlight.delete(key)
+  }
+}
+
+async function runLeased(
+  options: RoutineSchedulerOptions,
+  claimed: ClaimedRoutine,
+  now: number,
   resume?: { chatId: string },
 ): Promise<RoutineTick> {
   const { store } = options

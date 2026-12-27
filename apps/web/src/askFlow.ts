@@ -6,6 +6,7 @@ import {
   type UserInputAnswers,
   type UserInputQuestion,
 } from '@manor/contracts'
+import { modalOpen } from './modalOpen'
 
 /**
  * Where the free-text row sits: one past the last option the model offered, so the
@@ -41,6 +42,24 @@ export interface AskDraft {
 }
 
 export const EMPTY_DRAFT: AskDraft = { picked: {}, typed: {} }
+
+/** How far a card had come, by request id, for one that leaves the screen half filled in. */
+export const askProgress = new Map<string, { step: number; draft: AskDraft; skipped: string[] }>()
+
+/**
+ * Whether a key pressed on the page is this card's. The page can hold several, in a split
+ * or the side chat, and ones the user cannot see: behind a dialog, under a subagent's
+ * view, in a pane Focus mode hides. A hidden card answers nothing, and between visible
+ * ones only the card that has the focus does. Enter on a button is that button's own.
+ */
+export function ownsAskKey(card: HTMLElement, event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || modalOpen()) return false
+  const target = event.target instanceof Element ? event.target : null
+  if (event.key === 'Enter' && target !== null && target.closest('button, a') !== null && target.closest('[role="radio"], [role="checkbox"]') === null) return false
+  const seen = [...document.querySelectorAll<HTMLElement>('[data-ask-card]')]
+    .filter((other) => other.closest('[inert]') === null && other.checkVisibility())
+  return seen.includes(card) && (seen.length === 1 || card.contains(target))
+}
 
 /** The rows this question is holding right now, in the order they were picked. */
 export const rowsOf = (question: UserInputQuestion, draft: AskDraft): number[] =>

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ConfirmModal } from './Confirm'
 
 /**
@@ -11,4 +12,18 @@ export function DiscardModal({ children, onKeep, onDiscard }: { children: string
       {children}
     </ConfirmModal>
   )
+}
+
+/**
+ * Escape and the backdrop for a form: they close it at once while it is untouched, and
+ * ask first when `changed` text would go. Render `question` beside the dialog.
+ */
+export function useAskToDiscard(changed: boolean, text: string, onClose: () => void) {
+  const [asking, setAsking] = useState(false)
+  const leave = () => {
+    if (changed) setAsking(true)
+    else onClose()
+  }
+  const question = asking ? <DiscardModal onKeep={() => setAsking(false)} onDiscard={onClose}>{text}</DiscardModal> : null
+  return { leave, question }
 }

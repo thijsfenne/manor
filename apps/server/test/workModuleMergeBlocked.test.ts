@@ -83,6 +83,25 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     git(repo.source, 'commit', '-qm', 'Main adds a file')
   }
 
+  it.each(['main', 'an earlier commit of its own that landed'])('does not call a merge landed when a repair took the commit back to %s', async (back) => {
+    const repo = await linkedFolder({ 'a.md': 'a\n' }, {
+      'pre-commit': 'if git cat-file -e :main-only.md 2>/dev/null && git cat-file -e :feature.md 2>/dev/null; then echo "FAIL clash" >&2; exit 1; fi',
+    })
+    const s = await repo.session('Undone', { 'feature.md': 'feature\n' })
+    const landed = back === 'main' ? 0 : 1
+    if (landed === 1) {
+      git(s.worktree, 'commit', '-q', '--allow-empty', '-m', 'Earlier round')
+      git(repo.source, 'merge', '-q', '--ff-only', s.branch)
+    }
+    const target = landed === 0 ? 'main' : git(s.worktree, 'rev-parse', 'HEAD')
+    s.scripted.afterCommit = mainMoves(repo)
+    s.scripted.trouble = () => { git(s.worktree, 'reset', '-q', '--soft', target) }
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).not.toBe('pending'), { timeout: 15_000 })
+    expect(await completionOf(repo.h, s.handoffId)).toMatchObject({ status: 'blocked', message: expect.stringContaining('no longer holds') })
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe(`Main adds a file\n${landed === 0 ? '' : 'Earlier round\n'}Initial`)
+  }, 30_000)
+
   it('stops after three repairs when every amend still fails the hook', async () => {
     const repo = await linkedFolder({ 'a.md': 'a\n' }, {
       'pre-commit': 'if git cat-file -e :main-only.md 2>/dev/null && git cat-file -e :feature.md 2>/dev/null; then echo "FAIL clash" >&2; exit 1; fi',

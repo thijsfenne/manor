@@ -315,6 +315,24 @@ describe('a one-time routine across a restart', () => {
     expect(events.at(-1)).toMatchObject({ type: 'bot_message', text: routineDidNotFinish('Reply check') })
   })
 
+  it('leaves a run this process still has in flight alone, however long it takes', async () => {
+    const { store, dm } = await dmHouse('2026-09-28T07:59:00Z')
+    const routine = await once(store, dm.id, '2026-09-28T08:00:00Z')
+    const claimedAt = AT('2026-09-28T08:00:10Z')
+    let recovered: number | undefined
+    await tickRoutines({
+      store,
+      now: claimedAt,
+      runTurn: async (fired, chatId) => {
+        recovered = await recoverFinishedRoutines(store, claimedAt + ROUTINE_LEASE_MS + 60_000)
+        await publishing(store)(fired, chatId)
+      },
+    })
+    expect(recovered).toBe(0)
+    expect(await routineOf(store, routine.id)).toMatchObject({ endState: 'done', runningSince: null })
+    expect((await store.loadEvents(dm.id)).some((event) => event.type === 'bot_message' && event.text === routineDidNotFinish('Reply check'))).toBe(false)
+  })
+
   it('recovers a result that landed before the crash as done', async () => {
     const { store, dm } = await dmHouse('2026-09-28T07:59:00Z')
     const routine = await once(store, dm.id, '2026-09-28T08:00:00Z')

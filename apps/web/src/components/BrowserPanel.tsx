@@ -1046,7 +1046,7 @@ function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, ot
   }, [])
   // Placed once from the field, so a resize or scroll closes the list rather than
   // leave it where the field used to be. Typing opens it again, placed afresh.
-  useDismiss(listOpen, closeHistory, { within: [form, list], layoutMoved: true })
+  useDismiss(listOpen, closeHistory, { within: [form, list], layoutMoved: true, anchor: form })
 
   const go = (target: string) => {
     if (locked || target === '') return

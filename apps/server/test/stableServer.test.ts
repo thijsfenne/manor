@@ -1,5 +1,5 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -237,4 +237,35 @@ describe('stable-serve.sh built server lifecycle', () => {
     await stopCleanly(activeChild)
     activeChild = undefined
   }, 90_000)
+})
+
+describe('stable-serve.sh with a tree that does not build', () => {
+  it('starts the bundle it has, and stops only without one', () => {
+    tmpRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-stable-broken-')))
+    const scripts = path.join(tmpRoot, 'apps/server/scripts')
+    const bundle = path.join(tmpRoot, 'bundle')
+    mkdirSync(scripts, { recursive: true })
+    mkdirSync(path.join(bundle, 'dist'), { recursive: true })
+    copyFileSync(STABLE_SERVE, path.join(scripts, 'stable-serve.sh'))
+    writeFileSync(path.join(scripts, 'build-bundle.mjs'), "import { mkdirSync } from 'node:fs'\nmkdirSync(process.argv[2])\nthrow new Error('missing dependency')\n")
+    writeFileSync(path.join(bundle, 'dist/main.mjs'), "console.log('last good server')\n")
+    writeFileSync(path.join(bundle, 'build-info.json'), '{}')
+    // Newer than the bundle, as after a commit that was not built yet.
+    writeFileSync(path.join(tmpRoot, 'apps/server/package.json'), '{}')
+    utimesSync(path.join(bundle, 'build-info.json'), new Date(0), new Date(0))
+    const serve = () => spawnSync('bash', [path.join(scripts, 'stable-serve.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: tmpRoot, MANOR_STABLE_BUNDLE_DIR: bundle },
+    })
+
+    const kept = serve()
+    expect(kept.stdout).toBe('last good server\n')
+    expect(kept.status).toBe(0)
+    expect(kept.stderr).toContain('did not build')
+    expect(readdirSync(tmpRoot).sort()).toEqual(['apps', 'bundle'])
+
+    rmSync(bundle, { recursive: true })
+    expect(serve().status).not.toBe(0)
+    expect(existsSync(bundle)).toBe(false)
+  })
 })

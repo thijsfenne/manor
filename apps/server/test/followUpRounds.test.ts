@@ -40,6 +40,7 @@ async function session() {
   let reportOnWake = false
   let readOnly = false
   let asked = false
+  let limited = false
   let chatId = ''
   async function* play(input: TurnInput): AsyncGenerator<RuntimeEvent> {
     if (input.threadId !== chatId) {
@@ -64,6 +65,13 @@ async function session() {
       git('commit', '-qam', `Round ${round}`)
       calls.push(await orchestrator.recordGoalClaims(turn, [{ claim: 'Committed.', level: 'stated' }], { result: 'Committed.' }))
       yield { type: 'result', text: 'Committed.', sessionId: 's' }
+      return
+    }
+    if (text.includes('until the limit')) limited = true
+    // The continuation of such a turn is stopped by the plan's limit, once.
+    else if (limited && nudged) {
+      limited = false
+      yield { type: 'error', message: "You've hit your session limit", usageLimit: { resetsAt: Date.now() + 3_600_000 } }
       return
     }
     if (text.startsWith('delegate')) {
@@ -102,7 +110,7 @@ async function session() {
   const driver: Driver = { startTurn: (input) => ({ events: play(input), stop: () => undefined }) }
   const orchestrator: Orchestrator = new Orchestrator({
     bots: () => roster, store, mcpServers: () => [], skills: () => [], resolveDriver: () => driver,
-    ensureScratchDir: scratchFor, emit: () => undefined,
+    ensureScratchDir: scratchFor, emit: () => undefined, usageLimitResetAt: () => undefined,
     interactionMcp: (chatId, bot, turnId, allowAsk, permissions) => {
       live = { chatId, botId: bot.id, turnId }
       return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true })
@@ -193,6 +201,21 @@ describe('follow-up work after a result', () => {
     await h.say('edit and report')
     expect(await h.current()).toMatchObject({ goalReport: { result: 'Round 3 works.' } })
     expect((await h.current()).goalUnpublished).toBeUndefined()
+  }, 20_000)
+
+  it('waits for the reset when the limit stops its continuation too, calls nothing failed, and then reports', async () => {
+    const h = await session()
+    await h.say('edit until the limit')
+
+    const [pause] = await h.store.listUsageContinuations()
+    expect(pause).toMatchObject({ chatId: h.chatId, attempt: 1 })
+    expect((await h.current()).goalUnpublished).toBeUndefined()
+    expect(JSON.stringify(await h.store.loadEvents(h.sourceChatId))).not.toContain('turn failed')
+
+    await h.store.claimDueUsageContinuations(pause!.continueAt)
+    await h.orchestrator.continueAfterUsageLimit(pause!)
+    await until(() => h.orchestrator.isIdle(h.chatId), 'the continued turn')
+    expect(await h.current()).toMatchObject({ goalReport: { result: 'Round 1 works.' } })
   }, 20_000)
 
   it('keeps the turns that finish a confirmed result under that Confirm', async () => {

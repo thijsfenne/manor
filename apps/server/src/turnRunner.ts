@@ -133,7 +133,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { continueAtFor, isUsageLimitDriver, MAX_LIMIT_CONTINUATIONS, pausedNote, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
+import { continueAtFor, isUsageLimitDriver, MAX_LIMIT_CONTINUATIONS, nextAttempt, pausedNote, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
 
 /**
  * The files native edits name for the project thread guard: an edit whose path, as the
@@ -168,11 +168,12 @@ export type TurnResult =
        */
       memoryLog?: { turnId: string; prefix: string; name: string }
       /**
-       * The goal owner's `goal_reached` call succeeded in this turn and the user added
-       * nothing to it. An addition voids the call, since the provider may have made it
-       * before it saw the addition; the owner's next turn has to mark the goal again.
+       * The goal owner's `goal_reached` call succeeded in this turn, made after the model
+       * had read everything the user added to it.
        */
       goalReached?: boolean
+      /** An addition the model had not read when it made that call voids it; the owner has to mark the goal again. */
+      goalVoided?: true
       goalClaims?: GoalClaim[]
       goalReport?: GoalReport
       goalScreenshots?: readonly GoalScreenshot[]
@@ -324,8 +325,12 @@ export interface ActiveTurn {
   steeringVersion: number
   /** Durable steering rows, paired with the version that interrupted the attempt. */
   steeringEvents: { version: number; event: ThreadEvent }[]
-  /** An addition was accepted, live or by restart. */
-  steered: boolean
+  /** Additions handed to the provider, live or by restart. */
+  additions: number
+  /** How many of those the model has read. */
+  additionsRead: number
+  /** `additionsRead` when the recorded `goal_reached` call was made. */
+  goalSawAdditions: number
   /** All accepted steering rows are durable before a replacement attempt starts. */
   steeringTail: Promise<void>
   /** Provider messages still streaming, in provider order and already namespaced. */
@@ -413,7 +418,9 @@ const blankTurn = (turnId: string, botId: string) => ({
   steeringVersion: 0,
   selectedSkillIds: [],
   steeringEvents: [],
-  steered: false,
+  additions: 0,
+  additionsRead: 0,
+  goalSawAdditions: 0,
   steeringTail: Promise.resolve(),
   liveMessages: new Map(),
   namedByTools: [],
@@ -451,6 +458,8 @@ export interface ChatRuntime {
   wakesSinceMessage: number
   /** Stop, Settle or the wake cap: nothing wakes until the user starts the next chain. */
   wakeHold: boolean
+  /** An addition voided a Single Session's result, and no turn has answered for it since. */
+  resultOwed?: true
   /** A wake is preparing or its chain runs, so a background Stop reaches its turn. */
   wakeRunning: boolean
 }
@@ -483,19 +492,24 @@ export interface UsageLimitPause {
   resetAt: (driver: UsageLimitDriver, now: number) => number | undefined
   /** A continuation was stored. */
   paused: (continuation: UsageContinuation) => void
-  /** Continuations already run in a row for this persona in this chat, for the loop guard. */
-  attempts: (chatId: string, botId: string) => number
+  /** The continuation this persona ran last in this chat without finishing, for the loop guard. */
+  last: (chatId: string, botId: string) => UsageContinuation | undefined
+  /** The continuation that waits for this persona now; the next pause takes its place. */
+  waiting: (chatId: string, botId: string) => UsageContinuation | undefined
 }
 
 /**
  * Turns that may wait for a reset. Anything another bot or a tool waits on right now
  * (a consultation, a relay, a summoned review) answers with its failure instead, and a
- * side chat or an interview has no errand to come back to.
+ * side chat or an interview has no errand to come back to. The turns Manor adds to an
+ * errand of its own (the goal's owner carrying on, a stall continuation) are marked as
+ * review hops, but nobody waits on those.
  */
 const waitsOutLimit = (turn: TurnRequest): boolean =>
   turn.room?.kind !== 'side' && turn.room?.kind !== 'pair' && turn.room?.kind !== 'subagent' &&
   turn.relayContext === undefined && turn.relayReturn === undefined && turn.relayHandoff !== true &&
-  turn.relayPost === undefined && turn.reviewHop !== true && turn.instructionsInterview !== true
+  turn.relayPost === undefined && turn.instructionsInterview !== true &&
+  (turn.reviewHop !== true || turn.stallNudge === true || turn.goal?.owner.id === turn.bot.id)
 
 export const sumUsage = (previous: Usage | undefined, next: Usage | undefined): Usage | undefined => {
   if (next === undefined) return previous
@@ -1115,9 +1129,10 @@ export class TurnRunner {
         ? this.driveTurn(turn, state, stream, prep)
         : this.deliverLiteral(turn, state, turn.literal))
       if (result.kind !== 'answered') return result
-      if (state.steered) return { ...result, steered: true }
-      if (!goalReached) return result
-      return { ...result, goalReached,
+      const ended = state.additions > 0 ? { ...result, steered: true } : result
+      if (!goalReached) return ended
+      if (state.goalSawAdditions !== state.additions) return { ...ended, goalVoided: true }
+      return { ...ended, goalReached,
         ...(state.goalClaims === undefined ? {} : { goalClaims: state.goalClaims }),
         ...(state.goalReport === undefined ? {} : { goalReport: state.goalReport }),
         ...(state.goalScreenshots === undefined || state.goalScreenshots.length === 0 ? {} : { goalScreenshots: state.goalScreenshots }),
@@ -1950,6 +1965,8 @@ export class TurnRunner {
     let recoveringProvider = false
     let steeringCatchUpOverride: ThreadEvent[] | undefined
     let restartedForSteering = false
+    /** The newest steering version a prompt has carried to the model. */
+    let promptedSteeringVersion = 0
     /** The turn already nudged a bot out of a loop; the next loop ends the turn. */
     let repeatNudged = false
     /** A fresh attempt after a loop on a runtime without mid-turn input starts with this nudge. */
@@ -2014,8 +2031,13 @@ export class TurnRunner {
       let attemptSteerable = state.steerable
       const answering = answeredQuestions
       answeredQuestions = undefined
+      const retryNudge = nudgeOnly ? reportBackNudge(quietRoutine)
+        : workRetry ? workHandoffNudge(state.userAnswer !== undefined) : undefined
+      // Alone only in the session it follows up on. A fresh one, after that session was
+      // lost, holds nothing, so there the nudge comes after the whole thread.
+      const nudgeAlone = retryNudge !== undefined && !startedFresh
       const restoreRelayContext = relayReturn !== undefined && startedFresh &&
-        steeringCatchUpOverride === undefined && !recoveringProvider && !nudgeOnly && !workRetry && answering === undefined
+        steeringCatchUpOverride === undefined && !recoveringProvider && answering === undefined
       // Rebuilt per attempt because a fresh retry must receive the canonical thread
       // and side context from the top. Images are materialised only for the visible cut.
       const attemptDone = attemptPrep.start('prepareAttempt')
@@ -2039,11 +2061,9 @@ export class TurnRunner {
             ? { catchUpOverride: [questionAnswerNudge(answering)] }
             : recoveringProvider
             ? { catchUpOverride: [providerRecoveryNudge()] }
-            : nudgeOnly
-            ? { catchUpOverride: [reportBackNudge(quietRoutine)] }
-            : workRetry
-              ? { catchUpOverride: [workHandoffNudge(state.userAnswer !== undefined)] }
-              : {}),
+            : nudgeAlone
+            ? { catchUpOverride: [retryNudge] }
+            : {}),
         }),
         // Read per attempt from the Session's own checkout, so verify skills added mid-Session count at once.
         proofRouteOffer === undefined ? Promise.resolve<string[]>([]) : screenshotRoutes(repoPaths),
@@ -2067,19 +2087,20 @@ export class TurnRunner {
       repeatNudgeNext = undefined
       // Scaffolding like the other nudges: never stored, so the transcript shows only
       // the owner's continuation, and a recovery or report-back attempt skips it.
-      if (turn.goal?.nudge === true && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.goal?.nudge === true && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, goalNudge()]
       }
-      if (turn.relayHandoff === true && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.relayHandoff === true && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, relayHandoffNudge()]
       }
-      if (turn.relayPost !== undefined && !nudgeOnly && !recoveringProvider && !workRetry) {
+      if (turn.relayPost !== undefined && !nudgeAlone && !recoveringProvider) {
         catchUp = [...catchUp, relayPostNudge(turn.relayPost)]
       }
       // First attempt only: after steering or an answer, the user's newer word decides.
       if (turn.stallNudge === true && attempt === 1) {
         catchUp = [...catchUp, stallNudge()]
       }
+      if (retryNudge !== undefined && !nudgeAlone) catchUp = [...catchUp, retryNudge]
       steeringCatchUpOverride = undefined
       restartedForSteering = false
       // Skills, then the room's routine block, then house style as the suffix. Every
@@ -2165,6 +2186,8 @@ export class TurnRunner {
       /** This attempt stopped at a loop so the next one can resume with the nudge. */
       let repeatRestart: RepeatedCall | undefined
       let attemptRunning = true
+      /** Restarting additions this attempt's prompt holds, until the model answers it. */
+      let promptAdded = 0
       let nudgeInFlight = false
       let offered: Omit<PromptFingerprint, 'sessionId'> | undefined
       let offeredNow: PrefixParts | undefined
@@ -2233,6 +2256,13 @@ export class TurnRunner {
         const handle = diagnostic?.observe(rawHandle) ?? rawHandle
         state.handle = handle
         if (state.steeringVersion !== attemptSteeringVersion) handle.stop()
+        else {
+          // A fresh prompt holds every addition, a resumed one only those that restarted the turn:
+          // one an earlier attempt accepted but never read stays unread.
+          promptAdded = attemptSteeringVersion - promptedSteeringVersion
+          state.additionsRead = startedFresh ? state.additions : state.additionsRead + promptAdded
+          promptedSteeringVersion = attemptSteeringVersion
+        }
         // Here and nowhere earlier. This is what the terminal `turn_state` announces
         // and what makes a subscription reading go stale, so it has to mean "a CLI on
         // this provider was actually started". Set beside the pin instead, a turn that
@@ -2271,7 +2301,12 @@ export class TurnRunner {
         outcome = await stream.consume(
           handle,
           `attempt_${attempt}`,
-          noteSelectedSkillsUsed,
+          (event) => {
+            // A compaction, reconnect or Codex warning can come before the model reads the prompt.
+            if (event.type === 'delta' || event.type === 'message' || event.type === 'reasoning' ||
+              event.type === 'todo_update' || (event.type === 'tool_use' && event.tool !== 'codex')) promptAdded = 0
+            noteSelectedSkillsUsed()
+          },
           memoryTraceEnabled ? { roots: memoryRoots, cwd } : undefined,
           // A reaction turn holds its words until it ends, so one that declines to answer shows none.
           // A requested post does the same, so a decline leaves the chat untouched.
@@ -2336,8 +2371,11 @@ export class TurnRunner {
         // a question the steered attempt asks itself may hold the turn after it.
         this.options.openQuestions?.detachTurn(turnId)
         this.options.openQuestions?.supersede(turnId)
+        // Restarted before the model answered: its additions go into the next prompt again.
+        state.additionsRead -= promptAdded
+        promptedSteeringVersion -= promptAdded
         const steeringEvents = state.steeringEvents
-          .filter(({ version }) => version > attemptSteeringVersion)
+          .filter(({ version }) => version > promptedSteeringVersion)
           .map(({ event }) => event)
         const resumeId = outcome.sessionId ?? sessionId
         carriedUsage = sumUsage(carriedUsage, outcome.usage)
@@ -2610,6 +2648,9 @@ export class TurnRunner {
         sessionId = undefined
         seededThroughEventId = undefined
         parentSeededThroughEventId = undefined
+        // This attempt gives the answer, so an addition joins it as it would have the first.
+        state.steerable = attemptSteerable
+        delete state.closeOnAnswer
         continue
       }
 
@@ -2623,6 +2664,8 @@ export class TurnRunner {
         sessionId = recoverySessionId
         carriedUsage = sumUsage(carriedUsage, outcome.usage)
         carriedMemoryReads = mergeMemoryReads(carriedMemoryReads, outcome.memoryReads ?? [])
+        state.steerable = attemptSteerable
+        delete state.closeOnAnswer
         continue
       }
 
@@ -2659,14 +2702,21 @@ export class TurnRunner {
     const { chat, chatId, bot } = turn
     if (pause === undefined || !isUsageLimitDriver(driver) || !waitsOutLimit(turn)) return false
     const now = Date.now()
-    const attempt = pause.attempts(chatId, bot.id) + 1
-    if (attempt > MAX_LIMIT_CONTINUATIONS) return false
     const resetsAt = limit.resetsAt ?? pause.resetAt(driver, now)
-    const continueAt = continueAtFor(resetsAt, now)
-    if (resetsAt === undefined || continueAt === undefined) return false
+    if (resetsAt === undefined) return false
+    const attempt = nextAttempt(pause.last(chatId, bot.id), resetsAt)
+    const continueAt = continueAtFor(resetsAt, now, attempt)
+    if (attempt > MAX_LIMIT_CONTINUATIONS || continueAt === undefined) return false
+    // A wake that takes the place of the user's own paused turn, or of a brief without its
+    // card, continues for both, so with what that one may do. A brief that already has its card must not be asked for another one.
+    const waiting = pause.waiting(chatId, bot.id)
+    const reason = waiting !== undefined && (waiting.wake === undefined || waiting.wake === 'brief') ? waiting.wake
+      : turn.projectThread?.reason === 'brief' && await this.options.store.workHandoffForSourceTurn(chatId, state.turnId) !== undefined ? 'result'
+      : turn.projectThread?.reason
     const continuation: UsageContinuation = {
       chatId, botId: bot.id, driver, turnId: state.turnId, resetsAt, continueAt, attempt, createdAt: now,
       ...(turn.routineId === undefined ? {} : { routineId: turn.routineId }),
+      ...(reason === undefined || reason === 'user' ? {} : { wake: reason === 'wake' ? 'result' as const : reason }),
     }
     try {
       await this.options.store.saveUsageContinuation(continuation)

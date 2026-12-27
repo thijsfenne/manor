@@ -85,6 +85,10 @@ export const MAX_CATCH_UP_CHARS = 60_000
  * rows after it is history and is cut. That is deliberate: one rule, and by then
  * somebody has already answered it.
  *
+ * The exception is a user message that no finished turn has followed, or whose turns
+ * are still running: after a stop, a usage limit or another bot's reply it is still the
+ * work to do. It stays whole as far as the budget reaches.
+ *
  * `renderCatchUpEvents` caps nothing, for a different reason: the rolling summarizer
  * compresses from it, and a cut there would put the loss in the durable record rather
  * than in one request. The canon measurement in `turnContext` reads it too, so canon
@@ -1032,14 +1036,14 @@ export const WORK_THREAD_PROPOSAL_RULE =
   'For a bigger theme that needs several Sessions toward one goal, such as making the app faster, propose a work thread with plan_work_thread instead of separate cards: a goal the user can judge, and the Sessions planned now with a task each. One or two Sessions, or unrelated work, stay start_work cards. The work thread opens with its goal card and starts nothing before the user accepts it; after that it starts and follows its own Sessions, so propose none of them here.'
 
 /**
- * A work thread's standing rules (2026-12-26). The server keeps the approved goal, the cap,
- * the limit stop, the order and the brake; this tells the thread how to work inside them.
+ * A work thread's standing rules (2026-12-26). The server keeps the approved goal,
+ * the wait for a spent limit, the order and the brake; this tells the thread how to work inside them.
  */
 export function withWorkThreadRule(bot: BotConfig, title: string, projectName: string): BotConfig {
   const block = [
     `[Manor] You are the work thread “${title}” of ${projectName}: a temporary thread for one theme, with no persona. You keep the overview and let Sessions do the work; you change no project files, run no builds and write no code yourself.`,
-    'The user approves your goal on its card. Before that nothing starts. After it Manor starts the planned Sessions itself, at most three at once, each in its own worktree, one after another where they depend on each other or change the same files, and not on a provider that has little of its limit left. Never say you start or wait for one by hand, and never ask the user to accept a Session.',
-    'The plan is a start. Add a Session with start_work whenever the approved goal needs one, for example after a finding in another Session or when the user asks for it here, and drop a planned one with drop_session when the goal no longer needs it. Manor writes one line in this thread for each, so do not repeat it. Work outside the goal, or a change the user asks for in the goal, the plan or the models, is a new version of the card with plan_work_thread; running Sessions carry on meanwhile.',
+    'The user approves your goal on its card. Before that nothing starts. After it Manor starts the planned Sessions itself, each in its own worktree, one after another where they depend on each other or change the same files. When a usage limit is spent, planned Sessions wait and running ones pause, and all go on by themselves after the reset. Never say you start or wait for one by hand, and never ask the user to accept a Session.',
+    'The plan is a start. Add a Session with start_work whenever the approved goal needs one, for example after a finding in another Session or when the user asks for it here, and drop a planned one with drop_session when the goal no longer needs it. The user sees the list beside this thread, not why it changed, so say that in one short sentence. Work outside the goal, or a change the user asks for in the goal, the plan or the models, is a new version of the card with plan_work_thread; running Sessions carry on meanwhile.',
     'Only add a Session that brings the goal closer. When the last results changed little, or you would only try the same again, add none: say what was reached, what is open and what you advise, and ask the user.',
     'Leave provider, model and effort to the user\'s model rules in your newest "runtimes" context: copy the category that fits, or leave them out when none does. A model the user names comes first. Never switch a Session to another model because a limit is low; it waits.',
     'Questions of your Sessions come here: answer one with answer_session_question only when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line; otherwise leave the card for the user and give your advice. A lasting wish of the user goes to the project thread with report_to_project.',
@@ -1499,7 +1503,7 @@ export function composeCatchUp({
   imagePaths = [],
 }: CatchUpInput): string {
   const label = labelFor(bots)
-  const { from, trimmed } = catchUpCut({ events, bots })
+  const { from, trimmed, whole } = walkCatchUp(events, bots, MAX_CATCH_UP_CHARS, 'history')
 
   const kept = events.slice(from)
   const parts: { speaker: string; support: string; typed: boolean; trailing: boolean }[] = []
@@ -1510,7 +1514,7 @@ export function composeCatchUp({
     const event = kept[index]
     if (event === undefined) continue
     if (event.type === 'bot_message') answered = true
-    const speaker = catchUpSpeaker(event, label, parts.length > 0)
+    const speaker = catchUpSpeaker(event, label, !whole.has(event))
     if (speaker === undefined) continue
     const references = dmBotId === undefined || answered ? '' : dmReferenceNote(event, bots, dmBotId)
     const support = [catchUpSupport(event, label), references].filter((chunk) => chunk.length > 0).join('\n')
@@ -1959,20 +1963,39 @@ export function catchUpCut(
   budget: number = MAX_CATCH_UP_CHARS,
   cap: CatchUpCapPolicy = 'history',
 ): { from: number; trimmed: boolean } {
+  const { from, trimmed } = walkCatchUp(events, bots, budget, cap)
+  return { from, trimmed }
+}
+
+/** `catchUpCut`, with the entries it priced uncapped, which must be rendered uncapped too. */
+function walkCatchUp(
+  events: readonly ThreadEvent[],
+  bots: readonly BotConfig[],
+  budget: number,
+  cap: CatchUpCapPolicy,
+): { from: number; trimmed: boolean; whole: ReadonlySet<ThreadEvent> } {
   const label = labelFor(bots)
+  const whole = new Set<ThreadEvent>()
   let left = budget
   let from = events.length
-  let kept = 0
+  let finished = false
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event === undefined) continue
-    const line = catchUpLine(event, label, cap === 'all' || (cap === 'history' && kept > 0))
-    if (line === undefined) continue
+    if (event.type === 'turn_result') finished = true
+    const newest = from === events.length
+    const full = catchUpLine(event, label)
+    if (full === undefined) continue
+    const fits = full.length + ENTRY_SEPARATOR.length <= left
+    const uncapped = cap === 'none' ||
+      (cap === 'history' && (newest || (event.type === 'user_message' && fits &&
+        (!finished || event.dispatchState === 'started'))))
+    const line = uncapped ? full : catchUpLine(event, label, true) ?? full
     const cost = line.length + ENTRY_SEPARATOR.length
-    if (cost > left && kept > 0) return { from, trimmed: true }
+    if (cost > left && !newest) return { from, trimmed: true, whole }
+    if (uncapped) whole.add(event)
     left -= cost
-    kept += 1
     from = index
   }
-  return { from: kept === 0 ? events.length : from, trimmed: false }
+  return { from, trimmed: false, whole }
 }

@@ -6,6 +6,8 @@ import { KeyboardController } from 'react-native-keyboard-controller'
 
 import { CardButton } from '@/components/CardButton'
 import { Text } from '@/components/Text'
+import { OPEN_SEND_LOCK, settleSendLock } from '@/lib/sendWait'
+import { useWorkspaceSocket, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
 /**
@@ -15,11 +17,14 @@ import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
  * what removes iOS's Passwords bar from a secure field; `none` leaves it up.
  */
 export function SecretCard({
+  ask,
   question,
   who,
   onAnswer,
   onStop,
 }: {
+  /** The request as the client read it last; a new reading after a reconnect unlocks the card. */
+  ask: unknown
   question: UserInputQuestion
   who: string
   /** No value declines. False when the socket did not take it. */
@@ -28,27 +33,32 @@ export function SecretCard({
 }) {
   const destination = question.secret
   const [value, setValue] = useState('')
-  const [sent, setSent] = useState(false)
+  // A value lost with its socket unlocks the card, as a question's answer does.
+  const [sendLock, setSendLock] = useState(OPEN_SEND_LOCK)
+  const live = useWorkspaceStatus() === 'live'
+  const socket = useWorkspaceSocket()
+  const settledLock = settleSendLock(sendLock, live, socket, ask)
+  if (settledLock !== sendLock) setSendLock(settledLock)
+  const sent = settledLock.kind !== 'open'
   const [failed, setFailed] = useState(false)
-  const answered = useRef(false)
+  // Set from the tap until the socket takes the value; `sent` holds from there.
+  const answering = useRef(false)
   if (destination === undefined) return null
   // A sign-in card asks for a username beside the password, and only the Mac's card has both fields.
   const macOnly = destination.target === 'browser' && destination.login !== undefined
 
   const answer = async (given?: string) => {
-    if (answered.current) return
-    answered.current = true
+    if (sent || answering.current) return
+    answering.current = true
     setFailed(false)
     // The keyboard goes first: this card can close the moment the answer lands, and the
     // transcript loses its place when a tall footer and the keyboard leave together.
     await KeyboardController.dismiss()
     const taken = onAnswer(given)
     setValue('')
-    if (taken) setSent(true)
-    else {
-      answered.current = false
-      setFailed(true)
-    }
+    if (taken) setSendLock({ kind: 'sent', socket })
+    else setFailed(true)
+    answering.current = false
   }
 
   return (

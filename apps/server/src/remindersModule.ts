@@ -28,6 +28,8 @@ export class RemindersModule {
   private pendingLoad: Promise<RemindersState> | undefined
   private pendingSync: Promise<void> | undefined
   private lastSyncFailure: string | undefined
+  /** The last snapshot the door sent out, which is what the user acted on. */
+  private seen: RemindersState | undefined
 
   constructor(private readonly options: RemindersModuleOptions) {}
 
@@ -43,7 +45,7 @@ export class RemindersModule {
 
   private load(source: RemindersSource): Promise<RemindersState> {
     if (this.pendingLoad !== undefined) return this.pendingLoad
-    const load = this.serial(() => source.load()).finally(() => {
+    const load = this.serial(async () => (this.seen = await source.load())).finally(() => {
       if (this.pendingLoad === load) this.pendingLoad = undefined
     })
     this.pendingLoad = load
@@ -63,7 +65,7 @@ export class RemindersModule {
       this.pendingSync = undefined
       const report = await openLoops.run()
       this.lastSyncFailure = undefined
-      if (report !== 'busy' && report.wroteReminders) this.options.broadcast(await source.load())
+      if (report !== 'busy' && report.wroteReminders) this.options.broadcast(this.seen = await source.load())
     }).catch((error: unknown) => {
       // Said once per cause, not on every poll.
       const failure = error instanceof Error ? error.message : 'unknown error'
@@ -106,21 +108,24 @@ export class RemindersModule {
         // An ack therefore means that snapshot shows the write; one that never shows
         // is answered as a failure, so the client rolls back instead of hiding it.
         await this.serial(async () => {
+          const { action } = message
+          const before = action.kind === 'complete' ? this.seen?.reminders.find((reminder) => reminder.id === action.id) : undefined
           let written: { createdId?: string } | undefined
           let failure: unknown
           try {
-            written = await source.write(message.action)
+            written = await source.write(action)
           } catch (error: unknown) {
             failure = error
           }
           let state = await source.load()
           const pause = this.options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
           // An unreadable snapshot is empty, which is not proof a reminder was completed or deleted.
-          const shown = () => written !== undefined && state.status === 'ready' && reflects(state.reminders, message.action, written.createdId)
+          const shown = () => written !== undefined && state.status === 'ready' && reflects(state.reminders, action, written.createdId, before)
           for (let read = 1; written !== undefined && read < SETTLE_READS && !shown(); read += 1) {
             await pause(SETTLE_PAUSE_MS)
             state = await source.load()
           }
+          this.seen = state
           this.options.broadcast(state)
           if (failure !== undefined) throw failure
           if (!shown()) throw new Error('Apple Reminders has not shown this change yet. It may still land; check again in a moment.')

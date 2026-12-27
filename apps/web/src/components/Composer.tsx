@@ -441,6 +441,12 @@ export function Composer({ prediction, bots, commandContext, household, override
     annotatingNow.current = next
     setAnnotatingState(next)
   }
+  /** The marks live in the open editor until Done, so a send or another picture waits for that. */
+  const marksHeld = () => {
+    if (annotatingNow.current === null) return false
+    setAnnotateNote('Press Done or Cancel on this picture first.')
+    return true
+  }
   const [annotateNote, setAnnotateNote] = useState<string | null>(null)
   /** The user left the caret in this field when they last pressed outside it. */
   const caretHeld = useRef(false)
@@ -663,6 +669,7 @@ export function Composer({ prediction, bots, commandContext, household, override
     return subscribeDraftInsert(draftKey, (insert) => {
       const draft = liveDraft.current
       if (insert.kind === 'annotate') {
+        if (marksHeld()) return
         setAnnotateNote(null)
         setAnnotating({ index: null, image: insert.image, marks: NO_MARKS })
         return
@@ -766,7 +773,7 @@ export function Composer({ prediction, bots, commandContext, household, override
     const named = picked === undefined ? compactSessionRefs(quoted.text, sessions) : { text: picked, sessions: NO_SESSIONS }
     const placed = { text: named.text, quotes: quoted.quotes, sessions: named.sessions }
     const text = placed.text.trim()
-    if ((text === '' && images.length === 0 && textFiles.length === 0 && documents.length === 0 && pageContexts.length === 0) || !canSend || reading > 0) return
+    if ((text === '' && images.length === 0 && textFiles.length === 0 && documents.length === 0 && pageContexts.length === 0) || !canSend || reading > 0 || marksHeld()) return
     // Refused here, so the draft stays and the reason stands right under it.
     const refusal = commandContext === undefined || !text.startsWith('/') ? undefined
       : draftCommandRefusal({ text, images, files: textFiles, documents, pageContexts, replyTo, quotes: placed.quotes }, commandContext())
@@ -1221,7 +1228,7 @@ export function Composer({ prediction, bots, commandContext, household, override
 
   const openAnnotator = (index: number) => {
     const image = images[index]
-    if (image === undefined) return
+    if (image === undefined || marksHeld()) return
     setAnnotateNote(null)
     setAnnotating({
       index,

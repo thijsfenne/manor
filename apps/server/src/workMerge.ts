@@ -245,10 +245,17 @@ async function mergeRepo(
     const fix = await conflictFix(repo, conflict, tip, approved !== undefined)
     if (fix !== undefined) return { kind: 'approve', fix, verified }
   }
-  if (await isAncestor(source, tip, `refs/heads/${into}`)) return { kind: 'landed', verified, tip }
+  const own = await currentSessionCommits(source, repo.branch)
+  if (await isAncestor(source, tip, `refs/heads/${into}`)) {
+    // A repair that took the Session's commit off the branch leaves the target's own tip or an
+    // earlier round's, which is no landing: the change may be nothing but edits in the worktree.
+    if (before !== undefined && tip !== before.tip && tip !== approved && (!own.has(tip) || await isAncestor(source, tip, before.tip))) {
+      return { kind: 'blocked', message: `Real failure: ${repo.branch} no longer holds the approved commit after the repair, so nothing was merged into ${into}.` }
+    }
+    return { kind: 'landed', verified, tip }
+  }
 
   // The approval covers this Session's commits alone: the lead's, its amends and the rebases of them.
-  const own = await currentSessionCommits(source, repo.branch)
   const foreign = (await gitText(source, ['rev-list', `refs/heads/${into}..${tip}`])).split('\n').filter((hash) => hash.length > 0 && !own.has(hash))
   if (foreign.length > 0) {
     return { kind: 'blocked', message: `Your choice: ${repo.branch} carries ${foreign.length === 1 ? 'a commit' : `${foreign.length} commits`} this approval does not cover (${foreign.slice(0, 3).map((hash) => hash.slice(0, 8)).join(', ')}).` }

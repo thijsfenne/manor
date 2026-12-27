@@ -1,6 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_HOUSE_SETTINGS, MAIL_WATCH_DESCRIPTION_DEFAULT, type BotConfig, type Effort, type HouseSettings } from '@manor/contracts'
+import type { RequestEvents } from '../../useRequest'
 import { MailPage } from './MailPage'
 
 // The shared picker needs a browser; the page is tested through the props it hands it.
@@ -74,5 +75,26 @@ describe('Settings, Mail', () => {
     const save = view.root.findAll((node) => node.type === 'button' && node.props.children === 'Save')[0]!
     act(() => save.props.onClick())
     expect(saved.map(({ mailWatch }) => [mailWatch.on, mailWatch.description, mailWatch.blocked])).toEqual([[false, 'Only mail from my daughter\'s school.', ['deals@shop.example']]])
+  })
+
+  it('keeps what a bot changed meanwhile, and what is typed while the save is out', () => {
+    let answer: Parameters<RequestEvents['subscribe']>[0] = () => {}
+    let requestId = ''
+    const events = { subscribe: (listener: typeof answer) => { answer = listener; return () => undefined } }
+    const page = (settings: HouseSettings) => (
+      <MailPage settings={settings} bots={[cos]} notice={null} requestEvents={events}
+        onSave={(next, id) => { saved.push(next); requestId = id!; return true }} onDismissNotice={() => undefined} onDirtyChange={() => undefined} />
+    )
+    act(() => { view = create(page(DEFAULT_HOUSE_SETTINGS)) })
+    const field = (index: number) => view.root.findAllByType('textarea')[index]!
+    act(() => field(2).props.onChange({ target: { value: 'deals@shop.example' } }))
+    const rewritten = { ...DEFAULT_HOUSE_SETTINGS, mailWatch: { ...DEFAULT_HOUSE_SETTINGS.mailWatch, description: 'Rewritten by the bot.' } }
+    act(() => view.update(page(rewritten)))
+    expect(field(0).props.value).toBe('Rewritten by the bot.')
+    act(() => view.root.findAll((node) => node.type === 'button' && node.props.children === 'Save')[0]!.props.onClick())
+    expect(saved[0]!.mailWatch).toMatchObject({ description: 'Rewritten by the bot.', blocked: ['deals@shop.example'] })
+    act(() => field(0).props.onChange({ target: { value: 'Typed meanwhile.' } }))
+    act(() => { answer({ type: 'ack', requestId }) })
+    expect(field(0).props.value).toBe('Typed meanwhile.')
   })
 })

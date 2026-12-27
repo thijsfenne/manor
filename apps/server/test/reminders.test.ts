@@ -312,6 +312,19 @@ describe('the Reminders door protocol', () => {
     expect(loads).toBe(10)
   })
 
+  it('takes the next date of a repeating reminder as its completion', async () => {
+    const weekly = { id: PARENT, title: 'Bins', listId: TODO, repeat: { frequency: 'weekly', interval: 1 }, due: { day: '2026-10-05' } }
+    const before = { type: 'reminders_state', status: 'ready', revision: 'r1', reminders: [weekly] }
+    const after = { type: 'reminders_state', status: 'ready', revision: 'r2', reminders: [{ ...weekly, due: { day: '2026-10-12' } }] }
+    const loads = [before, before, after]
+    const sent: unknown[] = []
+    const source = { write: async () => ({}), load: async () => loads.shift() ?? after } as unknown as RemindersSource
+    const module = new RemindersModule({ source, broadcast: (message) => sent.push(message), pause: async () => undefined })
+    await module.handle({ type: 'reminders_load' }, () => undefined, () => undefined)
+    await module.handle({ type: 'reminders_write', requestId: 'q', action: { kind: 'complete', id: PARENT } }, () => undefined, () => sent.push('ack'))
+    expect(sent).toEqual([after, 'ack'])
+  })
+
   it('never takes an unreadable snapshot as proof of a complete or delete', async () => {
     const unreadable = { type: 'reminders_state', status: 'unavailable', revision: 'x', reminders: [] }
     for (const kind of ['complete', 'delete'] as const) {

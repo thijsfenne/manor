@@ -1618,10 +1618,11 @@ describe('steering', () => {
     onTestFinished(() => { vi.useRealTimers() })
     const { child, handle, events, sent, boot, inputEnded } = start({ steeringTimeoutMs: 20 })
     await boot()
+    const read = vi.fn()
     const delivery = handle.steer?.({ ...addition('Make it shorter', [
       { name: 'a.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' },
       { name: 'b.svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' },
-    ]), ...(source === 'forwarded' ? { forwardedFrom: { threadChatId: 'thread-1', eventId: 'evt_source' } } : {}) })
+    ]), ...(source === 'forwarded' ? { forwardedFrom: { threadChatId: 'thread-1', eventId: 'evt_source' } } : {}) }, read)
     await tick()
     const steer = sent()[1]
     expect(steer).toMatchObject({ priority: 'next', message: { content: [
@@ -1641,6 +1642,7 @@ describe('steering', () => {
     while (child.stdout.readableLength > 0) await tick()
     await vi.advanceTimersByTimeAsync(50)
     expect(settled).toBeUndefined()
+    expect(read).not.toHaveBeenCalled()
 
     // The first run ends before it reached a tool boundary: not the turn's end.
     child.stdout.write(line({ type: 'assistant', message: { id: 'msg_1', content: [{ type: 'text', text: 'Long answer.' }] } }))
@@ -1649,6 +1651,7 @@ describe('steering', () => {
     expect(inputEnded()).toBe(false)
     child.stdout.write(lifecycle(steer?.uuid, 'started'))
     expect(await delivery).toBe('accepted')
+    expect(read).toHaveBeenCalledOnce()
     child.stdout.write(line({ type: 'assistant', message: { id: 'msg_2', content: [{ type: 'text', text: 'Short.' }] } }))
     child.stdout.write(result('Short.', { input_tokens: 40, output_tokens: 5 }, 0.015))
     await tick()

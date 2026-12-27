@@ -9,7 +9,7 @@ import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import type { BotConfig } from '@manor/contracts'
 import { projectIcon } from '@manor/client-runtime/project-icons'
-import { SESSION_ROW_TEXT, groupedOverview, needsUser, sectionCount, threadCardKey, threadCount, type GroupName, type SessionEntry, type SessionGroup as Group, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type ThreadUpdate } from '@manor/client-runtime/state'
+import { SESSION_ROW_TEXT, groupedOverview, needsUser, ownRowText, sectionCount, threadCardKey, threadCount, type GroupName, type SessionEntry, type SessionGroup as Group, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type ThreadUpdate } from '@manor/client-runtime/state'
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isGroupFolded, isQuietSection, projectSessionsEmpty, readGroupFolds, readSessionOverviewUI, setGroupFolded, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
 import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue, type TextStyle } from 'react-native'
@@ -93,8 +93,8 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
     const done = entry.status === 'done'
     const plan = id === 'working' && !done ? entry.chat?.planProgress : undefined
     // What the user owes stands beside the title of a row lifted out of its group.
-    const asks = from !== undefined || entry.state === 'failed' ? SESSION_ROW_TEXT[entry.state] ?? 'Needs you' : undefined
-    const spoken = [asks, folded, plan === undefined ? undefined : `${plan.done} of ${plan.total} tasks done`].filter((part) => part !== undefined).join(', ')
+    const asks = from !== undefined || entry.state === 'failed' ? ownRowText(entry.state) : undefined
+    const spoken = [asks ?? (from === undefined ? undefined : 'Needs you'), folded, plan === undefined ? undefined : `${plan.done} of ${plan.total} tasks done`].filter((part) => part !== undefined).join(', ')
     return (
       <View style={styles.item}>
         <Pressable

@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
 import { AlertCircleIcon, Archive02Icon, CellsIcon, CancelCircleIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type BotConfig, type Project } from '@manor/contracts'
-import { SESSION_ROW_TEXT, groupedOverview, isArchiveExpired, matchEntry, sectionCount, threadCardKey, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow } from '../../state'
+import { SESSION_ROW_TEXT, groupedOverview, isArchiveExpired, matchEntry, ownRowText, sectionCount, threadCardKey, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow } from '../../state'
 import { FOLD_TRAVEL, INSTANT } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
@@ -274,6 +274,7 @@ export function SessionRow({ row, group, fold, from, selected = false, bots, now
   onAskDelete: (chat: { id: string; title: string }) => void
 }) {
   const { chat } = row
+  const asks = from === undefined ? undefined : ownRowText(row.state)
   const entry = {
     chat, selected, unread: row.unread, running: false, waiting: false,
     projectName: project?.name ?? '', projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
@@ -286,7 +287,7 @@ export function SessionRow({ row, group, fold, from, selected = false, bots, now
   return group === 'archived' || group === 'settled'
     ? <QuietRow {...shared} fold={fold} cardSide="left" mode={group} onHoldPeek={noHold} />
     : <LiveRow {...shared} fold={fold} motionClass="" detail={from === undefined ? row.line : <GroupLine name={from} />}
-        {...(from === undefined ? {} : { asks: SESSION_ROW_TEXT[row.state] ?? 'Needs you' })} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
+        {...(asks === undefined ? {} : { asks })} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
 }
 
 /** The group a row belongs to, under its title. */
@@ -305,7 +306,7 @@ function GroupLine({ name }: { name: GroupName }) {
  */
 export function ProposalRow({ row, now, from, onReveal }: { row: SessionOverviewRow; now: number; from?: GroupName; onReveal: (rowKey: string) => void }) {
   const planned = row.state === 'planned' || row.state === 'waiting' || row.state === 'dropped'
-  const asks = from !== undefined || row.state === 'failed' ? SESSION_ROW_TEXT[row.state] ?? 'Needs you' : undefined
+  const asks = from !== undefined || row.state === 'failed' ? ownRowText(row.state) : undefined
   if (row.state === 'dropped') {
     return (
       <li className="m-0 flex h-8 min-w-0 items-center gap-2 rounded-lg px-3 text-dim" title={row.line}>

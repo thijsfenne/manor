@@ -1,7 +1,8 @@
 import { importHtml } from '@manor/canvas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UnansweredError } from '../canvasRequest'
 import type { DesignDraft } from './editorModel'
-import { createSaveQueue, type SaveState } from './saveQueue'
+import { createSaveQueue, SAVE_RETRY_MS, type SaveState } from './saveQueue'
 
 const draft = (text: string): DesignDraft => ({ frames: [{ id: 'home', x: 0, y: 0, title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree }] })
 
@@ -63,6 +64,23 @@ describe('the save queue', () => {
     await vi.advanceTimersByTimeAsync(5000)
     await queue.flush()
     expect(sent).toHaveLength(1)
+  })
+
+  it('tries a save that got no answer again, with what changed since, also after the editor closed', async () => {
+    let online = false
+    const { queue, sent, states } = harness((base) => online ? Promise.resolve(base + 1) : Promise.reject(new UnansweredError('Not connected.')))
+    queue.change(draft('a'))
+    await queue.flush()
+    expect(states.at(-1)).toBe('failed: Not connected.')
+    const last = draft('b')
+    queue.change(last)
+    online = true
+    await vi.advanceTimersByTimeAsync(SAVE_RETRY_MS)
+    expect(sent.at(-1)).toEqual({ draft: last, base: 5 })
+    expect(states.at(-1)).toBe('saved')
+    queue.change(draft('c'))
+    await queue.flush()
+    expect(sent.at(-1)?.base).toBe(6)
   })
 
   it('sends nothing for an editor closed without a change', async () => {
