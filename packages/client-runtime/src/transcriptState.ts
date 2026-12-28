@@ -1,5 +1,5 @@
 import { CODE_REVIEWER_ID, DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, GOAL_CHOICES_SHOWN, MAX_GOAL_POINTS, SINGLE_CHAT_VOICE, isCommandGoal, isProjectThreadFile, isProseFile, isStallNudgeLine, projectFileWriteDetail, projectFileWriteLabel, splitUserMessage, writtenFileName } from '@manor/contracts'
-import type { GoalCardRow, WorkThreadDoorRow, WorkThreadStepRow } from './workThreads'
+import type { GoalCardRow, TrackDoorRow, TrackStepRow } from './tracks'
 import type {
   MessageReaction,
   ConnectCardKind,
@@ -42,7 +42,7 @@ import type {
 import type { PendingDocument } from './threadState'
 import { streamedMessages, type LiveTurnShape, type ThreadShape } from './quietState'
 import { QUIET_SESSION, sessionGroup, sessionMark, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
-import { mergeTargetName } from './threadLanding'
+import { mergeTargetName } from './trackLanding'
 import { isCompacting } from './compacting'
 import { completionFor, confirmRequestOf, confirmTasks, confirmTitle, confirmWork, planTasks, type ConfirmProgress, type TaskLine } from './confirmTasks'
 import { plainDraftText, plainPreview } from './plainPreview'
@@ -664,8 +664,8 @@ export type Row =
     }
   | WorkHandoffRow
   | GoalCardRow
-  | WorkThreadDoorRow
-  | WorkThreadStepRow
+  | TrackDoorRow
+  | TrackStepRow
   | {
       kind: 'pending'
       key: string
@@ -925,7 +925,7 @@ export interface WorkResult {
   }
   /** Screenshots the lead named, shown as thumbnails under the result. Empty when there are none. */
   evidence: readonly { name: string; src: string; width?: number; height?: number }[]
-  /** Why it did not merge into its work thread by itself, while it waits for the user. */
+  /** Why it did not merge into its Track by itself, while it waits for the user. */
   hold?: string
   /** Decisions the report leaves to the user. Absent when it names none. */
   choices?: readonly GoalChoice[]
@@ -1084,7 +1084,7 @@ function projectThreadView(rows: readonly Row[]): ProjectThreadView {
       continue
     }
     // It stands at the very foot, under the list of the stretch it ends.
-    if (row.kind === 'work_thread_step') {
+    if (row.kind === 'track_step') {
       foot = row
       continue
     }
@@ -1880,7 +1880,7 @@ function workReport(
     ...(report.limitations === undefined ? {} : { limitations: report.limitations }),
     ...(report.points === undefined || report.points.length === 0 ? {} : { points: report.points }),
     ...(report.choices === undefined || report.choices.length === 0 ? {} : { choices: report.choices }),
-    ...(decision !== 'open' || handoff.intoThread?.hold === undefined ? {} : { hold: handoff.intoThread.hold }),
+    ...(decision !== 'open' || handoff.intoTrack?.hold === undefined ? {} : { hold: handoff.intoTrack.hold }),
     leadBotName,
     files,
     ...(reviewed ? { reviewer: bots.find((bot) => bot.id === CODE_REVIEWER_ID)?.name ?? 'Argus' } : {}),

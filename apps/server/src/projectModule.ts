@@ -3,7 +3,7 @@ import { HOME_PROJECT_ID, defaultSingleRuntime, isFolder, isProjectThreadFile, S
 import { readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { singleRuntime, singleRuntimeRequired } from './singleChat.js'
-import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage, WorkHandoff, WorkThread, WorkThreadPlan } from '@manor/contracts'
+import type { BotConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage, WorkHandoff, Track, TrackPlan } from '@manor/contracts'
 import {
   ARCHIVE_RETENTION_MS,
   DEFAULT_PROJECT_COLOR,
@@ -12,7 +12,7 @@ import {
   runtimeOn,
   driverForModel,
   isAttendedOnly,
-  isOpenWorkThread,
+  isOpenTrack,
 } from '@manor/contracts'
 import type { Orchestrator } from './orchestrator.js'
 import { validateRepoPaths } from './repo.js'
@@ -52,7 +52,7 @@ const CHECKOUT_BUSY = 'Manor cannot change the checkout while this chat has a tu
 const CHECKOUT_FROZEN =
   'This chat already has a checkout. Start a new chat to work in a different worktree, or discard this one.'
 
-const THREAD_CHECKOUT_FIXED = 'This branch belongs to a work thread, which starts its Sessions from it and merges them into it.'
+const TRACK_CHECKOUT_FIXED = 'This branch belongs to a Track, which starts its Sessions from it and merges them into it.'
 
 /** How many `create_chat` request ids stay remembered; a retry follows its first try within a few creates. */
 const REMEMBERED_CREATES = 100
@@ -130,32 +130,32 @@ interface ProjectReplyContext {
  * Owns project, chat and checkout lifecycle as one transaction-shaped module.
  * Callers do not coordinate worktree rollback, cascaded cleanup or directory state.
  */
-const WORK_THREAD_OPEN = 'This work thread is still open. Reject its goal or settle it first.'
+const TRACK_OPEN = 'This Track is still open. Reject its goal or settle it first.'
 
-/** A work thread as clients list it: the briefs of its Sessions stay on the server, which starts them. */
-function listedWorkThread(thread: WorkThread): WorkThread {
+/** A Track as clients list it: the briefs of its Sessions stay on the server, which starts them. */
+function listedTrack(track: Track): Track {
   const brief = <T extends { task?: string | undefined }>({ task: _task, ...item }: T) => item
-  const plan = (held: WorkThreadPlan): WorkThreadPlan => ({ ...held, items: held.items.map(brief) })
+  const plan = (held: TrackPlan): TrackPlan => ({ ...held, items: held.items.map(brief) })
   return {
-    ...thread, items: thread.items.map(brief),
-    ...(thread.proposal === undefined ? {} : { proposal: plan(thread.proposal) }),
-    ...(thread.approved === undefined ? {} : { approved: plan(thread.approved) }),
+    ...track, items: track.items.map(brief),
+    ...(track.proposal === undefined ? {} : { proposal: plan(track.proposal) }),
+    ...(track.approved === undefined ? {} : { approved: plan(track.approved) }),
   }
 }
 
-/** Tells clients which Sessions merge into their work thread by themselves, and why one does not. */
-function intoThreads(handoffs: readonly WorkHandoff[], threads: readonly WorkThread[]): WorkHandoff[] {
-  const byChat = new Map(threads.flatMap((thread) => thread.state === 'active' && thread.branch !== undefined ? [[thread.chatId, thread] as const] : []))
+/** Tells clients which Sessions merge into their Track by themselves, and why one does not. */
+function intoTracks(handoffs: readonly WorkHandoff[], tracks: readonly Track[]): WorkHandoff[] {
+  const byChat = new Map(tracks.flatMap((track) => track.state === 'active' && track.branch !== undefined ? [[track.chatId, track] as const] : []))
   return handoffs.map((handoff) => {
-    const thread = byChat.get(handoff.sourceChatId)
-    if (thread === undefined) return handoff
-    const hold = thread.items.find((item) => item.handoffId === handoff.id)?.hold
-    const reason = hold !== undefined && hold.version === handoff.version ? hold.reason : thread.stoppedAt === undefined ? undefined : 'Its work thread is stopped.'
-    return { ...handoff, intoThread: reason === undefined ? {} : { hold: reason } }
+    const track = byChat.get(handoff.sourceChatId)
+    if (track === undefined) return handoff
+    const hold = track.items.find((item) => item.handoffId === handoff.id)?.hold
+    const reason = hold !== undefined && hold.version === handoff.version ? hold.reason : track.stoppedAt === undefined ? undefined : 'Its Track is stopped.'
+    return { ...handoff, intoTrack: reason === undefined ? {} : { hold: reason } }
   })
 }
 
-/** A row whose source is a work thread's own folder also names the linked one behind it. */
+/** A row whose source is a Track's own folder also names the linked one behind it. */
 function withLinkedFolder(row: ChatWorktree, linked: ReadonlyMap<string, string>): ChatWorktree {
   const projectPath = linked.get(row.sourcePath)
   return projectPath === undefined ? row : { ...row, projectPath }
@@ -270,7 +270,7 @@ export class ProjectModule {
     const settled = async () => {
       const chat = await store.getChat(chatId)
       return chat !== undefined && chat.projectId !== null &&
-        (chat.settledAt !== null || (await store.workThreadForChat(chatId))?.state === 'settled')
+        (chat.settledAt !== null || (await store.trackForChat(chatId))?.state === 'settled')
     }
     const outcome = await orchestrator.tryRunExclusive(chatId, async () => {
       if (!(await settled())) return 0
@@ -278,7 +278,7 @@ export class ProjectModule {
       if (mapping.length === 0) return 0
       const released = await releaseMergedWorktrees(mapping, async (live) => {
         if (live.some((row, index) => row.branch !== mapping[index]!.branch)) await store.replaceChatWorktrees(chatId, live)
-        if ((await store.workThreadForChat(chatId)) !== undefined) await this.handSessionsToMain(chatId, live)
+        if ((await store.trackForChat(chatId)) !== undefined) await this.handSessionsToMain(chatId, live)
         // Reopen does not wait on this queue; its own restore is queued behind this
         // release, so a reopen that lands now gets the folder back right after.
         return settled()
@@ -289,7 +289,7 @@ export class ProjectModule {
   }
 
   /**
-   * A settled work thread's folder goes once everything on its branch is where the user
+   * A settled Track's folder goes once everything on its branch is where the user
    * brought it. Its Sessions then belong to the linked folder like any other, so one that
    * is opened again merges there, with the user's Confirm.
    */
@@ -309,13 +309,13 @@ export class ProjectModule {
   }
 
   /**
-   * Gives a work thread its own branch and folders (2026-12-27): one worktree per linked
+   * Gives a Track its own branch and folders (2026-12-27): one worktree per linked
    * Git folder, which its Sessions start from and merge into. Undefined in a project
-   * without one, where the thread works in the linked folders as before. Asked again it
-   * answers with what is there. It never waits for a turn in the thread: that turn may be
+   * without one, where the Track works in the linked folders as before. Asked again it
+   * answers with what is there. It never waits for a turn in the Track: that turn may be
    * waiting for the same list of Sessions.
    */
-  async openThreadBranch(threadChatId: string): Promise<{ name: string; into: string } | undefined> {
+  async openTrackBranch(threadChatId: string): Promise<{ name: string; into: string } | undefined> {
     const { store } = this.options
     const chat = await store.getChat(threadChatId)
     if (chat === undefined) return undefined
@@ -324,7 +324,7 @@ export class ProjectModule {
       const roots = await gitRoots(project?.repoPaths ?? [])
       if (this.options.worktreesRoot === undefined || roots.length === 0) return undefined
       for (const root of roots) {
-        if (await currentBranch(root) === null) throw new Error(`${basename(root)} is not on a branch, so this thread has none to work toward. Switch it to one and accept again.`)
+        if (await currentBranch(root) === null) throw new Error(`${basename(root)} is not on a branch, so this Track has none to work toward. Switch it to one and accept again.`)
       }
       const attached = await this.isolate(chat)
       if (!attached.ok) throw new Error(attached.message)
@@ -336,13 +336,13 @@ export class ProjectModule {
     return { name: rows[0].branch, into: [...new Set(rows.map(worktreeBase))].join(' and ') }
   }
 
-  /** The folders a chat's worktrees start from: the linked ones, or its work thread's own. */
+  /** The folders a chat's worktrees start from: the linked ones, or its Track's own. */
   private async worktreeSources(chat: Chat, repoPaths: readonly string[]): Promise<{ paths: string[]; linked: ReadonlyMap<string, string> }> {
     const { store } = this.options
     const threadChatId = (await store.workHandoffForTarget(chat.id))?.sourceChatId
-    const thread = threadChatId === undefined ? undefined : await store.workThreadForChat(threadChatId)
-    if (thread?.branch === undefined) return { paths: [...repoPaths], linked: new Map() }
-    const rows = await store.loadChatWorktrees(thread.chatId)
+    const track = threadChatId === undefined ? undefined : await store.trackForChat(threadChatId)
+    if (track?.branch === undefined) return { paths: [...repoPaths], linked: new Map() }
+    const rows = await store.loadChatWorktrees(track.chatId)
     const restored = await restoreWorktrees(rows)
     if (!restored.ok) throw new Error(restored.message)
     return { paths: effectiveRepoPaths(repoPaths, rows), linked: new Map(rows.map((row) => [row.worktreePath, linkedFolder(row)])) }
@@ -369,10 +369,10 @@ export class ProjectModule {
     let buildFoldersRemoved = 0
     let worktreesReleased = 0
     const existing = readExistingBranches()
-    const settledThreads = new Set((await this.options.store.listWorkThreads()).flatMap((thread) => thread.state === 'settled' ? [thread.chatId] : []))
+    const settledTracks = new Set((await this.options.store.listTracks()).flatMap((track) => track.state === 'settled' ? [track.chatId] : []))
     for (const chat of chats) {
       if (chat.projectId === null) continue
-      if (settledThreads.has(chat.id)) {
+      if (settledTracks.has(chat.id)) {
         worktreesReleased += await this.releaseMergedWorktrees(chat.id, existing)
         continue
       }
@@ -883,9 +883,9 @@ export class ProjectModule {
             return
           }
         }
-        const theme = await store.workThreadForChat(message.chatId)
-        if (theme !== undefined && isOpenWorkThread(theme)) {
-          reply({ type: 'notice', kind: 'error', text: WORK_THREAD_OPEN })
+        const theme = await store.trackForChat(message.chatId)
+        if (theme !== undefined && isOpenTrack(theme)) {
+          reply({ type: 'notice', kind: 'error', text: TRACK_OPEN })
           return
         }
         const dropsRoutine = (await store.listRoutines()).some((routine) => routine.chatId === message.chatId)
@@ -915,7 +915,7 @@ export class ProjectModule {
             return { ok: false as const, message: CHECKOUT_FROZEN }
           }
           if (current.checkout.mode === 'current') return { ok: false as const, message: CHECKOUT_FROZEN }
-          if (await this.inWorkThread(current.id)) return { ok: false as const, message: THREAD_CHECKOUT_FIXED }
+          if (await this.inTrack(current.id)) return { ok: false as const, message: TRACK_CHECKOUT_FIXED }
           const isolated = await this.canIsolate(current.kind, current.projectId ?? undefined)
           if (!isolated.ok) return isolated
           const attached = await this.isolate(current, message.checkout.branch)
@@ -937,8 +937,8 @@ export class ProjectModule {
         const discarded = await this.options.orchestrator.tryRunExclusive(message.chatId, async () => {
           const current = await store.getChat(message.chatId)
           if (current === undefined) return { ok: false as const, message: 'That chat no longer exists.' }
-          const theme = await store.workThreadForChat(current.id)
-          if (theme !== undefined && isOpenWorkThread(theme)) return { ok: false as const, message: WORK_THREAD_OPEN }
+          const theme = await store.trackForChat(current.id)
+          if (theme !== undefined && isOpenTrack(theme)) return { ok: false as const, message: TRACK_OPEN }
           const removed = await this.removeChatWorktrees(current, message.force === true)
           if (!removed.ok) return removed
           await store.replaceChatWorktrees(current.id, [])
@@ -994,9 +994,9 @@ export class ProjectModule {
           }
           break
         }
-        const theme = await store.workThreadForChat(message.chatId)
-        if (theme !== undefined && (isOpenWorkThread(theme) || theme.state === 'rejected')) {
-          reply({ type: 'notice', kind: 'error', text: theme.state === 'rejected' ? 'This plan was rejected. Ask the project thread for a new one.' : WORK_THREAD_OPEN })
+        const theme = await store.trackForChat(message.chatId)
+        if (theme !== undefined && (isOpenTrack(theme) || theme.state === 'rejected')) {
+          reply({ type: 'notice', kind: 'error', text: theme.state === 'rejected' ? 'This plan was rejected. Ask the project thread for a new one.' : TRACK_OPEN })
           return
         }
         await store.setChatArchived(message.chatId, message.archived)
@@ -1111,10 +1111,10 @@ export class ProjectModule {
   private async loadDirectory(remember: 'none' | 'merge' | 'replace'): Promise<ServerMessage> {
     // Taken before the read: a child whose end saves meanwhile leaves the set but not these rows.
     const stopping = new Set(this.options.orchestrator.subagents.stoppingIds())
-    const [projects, { chats: allChats, workHandoffs: allHandoffs }, workThreads] = await Promise.all([
+    const [projects, { chats: allChats, workHandoffs: allHandoffs }, tracks] = await Promise.all([
       this.options.store.listProjects(),
       this.options.store.listChatsAndHandoffs(),
-      this.options.store.listWorkThreads(),
+      this.options.store.listTracks(),
     ])
     // A card held while it starts stays out with its new Session. Judged as read, since it
     // may be released before this directory goes out.
@@ -1148,8 +1148,8 @@ export class ProjectModule {
         const branch = branchByProject.get(chat.projectId) ?? null
         return branch === chat.checkout.branch ? chat : { ...chat, checkout: { mode: 'current' as const, branch } }
       }),
-      workHandoffs: intoThreads(workHandoffs.filter((handoff) => handoff.version > 0 || handoff.state === 'deleted'), workThreads),
-      workThreads: workThreads.map(listedWorkThread),
+      workHandoffs: intoTracks(workHandoffs.filter((handoff) => handoff.version > 0 || handoff.state === 'deleted'), tracks),
+      tracks: tracks.map(listedTrack),
       runningTurns,
       ...subagentDirectory(chats, runningTurns, this.options.orchestrator.subagents.nativeRunning(), this.options.orchestrator.subagents.openAsks(), stopping),
       backgroundChatIds: Object.keys(backgroundWork),
@@ -1208,11 +1208,11 @@ export class ProjectModule {
   }
 
   /** Its branch is the one Manor starts from and merges into, so nobody switches it. */
-  private async inWorkThread(chatId: string): Promise<boolean> {
+  private async inTrack(chatId: string): Promise<boolean> {
     const { store } = this.options
-    if (await store.workThreadForChat(chatId) !== undefined) return true
+    if (await store.trackForChat(chatId) !== undefined) return true
     const from = (await store.workHandoffForTarget(chatId))?.sourceChatId
-    return from !== undefined && (await store.workThreadForChat(from))?.branch !== undefined
+    return from !== undefined && (await store.trackForChat(from))?.branch !== undefined
   }
 
   private async isolate(
@@ -1373,9 +1373,9 @@ export class ProjectModule {
     if (root === undefined) return { ok: true }
     const addedRoots = await gitRoots(after.filter((folder) => !before.includes(folder)))
     const dropped = before.filter((folder) => !after.includes(folder))
-    // A work thread first: its Sessions take a new folder from the thread's own copy of it.
-    const threads = new Set((await this.options.store.listWorkThreads()).map((thread) => thread.chatId))
-    const chats = [...await this.options.store.chatsForProject(projectId)].sort((a, b) => Number(threads.has(b.id)) - Number(threads.has(a.id)))
+    // A Track first: its Sessions take a new folder from the Track's own copy of it.
+    const trackChats = new Set((await this.options.store.listTracks()).map((track) => track.chatId))
+    const chats = [...await this.options.store.chatsForProject(projectId)].sort((a, b) => Number(trackChats.has(b.id)) - Number(trackChats.has(a.id)))
     const applied: { chatId: string; created: ChatWorktree[] }[] = []
 
     for (const chat of chats) {

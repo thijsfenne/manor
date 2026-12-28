@@ -2168,11 +2168,11 @@ describe('project thread turns', () => {
     expect(afterTool?.sessionId).toBe(first?.sessionId)
   })
 
-  it('gives a work thread its own tools and rules, and never the project files', async () => {
+  it('gives a Track its own tools and rules, and never the project files', async () => {
     const t = await turns()
     const chat = await t.store.createChat({ kind: 'project', projectId: t.thread.projectId!, mode: 'single', title: 'Performance' })
     await t.store.setChatOverride(chat.id, '__single__', { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' })
-    await t.store.createWorkThread({
+    await t.store.createTrack({
       projectId: t.thread.projectId!, chatId: chat.id, sourceChatId: t.thread.id, title: 'Performance', icon: 'target', state: 'active',
       approved: { revision: 1, goal: 'Long chats open at once.', items: [], acceptedAt: 1 }, items: [], extrasSinceUser: 0,
     })
@@ -2181,14 +2181,14 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.thread.id, 'And the project?')
     // A wake may add Sessions there; the capability marks it as one the user did not start.
     expect(t.grants.map(({ room, mayPropose, mayForward }) => ({ room, mayPropose, mayForward }))).toEqual([
-      { room: 'work-thread', mayPropose: true, mayForward: true },
-      { room: 'work-thread', mayPropose: false, mayForward: false },
+      { room: 'track', mayPropose: true, mayForward: true },
+      { room: 'track', mayPropose: false, mayForward: false },
       { room: 'project-thread', mayPropose: true, mayForward: true },
     ])
     expect(t.tools(0)).toEqual(t.tools(1))
     expect(t.tools(0)).toEqual(expect.arrayContaining(['start_work', 'send_to_session', 'read_session', 'answer_session_question', 'report_to_project']))
     expect(t.tools(0)).not.toContain('update_project_file')
-    expect(t.seen[0]?.bot.character).toContain('You are the work thread “Performance”')
+    expect(t.seen[0]?.bot.character).toContain('You are the Track “Performance”')
     expect(t.seen[1]?.bot.character).toBe(t.seen[0]?.bot.character)
     expect(t.seen[0]?.volatileBlocks?.find((block) => block.key === 'sessions')?.text).toContain('Approved goal (version 1): Long chats open at once.')
     expect(t.seen[2]?.volatileBlocks?.find((block) => block.key === 'sessions')?.text).toContain('"Performance": 0/0 Sessions confirmed or dropped')

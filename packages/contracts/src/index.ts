@@ -2820,9 +2820,9 @@ export const GoalCommitSchema = z.object({
 export type GoalCommit = z.infer<typeof GoalCommitSchema>
 
 /**
- * What a Session of a work thread says about its own checks (2026-12-27). Manor merges it
- * into the thread's branch without the user only when these hold, and checks what it can
- * itself (`threadMergeHold` on the server). `open` and `failed` leave the result to the user.
+ * What a Session of a Track says about its own checks (2026-12-27). Manor merges it
+ * into the Track's branch without the user only when these hold, and checks what it can
+ * itself (`trackMergeHold` on the server). `open` and `failed` leave the result to the user.
  */
 export const GoalChecksSchema = z.object({
   tests: z.enum(['passed', 'failed', 'not_needed']),
@@ -2842,7 +2842,7 @@ export const GoalReportSchema = z.object({
   evidence: z.array(GoalEvidenceSchema).max(MAX_GOAL_EVIDENCE).optional(),
   // Not on the card: the message Confirm commits this result with.
   commit: GoalCommitSchema.optional(),
-  // Only from a Session of a work thread with its own branch.
+  // Only from a Session of a Track with its own branch.
   checks: GoalChecksSchema.optional(),
 })
 export type GoalReport = z.infer<typeof GoalReportSchema>
@@ -2935,11 +2935,11 @@ export const SystemNoteEventSchema = z.object({
   // `sessionQuestion` note wakes the thread, the rest ride along with whatever turn
   // runs next. A `user_message` naming this note in `threadDelivered` carried it.
   threadPending: z.string().max(20_000).optional(),
-  // About a work thread (2026-12-26). `card`: draw this version of its goal card here, in
+  // About a Track (2026-12-26). `card`: draw this version of its goal card here, in
   // its own chat. `door`: draw its row here, in the project thread. `line`: `text` is
-  // for the thread's own context only, such as a Session it added or dropped. A client built before this field
+  // for the Track's own context only, such as a Session it added or dropped. A client built before this field
   // shows `text`.
-  workThread: z.object({
+  track: z.object({
     id: z.string(),
     as: z.enum(['card', 'door', 'line']).catch('line'),
     revision: z.number().int().positive().optional(),
@@ -4112,7 +4112,7 @@ export const WorkAttachmentSchema = z.object({
 export type WorkAttachment = z.infer<typeof WorkAttachmentSchema>
 
 /**
- * Durable provenance between an endless Chat and one bounded project Work thread.
+ * Durable provenance between an endless Chat and one bounded project Track.
  *
  * On the wire, the directory sends a settled Session whose commit landed without `task`,
  * `kickoff`, `goalChangedFiles`, the report's `evidence` and `learnings`, and the commit
@@ -4202,9 +4202,9 @@ export const WorkHandoffSchema = z.object({
   // A running Session proposed this card for separate work it found (2026-12-21). The card
   // lives in its project's thread like the thread's own; this names the Session it came from.
   fromSession: z.object({ chatId: z.string(), title: z.string().max(200) }).optional(),
-  // Filled in for clients only: this Session merges into its work thread by itself, unless
+  // Filled in for clients only: this Session merges into its Track by itself, unless
   // `hold` says why its result waits for the user (2026-12-27).
-  intoThread: z.object({ hold: z.string().max(300).optional() }).optional(),
+  intoTrack: z.object({ hold: z.string().max(300).optional() }).optional(),
 })
 export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
 
@@ -4215,25 +4215,25 @@ export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
  */
 export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadBotId'>): boolean => handoff.leadBotId !== ''
 
-// Work threads: a temporary thread for one theme of a project (2026-12-26). The user
+// Tracks: a temporary thread for one theme of a project (2026-12-26). The user
 // approves its goal once; within that goal it starts and tracks its own Sessions. The
-// server owns every guard below, the thread's prompt only explains them.
+// server owns every guard below, the Track's prompt only explains them.
 
-/** Sessions the thread may add by itself before it has to hear from the user again. */
-export const WORK_THREAD_EXTRA_CAP = 3
-/** Sessions one work thread may hold, dropped ones included. */
-export const MAX_WORK_THREAD_ITEMS = 40
+/** Sessions the Track may add by itself before it has to hear from the user again. */
+export const TRACK_EXTRA_CAP = 3
+/** Sessions one Track may hold, dropped ones included. */
+export const MAX_TRACK_ITEMS = 40
 
-const WorkThreadItemKeySchema = z.string().min(1).max(100)
+const TrackItemKeySchema = z.string().min(1).max(100)
 
-export const WorkThreadPlanItemSchema = z.object({
+export const TrackPlanItemSchema = z.object({
   // Stable across versions of the goal card, so a started Session stays the same one.
-  key: WorkThreadItemKeySchema,
+  key: TrackItemKeySchema,
   title: z.string().min(1).max(200),
   // One sentence naming what the Session does.
   summary: z.string().max(300),
   // Keys of Sessions whose confirmed result this one builds on.
-  after: z.array(WorkThreadItemKeySchema).max(MAX_WORK_THREAD_ITEMS).default([]),
+  after: z.array(TrackItemKeySchema).max(MAX_TRACK_ITEMS).default([]),
   runtime: SingleRuntimeSchema,
   // The whole brief. The directory leaves it out; no client shows it before the start.
   task: z.string().optional(),
@@ -4242,26 +4242,26 @@ export const WorkThreadPlanItemSchema = z.object({
   // Named with the plan and copied onto the Session's kickoff, like a Session card's.
   attachments: z.array(WorkAttachmentSchema).max(MAX_MESSAGE_ATTACHMENTS).optional(),
 })
-export type WorkThreadPlanItem = z.infer<typeof WorkThreadPlanItemSchema>
+export type TrackPlanItem = z.infer<typeof TrackPlanItemSchema>
 
 /** One version of the goal card. */
-export const WorkThreadPlanSchema = z.object({
+export const TrackPlanSchema = z.object({
   revision: z.number().int().positive(),
   goal: z.string().min(1).max(1_000),
-  items: z.array(WorkThreadPlanItemSchema).max(MAX_WORK_THREAD_ITEMS),
-  // What the user chose for the thread itself; set at Accept.
+  items: z.array(TrackPlanItemSchema).max(MAX_TRACK_ITEMS),
+  // What the user chose for the Track itself; set at Accept.
   runtime: SingleRuntimeSchema.optional(),
   acceptedAt: z.number().optional(),
 })
-export type WorkThreadPlan = z.infer<typeof WorkThreadPlanSchema>
+export type TrackPlan = z.infer<typeof TrackPlanSchema>
 
-export const WorkThreadItemSchema = WorkThreadPlanItemSchema.extend({
+export const TrackItemSchema = TrackPlanItemSchema.extend({
   origin: z.enum(['plan', 'extra']),
   // `starting` is written before the Session exists, so a restart finishes that start
   // instead of making a second one. `failed` never started and is not tried again by itself.
   state: z.enum(['planned', 'starting', 'started', 'failed', 'dropped']),
   handoffId: z.string().optional(),
-  // Why an extra or dropped Session is there or gone, in the thread's own words.
+  // Why an extra or dropped Session is there or gone, in the Track's own words.
   why: z.string().max(300).optional(),
   // It could start but for its provider's limit, which is spent until `resetsAt`. `unread` is in older rows only.
   held: z.object({ reason: z.enum(['limit', 'unread']), at: z.number(), resetsAt: z.number().optional() }).optional(),
@@ -4270,45 +4270,45 @@ export const WorkThreadItemSchema = WorkThreadPlanItemSchema.extend({
   attempt: z.number().int().positive().default(1),
   // The running Session that asked for this one.
   fromSession: z.object({ chatId: z.string(), title: z.string().max(200) }).optional(),
-  // The last news of this Session the thread was woken for, so a restart repeats none.
+  // The last news of this Session the Track was woken for, so a restart repeats none.
   told: z.string().max(100).optional(),
   // Stop ended its turn; Resume carries on with it.
   interrupted: z.literal(true).optional(),
   // The last check over the combined work, which Manor puts at the end of the list itself.
   check: z.literal(true).optional(),
-  // Why this result (its handoff `version`) does not merge into the thread by itself.
+  // Why this result (its handoff `version`) does not merge into the Track by itself.
   hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300) }).optional(),
 })
-export type WorkThreadItem = z.infer<typeof WorkThreadItemSchema>
+export type TrackItem = z.infer<typeof TrackItemSchema>
 
 /**
- * A work thread's own step to main, or its taking in of main (2026-12-27).
+ * A Track's own step to main, or its taking in of main (2026-12-27).
  * - `pending`: queued or running, one at a time with every merge in the same folders.
- * - `fixing`: main conflicts with the thread, or the hook failed; the thread's own chat
+ * - `fixing`: main conflicts with the Track, or the hook failed; the Track's own chat
  *   got one turn for it.
  * - `blocked`: it stopped with `message`, and only the user's next Confirm tries again.
  */
-export const WorkThreadLandingSchema = z.object({
+export const TrackLandingSchema = z.object({
   // `main` is the step the user confirmed; `check` only takes main in before the final check.
   step: z.enum(['main', 'check']),
   state: z.enum(['pending', 'fixing', 'blocked']),
   // The Sessions the user saw on the card when they confirmed; `check` names none.
-  keys: z.array(WorkThreadItemKeySchema).max(MAX_WORK_THREAD_ITEMS),
+  keys: z.array(TrackItemKeySchema).max(MAX_TRACK_ITEMS),
   message: z.string().max(500).optional(),
   // Per folder the commit the user confirmed, or the one a stop tells about. What the
   // branch holds beyond it is not theirs to approve yet.
   tips: z.record(z.string(), z.string()).optional(),
   // They confirmed again after a stop told them about these very commits.
   seen: z.literal(true).optional(),
-  // The thread had its one turn on a conflict or a failing hook; the next stop is the user's.
+  // The Track had its one turn on a conflict or a failing hook; the next stop is the user's.
   repaired: z.literal(true).optional(),
 })
-export type WorkThreadLanding = z.infer<typeof WorkThreadLandingSchema>
+export type TrackLanding = z.infer<typeof TrackLandingSchema>
 
-export const WorkThreadSchema = z.object({
+export const TrackSchema = z.object({
   id: z.string(),
   projectId: z.string(),
-  // The thread's own chat, a Single project chat with its own model.
+  // The Track's own chat, a Single project chat with its own model.
   chatId: z.string(),
   // The project thread that proposed it.
   sourceChatId: z.string(),
@@ -4316,97 +4316,97 @@ export const WorkThreadSchema = z.object({
   icon: ProjectIconSchema.catch('target'),
   state: z.enum(['proposed', 'active', 'rejected', 'settled']),
   createdAt: z.number(),
-  // The version waiting for the user, and the one that runs. A running thread with a new
+  // The version waiting for the user, and the one that runs. A running Track with a new
   // version waiting has both, and its Sessions carry on under the approved one.
-  proposal: WorkThreadPlanSchema.optional(),
-  approved: WorkThreadPlanSchema.optional(),
+  proposal: TrackPlanSchema.optional(),
+  approved: TrackPlanSchema.optional(),
   // The live list, empty before the first Accept.
-  items: z.array(WorkThreadItemSchema),
+  items: z.array(TrackItemSchema),
   // The user pressed Stop: nothing starts until Resume.
   stoppedAt: z.number().optional(),
-  // Extra Sessions the thread added since the user last had a say.
+  // Extra Sessions the Track added since the user last had a say.
   extrasSinceUser: z.number().int().nonnegative().default(0),
-  // The thread asked for one more past that; it waits for the user.
+  // The Track asked for one more past that; it waits for the user.
   stuckAt: z.number().optional(),
-  // Every Session was confirmed or dropped, and the thread was told so.
+  // Every Session was confirmed or dropped, and the Track was told so.
   finishedAt: z.number().optional(),
   settledAt: z.number().optional(),
-  // The thread's own branch, which its Sessions start from and merge into (2026-12-27), and
-  // the branch the user brings it to. Absent on a thread from before, and in a project
+  // The Track's own branch, which its Sessions start from and merge into (2026-12-27), and
+  // the branch the user brings it to. Absent on a Track from before, and in a project
   // without a Git folder: there every Session waits for the user's Confirm.
   branch: z.object({ name: z.string(), into: z.string() }).optional(),
   // When the user last brought each Session's work to `branch.into`.
-  landed: z.record(WorkThreadItemKeySchema, z.number()).optional(),
-  landing: WorkThreadLandingSchema.optional(),
+  landed: z.record(TrackItemKeySchema, z.number()).optional(),
+  landing: TrackLandingSchema.optional(),
 })
-export type WorkThread = z.infer<typeof WorkThreadSchema>
+export type Track = z.infer<typeof TrackSchema>
 
 /** The version its goal card shows: the one that waits, else the one that runs. */
-export const workThreadCard = (thread: Pick<WorkThread, 'proposal' | 'approved'>): WorkThreadPlan | undefined =>
-  thread.proposal ?? thread.approved
+export const trackCard = (track: Pick<Track, 'proposal' | 'approved'>): TrackPlan | undefined =>
+  track.proposal ?? track.approved
 
-/** Whether this chat is a work thread's own. */
-export const workThreadOf = (threads: readonly WorkThread[] | undefined, chatId: string): WorkThread | undefined =>
-  threads?.find((thread) => thread.chatId === chatId)
+/** Whether this chat is a Track's own. */
+export const trackOf = (tracks: readonly Track[] | undefined, chatId: string): Track | undefined =>
+  tracks?.find((track) => track.chatId === chatId)
 
 /**
- * Where one Session of a work thread stands, for the server's dependencies and
+ * Where one Session of a Track stands, for the server's dependencies and
  * the clients' counts alike. `closed` is a started Session the user settled, archived or
  * deleted without confirming it, which counts as dropped.
  */
-export type WorkThreadItemPhase = 'planned' | 'starting' | 'failed' | 'dropped' | 'running' | 'ready' | 'confirmed' | 'closed'
-export function workThreadItemPhase(
-  item: Pick<WorkThreadItem, 'state'>,
+export type TrackItemPhase = 'planned' | 'starting' | 'failed' | 'dropped' | 'running' | 'ready' | 'confirmed' | 'closed'
+export function trackItemPhase(
+  item: Pick<TrackItem, 'state'>,
   handoff: Pick<WorkHandoff, 'state' | 'goalConfirmedAt' | 'goalReachedAt'> | undefined,
   chat: { settledAt?: number | null; archivedAt?: number | null } | undefined,
-): WorkThreadItemPhase {
+): TrackItemPhase {
   if (item.state !== 'started') return item.state
   if (handoff?.goalConfirmedAt !== undefined) return 'confirmed'
   if (handoff === undefined || handoff.state === 'deleted' || chat === undefined) return 'closed'
   if (chat.settledAt != null || chat.archivedAt != null) return 'closed'
   return handoff.goalReachedAt === undefined ? 'running' : 'ready'
 }
-/** Confirmed or dropped: what the count counts, and what lets the thread be settled. */
-export const isDoneWorkThreadPhase = (phase: WorkThreadItemPhase): boolean =>
+/** Confirmed or dropped: what the count counts, and what lets the Track be settled. */
+export const isDoneTrackPhase = (phase: TrackItemPhase): boolean =>
   phase === 'confirmed' || phase === 'dropped' || phase === 'closed'
 /** Done, and its commit or merge is where the confirmation sent it. */
-export const isDoneWorkThreadItem = (phase: WorkThreadItemPhase, handoff: Pick<WorkHandoff, 'goalCompletion'> | undefined): boolean =>
-  isDoneWorkThreadPhase(phase) && (phase !== 'confirmed' || handoff?.goalCompletion === undefined ||
+export const isDoneTrackItem = (phase: TrackItemPhase, handoff: Pick<WorkHandoff, 'goalCompletion'> | undefined): boolean =>
+  isDoneTrackPhase(phase) && (phase !== 'confirmed' || handoff?.goalCompletion === undefined ||
     handoff.goalCompletion.operation === 'none' || handoff.goalCompletion.status === 'complete')
 
 /**
- * When this Session last merged into the thread, while that work is not on main yet: what the
+ * When this Session last merged into the Track, while that work is not on main yet: what the
  * card for main lists and the user confirms. A round that merged after the last step to main
  * counts again.
  */
-export function inThreadOnlySince(
-  thread: Pick<WorkThread, 'branch' | 'landed'>, item: Pick<WorkThreadItem, 'key'>,
+export function inTrackOnlySince(
+  track: Pick<Track, 'branch' | 'landed'>, item: Pick<TrackItem, 'key'>,
   handoff: Pick<WorkHandoff, 'goalCompletion' | 'goalConfirmations'> | undefined,
 ): number | undefined {
-  const { branch } = thread
+  const { branch } = track
   if (branch === undefined) return undefined
   const merged = [handoff?.goalCompletion, ...(handoff?.goalConfirmations ?? []).map((round) => round.completion)].flatMap((round) =>
     round?.operation === 'merge' && round.status === 'complete' && round.repos.some((repo) => repo.mergeInto === branch.name) &&
-    (round.completedAt ?? 0) > (thread.landed?.[item.key] ?? -1) ? [round.completedAt ?? 0] : [])
+    (round.completedAt ?? 0) > (track.landed?.[item.key] ?? -1) ? [round.completedAt ?? 0] : [])
   return merged.length === 0 ? undefined : Math.max(...merged)
 }
-/** Whether this Session's work sits on the thread's branch and not on main: "In thread" on its row. */
-export const isInThreadOnly = (...of: Parameters<typeof inThreadOnlySince>): boolean => inThreadOnlySince(...of) !== undefined
+/** Whether this Session's work sits on the Track's branch and not on main: "In Track" on its row. */
+export const isInTrackOnly = (...of: Parameters<typeof inTrackOnlySince>): boolean => inTrackOnlySince(...of) !== undefined
 
 /**
  * The final check the last step to main waits for: every other Session is done and it is not.
  * While others still work the step is midway and waits for none. One that could not start
  * holds nothing up; the card says so.
  */
-export function openFinalCheck<T extends { item: Pick<WorkThreadItem, 'check'>; phase: WorkThreadItemPhase; handoff?: Pick<WorkHandoff, 'goalCompletion'> | undefined }>(sessions: readonly T[]): T | undefined {
+export function openFinalCheck<T extends { item: Pick<TrackItem, 'check'>; phase: TrackItemPhase; handoff?: Pick<WorkHandoff, 'goalCompletion'> | undefined }>(sessions: readonly T[]): T | undefined {
   const check = sessions.filter(({ item, phase }) => item.check === true && phase !== 'dropped').at(-1)
-  if (check === undefined || check.phase === 'failed' || isDoneWorkThreadItem(check.phase, check.handoff)) return undefined
-  return sessions.every(({ item, phase, handoff }) => item.check === true || isDoneWorkThreadItem(phase, handoff)) ? check : undefined
+  if (check === undefined || check.phase === 'failed' || isDoneTrackItem(check.phase, check.handoff)) return undefined
+  return sessions.every(({ item, phase, handoff }) => item.check === true || isDoneTrackItem(phase, handoff)) ? check : undefined
 }
 
 /** Still in use: it can start or hold Sessions, or waits for its first approval. */
-export const isOpenWorkThread = (thread: Pick<WorkThread, 'state'>): boolean =>
-  thread.state === 'proposed' || thread.state === 'active'
+export const isOpenTrack = (track: Pick<Track, 'state'>): boolean =>
+  track.state === 'proposed' || track.state === 'active'
 
 // Routines — a chat turn that fires on a schedule (decided 2026-08-12).
 //
@@ -5519,22 +5519,22 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // The goal card's two buttons. `revision` is the version on screen; another one is refused.
   // The models are the ones on the card: the thread's own and one per planned Session.
   z.object({
-    type: z.literal('accept_work_thread'), workThreadId: z.string(), revision: z.number().int().positive(),
-    runtime: SingleRuntimeSchema, sessionRuntimes: z.record(WorkThreadItemKeySchema, SingleRuntimeSchema).default({}),
+    type: z.literal('accept_track'), trackId: z.string(), revision: z.number().int().positive(),
+    runtime: SingleRuntimeSchema, sessionRuntimes: z.record(TrackItemKeySchema, SingleRuntimeSchema).default({}),
     ...optionalRequestId,
   }),
-  z.object({ type: z.literal('reject_work_thread'), workThreadId: z.string(), revision: z.number().int().positive(), ...optionalRequestId }),
+  z.object({ type: z.literal('reject_track'), trackId: z.string(), revision: z.number().int().positive(), ...optionalRequestId }),
   // Stop ends the thread's turn and its Sessions' turns and starts nothing new, also after a
   // restart, until `stopped: false`.
-  z.object({ type: z.literal('set_work_thread_stopped'), workThreadId: z.string(), stopped: z.boolean(), ...optionalRequestId }),
+  z.object({ type: z.literal('set_track_stopped'), trackId: z.string(), stopped: z.boolean(), ...optionalRequestId }),
   // Only once every Session is confirmed or dropped.
   // `unmerged` is the user's own word that work not on main yet stays off it; the branch keeps it.
-  z.object({ type: z.literal('settle_work_thread'), workThreadId: z.string(), unmerged: z.literal(true).optional(), ...optionalRequestId }),
+  z.object({ type: z.literal('settle_track'), trackId: z.string(), unmerged: z.literal(true).optional(), ...optionalRequestId }),
   // The user's Confirm for the step to main, for exactly the Sessions the card listed.
   z.object({
-    type: z.literal('land_work_thread'), workThreadId: z.string(),
+    type: z.literal('land_track'), trackId: z.string(),
     // The card as the user saw it: each Session with the merge it showed, so work that joined since is refused.
-    sessions: z.array(z.object({ key: WorkThreadItemKeySchema, mergedAt: z.number() })).min(1).max(MAX_WORK_THREAD_ITEMS),
+    sessions: z.array(z.object({ key: TrackItemKeySchema, mergedAt: z.number() })).min(1).max(MAX_TRACK_ITEMS),
     ...optionalRequestId,
   }),
   // The way out of a group ships with the way in. The whole desired membership, not an
@@ -5758,10 +5758,10 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
      */
     subagents: z.array(SubagentSummarySchema).optional(),
     /**
-     * Work threads, without the briefs of their Sessions. Optional, so an older client
+     * Tracks, without the briefs of their Sessions. Optional, so an older client
      * keeps its list and shows such a thread as an ordinary Session.
      */
-    workThreads: z.array(WorkThreadSchema).optional(),
+    tracks: z.array(TrackSchema).optional(),
     /**
      * Provider-run helpers that are running now. A list of their own, because a client
      * built before them would reject the whole listing over a summary without a model.
@@ -5790,8 +5790,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     workHandoffs: directoryListPatch(WorkHandoffSchema),
     /** Absent when the listing it stands for has no `subagents`. */
     subagents: directoryListPatch(SubagentSummarySchema).optional(),
-    /** Absent when the listing it stands for has no `workThreads`. */
-    workThreads: directoryListPatch(WorkThreadSchema).optional(),
+    /** Absent when the listing it stands for has no `tracks`. */
+    tracks: directoryListPatch(TrackSchema).optional(),
     awaitingInput: z.record(z.string(), z.array(z.string())).optional(),
     runningTurns: z.record(z.string(), z.array(z.string())).optional(),
     nativeSubagents: z.array(NativeSubagentSchema).optional(),

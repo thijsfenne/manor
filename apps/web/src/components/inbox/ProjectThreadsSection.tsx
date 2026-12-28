@@ -4,7 +4,7 @@ import type { Project } from '@manor/contracts'
 import { markLetters, projectIcon } from '../../projectAppearance'
 import { ProjectMark } from '../ProjectMark'
 import { relativeTime } from '../../relativeTime'
-import { threadCount, type ProjectThreadRow } from '../../state'
+import { trackCount, type ProjectThreadRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { Icon } from '../Icon'
 import { EmptyState } from '../ui/EmptyState'
@@ -130,17 +130,17 @@ export function ProjectThreadsSection({
                   )}
                 </button>
               </li>
-              {row.threads.map((entry, index) => {
-                const { thread } = entry
+              {row.tracks.map((entry, index) => {
+                const { track } = entry
                 const lit = occupiedChatIds !== undefined ? occupiedChatIds.has(entry.chat.id) : showSelection && entry.selected
                 return (
                   // Under the project it belongs to, on the line a Session hangs from its group.
-                  <li key={thread.id} className="relative pl-8">
-                    <Branches className="left-[13px]" rows={[mobile ? 22 : 18]} onward={index < row.threads.length - 1} />
+                  <li key={track.id} className="relative pl-8">
+                    <Branches className="left-[13px]" rows={[mobile ? 22 : 18]} onward={index < row.tracks.length - 1} />
                     <button
                       type="button"
                       className={`flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-3 text-left [font:inherit] ${mobile ? 'h-11' : 'h-9'} ${lit ? 'bg-user-bg text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'}`}
-                      aria-label={`Open work thread ${thread.title}, ${entry.done} of ${entry.total} Sessions done${entry.waiting ? ', needs you' : ''}`}
+                      aria-label={`Open Track ${track.title}, ${entry.done} of ${entry.total} Sessions done${entry.waiting ? ', needs you' : ''}`}
                       aria-current={lit ? 'page' : undefined}
                       data-sidebar-section="projects"
                       onPointerDown={(event) => {
@@ -148,10 +148,10 @@ export function ProjectThreadsSection({
                       }}
                       onClick={() => onOpen(entry.chat.id)}
                     >
-                      <Icon icon={projectIcon(thread.icon)} size={16} className="flex-none" />
-                      <span className="min-w-0 flex-1 truncate text-[14px]">{thread.title}</span>
+                      <Icon icon={projectIcon(track.icon)} size={16} className="flex-none" />
+                      <span className="min-w-0 flex-1 truncate text-[14px]">{track.title}</span>
                       {entry.waiting ? <span title="Needs you" className="size-1.5 flex-none rounded-full bg-warn" /> : null}
-                      <span className="flex-none text-[12px] text-dim tabular-nums">{threadCount(entry)}</span>
+                      <span className="flex-none text-[12px] text-dim tabular-nums">{trackCount(entry)}</span>
                     </button>
                   </li>
                 )

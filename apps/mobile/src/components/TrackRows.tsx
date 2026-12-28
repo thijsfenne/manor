@@ -4,8 +4,8 @@ import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02I
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { projectIcon } from '@manor/client-runtime/project-icons'
 import { defaultSingleRuntime, readSingleRuntime, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
-import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, threadOf, type GoalCardRow, type ThreadLandingView, type WorkThreadAction, type WorkThreadDoorRow, type WorkThreadStepRow } from '@manor/client-runtime/state'
-import { SINGLE_CHAT_VOICE, SingleRuntimeSchema, isOpenWorkThread, type BotConfig, type SingleRuntime, type WorkThread } from '@manor/contracts'
+import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, trackCount, threadOf, type GoalCardRow, type TrackLandingView, type TrackAction, type TrackDoorRow, type TrackStepRow } from '@manor/client-runtime/state'
+import { SINGLE_CHAT_VOICE, SingleRuntimeSchema, isOpenTrack, type BotConfig, type SingleRuntime, type Track } from '@manor/contracts'
 import { useRouter } from 'expo-router'
 import { useState, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
@@ -27,27 +27,27 @@ const LANDING_ROW = 34
 const LINE = 18
 
 /**
- * The goal of a work thread, the phone twin of the Mac's card (2026-12-26): its theme and
+ * The goal of a Track, the phone twin of the Mac's card (2026-12-26): its theme and
  * model, the goal, the Sessions it plans and what each runs on. Nothing starts before Accept.
  * Accepted, the same card stays as the record of what was agreed. A picker names model
  * and effort on one line at the card's right edge, and opens the phone's own model sheet.
  */
 export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: BotConfig[]; connected: boolean }) {
-  const { thread, plan } = row
+  const { track, plan } = row
   const router = useRouter()
-  const { actOnWorkThread, setChatOverride } = useWorkspaceActions()
-  const held = useWorkspaceSelector((workspace) => threadOf(workspace, thread.chatId).overrides[SINGLE_CHAT_VOICE.id])
-  const read = () => readGoalDraft(thread.id, plan.revision)
+  const { actOnTrack, setChatOverride } = useWorkspaceActions()
+  const held = useWorkspaceSelector((workspace) => threadOf(workspace, track.chatId).overrides[SINGLE_CHAT_VOICE.id])
+  const read = () => readGoalDraft(track.id, plan.revision)
   const draft = useSyncExternalStore(subscribeGoalDrafts, read, read)
   const [open, setOpen] = useState(false)
-  // The key of the planned Session whose model is picked, or null for the thread's own. Kept while the sheet leaves.
+  // The key of the planned Session whose model is picked, or null for the Track's own. Kept while the sheet leaves.
   const [picking, setPicking] = useState<{ key: string | null; open: boolean }>({ key: null, open: false })
   const { fontScale } = useWindowDimensions()
   const accepted = plan.acceptedAt !== undefined
-  const pending = !accepted && isOpenWorkThread(thread)
+  const pending = !accepted && isOpenTrack(track)
   const disabled = draft.busy !== null || !connected
   const fallback = defaultSingleRuntime(bots)
-  const threadRuntime = readSingleRuntime(singleChatOverride('project', held ?? {}, fallback), fallback)
+  const trackRuntime = readSingleRuntime(singleChatOverride('project', held ?? {}, fallback), fallback)
   const items = shownPlan(plan.items, open)
   const hidden = plan.items.length - items.length
   const runtimeOf = (item: (typeof items)[number]) => draft.runtimes[item.key] ?? item.runtime
@@ -55,22 +55,22 @@ export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: Bot
   const standard = picked?.runtime ?? fallback
   const centre = (ROW * Math.max(1, fontScale)) / 2
   const reject = async () => {
-    // Without an approved goal the thread goes with its card, so the user goes back to where they came from.
-    if (!await decideGoal(row, 'reject', actOnWorkThread) || thread.approved !== undefined) return
+    // Without an approved goal the Track goes with its card, so the user goes back to where they came from.
+    if (!await decideGoal(row, 'reject', actOnTrack) || track.approved !== undefined) return
     if (router.canGoBack()) router.back()
-    else router.replace({ pathname: '/chat/[id]', params: { id: thread.sourceChatId } })
+    else router.replace({ pathname: '/chat/[id]', params: { id: track.sourceChatId } })
   }
 
   return (
     <>
       {/* Glass outermost, never inside a Pressable or a fading parent, or it renders flat. */}
       <GlassSurface radius={radius.panel} fallbackColor={colors.surface} style={styles.card}>
-        <View accessibilityLabel={`Goal of ${thread.title}`}>
+        <View accessibilityLabel={`Goal of ${track.title}`}>
           <View style={styles.head}>
-            <HugeiconsIcon color={colors.muted} icon={projectIcon(thread.icon)} size={18} strokeWidth={1.7} />
+            <HugeiconsIcon color={colors.muted} icon={projectIcon(track.icon)} size={18} strokeWidth={1.7} />
             <View style={styles.words}>
               <View style={styles.titleLine}>
-                <Text numberOfLines={2} style={styles.theme}>{thread.title}</Text>
+                <Text numberOfLines={2} style={styles.theme}>{track.title}</Text>
                 {plan.revision === 1 ? null : <Text style={styles.note}>v{plan.revision}</Text>}
               </View>
               {accepted ? (
@@ -81,8 +81,8 @@ export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: Bot
               ) : null}
             </View>
             <Picker
-              name={thread.title}
-              runtime={pending ? threadRuntime : plan.runtime ?? threadRuntime}
+              name={track.title}
+              runtime={pending ? trackRuntime : plan.runtime ?? trackRuntime}
               disabled={disabled}
               {...(pending ? { onPress: () => setPicking({ key: null, open: true }) } : {})}
             />
@@ -91,7 +91,7 @@ export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: Bot
         </View>
         <View accessibilityLabel="Planned Sessions">
           {items.map((item, index) => {
-            const after = item.after.length === 0 ? undefined : planAfter(item, thread, plan)
+            const after = item.after.length === 0 ? undefined : planAfter(item, track, plan)
             return (
               <View key={item.key} style={styles.row}>
                 <Branches centre={centre} onward={index < items.length - 1 || hidden > 0} />
@@ -122,7 +122,7 @@ export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: Bot
         {pending ? (
           <View style={styles.actions}>
             <CardButton label={draft.busy === 'reject' ? 'Rejecting…' : 'Reject'} variant="quiet" disabled={disabled} onPress={() => void reject()} />
-            <CardButton label={draft.busy === 'accept' ? 'Accepting…' : 'Accept'} variant="primary" disabled={disabled} busy={draft.busy === 'accept'} onPress={() => void decideGoal(row, { accept: threadRuntime }, actOnWorkThread)} />
+            <CardButton label={draft.busy === 'accept' ? 'Accepting…' : 'Accept'} variant="primary" disabled={disabled} busy={draft.busy === 'accept'} onPress={() => void decideGoal(row, { accept: trackRuntime }, actOnTrack)} />
           </View>
         ) : null}
         {draft.error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{draft.error}</Text>}
@@ -130,18 +130,18 @@ export function GoalCard({ row, bots, connected }: { row: GoalCardRow; bots: Bot
       {pending ? (
         <SingleRuntimeSheet
           open={picking.open}
-          override={picked === undefined ? threadRuntime : runtimeOf(picked)}
+          override={picked === undefined ? trackRuntime : runtimeOf(picked)}
           fallback={standard}
           standard={standard}
           allowAuto={false}
           disabled={disabled}
           onChange={(next) => {
             if (picked === undefined) {
-              setChatOverride(thread.chatId, SINGLE_CHAT_VOICE.id, next)
+              setChatOverride(track.chatId, SINGLE_CHAT_VOICE.id, next)
               return
             }
             const parsed = SingleRuntimeSchema.safeParse(next)
-            if (parsed.success) pickGoalRuntime(thread.id, plan.revision, picked.key, parsed.data)
+            if (parsed.success) pickGoalRuntime(track.id, plan.revision, picked.key, parsed.data)
           }}
           onClose={() => setPicking((current) => ({ ...current, open: false }))}
         />
@@ -168,11 +168,11 @@ function Picker({ name, runtime, disabled, onPress }: { name: string; runtime: S
     : <Pressable accessibilityLabel={spoken} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.picker, pressed && styles.pressed]}>{content}</Pressable>
 }
 
-/** A work thread in the project thread that proposed it: its face, title and count. A tap opens it. */
-export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen: (chatId: string) => void }) {
+/** A Track in the project thread that proposed it: its face, title and count. A tap opens it. */
+export function TrackDoor({ row, onOpen }: { row: TrackDoorRow; onOpen: (chatId: string) => void }) {
   return (
     <Pressable
-      accessibilityLabel={`Open work thread ${row.title}, ${row.done} of ${row.total} Sessions done`}
+      accessibilityLabel={`Open Track ${row.title}, ${row.done} of ${row.total} Sessions done`}
       accessibilityRole="button"
       hitSlop={{ top: 6, bottom: 6, left: 8, right: 24 }}
       onPress={() => onOpen(row.chatId)}
@@ -184,22 +184,22 @@ export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen
       </View>
       <View style={styles.doorWords}>
         <Text numberOfLines={1} style={styles.doorTitle}>{row.title}</Text>
-        <Text style={[styles.note, styles.count]}>{threadCount(row)} Sessions</Text>
+        <Text style={[styles.note, styles.count]}>{trackCount(row)} Sessions</Text>
       </View>
     </Pressable>
   )
 }
 
-/** One thing at a time asked of a work thread, with the refusal kept beside the button. */
-function useThreadAction() {
-  const { actOnWorkThread } = useWorkspaceActions()
+/** One thing at a time asked of a Track, with the refusal kept beside the button. */
+function useTrackAction() {
+  const { actOnTrack } = useWorkspaceActions()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const run = async (action: WorkThreadAction) => {
+  const run = async (action: TrackAction) => {
     setBusy(true)
     setError(null)
     try {
-      await actOnWorkThread(action)
+      await actOnTrack(action)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Manor did not answer. Try again.')
     }
@@ -209,26 +209,26 @@ function useThreadAction() {
 }
 
 /**
- * What the user can do with the thread itself: carry on after Stop, bring its work to main,
+ * What the user can do with the Track itself: carry on after Stop, bring its work to main,
  * or put it away once every Session is done.
  */
-export function WorkThreadStep({ row, connected }: { row: WorkThreadStepRow; connected: boolean }) {
-  const { busy, error, run } = useThreadAction()
-  if (row.landing !== undefined) return <LandingCard thread={row.thread} landing={row.landing} connected={connected} />
+export function TrackStep({ row, connected }: { row: TrackStepRow; connected: boolean }) {
+  const { busy, error, run } = useTrackAction()
+  if (row.landing !== undefined) return <LandingCard track={row.track} landing={row.landing} connected={connected} />
   const settle = row.step === 'settle'
   return (
     <View style={styles.step}>
-      <CardButton label={settle ? 'Settle thread' : 'Resume'} variant={settle ? 'primary' : 'secondary'} disabled={busy || !connected} busy={busy} onPress={() => void run(settle
-        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
-        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })} />
+      <CardButton label={settle ? 'Settle Track' : 'Resume'} variant={settle ? 'primary' : 'secondary'} disabled={busy || !connected} busy={busy} onPress={() => void run(settle
+        ? { type: 'settle_track', trackId: row.track.id }
+        : { type: 'set_track_stopped', trackId: row.track.id, stopped: false })} />
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </View>
   )
 }
 
 /** The step to main, the phone twin of the Mac's card (2026-12-27): what goes along, and Merge. */
-function LandingCard({ thread, landing, connected }: { thread: WorkThread; landing: ThreadLandingView; connected: boolean }) {
-  const { busy, error, run } = useThreadAction()
+function LandingCard({ track, landing, connected }: { track: Track; landing: TrackLandingView; connected: boolean }) {
+  const { busy, error, run } = useTrackAction()
   const [open, setOpen] = useState(false)
   const { sessions, into, finished } = landing
   const shown = shownPlan(sessions, open)
@@ -261,9 +261,9 @@ function LandingCard({ thread, landing, connected }: { thread: WorkThread; landi
       {problem === undefined ? null : <Text accessibilityRole="alert" style={styles.error}>{problem}</Text>}
       <View style={styles.actions}>
         {finished && !landing.busy ? (
-          <CardButton accessibilityHint="The work stays on the thread's branch" label="Settle without merging" variant="quiet" disabled={disabled} onPress={() => void run({ type: 'settle_work_thread', workThreadId: thread.id, unmerged: true })} />
+          <CardButton accessibilityHint="The work stays on the Track's branch" label="Settle without merging" variant="quiet" disabled={disabled} onPress={() => void run({ type: 'settle_track', trackId: track.id, unmerged: true })} />
         ) : null}
-        <CardButton {...(landing.waits ? { accessibilityHint: 'The final check comes first' } : {})} label={landing.busy || busy ? 'Merging…' : landing.action} variant={finished ? 'primary' : 'secondary'} disabled={disabled || landing.waits} busy={landing.busy || busy} onPress={() => void run(landAction(thread, landing))} />
+        <CardButton {...(landing.waits ? { accessibilityHint: 'The final check comes first' } : {})} label={landing.busy || busy ? 'Merging…' : landing.action} variant={finished ? 'primary' : 'secondary'} disabled={disabled || landing.waits} busy={landing.busy || busy} onPress={() => void run(landAction(track, landing))} />
       </View>
     </GlassSurface>
   )

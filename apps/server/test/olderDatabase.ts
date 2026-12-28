@@ -28,6 +28,8 @@ const older = (json: string): string => JSON.stringify(JSON.parse(json, (_key, v
  * rest of the shape is the test's own job.
  */
 export function asOlderManor(db: DatabaseSync, version: number): void {
+  // Before version 32 a Track was a work thread. No test here stores one, so only the collection has a way back.
+  if (version < 32) db.exec("UPDATE records SET collection = 'workThreads' WHERE collection = 'tracks'")
   if (version < 31 && Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 31) {
     transaction(db, () => {
       db.exec('DROP TRIGGER IF EXISTS message_search_insert; DROP TRIGGER IF EXISTS message_search_update')

@@ -26,7 +26,7 @@ const mount = (onDeleteChat: (chatId: string) => void, onAskDelete?: (chat: { id
     tree = create(
       <ProjectSessionsOverview
         threadId="delete-thread"
-        overview={{ threads: [], waiting: [], working: [row], settled: [], background: [], archived: [], archiveKeepMs: 1 }}
+        overview={{ tracks: [], waiting: [], working: [row], settled: [], background: [], archived: [], archiveKeepMs: 1 }}
         bots={[]}
         onOpen={() => {}}
         onRevealProposal={() => {}}

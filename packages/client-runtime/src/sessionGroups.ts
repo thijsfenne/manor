@@ -1,27 +1,27 @@
-import type { ProjectIcon, WorkThread } from '@manor/contracts'
+import type { ProjectIcon, Track } from '@manor/contracts'
 import { needsUser } from './sessionStatus'
 import { overviewGroup, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type SessionRowState } from './workspaceSelectors'
 
 /** What a row under a group's head says of itself, the same on the Mac and the phone. A working one says how long. */
 export const SESSION_ROW_TEXT: Partial<Record<SessionRowState, string>> = {
   question: 'Question', attention: 'Needs you', ready: 'Ready', blocked: 'Blocked', proposed: 'Proposed', goal: 'Approve',
-  failed: 'Failed', stopped: 'Stopped', planned: 'Planned', merged: 'In thread', dropped: 'Dropped',
+  failed: 'Failed', stopped: 'Stopped', planned: 'Planned', merged: 'In Track', dropped: 'Dropped',
 }
 
 /** What a row by itself in Needs you says beside its title. The heading already says it needs the user, so only a word that says more stands there. */
 export const ownRowText = (state: SessionRowState): string | undefined => state === 'attention' ? undefined : SESSION_ROW_TEXT[state]
 
-/** Several Sessions under one head: a work thread, or the Session that proposed the others. */
+/** Several Sessions under one head: a Track, or the Session that proposed the others. */
 export interface SessionGroup {
-  /** The work thread's id or the head Session's own key, which its fold is remembered under. */
+  /** The Track's id or the head Session's own key, which its fold is remembered under. */
   key: string
   title: string
-  head: { kind: 'thread'; thread: WorkThread; chatId: string } | { kind: 'session'; row: SessionOverviewRow }
+  head: { kind: 'track'; track: Track; chatId: string } | { kind: 'session'; row: SessionOverviewRow }
   /** The rows under the head. A head Session is no child of itself. */
   children: SessionOverviewRow[]
-  /** What a work thread itself waits on the user for. */
+  /** What a Track itself waits on the user for. */
   asks: SessionOverviewRow | null
-  /** Confirmed or dropped in a work thread; done in a group under a Session, its head included. */
+  /** Confirmed or dropped in a Track; done in a group under a Session, its head included. */
   done: number
   total: number
   running: boolean
@@ -34,11 +34,11 @@ export interface SessionGroup {
 export interface GroupName {
   title: string
   icon?: ProjectIcon
-  /** The work thread's chat, which a row without a Session of its own opens. */
+  /** The Track's chat, which a row without a Session of its own opens. */
   chatId?: string
 }
 
-/** The card a row without a Session leads to in its thread: a work thread's goal, or its step to main. */
+/** The card a row without a Session leads to in its chat: a Track's goal, or its step to main. */
 export const threadCardKey = (row: Pick<SessionOverviewRow, 'key'>): string => row.key.startsWith('land:') ? row.key.replace('land:', 'step:') : row.key.replace(/^(?:item|asks):([^:]+).*$/, 'goal:$1')
 
 /** One place in a Sessions list. */
@@ -48,7 +48,7 @@ export type SessionEntry =
 
 export type GroupedOverview = Record<SessionOverviewGroup, SessionEntry[]>
 
-/** Every row a group stands for, its head Session or its thread's own ask first. */
+/** Every row a group stands for, its head Session or its Track's own ask first. */
 const rowsIn = ({ head, asks, children }: SessionGroup): SessionOverviewRow[] =>
   [...head.kind === 'session' ? [head.row] : asks === null ? [] : [asks], ...children]
 
@@ -80,15 +80,15 @@ function sessionGroup(input: Pick<SessionGroup, 'key' | 'title' | 'head' | 'chil
 function sectionOf(group: SessionGroup): SessionOverviewGroup {
   if (group.running) return 'working'
   if (group.needsYou) return 'waiting'
-  if (group.head.kind === 'thread' && group.head.thread.state === 'settled') return 'settled'
+  if (group.head.kind === 'track' && group.head.track.state === 'settled') return 'settled'
   const sections = rowsIn(group).map((row) => overviewGroup(row.status))
   if (sections.includes('background')) return 'background'
-  // A work thread stays in view until the user settles it, also with every Session done.
+  // A Track stays in view until the user settles it, also with every Session done.
   return group.head.kind === 'session' && sections.every((section) => section === 'settled') ? 'settled' : 'working'
 }
 
 /**
- * The overview as its lists draw it: every work thread with its Sessions, and each Session a
+ * The overview as its lists draw it: every Track with its Sessions, and each Session a
  * Session proposed under the one it came from. One level deep: what a child proposed goes under
  * the same head. A row whose source is archived, deleted or not in this list stands on its own.
  */
@@ -121,10 +121,10 @@ export function groupedOverview(overview: SessionOverview): GroupedOverview {
       if (needsUser(row.status)) grouped.waiting.push({ kind: 'session', key: `asks:${row.key}`, row, from: name })
     }
   }
-  for (const { thread, chat, rows: children, asks, done } of overview.threads) {
+  for (const { track, chat, rows: children, asks, done } of overview.tracks) {
     place(sessionGroup({
-      key: thread.id, title: thread.title, head: { kind: 'thread', thread, chatId: chat.id }, children, asks, done, total: children.length,
-    }, chat.lastMessageAt), { title: thread.title, icon: thread.icon, chatId: chat.id })
+      key: track.id, title: track.title, head: { kind: 'track', track, chatId: chat.id }, children, asks, done, total: children.length,
+    }, chat.lastMessageAt), { title: track.title, icon: track.icon, chatId: chat.id })
   }
   for (const [head, children] of heads) {
     if (children.length === 0) {

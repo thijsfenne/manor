@@ -9,7 +9,7 @@ import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import type { BotConfig } from '@manor/contracts'
 import { projectIcon } from '@manor/client-runtime/project-icons'
-import { SESSION_ROW_TEXT, groupedOverview, needsUser, ownRowText, sectionCount, threadCardKey, threadCount, type GroupName, type SessionEntry, type SessionGroup as Group, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type ThreadUpdate } from '@manor/client-runtime/state'
+import { SESSION_ROW_TEXT, groupedOverview, needsUser, ownRowText, sectionCount, threadCardKey, trackCount, type GroupName, type SessionEntry, type SessionGroup as Group, type SessionOverview, type SessionOverviewGroup, type SessionOverviewRow, type ThreadUpdate } from '@manor/client-runtime/state'
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isGroupFolded, isQuietSection, projectSessionsEmpty, readGroupFolds, readSessionOverviewUI, setGroupFolded, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
 import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue, type TextStyle } from 'react-native'
@@ -55,7 +55,7 @@ const lit = (id: SessionOverviewGroup, entries: readonly SessionEntry[]) =>
  * own screen; Settled starts folded on every visit. Folds without live work sit at the
  * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
  * gone quiet without a result stays under Working with the circle check (2026-11-28).
- * A work thread and a Session that proposed others stand as a group, placed as on the Mac
+ * A Track and a Session that proposed others stand as a group, placed as on the Mac
  * (`groupedOverview`, 2026-12-26).
  */
 export function SessionOverviewList({ threadId, overview, bots, updates, changeable, onOpen, onRevealProposal, onChangeAnswer }: {
@@ -82,9 +82,9 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
   const shownSettled = grouped.settled.slice(0, visibleSettled)
   const moreSettled = grouped.settled.length - shownSettled.length
   const live = GROUPS.filter(({ id }) => !isQuietSection(id) && grouped[id].length > 0)
-  const started = overview.settled.length + overview.archived.length + overview.threads.length > 0
+  const started = overview.settled.length + overview.archived.length + overview.tracks.length > 0
   const none = projectSessionsEmpty(started)
-  // A row without a Session leads to its card, in this thread or in the work thread that holds it.
+  // A row without a Session leads to its card, in this thread or in the Track that holds it.
   const follow = (entry: SessionOverviewRow, chatId?: string) =>
     entry.chat !== null ? onOpen(entry.chat.id) : chatId === undefined ? onRevealProposal(threadCardKey(entry)) : onOpen(chatId)
   const row = (entry: SessionOverviewRow, id: SessionOverviewGroup, extra: { from?: GroupName | undefined; fold?: ReactNode; folded?: string | undefined } = {}) => {
@@ -142,14 +142,14 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
         {head.kind === 'session' ? row(head.row, id, { fold, folded: folded ? `${entry.done} of ${entry.total} done` : undefined }) : (
           <View style={styles.item}>
             <Pressable
-              accessibilityLabel={`Open work thread ${title}, ${entry.done} of ${entry.total} Sessions done`}
+              accessibilityLabel={`Open Track ${title}, ${entry.done} of ${entry.total} Sessions done`}
               accessibilityRole="button"
               onPress={() => onOpen(head.chatId)}
               style={({ pressed }) => [styles.threadHead, pressed && styles.pressed]}
             >
-              <HugeiconsIcon color={colors.muted} icon={projectIcon(head.thread.icon)} size={16} strokeWidth={1.7} />
+              <HugeiconsIcon color={colors.muted} icon={projectIcon(head.track.icon)} size={16} strokeWidth={1.7} />
               <Title text={title} on={folded && entry.running} style={styles.title} />
-              <Text style={styles.count}>{threadCount(entry)}</Text>
+              <Text style={styles.count}>{trackCount(entry)}</Text>
             </Pressable>
             {fold}
           </View>
@@ -160,7 +160,7 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
             <View style={styles.children}>
               {entry.children.map((child, index) => (
                 <Animated.View key={child.key} entering={JOIN}>
-                  <ChildRow row={child} onward={index < entry.children.length - 1} onPress={() => follow(child, head.kind === 'thread' ? head.chatId : undefined)} />
+                  <ChildRow row={child} onward={index < entry.children.length - 1} onPress={() => follow(child, head.kind === 'track' ? head.chatId : undefined)} />
                 </Animated.View>
               ))}
             </View>
@@ -283,7 +283,7 @@ function ChildRow({ row, onward, onPress }: { row: SessionOverviewRow; onward: b
   )
 }
 
-/** A Session its thread dropped before it started: one quiet line with nothing to open. */
+/** A Session its Track dropped before it started: one quiet line with nothing to open. */
 function DroppedRow({ entry }: { entry: SessionOverviewRow }) {
   return (
     <View accessible accessibilityLabel={`${entry.title}, ${SESSION_ROW_TEXT.dropped}`} style={styles.dropped}>

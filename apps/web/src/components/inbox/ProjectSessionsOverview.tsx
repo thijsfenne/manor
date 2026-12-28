@@ -82,7 +82,7 @@ const FOLD_PX = 56
  * a result stays under Working with the circle check (2026-11-28). Waiting and Archived show
  * only with rows: Waiting while a Session waits on background work it started (2026-11-18),
  * Archived at the very foot, because the sidebar's list leaves a thread's sessions out, so
- * this is where one archived by mistake comes back. A work thread and a Session that proposed
+ * this is where one archived by mistake comes back. A Track and a Session that proposed
  * others stand as a group with their Sessions under them (`groupedOverview`, 2026-12-26).
  */
 export function ProjectSessionsOverview(props: ProjectSessionsOverviewProps) {
@@ -114,7 +114,7 @@ function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabe
   // A search lists every fold that holds a match, so nothing stays at the foot.
   const top = searching ? filled : filled.filter(({ id }) => !isQuietSection(id))
   const foot = searching ? [] : GROUPS.filter((group) => !top.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || rowsOf(group.id).length > 0))
-  const started = overview.settled.length + overview.threads.length + archived.length > 0
+  const started = overview.settled.length + overview.tracks.length + archived.length > 0
   const actions: GroupActions = { onOpen, onReveal: onRevealProposal, onSetSettled, onSetArchived, onAskDelete: askDelete }
   const sessionOf = (row: SessionOverviewRow, id: SessionOverviewSection, extra: { fold?: ReactNode; from?: GroupName | undefined; key?: string } = {}) => {
     const { key = row.key, from, fold } = extra
@@ -301,8 +301,8 @@ function GroupLine({ name }: { name: GroupName }) {
 }
 
 /**
- * A row without a Session: a proposal, or a work thread's goal or planned Session. It leads
- * to the card in the thread. A Session the thread dropped keeps one quiet line.
+ * A row without a Session: a proposal, or a Track's goal or planned Session. It leads
+ * to the card in the thread. A Session its Track dropped keeps one quiet line.
  */
 export function ProposalRow({ row, now, from, onReveal }: { row: SessionOverviewRow; now: number; from?: GroupName; onReveal: (rowKey: string) => void }) {
   const planned = row.state === 'planned' || row.state === 'waiting' || row.state === 'dropped'

@@ -5,8 +5,9 @@
  * each side then says which of the two to update instead of dropping frames one by one.
  *
  * 1 is every build from before this number, whose messages said `agent` for a bot.
+ * 2 called a Track a work thread.
  */
-export const WIRE_VERSION = 2
+export const WIRE_VERSION = 3
 
 /** The version a client names in its socket's address; one that names none is from before it. */
 export function wireVersionOf(requestUrl: string | undefined): number {

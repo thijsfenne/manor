@@ -269,11 +269,11 @@ describe('the Sessions list', () => {
     expect(crossed('Session 2.')).toEqual({ crossed: true, project: false })
     expect(crossed('Session 4.')).toEqual({ crossed: true, project: false })
   })
-  it('hangs a work thread under its project, with its count and a dot when it asks something', () => {
+  it('hangs a Track under its project, with its count and a dot when it asks something', () => {
     open(SessionsScreen, [thread, chat('work', { kind: 'project', projectId: 'p1', title: 'Performance' }), session(1)])
     const held = { id: 'wt', projectId: 'p1', chatId: 'work', sourceChatId: 'thread', title: 'Performance', icon: 'rocket', state: 'active', createdAt: 1, items: [], extrasSinceUser: 0 }
-    const list = (workThread: object) => {
-      listing = { ...listing, workThreads: [workThread] } as DirectoryMessage
+    const list = (track: object) => {
+      listing = { ...listing, tracks: [track] } as DirectoryMessage
       land()
     }
     list(held)

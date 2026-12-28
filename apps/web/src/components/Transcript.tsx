@@ -82,7 +82,7 @@ import { useDismiss } from './ui/useDismiss'
 import type { WorkResultActions } from './WorkResultBody'
 import { NotesLine } from './NotesLine'
 import { WorkHandoffCard } from './WorkHandoffCard'
-import { GoalCard, WorkThreadDoor, WorkThreadStep, type WorkThreadControls } from './WorkThreadRows'
+import { GoalCard, TrackDoor, TrackStep, type TrackControls } from './TrackRows'
 import { Markdown } from './Markdown'
 import { useBotMentions } from './mentionMarkdown'
 import { useStableCallback } from '../useStableCallback'
@@ -242,10 +242,10 @@ interface TranscriptProps {
   emptyNote?: ReactNode
   /** Accepts the proposal. The new Session is listed; Accept never opens it. */
   onAcceptWork?: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
-  /** Rejects the proposal without creating a Work thread. */
+  /** Rejects the proposal without creating a Track. */
   onRejectWork?: (handoffId: string) => void
-  /** What a work thread's goal card and its last step act through. */
-  workThreadControls?: WorkThreadControls
+  /** What a Track's goal card and its last step act through. */
+  trackControls?: TrackControls
   /** Opens a Session with its diff beside it, from a ready card's file count. */
   onOpenDiff?: (chatId: string) => void
   /** Confirm and Request changes on a Session's result card in the briefing chat. */
@@ -360,7 +360,7 @@ export function Transcript({
   emptyNote,
   onAcceptWork,
   onRejectWork,
-  workThreadControls,
+  trackControls,
   onOpenDiff,
   resultActions,
   onReply,
@@ -1120,12 +1120,12 @@ export function Transcript({
         onShowAll={() => openList(row.key)}
         {...(onOpenRelay === undefined ? {} : { onOpenChat: onOpenRelay })}
       />
-    ) : row.kind === 'work_thread_door' ? (
-      <WorkThreadDoor row={row} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
+    ) : row.kind === 'track_door' ? (
+      <TrackDoor row={row} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
     ) : row.kind === 'goal_card' ? (
-      workThreadControls === undefined ? null : <GoalCard key={row.plan.revision} row={row} controls={workThreadControls} />
-    ) : row.kind === 'work_thread_step' ? (
-      workThreadControls === undefined ? null : <WorkThreadStep key={row.step} row={row} controls={workThreadControls} />
+      trackControls === undefined ? null : <GoalCard key={row.plan.revision} row={row} controls={trackControls} />
+    ) : row.kind === 'track_step' ? (
+      trackControls === undefined ? null : <TrackStep key={row.step} row={row} controls={trackControls} />
     ) : (
       <TurnRow
         turn={row}

@@ -54,7 +54,7 @@ export const WORST = {
   longPath: 'apps/mobile/src/components/conversation/attachments/AttachmentPreviewSheetWithAccessibilityLabels.tsx',
 }
 
-const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?wire=2`)
+const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?wire=3`)
 const inbox = []
 const waiters = []
 let lastFrameAt = 0

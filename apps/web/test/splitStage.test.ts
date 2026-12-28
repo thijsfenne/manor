@@ -38,7 +38,7 @@ const split = (partial: Partial<SplitStage> = {}): SplitStage => ({
   ...partial,
 })
 
-describe('work-thread split', () => {
+describe('track split', () => {
   it('floats a panel inside a narrow pane even when the full stage could dock it', () => {
     const stage = 1_300
     const panel = 412
@@ -63,7 +63,7 @@ describe('work-thread split', () => {
     expect(rightPanelOverlays(left, 0, 0)).toBe(false)
   })
 
-  it('opens a second work thread on the right without moving focus', () => {
+  it('opens a second Track on the right without moving focus', () => {
     expect(openOnRight(null, 'left', 'right', 'work', 'work', 'inbox')).toEqual({
       split: { leftChatId: 'left', rightChatId: 'right', focus: 'left', view: 'inbox' },
       focusId: null,

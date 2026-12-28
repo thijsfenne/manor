@@ -19,7 +19,7 @@ import {
   type MessageReply,
   type PageContextAttachment,
   type UserInputAnswers,
-  workThreadOf,
+  trackOf,
 } from '@manor/contracts'
 import type { ComposerAttachments } from '@manor/client-runtime/attachments'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
@@ -35,9 +35,9 @@ import {
   withSessionTitle,
   isProjectThread,
   isThreadRoom,
-  runningWorkThread,
-  withWorkThreads,
-  type WorkThreadAction,
+  runningTrack,
+  withTracks,
+  type TrackAction,
   sitsSettled,
   openThreadQuestion,
   openSubagentQuestion,
@@ -138,8 +138,8 @@ interface ChatPaneProps {
   onUndoMemoryWrite?: (chatId: string, writeId: string, requestId: string) => boolean
   onAcceptWork: (handoffId: string, options: WorkAcceptanceOptions) => Promise<unknown> | void
   onRejectWork: (handoffId: string) => boolean
-  /** Accept, Reject, Stop, Resume and Settle on a work thread. */
-  onWorkThread?: (action: WorkThreadAction) => Promise<void>
+  /** Accept, Reject, Stop, Resume and Settle on a Track. */
+  onTrack?: (action: TrackAction) => Promise<void>
   onConfirmGoal: (handoffId: string, mergeInto?: string, version?: number, requestId?: string) => boolean
   onReviseGoal: (handoffId: string, version: number, text: string, requestId?: string) => boolean
   onRetryCompletion: (handoffId: string, requestId?: string) => boolean
@@ -235,7 +235,7 @@ export type SubagentStage = {
 }
 
 /**
- * One work thread's header, transcript and composer. Split puts two of these
+ * One Track's header, transcript and composer. Split puts two of these
  * beside each other; drafts and sends stay keyed to this chat.
  */
 export function ChatPane({
@@ -255,7 +255,7 @@ export function ChatPane({
   onUndoMemoryWrite,
   onAcceptWork,
   onRejectWork,
-  onWorkThread,
+  onTrack,
   onConfirmGoal,
   onReviseGoal,
   onRetryCompletion,
@@ -380,7 +380,7 @@ export function ChatPane({
     const rawRows = birthPending !== undefined && baseRows.length === 0
       ? rowsOf({ ...source, pending: [{ key: 'pending:new-chat', ...birthPending }] })
       : baseRows
-    return withWorkThreads(projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chat.id), workspace, chat.id)
+    return withTracks(projectWorkHandoffs(rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chat.id), workspace, chat.id)
   }
   // Without streamed text: the docks, the question card and Stop read structure only.
   const rows = projectRows(thread)
@@ -412,9 +412,9 @@ export function ChatPane({
   // A project thread (2026-10-10) holds its sessions' questions; a session it started
   // confirms there and asks there. Its sessions themselves stand in the room's overview.
   const projectThread = isProjectThread(workspace, chat.id)
-  // A work thread in the project is the same kind of room for the Sessions it started.
+  // A Track in the project is the same kind of room for the Sessions it started.
   const threadRoom = isThreadRoom(workspace, chat.id)
-  const workThread = projectThread ? undefined : workThreadOf(workspace.workThreads, chat.id)
+  const track = projectThread ? undefined : trackOf(workspace.tracks, chat.id)
   // A brief a DM bot handed the thread reads as her bubble, with her face.
   const briefBots = new Map<string, BotConfig>()
   if (projectThread && chat.projectId !== null) {
@@ -460,10 +460,10 @@ export function ChatPane({
   // Children outlive the turn that started them, so a chat can wait with no turn running.
   // So does a turn that waits for a usage limit to reset, which lists itself as work.
   const waiting = runningTurnIds.length === 0 && (chatWaitsOnBackground(rows) || (backgroundWork[chat.id]?.length ?? 0) > 0)
-  // Its Sessions run on while the work thread itself is quiet, so its Stop stays within reach.
-  const runningThread = onWorkThread === undefined ? undefined : runningWorkThread(workspace, chat.id)
+  // Its Sessions run on while the Track itself is quiet, so its Stop stays within reach.
+  const activeTrack = onTrack === undefined ? undefined : runningTrack(workspace, chat.id)
   const stopAll = () => {
-    if (runningThread !== undefined) void onWorkThread?.({ type: 'set_work_thread_stopped', workThreadId: runningThread.id, stopped: true }).catch((cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'The work thread did not stop.'))
+    if (activeTrack !== undefined) void onTrack?.({ type: 'set_track_stopped', trackId: activeTrack.id, stopped: true }).catch((cause: unknown) => toast.error(cause instanceof Error ? cause.message : 'The Track did not stop.'))
     for (const turnId of runningTurnIds) stopTurn(turnId)
     // A turn's Stop already ends the chat's background work on the server.
     if (runningTurnIds.length === 0 && waiting) stopBackground?.(chat.id)
@@ -474,7 +474,7 @@ export function ChatPane({
   const repoKey = `${project?.repoPaths.join('\0') ?? ''}\0${chat.checkout.mode}\0${chat.checkout.branch}`
   const singleChat = chat.mode === 'single'
   // The word for this room in its own notes: a Session is a piece of work, the thread is the project's standing chat.
-  const chatNoun = projectThread ? 'project thread' : threadRoom ? 'work thread' : chat.kind === 'project' ? 'Session' : 'chat'
+  const chatNoun = projectThread ? 'project thread' : threadRoom ? 'Track' : chat.kind === 'project' ? 'Session' : 'chat'
   const singleDefault = defaultSingleRuntime(workspace.bots)
   const offModels = useOffModels()
   const openSingleOverride = thread.overrides[SINGLE_CHAT_VOICE.id] ?? NO_OVERRIDE
@@ -651,7 +651,7 @@ export function ChatPane({
       onRemovePageContext={onRemovePageContext}
       canSend={status === 'live' && thread.hasSnapshot}
       blockedNote={blockedNote(status, thread.hasSnapshot, opening ? chat.title : undefined)}
-      running={runningTurnIds.length > 0 || runningThread !== undefined || (waiting && stopBackground !== undefined)}
+      running={runningTurnIds.length > 0 || activeTrack !== undefined || (waiting && stopBackground !== undefined)}
       onStop={stopAll}
       autoFocus={focused && !split && !focusMode}
       {...(contextMeter === undefined ? {} : { contextMeter })}
@@ -705,9 +705,9 @@ export function ChatPane({
               ? { section: 'routines' as const, parent: { label: 'Scheduled tasks', onClick: onOpenRoutines } }
               : parent === undefined ? {} : { parent })}
           projectThread={projectThread && !covered}
-          {...(workThread === undefined || covered ? {} : {
-            workThread: {
-              icon: workThread.icon,
+          {...(track === undefined || covered ? {} : {
+            track: {
+              icon: track.icon,
               ...(onOpenProjectThread === undefined || project?.threadChatId === undefined ? {} : { onOpenProject: () => onOpenProjectThread(project.threadChatId!) }),
             },
           })}
@@ -787,15 +787,15 @@ export function ChatPane({
             emptyNote={`Empty ${chatNoun}.${isSoloRoom(chat) ? '' : ' Mention a bot with @ to start.'}`}
             onAcceptWork={onAcceptWork}
             onRejectWork={onRejectWork}
-            {...(onWorkThread === undefined ? {} : {
-              workThreadControls: {
+            {...(onTrack === undefined ? {} : {
+              trackControls: {
                 connected: status === 'live',
                 runtime: {
                   override: singleOverride,
                   fallback: singleDefault,
                   onChange: (override: ChatOverride) => setChatOverride(SINGLE_CHAT_VOICE.id, override, chat.id),
                 },
-                act: onWorkThread,
+                act: onTrack,
                 onOpenChat: onOpenRelay,
               },
             })}

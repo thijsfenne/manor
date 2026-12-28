@@ -1,6 +1,6 @@
 import type { ThreadDiskBackend } from '@manor/client-runtime/thread-disk-cache'
 
-const FORMAT = 2
+const FORMAT = 3
 const INDEX_FILE = 'index.json'
 
 /** The folder the copies live in. Removing what is already gone is no error. */

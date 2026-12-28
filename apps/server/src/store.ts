@@ -31,7 +31,7 @@ import type {
   UserProfile,
   HouseSettings,
   WorkHandoff,
-  WorkThread,
+  Track,
   WorkCompletion,
   SearchMessageHit,
 } from '@manor/contracts'
@@ -372,16 +372,16 @@ export interface Store {
    */
   deleteExpiredArchivedChats(cutoff: number): Promise<string[]>
   deleteChat(chatId: string): Promise<void>
-  /** Every work thread, settled and rejected ones included. */
-  listWorkThreads(): Promise<WorkThread[]>
-  getWorkThread(threadId: string): Promise<WorkThread | undefined>
-  workThreadForChat(chatId: string): Promise<WorkThread | undefined>
-  createWorkThread(draft: Omit<WorkThread, 'id' | 'createdAt'>): Promise<WorkThread>
+  /** Every Track, settled and rejected ones included. */
+  listTracks(): Promise<Track[]>
+  getTrack(trackId: string): Promise<Track | undefined>
+  trackForChat(chatId: string): Promise<Track | undefined>
+  createTrack(draft: Omit<Track, 'id' | 'createdAt'>): Promise<Track>
   /**
-   * Reads, changes and writes one work thread in a single transaction. `change` returning
+   * Reads, changes and writes one Track in a single transaction. `change` returning
    * undefined writes nothing, and that is what the call then returns.
    */
-  updateWorkThread(threadId: string, change: (thread: WorkThread) => WorkThread | undefined): Promise<WorkThread | undefined>
+  updateTrack(trackId: string, change: (track: Track) => Track | undefined): Promise<Track | undefined>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
   /** The rows of `listWorkHandoffs` this chat started, in the same order, without parsing any other chat's. */
@@ -915,7 +915,7 @@ export interface ChatWorktree {
   baseBranch?: string
   /**
    * The linked folder this row stands in for, when `sourcePath` is not that folder: a
-   * Session of a work thread starts from, and merges into, the thread's own worktree.
+   * Session of a Track starts from, and merges into, the Track's own worktree.
    */
   projectPath?: string
 }

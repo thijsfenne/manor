@@ -1196,7 +1196,7 @@ export async function restoreWorktrees(
   let restored = 0
   for (const row of mapping) {
     if (await destExists(row.worktreePath)) continue
-    // The linked folder is a checkout of the same repository, also while a work thread's own folder is away.
+    // The linked folder is a checkout of the same repository, also while a Track's own folder is away.
     const source = await isGitRoot(row.sourcePath) ? row.sourcePath : linkedFolder(row)
     // A source that is gone or no longer a repo cannot restore anything; the turn runs as before.
     if (!(await isGitRoot(source))) continue

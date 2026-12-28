@@ -2,11 +2,11 @@ import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ArrowRight01Icon, CellsIcon, CircleCheckIcon, HourglassIcon } from '@hugeicons/core-free-icons'
 import { isGroupFolded, keepGroupFolds, readGroupFolds, setGroupFolded, subscribeSessionOverviewUI, type SessionOverviewSection } from '@manor/client-runtime/session-overview-ui'
-import type { WorkThread } from '@manor/contracts'
+import type { Track } from '@manor/contracts'
 import { DISCLOSURE, INSTANT, ROW_FOLD, ROW_FOLD_INSTANT } from '../../motion'
 import { projectIcon } from '../../projectAppearance'
 import { relativeTime } from '../../relativeTime'
-import { SESSION_ROW_TEXT, needsUser, threadCount, type SessionGroup as Group, type SessionOverviewRow } from '../../state'
+import { SESSION_ROW_TEXT, needsUser, trackCount, type SessionGroup as Group, type SessionOverviewRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { Icon } from '../Icon'
 import { ProviderMark } from '../ProviderMark'
@@ -41,9 +41,9 @@ export interface GroupActions {
 }
 
 /**
- * Several Sessions under one head (2026-12-26): a work thread, or a Session that proposed the
- * others. The rows hang from the head on the line subagents hang from. A work thread's head
- * opens the thread and folds with the chevron its icon turns into; a Session's head is its own
+ * Several Sessions under one head (2026-12-26): a Track, or a Session that proposed the
+ * others. The rows hang from the head on the line subagents hang from. A Track's head
+ * opens the Track and folds with the chevron its icon turns into; a Session's head is its own
  * normal row, drawn by the list through `sessionHead`, with the fold in it.
  */
 export function SessionGroup({ group, section, searching, selectedId, actions, sessionHead, card }: {
@@ -66,11 +66,11 @@ export function SessionGroup({ group, section, searching, selectedId, actions, s
   const toggle = () => setGroupFolded(group.key, !folded)
   return (
     <>
-      {head.kind === 'thread'
-        ? <ThreadHead thread={head.thread} group={group} folded={folded} disabled={searching} onToggle={toggle} onOpen={() => actions.onOpen(head.chatId)} />
+      {head.kind === 'track'
+        ? <ThreadHead track={head.track} group={group} folded={folded} disabled={searching} onToggle={toggle} onOpen={() => actions.onOpen(head.chatId)} />
         : sessionHead(head.row, <RowDisclosure folded={folded} title={title} note={`${group.done} of ${group.total} done`} disabled={searching} onToggle={toggle} />)}
       {/* Takes back the list's gap, so a folded group stands as close to the next row as any other. */}
-      <li className={`min-w-0 ${head.kind === 'thread' ? '-mt-0.5' : '-mt-1.5'}`}>
+      <li className={`min-w-0 ${head.kind === 'track' ? '-mt-0.5' : '-mt-1.5'}`}>
         <ul className="m-0 flex list-none flex-col p-0" aria-label={`Sessions in ${title}`}>
           <AnimatePresence initial={false}>
             {(folded ? [] : children).map((row, index, shown) => {
@@ -81,7 +81,7 @@ export function SessionGroup({ group, section, searching, selectedId, actions, s
                   {large === null ? (
                     <div className="pt-px">
                       <ChildRow row={row} now={now} selected={selectedId !== undefined && row.chat?.id === selectedId} actions={actions}
-                        onOpen={() => row.chat !== null ? actions.onOpen(row.chat.id) : head.kind === 'thread' ? actions.onOpen(head.chatId) : actions.onReveal(row.key)} />
+                        onOpen={() => row.chat !== null ? actions.onOpen(row.chat.id) : head.kind === 'track' ? actions.onOpen(head.chatId) : actions.onReveal(row.key)} />
                     </div>
                   ) : <div className="py-1">{large}</div>}
                 </motion.li>
@@ -94,9 +94,9 @@ export function SessionGroup({ group, section, searching, selectedId, actions, s
   )
 }
 
-/** Icon, title and count. A press opens the thread; the icon turns into the fold under the pointer. */
-function ThreadHead({ thread, group, folded, disabled, onToggle, onOpen }: {
-  thread: WorkThread
+/** Icon, title and count. A press opens the Track; the icon turns into the fold under the pointer. */
+function ThreadHead({ track, group, folded, disabled, onToggle, onOpen }: {
+  track: Track
   group: Group
   folded: boolean
   disabled: boolean
@@ -104,24 +104,24 @@ function ThreadHead({ thread, group, folded, disabled, onToggle, onOpen }: {
   onOpen: () => void
 }) {
   const reduce = useReducedMotion() ?? false
-  const count = threadCount(group)
+  const count = trackCount(group)
   const swap = disabled ? '' : 'group-hover/head:opacity-0 group-focus-within/head:opacity-0 [@media(hover:none)]:opacity-0'
   return (
     <li className="group/head relative m-0 flex h-9 min-w-0 items-center gap-2 rounded-lg px-3 text-muted hover:bg-surface-2 hover:text-text">
       <button
         type="button"
         className="absolute inset-0 cursor-pointer rounded-lg border-0 bg-transparent [font:inherit]"
-        aria-label={`Open work thread ${thread.title}, ${group.done} of ${group.total} Sessions done`}
+        aria-label={`Open Track ${track.title}, ${group.done} of ${group.total} Sessions done`}
         onClick={onOpen}
       />
       <span className="relative grid size-4 flex-none place-items-center">
-        <Icon icon={projectIcon(thread.icon)} size={16} className={`pointer-events-none motion-safe:transition-opacity motion-safe:duration-150 ${swap}`} />
+        <Icon icon={projectIcon(track.icon)} size={16} className={`pointer-events-none motion-safe:transition-opacity motion-safe:duration-150 ${swap}`} />
         {disabled ? null : (
           <button
             type="button"
             className="absolute -inset-1.5 grid cursor-pointer place-items-center rounded-md border-0 bg-transparent text-inherit opacity-0 [font:inherit] group-hover/head:opacity-100 group-focus-within/head:opacity-100 focus-visible:outline-2 focus-visible:outline-primary [@media(hover:none)]:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
             aria-expanded={!folded}
-            aria-label={`${folded ? 'Expand' : 'Collapse'} ${thread.title}`}
+            aria-label={`${folded ? 'Expand' : 'Collapse'} ${track.title}`}
             onClick={onToggle}
           >
             <motion.span className="grid place-items-center" initial={false} animate={{ rotate: folded ? 0 : 90 }} transition={reduce ? INSTANT : DISCLOSURE}>
@@ -130,7 +130,7 @@ function ThreadHead({ thread, group, folded, disabled, onToggle, onOpen }: {
           </button>
         )}
       </span>
-      <Shimmer text={thread.title} on={folded && group.running} className="pointer-events-none flex-1 text-[14px]" />
+      <Shimmer text={track.title} on={folded && group.running} className="pointer-events-none flex-1 text-[14px]" />
       <span aria-hidden="true" className="pointer-events-none flex-none text-[12px] text-dim tabular-nums">{count}</span>
     </li>
   )

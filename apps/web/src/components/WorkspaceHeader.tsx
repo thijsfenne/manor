@@ -39,8 +39,8 @@ interface WorkspaceHeaderProps {
    * title, with no badge, since the badge would only repeat the name beside it.
    */
   projectThread?: boolean
-  /** A work thread in a project: the project leads as the way back, then the theme's own icon before the title. */
-  workThread?: { icon: ProjectIcon; onOpenProject?: () => void }
+  /** A Track in a project: the project leads as the way back, then the theme's own icon before the title. */
+  track?: { icon: ProjectIcon; onOpenProject?: () => void }
   section?: 'plugins' | 'routines' | 'knowledge' | 'reminders' | 'mail' | 'artifacts' | 'design' | 'usage'
   /** A compact control that changes the named section, kept beside that section title. */
   accessory?: ReactNode
@@ -230,7 +230,7 @@ function Crumb({
   pairPersonas,
   project,
   projectThread = false,
-  workThread,
+  track,
   section,
   accessory,
   accessoryGrow = false,
@@ -270,7 +270,7 @@ function Crumb({
       </>
     )
   }
-  if (workThread !== undefined && project !== undefined) {
+  if (track !== undefined && project !== undefined) {
     const mark = (
       <>
         <ProjectMark icon={project.icon} color={project.color} src={project.repoIconSrc} letters={markLetters(project)} size={compact ? 16 : 18} />
@@ -279,20 +279,20 @@ function Crumb({
     )
     return (
       <>
-        {workThread.onOpenProject === undefined ? (
+        {track.onOpenProject === undefined ? (
           <span className="flex min-w-9 shrink-[1000] items-center gap-2 text-muted">{mark}</span>
         ) : (
           <button
             type="button"
             className="pointer-events-auto -mx-1.5 flex min-w-9 shrink-[1000] cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-1.5 py-1 text-left text-muted [font:inherit] hover:bg-surface-2 hover:text-text"
             aria-label={`Open project thread ${project.name}`}
-            onClick={workThread.onOpenProject}
+            onClick={track.onOpenProject}
           >
             {mark}
           </button>
         )}
         <span aria-hidden="true" className="flex-none text-[17px] font-medium text-dim/55">/</span>
-        <Icon icon={projectIcon(workThread.icon)} size={compact ? 16 : 18} className="flex-none text-muted" />
+        <Icon icon={projectIcon(track.icon)} size={compact ? 16 : 18} className="flex-none text-muted" />
         <span className={`min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] ${titleTone}`}>{title}</span>
       </>
     )

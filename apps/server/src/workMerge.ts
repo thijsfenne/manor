@@ -64,7 +64,7 @@ async function gitOnce(
 }
 /**
  * A merge that finds the index locked did nothing yet, and the lock is mostly another Git
- * reading for a moment. Nobody watches a work thread's merges, so they try again before they stop.
+ * reading for a moment. Nobody watches a Track's merges, so they try again before they stop.
  */
 async function git(...call: Parameters<typeof gitOnce>): ReturnType<typeof gitOnce> {
   for (let attempt = 0; ; attempt++) {
@@ -475,28 +475,28 @@ async function fixDiff(cwd: string, repo: string, to: string, against: readonly 
   return { repo, tip: to, files: [...files].slice(0, 500), diff: truncated ? diff.slice(0, MERGE_FIX_DIFF_MAX) : diff, ...(truncated ? { truncated: true } : {}) }
 }
 
-/** One linked folder of a work thread: the thread's own worktree of it, and the branch it goes to. */
-export interface ThreadFolder {
+/** One linked folder of a Track: the Track's own worktree of it, and the branch it goes to. */
+export interface TrackFolder {
   worktree: string
   source: string
   branch: string
   into: string
 }
 
-export type ThreadStepOutcome =
+export type TrackStepOutcome =
   | { kind: 'done' }
-  /** The thread gets one turn with Git's own words. */
+  /** The Track gets one turn with Git's own words. */
   | { kind: 'trouble'; trouble: { kind: 'conflict' | 'hook'; worktree: string; branch: string; into: string; text: string } }
   /** The user's move. `tips` only when they have to look at what is on the branch now, before they confirm those very commits. */
   | { kind: 'blocked'; message: string; tips?: Record<string, string> }
 
-/** Where each folder of the thread stands now. */
-export async function threadTips(folders: readonly ThreadFolder[]): Promise<Record<string, string>> {
+/** Where each folder of the Track stands now. */
+export async function trackTips(folders: readonly TrackFolder[]): Promise<Record<string, string>> {
   return Object.fromEntries(await Promise.all(folders.map(async ({ worktree, source, branch }) => [worktree, await tipOf(source, branch)] as const)))
 }
 
-/** Whether the target holds everything on the thread's branch, in every folder. */
-export async function threadLanded(folders: readonly ThreadFolder[]): Promise<boolean> {
+/** Whether the target holds everything on the Track's branch, in every folder. */
+export async function trackLanded(folders: readonly TrackFolder[]): Promise<boolean> {
   for (const { source, branch, into } of folders) {
     if (!await isAncestor(source, `refs/heads/${branch}`, `refs/heads/${into}`)) return false
   }
@@ -514,47 +514,47 @@ async function hasHook(worktree: string): Promise<boolean> {
 }
 
 /**
- * Commits a turn made in the thread's own folder instead of a Session: no Session's checks
+ * Commits a turn made in the Track's own folder instead of a Session: no Session's checks
  * cover them, so the user looks first. Manor's merges are the only other thing that moves the branch.
  */
-async function ownWork({ worktree, branch, into }: ThreadFolder, tip: string): Promise<string[]> {
+async function ownWork({ worktree, branch, into }: TrackFolder, tip: string): Promise<string[]> {
   const moves = (await gitText(worktree, ['log', '-g', '--format=%H %gs', `refs/heads/${branch}`])).split('\n').filter(Boolean)
   const own = new Set(moves.filter((line) => !/^\S+ (merge [0-9a-f]{40,64}: |branch: )/.test(line)).map((line) => line.split(' ')[0]!))
   return own.size === 0 ? [] : (await revisions(worktree, `refs/heads/${into}..${tip}`)).filter((hash) => own.has(hash))
 }
 
-/** Brings the target's new commits into the thread's branch as a merge, so every Session keeps its own commit. */
-async function takeIn({ worktree, branch, into }: ThreadFolder, target: string): Promise<ThreadStepOutcome | undefined> {
+/** Brings the target's new commits into the Track's branch as a merge, so every Session keeps its own commit. */
+async function takeIn({ worktree, branch, into }: TrackFolder, target: string): Promise<TrackStepOutcome | undefined> {
   const merged = await git(worktree, ['-c', 'commit.gpgSign=false', 'merge', '--no-autostash', '--no-edit', '-m', `Merge ${into} into ${branch}`, target])
   if (merged.ok) return undefined
   const conflicted = lines((await git(worktree, ['diff', '--name-only', '--diff-filter=U'])).stdout)
   if (await mergeRunning(worktree)) await gitText(worktree, ['merge', '--abort'])
-  if (conflicted.length === 0) return { kind: 'blocked', message: `Git could not bring ${into} into this thread: ${reasonOf(merged.stderr) ?? reasonOf(merged.stdout) ?? 'it gave no reason'}` }
+  if (conflicted.length === 0) return { kind: 'blocked', message: `Git could not bring ${into} into this Track: ${reasonOf(merged.stderr) ?? reasonOf(merged.stdout) ?? 'it gave no reason'}` }
   return { kind: 'trouble', trouble: { kind: 'conflict', worktree, branch, into, text: troubleText(`Merging ${into} into ${branch} stopped on a conflict in ${conflicted.join(', ')}; Manor aborted that merge.`, said(merged)) } }
 }
 
 /**
- * Makes one folder of the thread ready: `into` is in it and the pre-commit hook passed on
+ * Makes one folder of the Track ready: `into` is in it and the pre-commit hook passed on
  * the two together. `confirmed` is the commit the user approved for the step to `into`;
  * past it the branch may only hold merges Manor made of `into`.
  */
-async function readyFolder(folder: ThreadFolder, verified: Map<string, string>, confirmed?: { tip: string | undefined; seen: boolean }): Promise<ThreadStepOutcome | undefined> {
+async function readyFolder(folder: TrackFolder, verified: Map<string, string>, confirmed?: { tip: string | undefined; seen: boolean }): Promise<TrackStepOutcome | undefined> {
   const { worktree, source, branch, into } = folder
   await reattach(worktree, branch)
-  if (await branchOf(worktree) !== branch) return { kind: 'blocked', message: `The folder of this thread is not on its own branch ${branch}.` }
+  if (await branchOf(worktree) !== branch) return { kind: 'blocked', message: `The folder of this Track is not on its own branch ${branch}.` }
   const open = await trackedChanges(worktree)
-  if (open.length > 0) return { kind: 'blocked', message: `The folder of this thread has uncommitted changes in ${open.slice(0, 3).join(', ')}${open.length > 3 ? ` and ${open.length - 3} more` : ''}.` }
+  if (open.length > 0) return { kind: 'blocked', message: `The folder of this Track has uncommitted changes in ${open.slice(0, 3).join(', ')}${open.length > 3 ? ` and ${open.length - 3} more` : ''}.` }
   let tip = await tipOf(source, branch)
   const target = await tipOf(source, into)
-  const look = async (message: string): Promise<ThreadStepOutcome> => ({ kind: 'blocked', message, tips: { [worktree]: await tipOf(source, branch) } })
+  const look = async (message: string): Promise<TrackStepOutcome> => ({ kind: 'blocked', message, tips: { [worktree]: await tipOf(source, branch) } })
   if (confirmed !== undefined) {
     if (await isAncestor(source, tip, target)) return undefined
     if (confirmed.tip === undefined || !await isAncestor(source, confirmed.tip, tip) ||
         (await revisions(source, '--first-parent', '--no-merges', `${confirmed.tip}..${tip}`)).length > 0) {
-      return look('More work joined this thread after you pressed Merge. Look at the list and merge again.')
+      return look('More work joined this Track after you pressed Merge. Look at the list and merge again.')
     }
     if (!confirmed.seen && (await ownWork(folder, tip)).length > 0) {
-      return look('This thread made changes itself, outside its Sessions. Look at them and merge again.')
+      return look('This Track made changes itself, outside its Sessions. Look at them and merge again.')
     }
   }
   if (!await isAncestor(source, target, tip)) {
@@ -581,16 +581,16 @@ async function readyFolder(folder: ThreadFolder, verified: Map<string, string>, 
 }
 
 /**
- * A work thread's own Git step (2026-12-27). Without `confirmed` it only takes the target's
- * new commits in, before the final check. With it, the user's Confirm, the thread's branch
+ * A Track's own Git step (2026-12-27). Without `confirmed` it only takes the target's
+ * new commits in, before the final check. With it, the user's Confirm, the Track's branch
  * then lands as a fast-forward: every Session keeps its commit, nothing is squashed and
  * nothing is pushed. All folders are ready before the first one lands. `verified` holds the
  * tips the hook passed, so trying again does not run it again.
  */
-export async function mergeThread(
-  folders: readonly ThreadFolder[], verified: Map<string, string>,
+export async function mergeTrack(
+  folders: readonly TrackFolder[], verified: Map<string, string>,
   confirmed?: { tips: Readonly<Record<string, string>>; seen: boolean }, dirtyOwners?: DirtyOwnersLookup,
-): Promise<ThreadStepOutcome> {
+): Promise<TrackStepOutcome> {
   for (let attempt = 0; ; attempt++) {
     if (confirmed !== undefined) {
       for (const { source, into } of folders) {
@@ -602,21 +602,21 @@ export async function mergeThread(
       const stopped = await readyFolder(folder, verified, confirmed === undefined ? undefined : { tip: confirmed.tips[folder.worktree], seen: confirmed.seen })
       if (stopped === undefined) continue
       // The user's next Confirm covers every folder, also the ones that had nothing to look at.
-      return stopped.kind === 'blocked' && stopped.tips !== undefined ? { ...stopped, tips: await threadTips(folders) } : stopped
+      return stopped.kind === 'blocked' && stopped.tips !== undefined ? { ...stopped, tips: await trackTips(folders) } : stopped
     }
     if (confirmed === undefined) return { kind: 'done' }
     const moved = await landFolders(folders, dirtyOwners)
     if (moved === undefined) return { kind: 'done' }
     if (moved.kind === 'blocked' || attempt + 1 >= FAST_FORWARD_ATTEMPTS) {
-      return moved.kind === 'blocked' ? moved : { kind: 'blocked', message: 'New commits kept arriving while Manor merged this thread. Merge again.' }
+      return moved.kind === 'blocked' ? moved : { kind: 'blocked', message: 'New commits kept arriving while Manor merged this Track. Merge again.' }
     }
   }
 }
 
-/** Fast-forwards every folder's target; `moved` when one took a new commit since the thread was made ready. */
-async function landFolders(folders: readonly ThreadFolder[], dirtyOwners?: DirtyOwnersLookup): Promise<Extract<ThreadStepOutcome, { kind: 'blocked' }> | { kind: 'moved' } | undefined> {
-  const waiting: { folder: ThreadFolder; tip: string }[] = []
-  // Asked of all of them first, so one folder with changes in the way does not leave the thread half landed.
+/** Fast-forwards every folder's target; `moved` when one took a new commit since the Track was made ready. */
+async function landFolders(folders: readonly TrackFolder[], dirtyOwners?: DirtyOwnersLookup): Promise<Extract<TrackStepOutcome, { kind: 'blocked' }> | { kind: 'moved' } | undefined> {
+  const waiting: { folder: TrackFolder; tip: string }[] = []
+  // Asked of all of them first, so one folder with changes in the way does not leave the Track half landed.
   for (const folder of folders) {
     const { source, branch, into } = folder
     const tip = await tipOf(source, branch)
@@ -640,8 +640,8 @@ async function landFolders(folders: readonly ThreadFolder[], dirtyOwners?: Dirty
   return undefined
 }
 
-/** Whether the thread's one turn on a trouble left its folders clean, on their branch and with `into` in them. An unfinished merge is undone. */
-export async function threadRepaired(folders: readonly ThreadFolder[], before: Readonly<Record<string, string>>): Promise<boolean> {
+/** Whether the Track's one turn on a trouble left its folders clean, on their branch and with `into` in them. An unfinished merge is undone. */
+export async function trackRepaired(folders: readonly TrackFolder[], before: Readonly<Record<string, string>>): Promise<boolean> {
   let changed = false
   let ready = true
   for (const { worktree, source, branch, into } of folders) {

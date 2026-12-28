@@ -23,7 +23,7 @@ type RecordedMessage = Extract<ServerMessage, { type: RecordedType }>
 type ThreadMessage = Extract<ServerMessage, { type: 'snapshot' }>
 export type BootMessage = RecordedMessage | ThreadMessage
 
-const FORMAT = 4
+const FORMAT = 5
 
 /** Every link the Mac signs rides in one of these fields, and each is optional in the contract. */
 const LINK_KEYS = new Set(['src', 'repoIconSrc'])

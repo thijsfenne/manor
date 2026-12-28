@@ -2,26 +2,26 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { inThreadOnlySince, modelTextOf, type Driver, type GoalChecks, type GoalReport, type RuntimeEvent, type SingleRuntime, type TurnInput, type WorkThread } from '@manor/contracts'
+import { inTrackOnlySince, modelTextOf, type Driver, type GoalChecks, type GoalReport, type RuntimeEvent, type SingleRuntime, type TurnInput, type Track } from '@manor/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Orchestrator } from '../src/orchestrator.js'
 import { ManorService } from '../src/service.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import type { WorkModule } from '../src/workModule.js'
-import type { WorkThreads } from '../src/workThreads.js'
-import { workThreadSessions } from '../src/workThreadSessions.js'
+import type { Tracks } from '../src/tracks.js'
+import { trackSessions } from '../src/trackSessions.js'
 import type { WorkToolContext } from '../src/workTool.js'
 import { roster, scratchFor, seededChat } from './helpers.js'
 
 /**
- * A work thread on its own branch, through the whole service against real Git folders.
+ * A Track on its own branch, through the whole service against real Git folders.
  * Only the models are scripted: each Session does what `works` says for its key.
  */
 
 const roots: string[] = []
-const services: { workThreads: WorkThreads }[] = []
+const services: { tracks: Tracks }[] = []
 afterEach(() => {
-  for (const service of services.splice(0)) service.workThreads.stop()
+  for (const service of services.splice(0)) service.tracks.stop()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
@@ -40,7 +40,7 @@ interface Work {
   trouble?: (worktree: string) => void
 }
 
-interface Inner { workThreads: WorkThreads; workModule: WorkModule; orchestrator: Orchestrator }
+interface Inner { tracks: Tracks; workModule: WorkModule; orchestrator: Orchestrator }
 
 const PASSED: GoalChecks = { tests: 'passed', review: 'not_required' }
 const later = () => { let release = () => undefined as void; const done = new Promise<void>((resolve) => { release = resolve }); return { done, release } }
@@ -67,9 +67,9 @@ async function setup(options: { hook?: string } = {}) {
   const { projectId } = await seededChat(store)
   await store.updateProject(projectId, 'Manor', [source])
   const works: Record<string, Work> = {}
-  /** What the thread itself was told, and how it repairs its branch. */
+  /** What the Track itself was told, and how it repairs its branch. */
   const told: string[] = []
-  const thread: { repair: (worktree: string) => void; until?: Promise<unknown> } = { repair: () => undefined }
+  const track: { repair: (worktree: string) => void; until?: Promise<unknown> } = { repair: () => undefined }
   const briefs: Record<string, string> = {}
   const refused: string[] = []
   const troubles: string[] = []
@@ -79,11 +79,11 @@ async function setup(options: { hook?: string } = {}) {
     const last = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
     const text = last?.type === 'user_message' ? modelTextOf(last) : ''
     const active = current.orchestrator.activeTurn(input.threadId)
-    const theme = await store.workThreadForChat(input.threadId)
+    const theme = await store.trackForChat(input.threadId)
     if (theme !== undefined) {
       told.push(text)
-      await thread.until
-      if (text.startsWith('[Manor] Bringing')) thread.repair(input.repoPaths[0]!)
+      await track.until
+      if (text.startsWith('[Manor] Bringing')) track.repair(input.repoPaths[0]!)
       yield { type: 'result', text: 'Noted.', sessionId: 'thread' }
       return
     }
@@ -146,17 +146,17 @@ async function setup(options: { hook?: string } = {}) {
   const room = await store.createChat({ kind: 'project', projectId, mode: 'single', title: 'Manor' })
   await store.setProjectThread(projectId, room.id)
   const chat = await store.createChat({ kind: 'project', projectId, mode: 'single', title: 'Theme' })
-  const { id } = await store.createWorkThread({
+  const { id } = await store.createTrack({
     projectId, chatId: chat.id, sourceChatId: room.id, title: 'Theme', icon: 'target', state: 'proposed', items: [], extrasSinceUser: 0,
   })
-  const state = async (): Promise<WorkThread> => (await store.getWorkThread(id))!
-  const sessions = async () => workThreadSessions(store, await state())
+  const state = async (): Promise<Track> => (await store.getTrack(id))!
+  const sessions = async () => trackSessions(store, await state())
   const session = async (key: string) => (await sessions()).find(({ item }) => item.key === key)!
   const plan = async (keys: Record<string, string[]>, revision = 1) => {
-    await store.updateWorkThread(id, (held) => ({ ...held, proposal: { revision, goal: 'Three files read well.', items: Object.entries(keys).map(([key, after]) => ({
+    await store.updateTrack(id, (held) => ({ ...held, proposal: { revision, goal: 'Three files read well.', items: Object.entries(keys).map(([key, after]) => ({
       key, title: `Title ${key}`, summary: `Does ${key}.`, task: `Brief of ${key}.`, after, runtime,
     })) } }))
-    await send({ type: 'accept_work_thread', workThreadId: id, revision, runtime, sessionRuntimes: {} })
+    await send({ type: 'accept_track', trackId: id, revision, runtime, sessionRuntimes: {} })
   }
   const eventually = (check: () => Promise<void> | void) => vi.waitFor(check, { timeout: 20_000, interval: 20 })
   const merged = (...keys: string[]) => eventually(async () => {
@@ -174,9 +174,9 @@ async function setup(options: { hook?: string } = {}) {
   /** What the card for main lists now, for these Sessions. */
   const card = async (keys: string[]) => {
     const now = await state()
-    return (await sessions()).filter(({ item }) => keys.includes(item.key)).map(({ item, handoff }) => ({ key: item.key, mergedAt: inThreadOnlySince(now, item, handoff) ?? 0 }))
+    return (await sessions()).filter(({ item }) => keys.includes(item.key)).map(({ item, handoff }) => ({ key: item.key, mergedAt: inTrackOnlySince(now, item, handoff) ?? 0 }))
   }
-  const land = async (keys: string[]) => send({ type: 'land_work_thread', workThreadId: id, sessions: await card(keys) })
+  const land = async (keys: string[]) => send({ type: 'land_track', trackId: id, sessions: await card(keys) })
   const landed = (...keys: string[]) => eventually(async () => {
     const now = await state()
     expect(now.landing).toBeUndefined()
@@ -186,12 +186,12 @@ async function setup(options: { hook?: string } = {}) {
   const folder = async () => (await store.loadChatWorktrees(chat.id))[0]!
   const subjects = (branch = 'main') => git(source, 'log', '--no-merges', '--format=%s', '--topo-order', branch).split('\n')
   const onMain = (file: string, text: string) => { writeFileSync(path.join(source, file), text); git(source, 'commit', '-qam', `Main ${file}`) }
-  const restart = async () => { for (const service of services) service.workThreads.stop(); server.manor = await boot() }
+  const restart = async () => { for (const service of services) service.tracks.stop(); server.manor = await boot() }
   const inner = () => current
-  return { root, source, store, works, told, thread, briefs, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, restart, inner }
+  return { root, source, store, works, told, track, briefs, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, restart, inner }
 }
 
-describe('a work thread on its own branch', () => {
+describe('a Track on its own branch', () => {
   it('opens a branch at Accept, starts Sessions from its latest state and merges them into it, not into main', async () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
@@ -224,7 +224,7 @@ describe('a work thread on its own branch', () => {
     await t.land(['a', 'b'])
     await t.landed('a', 'b')
     expect(t.subjects().sort()).toEqual(['Change a', 'Change b', 'Initial'])
-    await t.send({ type: 'settle_work_thread', workThreadId: t.id })
+    await t.send({ type: 'settle_track', trackId: t.id })
     expect((await t.state()).state).toBe('settled')
   }, 40_000)
 
@@ -257,7 +257,7 @@ describe('a work thread on its own branch', () => {
     expect((await t.session('b')).phase).toBe('planned')
     const { handoff } = await t.session('a')
     // Clients read why it waits from the Session itself.
-    const shown = async () => { const sent = await t.server.manor.directory(); return sent.type === 'directory' ? sent.workHandoffs?.find((entry) => entry.id === handoff!.id)?.intoThread : null }
+    const shown = async () => { const sent = await t.server.manor.directory(); return sent.type === 'directory' ? sent.workHandoffs?.find((entry) => entry.id === handoff!.id)?.intoTrack : null }
     expect(await shown()).toEqual({ hold: reason })
     await t.send({ type: 'confirm_work_goal', handoffId: handoff!.id, version: handoff!.version, mergeInto: branch })
     await t.merged('a')
@@ -369,13 +369,13 @@ describe('a work thread on its own branch', () => {
     expect(t.subjects().sort()).toEqual(['Change a', 'Initial', 'Main c.md'])
   }, 40_000)
 
-  it('lets the thread solve a conflict with main once, and lands only after the user confirms that', async () => {
+  it('lets the Track solve a conflict with main once, and lands only after the user confirms that', async () => {
     const t = await setup({ hook: 'exit 0' })
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
     await t.finished()
     t.onMain('a.md', 'main instead\n')
-    t.thread.repair = (worktree) => {
+    t.track.repair = (worktree) => {
       try { git(worktree, 'merge', 'main') } catch { /* the conflict */ }
       writeFileSync(path.join(worktree, 'a.md'), 'a done, main too\n')
       git(worktree, 'commit', '-qam', 'Merge main')
@@ -389,7 +389,7 @@ describe('a work thread on its own branch', () => {
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(1)
   }, 40_000)
 
-  it('stops after one failed repair and leaves main and the thread as they were', async () => {
+  it('stops after one failed repair and leaves main and the Track as they were', async () => {
     const t = await setup({ hook: 'exit 0' })
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
@@ -404,16 +404,16 @@ describe('a work thread on its own branch', () => {
     expect(t.subjects()).toEqual(['Main a.md', 'Initial'])
   }, 40_000)
 
-  it('shows the user commits the thread made itself before they reach main', async () => {
+  it('shows the user commits the Track made itself before they reach main', async () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
     await t.finished()
     const { worktreePath } = await t.folder()
-    writeFileSync(path.join(worktreePath, 'c.md'), 'the thread itself\n')
+    writeFileSync(path.join(worktreePath, 'c.md'), 'the Track itself\n')
     git(worktreePath, 'commit', '-qam', 'Own change')
     await t.land(['a'])
-    await t.blocked('This thread made changes itself')
+    await t.blocked('This Track made changes itself')
     expect(t.subjects()).toEqual(['Initial'])
     await t.land(['a'])
     await t.landed('a')
@@ -453,7 +453,7 @@ describe('a work thread on its own branch', () => {
     await t.finished()
     // The phone still shows the merge before the last one.
     const old = (await t.card(['a'])).map((row) => ({ ...row, mergedAt: row.mergedAt - 1 }))
-    await expect(t.send({ type: 'land_work_thread', workThreadId: t.id, sessions: old })).rejects.toThrow('This list changed')
+    await expect(t.send({ type: 'land_track', trackId: t.id, sessions: old })).rejects.toThrow('This list changed')
     await t.land(['a'])
     await t.landed('a')
   }, 40_000)
@@ -472,7 +472,7 @@ describe('a work thread on its own branch', () => {
     await t.landed('a')
   }, 40_000)
 
-  it('takes main in for the final check only while the thread is not stopped', async () => {
+  it('takes main in for the final check only while the Track is not stopped', async () => {
     const t = await setup({ hook: 'exit 0' })
     t.works.a = { files: { 'a.md': 'a done\n' } }
     const gate = later()
@@ -480,31 +480,31 @@ describe('a work thread on its own branch', () => {
     await t.plan({ a: [] })
     await t.eventually(() => expect(t.briefs['final-check']).toBeDefined())
     t.onMain('a.md', 'main instead\n')
-    await t.send({ type: 'set_work_thread_stopped', workThreadId: t.id, stopped: true })
-    await t.store.updateWorkThread(t.id, (held) => ({ ...held, landing: { step: 'check', state: 'pending', keys: [] } }))
-    await t.inner().workThreads.tick()
+    await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: true })
+    await t.store.updateTrack(t.id, (held) => ({ ...held, landing: { step: 'check', state: 'pending', keys: [] } }))
+    await t.inner().tracks.tick()
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(0)
     expect((await t.state()).landing).toMatchObject({ step: 'check', state: 'pending' })
-    await t.send({ type: 'set_work_thread_stopped', workThreadId: t.id, stopped: false })
+    await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: false })
     await t.blocked('could not bring main in')
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(1)
     gate.release()
   }, 40_000)
 
-  it('drops a repair that still waited behind another turn of the thread when Stop came', async () => {
+  it('drops a repair that still waited behind another turn of the Track when Stop came', async () => {
     const t = await setup({ hook: 'exit 0' })
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
     await t.finished()
     t.onMain('a.md', 'main instead\n')
     const gate = later()
-    t.thread.until = gate.done
+    t.track.until = gate.done
     void t.send({ type: 'send_message', chatId: t.chat.id, text: 'How far are we?' })
     await t.eventually(() => expect(t.inner().orchestrator.activeTurn(t.chat.id)).toBeDefined())
     await t.land(['a'])
     await t.eventually(async () => expect((await t.state()).landing?.state).toBe('fixing'))
-    await t.send({ type: 'set_work_thread_stopped', workThreadId: t.id, stopped: true })
+    await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: true })
     gate.release()
     await t.blocked('Resume it and merge again.')
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(0)
@@ -516,7 +516,7 @@ describe('a work thread on its own branch', () => {
     await t.plan({ a: [] })
     await t.finished()
     const own = await t.folder()
-    await t.store.updateWorkThread(t.id, (held) => ({ ...held, landing: {
+    await t.store.updateTrack(t.id, (held) => ({ ...held, landing: {
       step: 'main', state: 'pending', keys: ['a'], tips: { [own.worktreePath]: git(t.source, 'rev-parse', own.branch) },
     } }))
     await t.restart()
@@ -531,12 +531,12 @@ describe('a work thread on its own branch', () => {
     t.works.b = { files: { 'b.md': 'b done\n' } }
     await t.plan({ a: [], b: ['a'] })
     await t.eventually(() => expect(t.briefs.a).toBeDefined())
-    await t.send({ type: 'set_work_thread_stopped', workThreadId: t.id, stopped: true })
+    await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: true })
     gate.release()
     await t.restart()
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(t.subjects((await t.folder()).branch)).toEqual(['Initial'])
-    await t.send({ type: 'set_work_thread_stopped', workThreadId: t.id, stopped: false })
+    await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: false })
     await t.merged('a', 'b')
   }, 40_000)
 
@@ -545,16 +545,16 @@ describe('a work thread on its own branch', () => {
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
     await t.finished()
-    await expect(t.send({ type: 'settle_work_thread', workThreadId: t.id })).rejects.toThrow('is not on main yet')
+    await expect(t.send({ type: 'settle_track', trackId: t.id })).rejects.toThrow('is not on main yet')
     const own = await t.folder()
-    await t.send({ type: 'settle_work_thread', workThreadId: t.id, unmerged: true })
+    await t.send({ type: 'settle_track', trackId: t.id, unmerged: true })
     expect((await t.state()).state).toBe('settled')
     expect(existsSync(own.worktreePath)).toBe(true)
     expect(t.subjects(own.branch)).toEqual(['Change a', 'Initial'])
     expect(t.subjects()).toEqual(['Initial'])
   }, 40_000)
 
-  it('puts away the folder of a settled thread that is on main, and points its Sessions at the linked folder', async () => {
+  it('puts away the folder of a settled Track that is on main, and points its Sessions at the linked folder', async () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
     await t.plan({ a: [] })
@@ -562,7 +562,7 @@ describe('a work thread on its own branch', () => {
     await t.land(['a'])
     await t.landed('a')
     const own = await t.folder()
-    await t.send({ type: 'settle_work_thread', workThreadId: t.id })
+    await t.send({ type: 'settle_track', trackId: t.id })
     await t.eventually(() => expect(existsSync(own.worktreePath)).toBe(false))
     const [row] = await t.store.loadChatWorktrees((await t.session('a')).handoff!.workChatId!)
     expect(row).toMatchObject({ sourcePath: t.source, baseBranch: 'main' })
@@ -582,7 +582,7 @@ describe('a work thread on its own branch', () => {
     expect(t.briefs['final-check-2']).toContain('b works.')
   }, 40_000)
 
-  it('wakes the thread only for what a result left open', async () => {
+  it('wakes the Track only for what a result left open', async () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
     t.works.b = { files: { 'b.md': 'b done\n' }, report: { limitations: 'Not for long files.' } }
@@ -602,7 +602,7 @@ describe('a work thread on its own branch', () => {
     await t.plan({ a: [], b: ['a'] })
     const context: WorkToolContext = { chatId: t.chat.id, botId: 'single', turnId: 'turn' }
     vi.spyOn(t.inner().orchestrator, 'isActiveTurn').mockReturnValue(true)
-    await t.inner().workThreads.drop(context, { session: 'b', why: 'Not needed.' })
+    await t.inner().tracks.drop(context, { session: 'b', why: 'Not needed.' })
     gate.release()
     await t.finished()
     await t.land(['a'])

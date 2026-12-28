@@ -1,5 +1,5 @@
 import { CONFIRM_REQUEST_PREFIX, planProgress, type ConfirmRequest, type ThreadEvent, type TodoItem, type WorkCompletion, type WorkHandoff } from '@manor/contracts'
-import { mergeTargetName } from './threadLanding'
+import { mergeTargetName } from './trackLanding'
 
 /**
  * One line of a tasks card: a task in a plan, or a step the user's Confirm asked for.

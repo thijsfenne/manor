@@ -420,7 +420,7 @@ const goalTool = {
           },
           checks: {
             type: 'object',
-            description: 'Only in a Session of a work thread that merges into the thread by itself: how its own checks ended. Manor merges only when they hold.',
+            description: 'Only in a Session of a Track that merges into it by itself: how its own checks ended. Manor merges only when they hold.',
             properties: {
               tests: { type: 'string', enum: ['passed', 'failed', 'not_needed'] },
               review: { type: 'string', enum: ['passed', 'open', 'not_required'], description: 'open when a required review did not run or left a must finding open.' },
@@ -489,14 +489,14 @@ const projectFileTool = {
 
 const sessionAnswerTool = {
   name: 'answer_session_question',
-  description: 'Answer a question a session of this project is waiting on, only when a line of preferences.md, or a Decision line on a listed card one of its lines links to, covers it. Quote that line in preference. A work thread may instead answer a practical question inside its approved goal, with its reason in why. Give one answer per question id: an option label, or a list for a multi question. Otherwise do not call this; the card waits for the user.',
+  description: 'Answer a question a session of this project is waiting on, only when a line of preferences.md, or a Decision line on a listed card one of its lines links to, covers it. Quote that line in preference. A Track may instead answer a practical question inside its approved goal, with its reason in why. Give one answer per question id: an option label, or a list for a multi question. Otherwise do not call this; the card waits for the user.',
   inputSchema: {
     type: 'object',
     properties: {
       requestId: { type: 'string', minLength: 1 },
       answers: { type: 'object', additionalProperties: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] } },
       preference: { type: 'string', minLength: 8, maxLength: 500 },
-      why: { type: 'string', minLength: 8, maxLength: 500, description: 'Only in a work thread, instead of preference: one sentence on why this is a practical matter inside the approved goal. Never for a product choice, scope, credentials or anything that cannot be undone.' },
+      why: { type: 'string', minLength: 8, maxLength: 500, description: 'Only in a Track, instead of preference: one sentence on why this is a practical matter inside the approved goal. Never for a product choice, scope, credentials or anything that cannot be undone.' },
     },
     required: ['requestId', 'answers'],
     additionalProperties: false,

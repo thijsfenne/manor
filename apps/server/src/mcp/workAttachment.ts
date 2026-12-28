@@ -16,12 +16,12 @@ export function workMcpAttachment(
       command: '',
       args: ['--broker-url', brokerUrl, ...(room === undefined ? [] : ['--room', room])],
       envKeys: [],
-      description: room === 'work-thread' || room === 'work-session'
-        ? 'Add a Session to this work thread, within the goal the user approved.'
+      description: room === 'track' || room === 'work-session'
+        ? 'Add a Session to this Track, within the goal the user approved.'
         : 'Propose a Session for explicitly requested project work; this takes priority over in-Chat persona delegation.',
       writes: true,
       effectPolicy: 'trusted',
-      tools: [WORK_TOOL_NAME, ...(room === 'project-thread' || room === 'work-thread' ? [PLAN_TOOL_NAME] : []), ...(room === 'work-thread' ? [DROP_TOOL_NAME] : [])],
+      tools: [WORK_TOOL_NAME, ...(room === 'project-thread' || room === 'track' ? [PLAN_TOOL_NAME] : []), ...(room === 'track' ? [DROP_TOOL_NAME] : [])],
       readOnlyTools: [],
       schemaChars: 0,
     },

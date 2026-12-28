@@ -1,5 +1,5 @@
 import { CardStack } from '@/components/CardStack'
-import { GoalCard, WorkThreadDoor, WorkThreadStep } from '@/components/WorkThreadRows'
+import { GoalCard, TrackDoor, TrackStep } from '@/components/TrackRows'
 import { WorkHandoffCard } from '@/components/WorkHandoffCard'
 import { projectSessionMentions } from '@manor/client-runtime/session-mentions'
 import { Badge } from '@/components/Badge'
@@ -16,7 +16,7 @@ import GitBranchIcon from '@hugeicons/core-free-icons/GitBranchIcon'
 import LockIcon from '@hugeicons/core-free-icons/LockIcon'
 import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { dmReferenceBots, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, withQuoteExcerpts, withSessionTitles, workThreadOf, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type BotConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
+import { dmReferenceBots, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, withQuoteExcerpts, withSessionTitles, trackOf, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type BotConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import type { StagedFile } from '@manor/client-runtime/attachments'
 import { dmBubbleTints, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
@@ -29,7 +29,7 @@ import { chatFallbackTargets, composerRecipients, composerShowsRecipients, reply
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
 import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime, runtimeLabel, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
 import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, StackFront, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
-import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, isThreadRoom, runningWorkThread, withWorkThreads, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedPlaceOf, foldsCard, onlyConsulted, runtimeStartedBotIds, sessionReadyRow, sessionThreadOf, threadBriefBotId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadUpdates, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, proposedFromSession, type ScreenSpan } from '@manor/client-runtime/state'
+import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, isThreadRoom, runningTrack, withTracks, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedPlaceOf, foldsCard, onlyConsulted, runtimeStartedBotIds, sessionReadyRow, sessionThreadOf, threadBriefBotId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadUpdates, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, proposedFromSession, type ScreenSpan } from '@manor/client-runtime/state'
 import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
@@ -201,12 +201,12 @@ function useTranscriptRows(thread: ThreadShape, workspace: QuietWorkspace, chatI
   const rows = useMemo(
     () => {
       const handed = projectWorkHandoffs(baseRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, sessionLive, chatId)
-      return chatId === undefined ? handed : withWorkThreads(handed, {
-        workThreads: workspace.workThreads, projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, activity: workspace.activity,
+      return chatId === undefined ? handed : withTracks(handed, {
+        tracks: workspace.tracks, projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, activity: workspace.activity,
         subagents: workspace.subagents, backgroundWork: workspace.backgroundWork, houseSettings: workspace.houseSettings,
       }, chatId)
     },
-    [baseRows, workspace.workHandoffs, workspace.workThreads, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, sessionLive, chatId],
+    [baseRows, workspace.workHandoffs, workspace.tracks, workspace.chats, workspace.projects, workspace.bots, workspace.checkoutStatus, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, sessionLive, chatId],
   )
   const exchanges = useMemo(
     () => chatKind === 'dm' ? relayExchanges(rows) : NO_EXCHANGES,
@@ -241,7 +241,7 @@ const openCardsOf = (row: Row) =>
 
 function ChatContent({ chatId }: { chatId: string | undefined }) {
   const hostAuto = useHostAuto()
-  const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, prepareSubagentRetain, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, actOnWorkThread, listRepoFiles, readRepoFile } = useWorkspace()
+  const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, prepareSubagentRetain, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, actOnTrack, listRepoFiles, readRepoFile } = useWorkspace()
   const replyTo = useSyncExternalStore(watchDrafts, () => readDraft(chatId).replyTo)
   const quote = useSyncExternalStore(watchDrafts, () => readDraft(chatId).quote)
   const [quoteSelection, setQuoteSelection] = useState<QuoteSelectionSource | null>(null)
@@ -367,9 +367,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // A project thread (2026-10-10) lists its open sessions and holds their
   // questions; a session it started asks and confirms there.
   const projectThread = chatId !== undefined && isProjectThread(workspace, chatId)
-  // A work thread in the project is the same kind of room for the Sessions it started.
+  // A Track in the project is the same kind of room for the Sessions it started.
   const threadRoom = chatId !== undefined && isThreadRoom(workspace, chatId)
-  const workThread = projectThread || chatId === undefined ? undefined : workThreadOf(workspace.workThreads, chatId)
+  const track = projectThread || chatId === undefined ? undefined : trackOf(workspace.tracks, chatId)
   // Without streamed text: the docks, the question card and Stop read structure only.
   const { baseRows, rows, visibleRows } = useTranscriptRows(thread, workspace, chatId, threadRoom, sessionLive)
   // Recheck pending Work when its folders change or this client reconnects.
@@ -447,10 +447,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   }, [holdsBack, showWhole])
   const ask = useMemo(() => openAsk(rows), [rows])
   const startedBy = useMemo(
-    () => chatId === undefined ? undefined : sessionThreadOf({ projects: workspace.projects, workHandoffs: workspace.workHandoffs, workThreads: workspace.workThreads, chats: workspace.chats }, chatId),
-    [workspace.projects, workspace.workHandoffs, workspace.workThreads, workspace.chats, chatId],
+    () => chatId === undefined ? undefined : sessionThreadOf({ projects: workspace.projects, workHandoffs: workspace.workHandoffs, tracks: workspace.tracks, chats: workspace.chats }, chatId),
+    [workspace.projects, workspace.workHandoffs, workspace.tracks, workspace.chats, chatId],
   )
-  // The way from a work thread to the project it belongs to.
+  // The way from a Track to the project it belongs to.
   const openProjectThread = () => {
     if (project?.threadChatId === undefined) return
     openChat(project.threadChatId)
@@ -468,21 +468,21 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const sessionOverview = useMemo(
     () => threadRoom && chatId !== undefined
       ? projectSessionOverview({
-          projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, workThreads: workspace.workThreads, activity: workspace.activity,
+          projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, tracks: workspace.tracks, activity: workspace.activity,
           subagents: workspace.subagents, backgroundWork: workspace.backgroundWork, houseSettings: workspace.houseSettings,
         }, chatId)
       : null,
-    [threadRoom, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.workThreads, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
+    [threadRoom, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.tracks, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
   )
   // The thread's `@` also names its own Sessions, open ones first.
   const sessionMentions = useMemo(
     () => threadRoom && chatId !== undefined
       ? projectSessionMentions({
-          projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, workThreads: workspace.workThreads, activity: workspace.activity,
+          projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, tracks: workspace.tracks, activity: workspace.activity,
           subagents: workspace.subagents, backgroundWork: workspace.backgroundWork, houseSettings: workspace.houseSettings,
         }, chatId)
       : undefined,
-    [threadRoom, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.workThreads, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
+    [threadRoom, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.tracks, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
   )
   // The Sessions button's one dot: the user is needed, a Session finished unseen, or one runs.
   const sessionsMark = useMemo(() => sessionOverview === null ? null : sessionsDot(sessionOverview), [sessionOverview])
@@ -572,12 +572,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // A turn that waits for a usage limit to reset lists itself as the chat's work.
   const pausedWork = chatId !== undefined && (workspace.backgroundWork[chatId]?.length ?? 0) > 0
   const waiting = useMemo(() => activeTurn === null && (chatWaitsOnBackground(rows) || pausedWork), [activeTurn, rows, pausedWork])
-  // Its Sessions run on while the work thread itself is quiet, so its Stop stays within reach.
-  const runningThread = useMemo(
-    () => chatId === undefined ? undefined : runningWorkThread({
-      workThreads: workspace.workThreads, workHandoffs: workspace.workHandoffs, chats: workspace.chats, activity: workspace.activity, subagents: workspace.subagents, backgroundWork: workspace.backgroundWork,
+  // Its Sessions run on while the Track itself is quiet, so its Stop stays within reach.
+  const activeTrack = useMemo(
+    () => chatId === undefined ? undefined : runningTrack({
+      tracks: workspace.tracks, workHandoffs: workspace.workHandoffs, chats: workspace.chats, activity: workspace.activity, subagents: workspace.subagents, backgroundWork: workspace.backgroundWork,
     }, chatId),
-    [workspace.workThreads, workspace.workHandoffs, workspace.chats, workspace.activity, workspace.subagents, workspace.backgroundWork, chatId],
+    [workspace.tracks, workspace.workHandoffs, workspace.chats, workspace.activity, workspace.subagents, workspace.backgroundWork, chatId],
   )
   const startedBotIds = useMemo(() => runtimeStartedBotIds({ events: thread.events, liveTurns: thread.liveTurns }), [thread.events, thread.liveTurns])
   const askTurn = ask === null
@@ -1238,7 +1238,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         subtitle={subtitle}
         {...(chat?.kind === 'project' && project !== undefined && startedBy === undefined ? { project } : {})}
         projectThread={projectThread}
-        {...(workThread === undefined || project === undefined ? {} : { workThread: { icon: workThread.icon, projectName: project.name, onProject: openProjectThread } })}
+        {...(track === undefined || project === undefined ? {} : { track: { icon: track.icon, projectName: project.name, onProject: openProjectThread } })}
         scrollY={arrivalMotion.scrollOffset}
         {...(sessionOverview === null || chatId === undefined ? {} : { onSessions: () => setOverviewOpen(true), sessionsDot: sessionsMark })}
         {...(projectThread && project !== undefined ? { onProject: () => setSheet('settings') } : {})}
@@ -1475,7 +1475,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
               fieldRef={fieldRef}
               {...(chat === null || replyTo !== undefined || quote !== undefined ? {} : { commandContext: () => chatCommandContext(chat, project, thread?.events ?? [], workspace.workHandoffs,
                 activeTurn !== null || sessionLive(chat.id).running || waiting || (thread?.pending.length ?? 0) > 0) })}
-              busy={activeTurn !== null || runningThread !== undefined || waiting}
+              busy={activeTurn !== null || activeTrack !== undefined || waiting}
               disabled={status !== 'live'}
               {...(effectiveFallbackTargets === undefined ? {} : { fallbackTargets: [...effectiveFallbackTargets] })}
               files={listing?.files ?? []}
@@ -1491,8 +1491,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
               {...(recipientsOf === undefined ? {} : { recipientsOf })}
               onSend={submit}
               onStop={() => {
-                if (runningThread !== undefined) void actOnWorkThread({ type: 'set_work_thread_stopped', workThreadId: runningThread.id, stopped: true })
-                  .catch((cause: unknown) => Alert.alert('The work thread did not stop', cause instanceof Error ? cause.message : 'Try again when Manor is back.'))
+                if (activeTrack !== undefined) void actOnTrack({ type: 'set_track_stopped', trackId: activeTrack.id, stopped: true })
+                  .catch((cause: unknown) => Alert.alert('The Track did not stop', cause instanceof Error ? cause.message : 'Try again when Manor is back.'))
                 // A turn's Stop also ends the chat's background work on the server.
                 if (activeTurn !== null) stopTurn(activeTurn.turnId)
                 else if (waiting) stopBackground(chatId)
@@ -2315,8 +2315,8 @@ const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
     return <SessionList row={row} open={listOpen} onShowAll={() => onOpenList?.(row.key)} onOpenChat={onOpenRelay} />
   }
   if (row.kind === 'goal_card') return <GoalCard row={row} bots={bots} connected={connected} />
-  if (row.kind === 'work_thread_door') return <WorkThreadDoor row={row} onOpen={onOpenRelay} />
-  if (row.kind === 'work_thread_step') return <WorkThreadStep row={row} connected={connected} />
+  if (row.kind === 'track_door') return <TrackDoor row={row} onOpen={onOpenRelay} />
+  if (row.kind === 'track_step') return <TrackStep row={row} connected={connected} />
   if (row.kind === 'work_handoff') return renderCard(row)
   if (row.kind === 'card_stack') {
     return <CardStack row={row} open={listOpen} front={front} onOpen={(open) => onOpenStack?.(row.key, open)} onFront={(next) => onFront?.(row.key, next)} renderCard={renderCard} />

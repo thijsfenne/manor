@@ -1,8 +1,8 @@
-import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, isOpenWorkThread, projectThreadOf, workThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type ThreadEvent, type WorkHandoff, type WorkThread } from '@manor/contracts'
+import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, isOpenTrack, projectThreadOf, trackOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type ThreadEvent, type WorkHandoff, type Track } from '@manor/contracts'
 import { plainPreview } from './plainPreview'
 import { PROVIDERS } from './runtimes'
 import { sessionStatus, QUIET_SESSION } from './sessionStatus'
-import { landingAsks } from './threadLanding'
+import { landingAsks } from './trackLanding'
 import { beforeHeld } from './threadState'
 import type { WorkspaceShape } from './quietState'
 import { providerPeak } from './usage'
@@ -39,7 +39,7 @@ export type NoticeKind =
   | 'reply'
   /** A question, approval or secret waits on the user. */
   | 'waiting'
-  /** A Session proposal or a work thread's goal waits for Accept. */
+  /** A Session proposal or a Track's goal waits for Accept. */
   | 'proposal'
   /** A turn or a routine failed. */
   | 'failed'
@@ -267,8 +267,8 @@ function runNotice(before: WorkspaceShape, after: WorkspaceShape, msg: Extract<S
     return { ...base, slot, kind: 'failed', title: chat.kind === 'run' ? 'Routine failed' : 'Turn failed', body: text.title }
   }
   // A project thread is a chat of kind project too, but it answers rather than finishes:
-  // what it said, under the project's name. A work thread does the same under its own title.
-  const thread = projectThreadOf(after.projects, chat)?.name ?? workThreadOf(after.workThreads, chat.id)?.title
+  // what it said, under the project's name. A Track does the same under its own title.
+  const thread = projectThreadOf(after.projects, chat)?.name ?? trackOf(after.tracks, chat.id)?.title
   if (thread !== undefined) {
     const said = chat.lastMessagePreview?.trim() ?? ''
     return { ...base, kind: 'reply', title: said === '' ? 'Replied' : clip(said), body: thread }
@@ -325,34 +325,34 @@ function handoffNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotic
   })
 }
 
-/** Whether a work thread itself waits on the user: its goal, or whether more Sessions still help. */
-export const goalWaits = (thread: WorkThread | undefined): boolean =>
-  thread !== undefined && isOpenWorkThread(thread) && (thread.proposal !== undefined || thread.stuckAt !== undefined)
+/** Whether a Track itself waits on the user: its goal, or whether more Sessions still help. */
+export const goalWaits = (track: Track | undefined): boolean =>
+  track !== undefined && isOpenTrack(track) && (track.proposal !== undefined || track.stuckAt !== undefined)
 
-/** A work thread whose goal, first or changed, just came to wait for approval. */
+/** A Track whose goal, first or changed, just came to wait for approval. */
 function goalNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[] {
-  return after.workThreads.flatMap((thread): AppNotice[] => {
-    const revision = thread.proposal?.revision
-    if (revision === undefined || !goalWaits(thread)) return []
-    if (before.workThreads.find((item) => item.id === thread.id)?.proposal?.revision === revision) return []
+  return after.tracks.flatMap((track): AppNotice[] => {
+    const revision = track.proposal?.revision
+    if (revision === undefined || !goalWaits(track)) return []
+    if (before.tracks.find((item) => item.id === track.id)?.proposal?.revision === revision) return []
     return [{
-      key: `goal:${thread.id}:${revision}`, kind: 'proposal', slot: thread.chatId, chatId: thread.chatId,
-      title: 'Goal to approve', body: thread.title, sticky: true, banner: null, target: { chatId: thread.chatId },
+      key: `goal:${track.id}:${revision}`, kind: 'proposal', slot: track.chatId, chatId: track.chatId,
+      title: 'Goal to approve', body: track.title, sticky: true, banner: null, target: { chatId: track.chatId },
     }]
   })
 }
 
-/** A work thread whose work just came to wait for Confirm to main, or whose step there stopped. */
+/** A Track whose work just came to wait for Confirm to main, or whose step there stopped. */
 function landNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[] {
-  return after.workThreads.flatMap((thread): AppNotice[] => {
-    const landing = landingAsks(after, thread)
+  return after.tracks.flatMap((track): AppNotice[] => {
+    const landing = landingAsks(after, track)
     if (landing === undefined) return []
-    const was = landingAsks(before, before.workThreads.find((item) => item.id === thread.id))
+    const was = landingAsks(before, before.tracks.find((item) => item.id === track.id))
     if (was !== undefined && was.problem === landing.problem) return []
     return [{
-      key: `land:${thread.id}:${landing.problem === undefined ? 'ready' : 'blocked'}:${landing.sessions.map(({ key }) => key).join(',')}`, kind: 'ready', slot: thread.chatId, chatId: thread.chatId,
-      title: landing.problem === undefined ? `Ready for ${landing.into}` : OWED_TITLE.blocked, body: thread.title,
-      sticky: true, banner: null, target: { chatId: thread.chatId },
+      key: `land:${track.id}:${landing.problem === undefined ? 'ready' : 'blocked'}:${landing.sessions.map(({ key }) => key).join(',')}`, kind: 'ready', slot: track.chatId, chatId: track.chatId,
+      title: landing.problem === undefined ? `Ready for ${landing.into}` : OWED_TITLE.blocked, body: track.title,
+      sticky: true, banner: null, target: { chatId: track.chatId },
     }]
   })
 }
@@ -370,8 +370,8 @@ function mergedNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice
     const chat = chatOf(after, handoff.workChatId)
     if (chat === null) return []
     const branch = completion.repos.find((repo) => repo.mergeInto !== undefined)?.mergeInto
-    // Merges into a work thread's own branch follow each other all day and ask nothing.
-    if (after.workThreads.some((thread) => thread.branch !== undefined && thread.branch.name === branch)) return []
+    // Merges into a Track's own branch follow each other all day and ask nothing.
+    if (after.tracks.some((track) => track.branch !== undefined && track.branch.name === branch)) return []
     return [{
       key: `merged:${handoff.id}:${handoff.goalConfirmedAt ?? handoff.version}`, kind: 'merged', slot: chat.id, chatId: chat.id,
       title: branch === undefined ? 'Merged' : `Merged into ${branch}`, body: noticeText(after, chat).title,
@@ -470,7 +470,7 @@ export function doneCount(state: WorkspaceShape): number {
  * surface both ask this, so neither can count a chat the other leaves out.
  */
 export function standsDone(
-  state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'workThreads' | 'activity' | 'subagents' | 'backgroundWork'>,
+  state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'tracks' | 'activity' | 'subagents' | 'backgroundWork'>,
   chat: Chat,
   live = sessionLiveOf(state),
 ): boolean {

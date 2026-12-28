@@ -7,6 +7,7 @@ import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
 import { senderFromInstruction } from '../deviceScope.js'
 import { botEvent, nameBots } from './botNames.js'
+import { nameTracks } from './trackNames.js'
 import { previewLine } from './previewLine.js'
 
 // Vite 5's builtin list predates node:sqlite; Node owns loading this native module.
@@ -55,6 +56,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '029_turn_ending.sql', after: recordTurnEndings },
   { file: '030_replaced_evidence.sql' },
   { file: '031_bots.sql', before: nameBots },
+  { file: '032_tracks.sql', before: nameTracks },
 ]
 
 /** The `user_version` the last migration sets. */

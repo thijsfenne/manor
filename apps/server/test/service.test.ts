@@ -157,7 +157,7 @@ describe('ManorService', () => {
     await until(() => broadcast.some((message) => message.type === 'turn_state' && message.chatId === target && message.state === 'done'), 'the kickoff to finish')
   })
 
-  it('stops a Session of a work thread that waits for a usage limit, and Resume carries it on', async () => {
+  it('stops a Session of a Track that waits for a usage limit, and Resume carries it on', async () => {
     const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const chat = await store.createChat({ kind: 'project', projectId, mode: 'single' })
@@ -173,12 +173,12 @@ describe('ManorService', () => {
     const runtime = { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' } as const
     await manor.handle({ type: 'accept_work_handoff', handoffId: handoff.id, requestId: 'accept', mode: 'single', runtime }, reply)
     await vi.waitFor(async () => expect(await store.listUsageContinuations()).toHaveLength(1))
-    const thread = await store.createWorkThread({
+    const track = await store.createTrack({
       projectId, chatId: chat.id, sourceChatId: 'room', title: 'Performance', icon: 'rocket', state: 'active', extrasSinceUser: 0,
       items: [{ key: 's', title: 'Faster start', summary: 'Starts faster.', task: 'Make it start faster.', runtime,
         after: [], files: [], origin: 'plan', state: 'started', handoffId: handoff.id, attempt: 1 }],
     })
-    const press = (stopped: boolean) => manor.handle({ type: 'set_work_thread_stopped', workThreadId: thread.id, stopped }, reply)
+    const press = (stopped: boolean) => manor.handle({ type: 'set_track_stopped', trackId: track.id, stopped }, reply)
     await press(true)
     await vi.waitFor(async () => expect(await store.listUsageContinuations()).toEqual([]))
     expect(seen).toHaveLength(1)
@@ -186,7 +186,7 @@ describe('ManorService', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(2))
   })
 
-  it.each(['after', 'before'] as const)('keeps a Session of a work thread stopped when Stop follows Resume and its turn ends %s Stop looks', async (order) => {
+  it.each(['after', 'before'] as const)('keeps a Session of a Track stopped when Stop follows Resume and its turn ends %s Stop looks', async (order) => {
     const store = createMemoryStore({ bots: roster })
     const { projectId } = await seededChat(store)
     const chat = await store.createChat({ kind: 'project', projectId, mode: 'single' })
@@ -203,12 +203,12 @@ describe('ManorService', () => {
     await manor.handle({ type: 'accept_work_handoff', handoffId: handoff.id, requestId: 'accept', mode: 'single', runtime }, reply)
     const session = (await store.listWorkHandoffs())[0]!.workChatId!
     await until(() => forChat(session).length === 1, 'the kickoff to start')
-    const thread = await store.createWorkThread({
+    const track = await store.createTrack({
       projectId, chatId: chat.id, sourceChatId: 'room', title: 'Performance', icon: 'rocket', state: 'active', extrasSinceUser: 0,
       items: [{ key: 's', title: 'Faster start', summary: 'Starts faster.', task: 'Make it start faster.', runtime,
         after: [], files: [], origin: 'plan', state: 'started', handoffId: handoff.id, attempt: 1 }],
     })
-    const press = (stopped: boolean) => manor.handle({ type: 'set_work_thread_stopped', workThreadId: thread.id, stopped }, reply)
+    const press = (stopped: boolean) => manor.handle({ type: 'set_track_stopped', trackId: track.id, stopped }, reply)
     await press(true)
     await press(false)
     if (order === 'before') {

@@ -96,15 +96,15 @@ import type { MailBotRuntime } from './mailDraft.js'
 import type { MailSource } from './mailSource.js'
 import type { MailToolHost } from './mailTriage.js'
 import type { OutboundSendPort } from './outboundSend.js'
-import { ThreadLanding } from './threadLanding.js'
-import { checksRefusal } from './threadMerge.js'
+import { TrackLander } from './trackLanding.js'
+import { checksRefusal } from './trackMerge.js'
 import { MergeTargetMoved, WorkModule } from './workModule.js'
 import { ProjectThreads, type FileWriteInput } from './projectThreads.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { SessionModule } from './sessionModule.js'
 import type { WriteCommitMessage } from './commitMessage.js'
-import { WorkThreads } from './workThreads.js'
+import { Tracks } from './tracks.js'
 import { DROP_TOOL_NAME, PLAN_TOOL_NAME, type WorkToolCall, type WorkToolContext, type WorkToolRoom } from './workTool.js'
 import type { RelayTurnContext } from './botRelay.js'
 import type { Subagents } from './subagents.js'
@@ -398,7 +398,7 @@ export class ManorService {
   readonly projectThreads: ProjectThreads
   /** Resumed Sessions that wait for what Stop ended to leave their queue. */
   private readonly continuing = new Set<string>()
-  readonly workThreads: WorkThreads
+  readonly tracks: Tracks
   /** `update_notes`: a bot's own notes, one line at a time. */
   readonly botNotes: BotNotesWriter
   /** `update_mail_filter`: the mail filter's description, for the bot that reports new mail. */
@@ -489,7 +489,7 @@ export class ManorService {
       broadcastDirectory: () => this.projectModule.broadcast(),
       onUserMessageStored: (chatId, text) => {
         this.chatModule.onUserMessageStored(chatId, text)
-        void this.workThreads.userWrote(chatId).catch((error: unknown) => console.warn('[manor] a work thread missed a message', error))
+        void this.tracks.userWrote(chatId).catch((error: unknown) => console.warn('[manor] a Track missed a message', error))
       },
       onExchangeFinished: async (chatId) => {
         await this.workModule.reconcileCompletion(chatId)
@@ -515,8 +515,8 @@ export class ManorService {
       ...(options.memoryTarget === undefined ? {} : { memoryTarget: options.memoryTarget }),
       onChatIdle: (chatId) => {
         void this.workModule.resettleWhenQuiet(chatId).catch((error: unknown) => console.warn('[manor] could not settle a quiet Session again', error))
-        // A finished Session merges into its work thread once nothing runs there any more.
-        void this.workThreads.tick()
+        // A finished Session merges into its Track once nothing runs there any more.
+        void this.tracks.tick()
       },
       onGoalReached: (handoffId) => {
         void this.projectThreads.goalReached(handoffId).catch((error: unknown) => console.warn('[manor] project thread could not take the learnings', error))
@@ -609,14 +609,14 @@ export class ManorService {
         return reopened
       },
     })
-    this.workThreads = new WorkThreads({
+    this.tracks = new Tracks({
       store: options.store,
       bots: options.bots,
       offModels: () => this.settings.disabledModels,
       ...(options.providerUsage === undefined ? {} : { usage: options.providerUsage }),
       isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
       startSession: (start) => this.workModule.startApproved(start),
-      stopChat: (chatId) => this.orchestrator.stopChat(chatId, 'Stopped with its work thread.'),
+      stopChat: (chatId) => this.orchestrator.stopChat(chatId, 'Stopped with its Track.'),
       // One an earlier Stop still holds is not done: the next Resume has to let it go on.
       isIdle: (chatId) => this.orchestrator.isIdle(chatId) && !this.orchestrator.isHalted(chatId),
       continueSession: async (chatId, threadId) => {
@@ -625,9 +625,9 @@ export class ManorService {
         void this.continueStopped(chatId, threadId).catch((error: unknown) => console.warn('[manor] a resumed Session failed', error))
       },
       startKickoff: (chatId) => this.workModule.startKickoff(chatId),
-      openBranch: (chatId) => this.projectModule.openThreadBranch(chatId),
+      openBranch: (chatId) => this.projectModule.openTrackBranch(chatId),
       mergeResult: (handoffId, branch, version) => this.workModule.confirmGoal(handoffId, branch, version),
-      landing: new ThreadLanding({
+      landing: new TrackLander({
         store: options.store,
         queue: (id, folders, run) => this.workModule.queueThreadStep(id, folders, run),
         repair: (chatId, compose) => this.orchestrator.wakeProjectThread(chatId, { source: 'project_thread', reason: 'result' }, async () => {
@@ -640,7 +640,7 @@ export class ManorService {
       }),
       wake: (chatId, compose) => {
         void this.orchestrator.wakeProjectThread(chatId, { source: 'project_thread', reason: 'result' }, compose)
-          .catch((error: unknown) => console.warn('[manor] a work thread could not take up its news', error))
+          .catch((error: unknown) => console.warn('[manor] a Track could not take up its news', error))
       },
       emit: options.broadcast,
       broadcastDirectory: () => this.projectModule.broadcast(),
@@ -681,8 +681,8 @@ export class ManorService {
       ...(options.worktreesRoot === undefined ? {} : { worktreesRoot: options.worktreesRoot }),
       broadcast: (message) => {
         options.broadcast(message)
-        // Whatever moved a Session moved the directory, so this is where a work thread looks again.
-        if (message.type === 'directory') void this.workThreads.tick()
+        // Whatever moved a Session moved the directory, so this is where a Track looks again.
+        if (message.type === 'directory') void this.tracks.tick()
       },
       isStartingHandoff: (handoffId) => this.workModule.isStarting(handoffId),
       ...(options.repoIconSrc === undefined ? {} : { repoIconSrc: options.repoIconSrc }),
@@ -1020,41 +1020,41 @@ export class ManorService {
     void this.projectThreads.recoverBriefs().catch((error: unknown) => console.warn('[manor] could not recover forwarded briefs', error))
     const ended = await this.orchestrator.subagents.recover()
     // Last: a start it finishes needs the saved settings and the recovered Sessions.
-    this.workThreads.start()
+    this.tracks.start()
     return ended
   }
 
   /** A provider's limits were read again, so a Session that waits for them may start. */
   providerUsageRead(): void {
-    void this.workThreads.tick()
+    void this.tracks.tick()
   }
 
-  /** Carries on with a Session that Stop on its work thread interrupted. */
-  private async continueStopped(chatId: string, threadId: string): Promise<void> {
+  /** Carries on with a Session that Stop on its Track interrupted. */
+  private async continueStopped(chatId: string, trackId: string): Promise<void> {
     if (this.continuing.has(chatId)) return
     this.continuing.add(chatId)
     try {
       // What Stop ended leaves the chat's queue first, so a brief it held back is not sent twice.
       await this.orchestrator.runExclusive(chatId, async () => undefined)
       // Stopped again meanwhile: the next Resume carries on with it.
-      if ((await this.options.store.getWorkThread(threadId))?.stoppedAt !== undefined) return
+      if ((await this.options.store.getTrack(trackId))?.stoppedAt !== undefined) return
     } finally {
       this.continuing.delete(chatId)
     }
     this.orchestrator.resumeChat(chatId)
     if (await this.workModule.startKickoff(chatId)) return
     const event = await this.options.store.appendEvent(chatId, {
-      type: 'user_message', text: '', instruction: '[Manor] The user stopped this Session with its work thread and has now resumed it. Carry on where you left off.',
+      type: 'user_message', text: '', instruction: '[Manor] The user stopped this Session with its Track and has now resumed it. Carry on where you left off.',
       mentions: [], dispatchState: 'pending',
     })
     if (event.type !== 'user_message') throw new Error('Could not store the resume.')
     await this.orchestrator.runStoredUserMessage(chatId, event)
   }
 
-  /** Stop in a work thread ends what it started too, whichever Stop the user pressed there. */
-  private async stopWorkThreadOf(chatId: string | undefined): Promise<void> {
-    const thread = chatId === undefined ? undefined : await this.options.store.workThreadForChat(chatId)
-    if (thread !== undefined) await this.workThreads.setStopped(thread.id, true)
+  /** Stop in a Track ends what it started too, whichever Stop the user pressed there. */
+  private async stopTrackOf(chatId: string | undefined): Promise<void> {
+    const track = chatId === undefined ? undefined : await this.options.store.trackForChat(chatId)
+    if (track !== undefined) await this.tracks.setStopped(track.id, true)
   }
 
   /** Project setup errors must not skip unrelated startup recovery. */
@@ -1262,10 +1262,10 @@ export class ManorService {
   /** The only broker seam for a Chat persona's bounded Work write. */
   async useWorkTool(context: WorkToolContext, call: WorkToolCall): Promise<unknown> {
     const run = async (): Promise<unknown> => {
-      if (call.tool === PLAN_TOOL_NAME) return this.workThreads.plan(context, call.input)
-      if (call.tool === DROP_TOOL_NAME) return this.workThreads.drop(context, call.input)
-      // One level only: from a work thread or one of its Sessions it joins that thread's list.
-      return await this.workThreads.joins(context) === undefined ? this.workModule.useTool(context, call.input) : this.workThreads.add(context, call.input)
+      if (call.tool === PLAN_TOOL_NAME) return this.tracks.plan(context, call.input)
+      if (call.tool === DROP_TOOL_NAME) return this.tracks.drop(context, call.input)
+      // One level only: from a Track or one of its Sessions it joins that Track's list.
+      return await this.tracks.joins(context) === undefined ? this.workModule.useTool(context, call.input) : this.tracks.add(context, call.input)
     }
     return this.withReplyLanguage(context, await run())
   }
@@ -1563,7 +1563,7 @@ export class ManorService {
         return
       case 'stop':
       case 'stop_background':
-        await this.stopWorkThreadOf(message.type === 'stop_background' ? message.chatId
+        await this.stopTrackOf(message.type === 'stop_background' ? message.chatId
           : this.orchestrator.activeChatIds().find((chatId) => this.orchestrator.activeTurn(chatId)?.turnId === message.turnId))
         await this.chatModule.handle(message, reply, ack, guest)
         return
@@ -1743,8 +1743,8 @@ export class ManorService {
           reply({ type: 'notice', kind: 'error', text: 'A DM or a group never settles.' })
           return
         }
-        const theme = await this.options.store.workThreadForChat(message.chatId)
-        if (theme !== undefined) await (message.settled ? this.workThreads.settle(theme.id) : this.workThreads.reopen(theme.id))
+        const theme = await this.options.store.trackForChat(message.chatId)
+        if (theme !== undefined) await (message.settled ? this.tracks.settle(theme.id) : this.tracks.reopen(theme.id))
         else await this.workModule.setSettled(message.chatId, message.settled)
         // A merged Session's folder leaves disk on settle and comes back on reopen.
         if (message.settled) {
@@ -1783,27 +1783,27 @@ export class ManorService {
         await this.workModule.reject(message.handoffId)
         ack()
         return
-      case 'accept_work_thread': {
-        const workChatId = await this.workThreads.accept(message.workThreadId, message.revision, message.runtime, message.sessionRuntimes)
+      case 'accept_track': {
+        const workChatId = await this.tracks.accept(message.trackId, message.revision, message.runtime, message.sessionRuntimes)
         if (requestId !== undefined) sendReply({ type: 'ack', requestId, workChatId })
         return
       }
-      case 'reject_work_thread':
-        await this.workThreads.reject(message.workThreadId, message.revision)
+      case 'reject_track':
+        await this.tracks.reject(message.trackId, message.revision)
         ack()
         return
-      case 'set_work_thread_stopped':
-        await this.workThreads.setStopped(message.workThreadId, message.stopped)
+      case 'set_track_stopped':
+        await this.tracks.setStopped(message.trackId, message.stopped)
         ack()
         return
-      case 'settle_work_thread':
-        await this.workThreads.settle(message.workThreadId, message.unmerged)
+      case 'settle_track':
+        await this.tracks.settle(message.trackId, message.unmerged)
         // Its folders go only once main holds everything on them.
-        await this.projectModule.releaseMergedWorktrees((await store.getWorkThread(message.workThreadId))!.chatId)
+        await this.projectModule.releaseMergedWorktrees((await store.getTrack(message.trackId))!.chatId)
         ack()
         return
-      case 'land_work_thread':
-        await this.workThreads.land(message.workThreadId, message.sessions)
+      case 'land_track':
+        await this.tracks.land(message.trackId, message.sessions)
         ack()
         return
       case 'confirm_work_goal':

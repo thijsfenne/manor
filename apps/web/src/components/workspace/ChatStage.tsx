@@ -557,7 +557,7 @@ export function StageChatPane({
     onAcceptWork={manor.acceptWorkHandoff}
     onOpenProjectThread={openChat}
     onRejectWork={manor.rejectWorkHandoff}
-    onWorkThread={manor.actOnWorkThread}
+    onTrack={manor.actOnTrack}
     onConfirmGoal={manor.confirmWorkGoal}
     onReviseGoal={manor.reviseWorkGoal}
     onRetryCompletion={manor.retryWorkCompletion}

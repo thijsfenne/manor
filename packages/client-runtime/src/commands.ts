@@ -32,7 +32,7 @@ import {
   withRoutineRunsRead,
 } from './workspaceActions'
 import type { WorkspaceState } from './workspaceState'
-import type { WorkThreadAction } from './workThreads'
+import type { TrackAction } from './tracks'
 import {
   archivingMailThread,
   labelledMailThread,
@@ -159,8 +159,8 @@ export function createWorkAcceptance() {
         }
       })
     },
-    /** Accept, Reject, Stop, Resume or Settle on a work thread, resolved on Manor's answer. */
-    workThread(send: (message: ClientMessage) => boolean, requestId: string, action: WorkThreadAction): Promise<void> {
+    /** Accept, Reject, Stop, Resume or Settle on a Track, resolved on Manor's answer. */
+    track(send: (message: ClientMessage) => boolean, requestId: string, action: TrackAction): Promise<void> {
       return new Promise((resolve, reject) => {
         const finish = (error?: string) => {
           clearTimeout(timer)

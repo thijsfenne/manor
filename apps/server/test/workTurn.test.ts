@@ -102,7 +102,7 @@ describe('Work handoff routing', () => {
       [side.id, 'aside', false],
     ])
     // Every Chat turn forbids code edits; a turn without start_work says how to get the
-    // proposal. Work threads are where edits belong, and a side chat has its own rules.
+    // proposal. Tracks are where edits belong, and a side chat has its own rules.
     expect(h.seen.map((input) => [
       input.bot.character.includes('Code changes never happen in a Chat.'),
       input.bot.character.includes('`start_work` is not available on this turn.'),

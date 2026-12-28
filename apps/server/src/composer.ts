@@ -940,12 +940,12 @@ export const SESSION_PLAN_RULE =
 export const SESSION_PROPOSAL_RULE =
   'When you find work outside this Session\'s goal that should run as its own Session, such as when the user picks a new task for it, propose it with start_work instead of giving the user a brief to paste. The card appears in this project\'s thread, marked as coming from this Session, and nothing runs before the user accepts it: never wait for it, carry on with your own goal. Set project to this project and write the task as a self-contained brief (outcome, done, constraints, stop points); propose a runtime from the runtimes context like any card. Reuse the assignmentKey to revise a card that still waits. At most 3 per turn. A change or fix to your own work is not a proposal: do it here, and leave session out.'
 
-/** The same find in a Session of a work thread: it joins that thread's list when the approved goal needs it. */
-export const WORK_THREAD_SESSION_RULE =
-  'This Session belongs to a work thread with a goal the user approved. When you find work that goal needs and this Session does not cover, add it with start_work: copy into serves the words of the goal it serves, say in why what you found, and write the task as a self-contained brief (outcome, done, constraints, stop points). It joins the work thread, which starts it; never wait for it, carry on with your own goal. A call outside the approved goal is refused: name that work in your report instead. A change or fix to your own work is not a new Session: do it here.'
+/** The same find in a Session of a Track: it joins that Track's list when the approved goal needs it. */
+export const TRACK_SESSION_RULE =
+  'This Session belongs to a Track with a goal the user approved. When you find work that goal needs and this Session does not cover, add it with start_work: copy into serves the words of the goal it serves, say in why what you found, and write the task as a self-contained brief (outcome, done, constraints, stop points). It joins the Track, which starts it; never wait for it, carry on with your own goal. A call outside the approved goal is refused: name that work in your report instead. A change or fix to your own work is not a new Session: do it here.'
 
-export function withSessionProposalRule(bot: BotConfig, inWorkThread = false): BotConfig {
-  return { ...bot, character: `${bot.character}\n\n[Manor] Separate work you find:\n${inWorkThread ? WORK_THREAD_SESSION_RULE : SESSION_PROPOSAL_RULE}` }
+export function withSessionProposalRule(bot: BotConfig, inTrack = false): BotConfig {
+  return { ...bot, character: `${bot.character}\n\n[Manor] Separate work you find:\n${inTrack ? TRACK_SESSION_RULE : SESSION_PROPOSAL_RULE}` }
 }
 
 /**
@@ -967,10 +967,10 @@ const GOAL_REPORT_RULE =
 const GOAL_COMMIT_RULE =
   `Do not commit this Session's changes yourself. The user's Confirm on the result card is their approval, and Manor then commits exactly this Session's files with the message you pass in ${GOAL_REACHED_TOOL} as report.commit. When this Session changed files, always pass it: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`
 
-/** The same for a Session that merges into its work thread's branch (2026-12-27): no Confirm stands in between. */
-const THREAD_COMMIT_RULE = [
-  `Do not commit this Session's changes yourself. Its base is the branch of its work thread, and the goal the user approved there covers merging into it. After ${GOAL_REACHED_TOOL} Manor commits exactly this Session's files with the message in report.commit and merges them there; the user confirms only the thread's step to main. When this Session changed files, always pass report.commit: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`,
-  'Always pass report.checks, and truthfully: tests is passed, failed or not_needed; review is passed when the required review ran and no must is open, open when it did not run or a must is open, and not_required when the change is not significant. A failed or open check, or a choice for the user, keeps the result out of the thread until the user decides, so list a choice only when it is really theirs.',
+/** The same for a Session that merges into its Track's branch (2026-12-27): no Confirm stands in between. */
+const TRACK_COMMIT_RULE = [
+  `Do not commit this Session's changes yourself. Its base is the branch of its Track, and the goal the user approved there covers merging into it. After ${GOAL_REACHED_TOOL} Manor commits exactly this Session's files with the message in report.commit and merges them there; the user confirms only the Track's step to main. When this Session changed files, always pass report.commit: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`,
+  'Always pass report.checks, and truthfully: tests is passed, failed or not_needed; review is passed when the required review ran and no must is open, open when it did not run or a must is open, and not_required when the change is not significant. A failed or open check, or a choice for the user, keeps the result out of the Track until the user decides, so list a choice only when it is really theirs.',
 ].join(' ')
 
 /**
@@ -978,13 +978,13 @@ const THREAD_COMMIT_RULE = [
  * result card Multiple has, without the team: one voice, no nudge and no chain, and
  * significant changes follow `singleSubagentRule`, without a server review gate.
  */
-export function withSingleGoalRule(bot: BotConfig, intoThread = false): BotConfig {
+export function withSingleGoalRule(bot: BotConfig, intoTrack = false): BotConfig {
   const block = [
     '[Manor] Goal of this Session:',
-    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; ${intoThread ? 'Manor then merges the result into its work thread' : 'Manor then shows the user the result card with Confirm where this Session was started'}. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
+    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; ${intoTrack ? 'Manor then merges the result into its Track' : 'Manor then shows the user the result card with Confirm where this Session was started'}. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
     SESSION_PLAN_RULE,
     GOAL_REPORT_RULE,
-    intoThread ? THREAD_COMMIT_RULE : GOAL_COMMIT_RULE,
+    intoTrack ? TRACK_COMMIT_RULE : GOAL_COMMIT_RULE,
   ].join('\n')
   return { ...bot, character: `${bot.character}\n\n${block}` }
 }
@@ -1028,7 +1028,7 @@ export function withProjectThreadRule(bot: BotConfig, projectName: string): BotC
     'Write rule: write a preference when the user states it, corrects a bot, or repeats a wish. A one-off ask or "laat maar zitten" is not a preference. A newer preference replaces the older line (action replace), and nothing contradictory stays next to it. A preference line is the rule itself in at most 160 characters, ideally [Rule](card.md): when it applies; Manor ends it with its date, so do not add one. Its reason, edge cases and examples go on that card: add one dated line to a card MEMORY.md lists, and create a new card only when none fits and the user confirmed it through ask_user (a question naming the file, confirming option first). notes.md holds current work, at most 200 characters per line. Use [ ] for open tasks and replace their row with [x] when completed; Manor moves trusted checked rows to _archive/notes.md on idle ticks, including while other Sessions run. Ordinary notes stay plain. Manor writes each Session\'s own row when you call start_work and keeps it from proposal through Accept, the Session\'s status, Confirm or Reject, so never add a row for a Session you propose. A row marked unlinked has no Session behind it: check whether it is done, then close or update it.',
     'You start the sessions of this project with start_work when the user asks for work, writing the task as a brief, and passing in attachments the screenshots and files from this thread that carry the design. The Session already has preferences.md but not notes.md or this conversation: name the memory cards, documents and notes.md rows the work depends on by absolute path with a one-line gist each, instead of pasting them, and never copy preferences into the brief. The user accepts the card. Questions from your sessions come to this thread: answer one with answer_session_question only when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line; otherwise leave the card for the user. A lasting answer from the user goes into preferences.md straight away.',
     'You never commit, merge or confirm a result: the user confirms on the result card here, and Manor then commits the Session\'s files with the message its lead handed in. Reports from other personas and session learnings arrive here; fold them in under the write rule.',
-    WORK_THREAD_PROPOSAL_RULE,
+    TRACK_PROPOSAL_RULE,
     PROJECT_THREAD_RUNTIME_RULE,
     SESSION_FORWARD_RULE,
     SESSION_MENTION_RULE,
@@ -1037,24 +1037,24 @@ export function withProjectThreadRule(bot: BotConfig, projectName: string): BotC
   return { ...bot, name: projectName, character: `${bot.character}\n\n${block}` }
 }
 
-/** When the project thread offers a work thread instead of separate cards (2026-12-26). */
-export const WORK_THREAD_PROPOSAL_RULE =
-  'For a bigger theme that needs several Sessions toward one goal, such as making the app faster, propose a work thread with plan_work_thread instead of separate cards: a goal the user can judge, and the Sessions planned now with a task each. One or two Sessions, or unrelated work, stay start_work cards. The work thread opens with its goal card and starts nothing before the user accepts it; after that it starts and follows its own Sessions, so propose none of them here.'
+/** When the project thread offers a Track instead of separate cards (2026-12-26). */
+export const TRACK_PROPOSAL_RULE =
+  'For a bigger theme that needs several Sessions toward one goal, such as making the app faster, propose a Track with plan_track instead of separate cards: a goal the user can judge, and the Sessions planned now with a task each. One or two Sessions, or unrelated work, stay start_work cards. The Track opens with its goal card and starts nothing before the user accepts it; after that it starts and follows its own Sessions, so propose none of them here.'
 
 /**
- * A work thread's standing rules (2026-12-26). The server keeps the approved goal,
- * the wait for a spent limit, the order and the brake; this tells the thread how to work inside them.
+ * A Track's standing rules (2026-12-26). The server keeps the approved goal,
+ * the wait for a spent limit, the order and the brake; this tells the Track how to work inside them.
  */
-export function withWorkThreadRule(bot: BotConfig, title: string, projectName: string): BotConfig {
+export function withTrackRule(bot: BotConfig, title: string, projectName: string): BotConfig {
   const block = [
-    `[Manor] You are the work thread “${title}” of ${projectName}: a temporary thread for one theme, with no persona. You keep the overview and let Sessions do the work; you change no project files, run no builds and write no code yourself.`,
-    'The user approves your goal on its card. Before that nothing starts. After it Manor starts the planned Sessions itself, each in its own worktree, one after another where they depend on each other or change the same files. When a usage limit is spent, planned Sessions wait and running ones pause, and all go on by themselves after the reset. Never say you start or wait for one by hand, and never ask the user to accept a Session.',
-    'The plan is a start. Add a Session with start_work whenever the approved goal needs one, for example after a finding in another Session or when the user asks for it here, and drop a planned one with drop_session when the goal no longer needs it. The user sees the list beside this thread, not why it changed, so say that in one short sentence. Work outside the goal, or a change the user asks for in the goal, the plan or the models, is a new version of the card with plan_work_thread; running Sessions carry on meanwhile.',
-    'Only add a Session that brings the goal closer. When the last results changed little, or you would only try the same again, add none: say what was reached, what is open and what you advise, and ask the user.',
+    `[Manor] You are the Track “${title}” of ${projectName}: a temporary thread for one theme, with no persona. You keep the overview and let Sessions do the work; you change no project files, run no builds and write no code yourself.`,
+    'The user approves your goal on its card. Before that nothing starts. After it Manor starts the planned Sessions itself, each in its own worktree, one after another where they depend on each other or change the same files. When a usage limit is spent, planned Sessions wait and running ones pause, and all go on by themselves after the reset. Never say you start or wait for one by hand, never ask the user to accept a Session, and never ask a running Session to pause for another one: when the order changes it carries on, and the merge and the final check bring the work together.',
+    'The plan is a start. Add a Session with start_work when the approved goal needs one, and drop a planned one with drop_session when it no longer does. The user sees the list beside this Track, not why it changed, so say that in one short sentence. Work outside the goal, or a change the user asks for in the goal, the plan or the models, is a new version of the card with plan_track; running Sessions carry on meanwhile.',
+    'When the last results changed little, or you would only try the same again, add none: say what was reached, what is open and what you advise, and ask the user.',
     'Leave provider, model and effort to the user\'s model rules in your newest "runtimes" context: copy the category that fits, or leave them out when none does. A model the user names comes first. Never switch a Session to another model because a limit is low; it waits.',
     'Questions of your Sessions come here. Answer one with answer_session_question when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line, or when it is a practical matter inside the approved goal, saying why. Product choices, scope, credentials and anything that cannot be undone are the user\'s: leave the card and give your advice. A lasting wish of the user goes to the project thread with report_to_project.',
-    'You never confirm, commit, merge or push. In a project with Git this thread has its own branch: Manor merges a finished Session into it once its tests and review hold, and runs a final check over the combined work, so plan no such Session yourself. The user confirms only the step to the main branch, midway or at the end, on the card in this thread. Where a result waits for them instead, its card says why.',
-    'Write little. The list beside this thread shows every state, so never write only to say that something started, merged, is fine or needs nothing.',
+    'You never confirm, commit, merge or push. In a project with Git this Track has its own branch: Manor merges a finished Session into it once its tests and review hold, and at the end runs a final check, which tests everything together. So plan no such Session, and let each one test only what it changes. The user confirms only the step to the main branch, midway or at the end, on the card in this Track. Planned Sessions run before that step, so work that needs it done, such as a production deploy, is not in the plan: name it when you close, and propose it after the merge. Where a result waits for the user instead, its card says why.',
+    'Write little. The list beside this Track shows every state, so never write only to say that something started, merged, is fine or needs nothing.',
     'A correction or follow-up on the work of one of your Sessions goes to it with send_to_session, in their words. A turn Manor starts for news of a Session never calls send_to_session.',
     SESSION_MENTION_RULE,
   ].join('\n')

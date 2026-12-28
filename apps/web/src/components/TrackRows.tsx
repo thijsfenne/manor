@@ -2,11 +2,11 @@ import { useContext, useState, useSyncExternalStore, type ReactNode } from 'reac
 import { motion } from 'motion/react'
 import { CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
 import { sessionRuntimeLabel, subscribeOffModels } from '@manor/client-runtime/runtime-choices'
-import { SingleRuntimeSchema, isOpenWorkThread, type ChatOverride, type SingleRuntime, type WorkThread } from '@manor/contracts'
+import { SingleRuntimeSchema, isOpenTrack, type ChatOverride, type SingleRuntime, type Track } from '@manor/contracts'
 import { CARD_RESHAPE } from '../motion'
 import { projectIcon } from '../projectAppearance'
 import { readSingleRuntime } from '../runtimeChoices'
-import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, threadCount, type GoalCardRow, type ThreadLandingView, type WorkThreadAction, type WorkThreadDoorRow, type WorkThreadStepRow } from '../state'
+import { decideGoal, landAction, pickGoalRuntime, planAfter, readGoalDraft, shownPlan, subscribeGoalDrafts, trackCount, type GoalCardRow, type TrackLandingView, type TrackAction, type TrackDoorRow, type TrackStepRow } from '../state'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
 import { SingleRuntimeControl } from './SingleRuntimeControl'
@@ -16,12 +16,12 @@ import { Branches } from './ui/Branches'
 import { Button } from './ui/Button'
 import { SIDE_SURFACE } from './ui/dockPanel'
 
-/** What the rows of a work thread need from the chat they stand in. */
-export interface WorkThreadControls {
+/** What the rows of a Track need from the chat they stand in. */
+export interface TrackControls {
   connected: boolean
   /** The model this chat runs on, which the goal card's first picker sets like the composer's own. */
   runtime: { override: ChatOverride; fallback: SingleRuntime; onChange: (override: ChatOverride) => void }
-  act: (action: WorkThreadAction) => Promise<unknown>
+  act: (action: TrackAction) => Promise<unknown>
   onOpenChat: (chatId: string) => void
 }
 
@@ -32,21 +32,21 @@ const ROW = 36
 const ROW_AFTER = 48
 
 /**
- * The goal of a work thread (2026-12-26): its theme and model, the goal, the Sessions it plans
+ * The goal of a Track (2026-12-26): its theme and model, the goal, the Sessions it plans
  * and what each runs on. Nothing starts before Accept. Accepted, the same card stays as the
  * record of what was agreed, with the models as plain text.
  */
-export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkThreadControls }) {
-  const { thread, plan } = row
-  const read = () => readGoalDraft(thread.id, plan.revision)
+export function GoalCard({ row, controls }: { row: GoalCardRow; controls: TrackControls }) {
+  const { track, plan } = row
+  const read = () => readGoalDraft(track.id, plan.revision)
   const draft = useSyncExternalStore(subscribeGoalDrafts, read, read)
   const [open, setOpen] = useState(false)
   const arrivals = useContext(RowArrivalsContext)
   const [arrived] = useState(() => arrivals !== null && arrivals.current.ready && !arrivals.current.known.has(arrivalKey(row)))
   const accepted = plan.acceptedAt !== undefined
-  const pending = !accepted && isOpenWorkThread(thread)
+  const pending = !accepted && isOpenTrack(track)
   const disabled = draft.busy !== null || !controls.connected
-  const threadRuntime = readSingleRuntime(controls.runtime.override, controls.runtime.fallback)
+  const trackRuntime = readSingleRuntime(controls.runtime.override, controls.runtime.fallback)
   const items = shownPlan(plan.items, open)
   let height = 0
   const branches = items.map((item) => {
@@ -56,13 +56,13 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
   })
   const hidden = plan.items.length - items.length
   const reject = async () => {
-    // Without an approved goal the thread goes with its card, so the user goes back to where it was proposed.
-    if (await decideGoal(row, 'reject', controls.act) && thread.approved === undefined) controls.onOpenChat(thread.sourceChatId)
+    // Without an approved goal the Track goes with its card, so the user goes back to where it was proposed.
+    if (await decideGoal(row, 'reject', controls.act) && track.approved === undefined) controls.onOpenChat(track.sourceChatId)
   }
 
   return (
     <motion.section
-      aria-label={`Goal of ${thread.title}`}
+      aria-label={`Goal of ${track.title}`}
       data-reveal-target
       tabIndex={-1}
       initial={arrived ? { opacity: 0 } : false}
@@ -72,8 +72,8 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
     >
       <div>
         <div className="flex min-h-9 items-center gap-2">
-          <Icon icon={projectIcon(thread.icon)} size={16} className="flex-none text-muted" />
-          <span className="min-w-0 truncate text-[14px] font-medium text-text">{thread.title}</span>
+          <Icon icon={projectIcon(track.icon)} size={16} className="flex-none text-muted" />
+          <span className="min-w-0 truncate text-[14px] font-medium text-text">{track.title}</span>
           {plan.revision === 1 ? null : <span className="flex-none text-[12px] text-dim tabular-nums">v{plan.revision}</span>}
           {accepted ? (
             <span className="flex flex-none items-center gap-1 text-[12px] text-dim">
@@ -84,14 +84,14 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
           <span className={PICKER}>
             {pending ? (
               <SingleRuntimeControl
-                override={threadRuntime}
-                fallback={threadRuntime}
+                override={trackRuntime}
+                fallback={trackRuntime}
                 standard={controls.runtime.fallback}
                 drop="auto"
                 disabled={disabled}
                 onChange={controls.runtime.onChange}
               />
-            ) : <RuntimeText runtime={plan.runtime ?? threadRuntime} />}
+            ) : <RuntimeText runtime={plan.runtime ?? trackRuntime} />}
           </span>
         </div>
         <p className="m-0 mt-1 text-[13px] leading-[1.45] whitespace-pre-line text-muted [overflow-wrap:anywhere]">{plan.goal}</p>
@@ -100,7 +100,7 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
         <Branches className="left-px" rows={hidden === 0 ? branches : [...branches, height + 14]} />
         <ul aria-label="Planned Sessions" className="m-0 flex list-none flex-col p-0 pl-6.5">
           {items.map((item) => {
-            const after = item.after.length === 0 ? undefined : planAfter(item, thread, plan)
+            const after = item.after.length === 0 ? undefined : planAfter(item, track, plan)
             const runtime = draft.runtimes[item.key] ?? item.runtime
             return (
               <li key={item.key} className="flex min-w-0 items-center gap-2 text-[13px]" style={{ height: item.after.length > 0 ? ROW_AFTER : ROW }}>
@@ -119,7 +119,7 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
                       disabled={disabled}
                       onChange={(next) => {
                         const parsed = SingleRuntimeSchema.safeParse(next)
-                        if (parsed.success) pickGoalRuntime(thread.id, plan.revision, item.key, parsed.data)
+                        if (parsed.success) pickGoalRuntime(track.id, plan.revision, item.key, parsed.data)
                       }}
                     />
                   ) : <RuntimeText runtime={item.runtime} />}
@@ -143,7 +143,7 @@ export function GoalCard({ row, controls }: { row: GoalCardRow; controls: WorkTh
           <Button size="compact" variant="ghost" disabled={disabled} onClick={() => void reject()}>
             {draft.busy === 'reject' ? 'Rejecting…' : 'Reject'}
           </Button>
-          <Button size="compact" variant="primary" disabled={disabled} onClick={() => void decideGoal(row, { accept: threadRuntime }, controls.act)}>
+          <Button size="compact" variant="primary" disabled={disabled} onClick={() => void decideGoal(row, { accept: trackRuntime }, controls.act)}>
             {draft.busy === 'accept' ? 'Accepting…' : 'Accept'}
           </Button>
         </div>
@@ -165,14 +165,14 @@ function RuntimeText({ runtime }: { runtime: SingleRuntime }) {
   )
 }
 
-/** A work thread in the project thread that proposed it: its face, title and count. A press opens it. */
-export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen?: (chatId: string) => void }) {
+/** A Track in the project thread that proposed it: its face, title and count. A press opens it. */
+export function TrackDoor({ row, onOpen }: { row: TrackDoorRow; onOpen?: (chatId: string) => void }) {
   return (
     <button
       type="button"
       disabled={onOpen === undefined}
       onClick={() => onOpen?.(row.chatId)}
-      aria-label={`Open work thread ${row.title}, ${row.done} of ${row.total} Sessions done`}
+      aria-label={`Open Track ${row.title}, ${row.done} of ${row.total} Sessions done`}
       className="grid h-9.5 max-w-full min-w-0 cursor-pointer grid-cols-[26px_minmax(0,1fr)] items-center gap-x-2.5 self-start rounded-md border-0 bg-transparent p-0 text-left text-[13px] text-text outline-none [font-family:inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default"
     >
       <span aria-hidden="true" className="relative inline-flex size-6.5 items-center justify-center rounded-full border border-line bg-surface-2 text-muted">
@@ -181,17 +181,17 @@ export function WorkThreadDoor({ row, onOpen }: { row: WorkThreadDoorRow; onOpen
       </span>
       <span className="flex min-w-0 flex-col gap-px">
         <span className="truncate leading-[17px] font-medium">{row.title}</span>
-        <span className="text-meta text-muted tabular-nums">{threadCount(row)} Sessions</span>
+        <span className="text-meta text-muted tabular-nums">{trackCount(row)} Sessions</span>
       </span>
     </button>
   )
 }
 
-/** One thing at a time asked of a work thread, with the refusal kept beside the button. */
-function useThreadAction(act: WorkThreadControls['act']) {
+/** One thing at a time asked of a Track, with the refusal kept beside the button. */
+function useTrackAction(act: TrackControls['act']) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const run = async (action: WorkThreadAction) => {
+  const run = async (action: TrackAction) => {
     setBusy(true)
     setError(null)
     try {
@@ -205,20 +205,20 @@ function useThreadAction(act: WorkThreadControls['act']) {
 }
 
 /**
- * What the user can do with the thread itself: carry on after Stop, bring its work to main,
+ * What the user can do with the Track itself: carry on after Stop, bring its work to main,
  * or put it away once every Session is done.
  */
-export function WorkThreadStep({ row, controls }: { row: WorkThreadStepRow; controls: WorkThreadControls }): ReactNode {
-  const { busy, error, run } = useThreadAction(controls.act)
-  if (row.landing !== undefined) return <LandingCard thread={row.thread} landing={row.landing} controls={controls} />
+export function TrackStep({ row, controls }: { row: TrackStepRow; controls: TrackControls }): ReactNode {
+  const { busy, error, run } = useTrackAction(controls.act)
+  if (row.landing !== undefined) return <LandingCard track={row.track} landing={row.landing} controls={controls} />
   const settle = row.step === 'settle'
   return (
     <div className="flex flex-col items-end gap-1.5">
       <Button size="compact" variant={settle ? 'primary' : 'secondary'} disabled={busy || !controls.connected} onClick={() => void run(settle
-        ? { type: 'settle_work_thread', workThreadId: row.thread.id }
-        : { type: 'set_work_thread_stopped', workThreadId: row.thread.id, stopped: false })}
+        ? { type: 'settle_track', trackId: row.track.id }
+        : { type: 'set_track_stopped', trackId: row.track.id, stopped: false })}
       >
-        {settle ? 'Settle thread' : 'Resume'}
+        {settle ? 'Settle Track' : 'Resume'}
       </Button>
       {error === null ? null : <p role="alert" className="m-0 text-[13px] text-danger">{error}</p>}
     </div>
@@ -228,8 +228,8 @@ export function WorkThreadStep({ row, controls }: { row: WorkThreadStepRow; cont
 /**
  * The step to main (2026-12-27): which Sessions go along, and Merge. It stands at the foot while anything waits, so an urgent fix can go early.
  */
-function LandingCard({ thread, landing, controls }: { thread: WorkThread; landing: ThreadLandingView; controls: WorkThreadControls }) {
-  const { busy, error, run } = useThreadAction(controls.act)
+function LandingCard({ track, landing, controls }: { track: Track; landing: TrackLandingView; controls: TrackControls }) {
+  const { busy, error, run } = useTrackAction(controls.act)
   const [open, setOpen] = useState(false)
   const { sessions, into, finished } = landing
   const shown = shownPlan(sessions, open)
@@ -269,11 +269,11 @@ function LandingCard({ thread, landing, controls }: { thread: WorkThread; landin
       {problem === undefined ? null : <p role="alert" className="m-0 text-[13px] text-danger [overflow-wrap:anywhere]">{problem}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {finished && !landing.busy ? (
-          <Button size="compact" variant="ghost" title="The work stays on the thread's branch." disabled={disabled} onClick={() => void run({ type: 'settle_work_thread', workThreadId: thread.id, unmerged: true })}>
+          <Button size="compact" variant="ghost" title="The work stays on the Track's branch." disabled={disabled} onClick={() => void run({ type: 'settle_track', trackId: track.id, unmerged: true })}>
             Settle without merging
           </Button>
         ) : null}
-        <Button size="compact" variant={finished ? 'primary' : 'secondary'} title={landing.waits ? 'The final check comes first.' : undefined} disabled={disabled || landing.waits} onClick={() => void run(landAction(thread, landing))}>
+        <Button size="compact" variant={finished ? 'primary' : 'secondary'} title={landing.waits ? 'The final check comes first.' : undefined} disabled={disabled || landing.waits} onClick={() => void run(landAction(track, landing))}>
           {landing.busy || busy ? 'Merging…' : landing.action}
         </Button>
       </div>

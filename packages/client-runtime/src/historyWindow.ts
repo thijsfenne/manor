@@ -48,9 +48,9 @@ const textPx = (text: string, columns: number, capPx: number) =>
  */
 function minRowHeightPx(row: SizedRow): number {
   if (row.kind === 'session_list') return Math.min(row.sessions?.length ?? 0, 3) * 38
-  if (row.kind === 'work_handoff' || row.kind === 'card_stack' || row.kind === 'work_thread_door') return 52
+  if (row.kind === 'work_handoff' || row.kind === 'card_stack' || row.kind === 'track_door') return 52
   if (row.kind === 'goal_card') return 160
-  if (row.kind === 'work_thread_step') return 28
+  if (row.kind === 'track_step') return 28
   if (row.kind === 'turn') {
     let height = ROW_CHROME_PX
     for (const reply of row.answer ?? []) {

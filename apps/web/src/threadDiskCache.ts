@@ -3,7 +3,7 @@ import { createThreadDiskCache, type ThreadDiskBackend, type ThreadDiskCache } f
 const DB_NAME = 'manor-thread-cache'
 const DB_VERSION = 1
 const STORE_NAME = 'threads'
-const FORMAT = 2
+const FORMAT = 3
 /** How many chats keep a copy on disk; past it the one touched longest ago goes. */
 const MAX_DISK_CHATS = 24
 

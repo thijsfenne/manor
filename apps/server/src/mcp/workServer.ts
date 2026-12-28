@@ -4,7 +4,7 @@ import { isRecord } from '../isRecord.js'
 import { PROJECT_ICONS } from '@manor/contracts'
 import { z } from 'zod/v4'
 
-/** A work thread may first finish starting a Session, worktree included. */
+/** A Track may first finish starting a Session, worktree included. */
 const WORK_BROKER_TIMEOUT_MS = 45_000
 
 const startWork = {
@@ -51,11 +51,11 @@ const startWork = {
 const shared = startWork.inputSchema.properties
 const FILES = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 500 }, maxItems: 50, description: 'Files or folders of the project this Session will change, relative to its folder. Manor runs Sessions that name the same ones one after another, so name them as well as you can.' } as const
 
-/** `start_work` inside a work thread and its Sessions: no card, but bound to the approved goal. */
+/** `start_work` inside a Track and its Sessions: no card, but bound to the approved goal. */
 const addSession = {
   name: WORK_TOOL_NAME,
   description:
-    'Add one Session to this work thread, within the goal the user approved. It needs no Accept: Manor puts it on the list and starts it in its own worktree when its dependencies and the limit of its provider allow. ' +
+    'Add one Session to this Track, within the goal the user approved. It needs no Accept: Manor puts it on the list and starts it in its own worktree when its dependencies and the limit of its provider allow. ' +
     'Copy into serves the words of the approved goal it serves; a call that quotes nothing from the goal is refused. Work outside the goal is not for this tool. ' +
     'Call it again with the key of a Session that could not start to try that one again.',
   inputSchema: {
@@ -63,11 +63,11 @@ const addSession = {
     properties: {
       assignmentKey: { type: 'string', minLength: 1, maxLength: 100, description: 'Stable short key of the new Session, e.g. scroll-hitch. Reuse it on a retry.' },
       title: shared.title,
-      summary: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying what the Session does. It shows in the thread. No paths, ids or persona names.' },
-      why: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying why the goal needs it now. It shows in the thread.' },
+      summary: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying what the Session does. It shows in the Track. No paths, ids or persona names.' },
+      why: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying why the goal needs it now. It shows in the Track.' },
       serves: { type: 'string', minLength: 1, maxLength: 1000, description: 'The words of the approved goal this Session serves, copied exactly.' },
       task: shared.task,
-      after: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 20, description: 'Keys of Sessions of this thread it builds on. It starts once those are confirmed and in the base, or dropped.' },
+      after: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 20, description: 'Keys of Sessions of this Track it builds on. It starts once those are confirmed and in the base, or dropped.' },
       files: FILES,
       provider: { type: 'string', description: 'The provider of its model, from your "runtimes" context. Give provider, model and effort together, or none for the workspace default.' },
       model: shared.model,
@@ -79,20 +79,20 @@ const addSession = {
   },
 } as const
 
-const planWorkThread = {
+const planTrack = {
   name: PLAN_TOOL_NAME,
   description:
-    'Propose a work thread: a temporary thread for one theme that needs several Sessions, with a goal the user approves once. It opens with a goal card; nothing starts before the user accepts it, and after that the work thread starts and follows its own Sessions. ' +
-    'Inside a work thread the same call makes the next version of its goal card, for when the user changes the goal, the plan or the models, or when work falls outside the approved goal. Give the whole card each time: Sessions that already started stay as they are, and a planned one you leave out is dropped when the user accepts.',
+    'Propose a Track: a temporary thread for one theme that needs several Sessions, with a goal the user approves once. It opens with a goal card; nothing starts before the user accepts it, and after that the Track starts and follows its own Sessions. ' +
+    'Inside a Track the same call makes the next version of its goal card, for when the user changes the goal, the plan or the models, or when work falls outside the approved goal. Give the whole card each time: Sessions that already started stay as they are, and a planned one you leave out is dropped when the user accepts.',
   inputSchema: {
     type: 'object',
     properties: {
       title: { type: 'string', minLength: 1, maxLength: 60, description: 'The theme in one to three words, e.g. Performance.' },
       icon: { type: 'string', enum: [...PROJECT_ICONS], description: 'The icon that fits the theme.' },
-      goal: { type: 'string', minLength: 1, maxLength: 1000, description: 'What is true when the theme is done, in one to three plain sentences. This is what the user approves and what every Session must serve.' },
+      goal: { type: 'string', minLength: 1, maxLength: 1000, description: 'What is true when the theme is done, in one to three plain sentences: a result the Sessions can deliver and check, not a score someone else gives. The user approves it and every Session must serve it.' },
       sessions: {
         type: 'array', maxItems: 20,
-        description: 'The Sessions planned now, in the order to start them. The plan is a start: the thread can add more within the goal later.',
+        description: 'The Sessions planned now, in the order to start them; more can join within the goal later. What only the user can decide comes first, in a small Session that asks it: approval of content or facts, or a quick sketch to pick from when a visible change could look several ways. Only Sessions that build on the answer wait for it. Each task asks to test what that Session changes. In a project with Git, leave out a test of everything together, which Manor runs at the end, and work that needs the merge to main first, such as a production deploy.',
         items: {
           type: 'object',
           properties: {
@@ -119,7 +119,7 @@ const planWorkThread = {
 
 const dropSession = {
   name: DROP_TOOL_NAME,
-  description: 'Take a Session off the list of this work thread before it starts, because the goal no longer needs it. A Session that has started is the user\'s to end.',
+  description: 'Take a Session off the list of this Track before it starts, because the goal no longer needs it. A Session that has started is the user\'s to end.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -132,22 +132,22 @@ const dropSession = {
 } as const
 
 const TOOLS = {
-  'project-thread': [startWork, planWorkThread],
-  'work-thread': [addSession, planWorkThread, dropSession],
+  'project-thread': [startWork, planTrack],
+  'track': [addSession, planTrack, dropSession],
   'work-session': [addSession],
 } as const satisfies Record<WorkToolRoom, readonly unknown[]>
 
-const WORK_THREAD_INSTRUCTIONS = 'This chat belongs to a work thread whose goal the user approves once. start_work adds a Session within that goal without a card; plan_work_thread changes the goal or the plan through a new card.'
+const TRACK_INSTRUCTIONS = 'This chat belongs to a Track whose goal the user approves once. start_work adds a Session within that goal without a card; plan_track changes the goal or the plan through a new card.'
 
 export function workMcpServer(argv: readonly string[]): McpToolServer {
   const brokerUrl = option('--broker-url', argv)
   const room = argv.includes('--room') ? option('--room', argv) as WorkToolRoom : undefined
-  const inWorkThread = room === 'work-thread' || room === 'work-session'
+  const inTrack = room === 'track' || room === 'work-session'
   return {
     name: 'manor-work',
     tools: room === undefined ? [startWork] : TOOLS[room],
     failureMessage: 'The session handoff failed.',
-    instructions: inWorkThread ? WORK_THREAD_INSTRUCTIONS : 'For an explicit request to carry work out in a named project, call start_work in this turn with a mode-neutral task brief: the requested outcome, done in observable terms, constraints, and real stop points. When the assignment has dependent steps, several deliverables, or may outlast one session, first confirm your restatement of the user\'s goals and the problem they are solving through ask_user, confirming option first, then call start_work in the same turn with their correction folded in, asking for the correction first when they only say it is not quite right; if they decline, do not call it. Keep persona assignment out of task; use firstExecutor and supportingPersonas. For an explicit handoff, do not research the repo for the kickoff. A bug fix or code change the Chat surfaced is never edited in the Chat; investigate only enough to brief it, then call start_work. Set firstExecutor to the initial implementer; put other team members in supportingPersonas. One source turn may propose several Session assignments: call once per assignment with distinct stable assignmentKey values and self-contained tasks. Retry each assignment with its original key. @work is a destination, never a persona. Forward new or previously discussed assignments using relevant chat context. Infer the project from that context; ask only when ambiguous. Accept composes the kickoff and starts the chosen Single model or Multiple executor. The task runs after Accept; never ask it to accept again or verify a predetermined persona. When the user asks for a change to work a Session is already doing, propose it as a follow-up with session set to that Session, not as a new Session; the follow-up needs no firstExecutor.',
+    instructions: inTrack ? TRACK_INSTRUCTIONS : 'For an explicit request to carry work out in a named project, call start_work in this turn with a mode-neutral task brief: the requested outcome, done in observable terms, constraints, and real stop points. When the assignment has dependent steps, several deliverables, or may outlast one session, first confirm your restatement of the user\'s goals and the problem they are solving through ask_user, confirming option first, then call start_work in the same turn with their correction folded in, asking for the correction first when they only say it is not quite right; if they decline, do not call it. Keep persona assignment out of task; use firstExecutor and supportingPersonas. For an explicit handoff, do not research the repo for the kickoff. A bug fix or code change the Chat surfaced is never edited in the Chat; investigate only enough to brief it, then call start_work. Set firstExecutor to the initial implementer; put other team members in supportingPersonas. One source turn may propose several Session assignments: call once per assignment with distinct stable assignmentKey values and self-contained tasks. Retry each assignment with its original key. @work is a destination, never a persona. Forward new or previously discussed assignments using relevant chat context. Infer the project from that context; ask only when ambiguous. Accept composes the kickoff and starts the chosen Single model or Multiple executor. The task runs after Accept; never ask it to accept again or verify a predetermined persona. When the user asks for a change to work a Session is already doing, propose it as a follow-up with session set to that Session, not as a new Session; the follow-up needs no firstExecutor.',
     async callTool(rawName, arguments_, capability) {
       if (typeof rawName !== 'string' || !isWorkToolName(rawName)) throw new Error(`Unknown tool ${rawName}.`)
       const parsed = WORK_TOOL_INPUTS[rawName].safeParse(arguments_)

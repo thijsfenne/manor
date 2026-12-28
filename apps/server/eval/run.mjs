@@ -311,7 +311,7 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
       else { send({ type: 'open_chat', chatId: chat }); send({ type: 'send_message', chatId: chat, text: fill(entry.message), requestId: 'say' }) }
     }
     const dial = (tries) => {
-      socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=2`, { origin: `http://127.0.0.1:${port}` })
+      socket = new WebSocket(`ws://127.0.0.1:${port}/ws?wire=3`, { origin: `http://127.0.0.1:${port}` })
       socket.on('open', begin)
       socket.on('error', () => { if (tries === 0) reject(new Error('Manor did not start')); else setTimeout(() => dial(tries - 1), 250) })
       socket.on('message', (raw) => {

@@ -12,7 +12,7 @@ import type { SessionReadiness } from '../WorkDecisionDock'
 import type { WorkResultActions } from '../WorkResultBody'
 import type { StageKit } from './ChatStage'
 
-const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [], settled: [], archived: [], threads: [], archiveKeepMs: ARCHIVE_KEEP_MS }
+const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [], settled: [], archived: [], tracks: [], archiveKeepMs: ARCHIVE_KEEP_MS }
 
 /**
  * The project sidebar on the stage: beside its thread, over it in full screen, or as the

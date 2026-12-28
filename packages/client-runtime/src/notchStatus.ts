@@ -1,6 +1,6 @@
-import { NOTCH_ROW_LIMIT, projectThreadOf, workThreadOf, type Chat, type NotchGroupId, type NotchRow, type NotchStatus, type WorkHandoff } from '@manor/contracts'
+import { NOTCH_ROW_LIMIT, projectThreadOf, trackOf, type Chat, type NotchGroupId, type NotchRow, type NotchStatus, type WorkHandoff } from '@manor/contracts'
 import { goalWaits, noticeTitle, standsDone } from './notices'
-import { landingAsks } from './threadLanding'
+import { landingAsks } from './trackLanding'
 import type { WorkspaceShape } from './quietState'
 import { needsUser, sessionStatus, QUIET_SESSION, type SessionStatus } from './sessionStatus'
 import { chatOf, handoffIndex, isHomeRoom, orderAt, sessionLiveOf, sitsSettled } from './workspaceSelectors'
@@ -25,7 +25,7 @@ interface Standing {
 }
 
 /** The slices the status reads, all of them ones the listed-chat selectors read too. */
-export type NotchState = Pick<WorkspaceShape, 'chats' | 'projects' | 'bots' | 'workHandoffs' | 'workThreads' | 'activity' | 'subagents' | 'backgroundWork'>
+export type NotchState = Pick<WorkspaceShape, 'chats' | 'projects' | 'bots' | 'workHandoffs' | 'tracks' | 'activity' | 'subagents' | 'backgroundWork'>
 
 export function notchStatus(state: NotchState): NotchStatus {
   const live = sessionLiveOf(state)
@@ -54,7 +54,7 @@ export function notchStatus(state: NotchState): NotchStatus {
       continue
     }
     if (sitsSettled(state, chat, live)) continue
-    const own = workThreadOf(state.workThreads, chat.id)
+    const own = trackOf(state.tracks, chat.id)
     const group = (goalWaits(own) || landingAsks(state, own) !== undefined ? 'needs' : groupOf(status, session)) ?? (standsDone(state, chat, live) ? 'done' : null)
     if (group === null) continue
     const thread = projectThreadOf(state.projects, chat)

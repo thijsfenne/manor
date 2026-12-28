@@ -106,7 +106,7 @@ describe('boot snapshot', () => {
     expect(unreadable.take(ORIGIN)).toBeNull()
     expect(broken.exists).toBe(false)
 
-    const stale = memoryFile(JSON.stringify({ format: 4, origin: ORIGIN, messages: [{ type: 'directory', listing: 'old' }] }))
+    const stale = memoryFile(JSON.stringify({ format: 5, origin: ORIGIN, messages: [{ type: 'directory', listing: 'old' }] }))
     const outside = createBootSnapshotStore(stale)
     await outside.prefetch()
     expect(outside.take(ORIGIN)).toBeNull()
@@ -124,7 +124,7 @@ describe('boot snapshot', () => {
   it('drops a copy of another format, even one whose messages still fit the contract', async () => {
     const file = memoryFile()
     createBootSnapshotStore(file).write([directory('boot.1')], ORIGIN)
-    file.content = file.content!.replace('"format":4', '"format":3')
+    file.content = file.content!.replace('"format":5', '"format":4')
     const store = createBootSnapshotStore(file)
     await store.prefetch()
     expect(store.take(ORIGIN)).toBeNull()
@@ -133,7 +133,7 @@ describe('boot snapshot', () => {
 
   it('drops a copy from before Cursor became Grok Build, so the Mac sends the moved chats whole', async () => {
     const before = (driver: string) => memoryFile(JSON.stringify({
-      format: 4, origin: ORIGIN,
+      format: 5, origin: ORIGIN,
       messages: [directory('boot.1'), { type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, overrides: { a1: { driver, model: 'grok-4.6' } } }],
     }))
     const taken = async (file: SnapshotFile) => {

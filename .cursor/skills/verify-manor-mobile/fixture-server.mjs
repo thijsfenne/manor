@@ -1491,7 +1491,7 @@ snapshots['chat-thread-kassa'] = [
   ...spoken('ks1', 60, 'Ik zet het klaar.'),
 ]
 
-// Atlas has two work threads: `Performance` runs, with a result, a question, a planned, an extra
+// Atlas has two Tracks: `Performance` runs, with a result, a question, a planned, an extra
 // and an unfinished Session, and `Accessibility` waits on its goal card. Accept, Reject, Stop, Resume and Settle react.
 projects.push({ id: 'project-atlas', name: 'Atlas', icon: 'globe', color: '#6F8FC9', repoPaths: [], threadChatId: 'chat-thread-atlas' })
 directory.chats.push({ ...chat({ id: 'chat-thread-atlas', projectId: 'project-atlas', title: 'Atlas', preview: 'The plan for accessibility is ready.', minutesAgo: 1 }), mode: 'single' })
@@ -1515,17 +1515,17 @@ const atlasExtra = { key: 'start', title: 'Shorter start of the app', summary: '
 const atlasUnfinished = { ...atlasExtra, key: 'fonts', title: 'Fewer fonts at the start', summary: 'Loads only the fonts a screen shows.' }
 const atlasReady = {
   goalReachedAt: now - 3 * 60_000, goalReport: { result: 'Pictures in the list load at half the size.', points: ['Pictures load at half the size', 'The list keeps its place'] },
-  goalCompletion: { status: 'ready', operation: 'commit', repos: [] }, intoThread: { hold: 'Its tests failed.' },
+  goalCompletion: { status: 'ready', operation: 'commit', repos: [] }, intoTrack: { hold: 'Its tests failed.' },
 }
 // On the thread's own branch and not on main yet, so the card for main lists it.
 const atlasBranch = { name: 'manor/0a1b2c3d', into: 'main' }
 const atlasMerged = {
   state: 'settled', result: 'Chats use half the memory.', resultAt: now - 9 * 60_000, goalReachedAt: now - 9 * 60_000, goalConfirmedAt: now - 8 * 60_000,
-  goalReport: { result: 'Chats use half the memory.', points: ['Chats use half the memory'] }, intoThread: {},
+  goalReport: { result: 'Chats use half the memory.', points: ['Chats use half the memory'] }, intoTrack: {},
   goalCompletion: { status: 'complete', operation: 'merge', completedAt: now - 8 * 60_000, repos: [{ path: '/fixture/atlas', branch: 'manor/11111111', before: 'b', tree: 't', files: ['chat.ts'], mergeInto: atlasBranch.name }] },
 }
-directory.workThreads = [{
-  id: 'thread-performance', projectId: 'project-atlas', chatId: 'chat-work-performance', sourceChatId: 'chat-thread-atlas', title: 'Performance', icon: 'rocket', state: 'active',
+directory.tracks = [{
+  id: 'track-performance', projectId: 'project-atlas', chatId: 'chat-work-performance', sourceChatId: 'chat-thread-atlas', title: 'Performance', icon: 'rocket', state: 'active',
   createdAt: now - 40 * 60_000, extrasSinceUser: 1, branch: atlasBranch,
   approved: { revision: 1, goal: 'Long chats open quickly and scrolling stays smooth.', items: performancePlan, runtime: atlasRuntimes.opus, acceptedAt: now - 38 * 60_000 },
   items: [
@@ -1535,65 +1535,65 @@ directory.workThreads = [{
     { key: 'final-check', title: 'Final check', summary: 'Checks the work together.', after: [], runtime: atlasRuntimes.opus, origin: 'plan', state: 'planned', attempt: 1, check: true },
   ],
 }, {
-  id: 'thread-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',
+  id: 'track-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',
   createdAt: now - 60_000, extrasSinceUser: 0, items: [],
   proposal: { revision: 1, goal: 'Every screen reads well aloud and works at the largest text size.', items: atlasPlan([
     ['labels', 'Labels for every button', 'opus'], ['size', 'Room for large text', 'sol'], ['contrast', 'Contrast in the dark theme', 'sonnet'], ['motion', 'Less motion on request', 'opus', ['labels']],
     ['focus', 'Order of the focus', 'opus'], ['forms', 'Errors in forms read aloud', 'sonnet'], ['tables', 'Tables with headings', 'opus'],
   ]) },
 }]
-for (const thread of directory.workThreads) {
-  directory.chats.push({ ...chat({ id: thread.chatId, projectId: 'project-atlas', title: thread.title, preview: 'The goal is on the card.', minutesAgo: 1 }), mode: 'single', ...singlePin(atlasRuntimes.opus) })
+for (const track of directory.tracks) {
+  directory.chats.push({ ...chat({ id: track.chatId, projectId: 'project-atlas', title: track.title, preview: 'The goal is on the card.', minutesAgo: 1 }), mode: 'single', ...singlePin(atlasRuntimes.opus) })
 }
 directory.awaitingInput['chat-atlas-scroll'] = ['request-atlas-1']
-const atlasNote = (id, minutesAgo, text, thread, as, revision) => note(id, minutesAgo, text, { workThread: { id: thread, as, ...(revision === undefined ? {} : { revision }) } })
+const atlasNote = (id, minutesAgo, text, track, as, revision) => note(id, minutesAgo, text, { track: { id: track, as, ...(revision === undefined ? {} : { revision }) } })
 snapshots['chat-thread-atlas'] = [
   { id: 'at-u1', ts: now - 41 * 60_000, type: 'user_message', text: 'Long chats feel slow. Can we make that a theme?', mentions: [] },
-  ...spoken('at1', 40, 'I put the goal and the first Sessions in a work thread.'),
-  atlasNote('at-d1', 40, 'Performance', 'thread-performance', 'door'),
+  ...spoken('at1', 40, 'I put the goal and the first Sessions in a Track.'),
+  atlasNote('at-d1', 40, 'Performance', 'track-performance', 'door'),
   { id: 'at-u2', ts: now - 2 * 60_000, type: 'user_message', text: 'Do the same for accessibility.', mentions: [] },
   ...spoken('at2', 1, 'The goal waits for you there.'),
-  atlasNote('at-d2', 1, 'Accessibility', 'thread-accessibility', 'door'),
+  atlasNote('at-d2', 1, 'Accessibility', 'track-accessibility', 'door'),
 ]
 snapshots['chat-work-performance'] = [
-  atlasNote('ap-c1', 40, 'Performance', 'thread-performance', 'card', 1),
-  ...directory.workThreads[0].items.flatMap((item) => item.handoffId === undefined || item.origin === 'extra' ? [] : [note(`ap-${item.key}`, 37, 'Session started.', { workHandoffId: item.handoffId, workHandoffVersion: 1, workHandoffPhase: 'created' })]),
+  atlasNote('ap-c1', 40, 'Performance', 'track-performance', 'card', 1),
+  ...directory.tracks[0].items.flatMap((item) => item.handoffId === undefined || item.origin === 'extra' ? [] : [note(`ap-${item.key}`, 37, 'Session started.', { workHandoffId: item.handoffId, workHandoffVersion: 1, workHandoffPhase: 'created' })]),
   note('ap-q1', 5, 'Smoother scrolling asks Performance: Which chat do we measure?', {
     sessionQuestion: { sessionChatId: 'chat-atlas-scroll', requestId: 'request-atlas-1', botId: '__single__', title: 'Smoother scrolling', questions: [{ id: 'chat', question: 'Which chat do we measure?', options: [{ label: 'The longest one' }, { label: 'A typical one' }] }] },
   }),
-  atlasNote('ap-l1', 6, 'Added “Shorter start of the app”: Finds what makes the start slow. The first measurement showed a slow start. Sonnet 5.6, Medium.', 'thread-performance', 'line'),
+  atlasNote('ap-l1', 6, 'Added “Shorter start of the app”: Finds what makes the start slow. The first measurement showed a slow start. Sonnet 5.6, Medium.', 'track-performance', 'line'),
   note('ap-start', 6, 'Session started.', { workHandoffId: 'atlas-start', workHandoffVersion: 1, workHandoffPhase: 'created' }),
   note('ap-r1', 3, 'Pictures in the list load at half the size.', { workHandoffId: 'atlas-pictures', workHandoffVersion: 2 }),
 ]
-snapshots['chat-work-accessibility'] = [atlasNote('aa-c1', 1, 'Accessibility', 'thread-accessibility', 'card', 1)]
-/** What the real server does with a work thread's own buttons, as far as the phone sees it. */
-function actOnWorkThread(message) {
-  const thread = directory.workThreads.find((entry) => entry.id === message.workThreadId)
-  if (thread === undefined) return
+snapshots['chat-work-accessibility'] = [atlasNote('aa-c1', 1, 'Accessibility', 'track-accessibility', 'card', 1)]
+/** What the real server does with a Track's own buttons, as far as the phone sees it. */
+function actOnTrack(message) {
+  const track = directory.tracks.find((entry) => entry.id === message.trackId)
+  if (track === undefined) return
   const line = (text) => {
-    const event = atlasNote(`${thread.id}-${Date.now()}`, 0, text, thread.id, 'line')
+    const event = atlasNote(`${track.id}-${Date.now()}`, 0, text, track.id, 'line')
     event.ts = Date.now()
-    snapshots[thread.chatId] = [...snapshots[thread.chatId], event]
-    broadcast({ type: 'event', chatId: thread.chatId, event })
+    snapshots[track.chatId] = [...snapshots[track.chatId], event]
+    broadcast({ type: 'event', chatId: track.chatId, event })
   }
-  if (message.type === 'accept_work_thread') {
-    const { proposal } = thread
-    delete thread.proposal
+  if (message.type === 'accept_track') {
+    const { proposal } = track
+    delete track.proposal
     const items = proposal.items.map((item) => ({ ...item, runtime: message.sessionRuntimes[item.key] ?? item.runtime }))
-    Object.assign(thread, { state: 'active', approved: { ...proposal, items, runtime: message.runtime, acceptedAt: Date.now() }, items: items.map((item) => ({ ...item, origin: 'plan', state: 'planned', attempt: 1 })) })
-    console.log(`accept_work_thread ${thread.id} ${message.runtime.model}/${message.runtime.effort} ${items.map((item) => `${item.key}=${item.runtime.model}/${item.runtime.effort}`).join(' ')}`)
-  } else if (message.type === 'reject_work_thread') {
-    thread.state = 'rejected'
-    directory.chats.find((entry) => entry.id === thread.chatId).archivedAt = Date.now()
-  } else if (message.type === 'set_work_thread_stopped') {
-    if (message.stopped) thread.stoppedAt = Date.now()
-    else delete thread.stoppedAt
+    Object.assign(track, { state: 'active', approved: { ...proposal, items, runtime: message.runtime, acceptedAt: Date.now() }, items: items.map((item) => ({ ...item, origin: 'plan', state: 'planned', attempt: 1 })) })
+    console.log(`accept_track ${track.id} ${message.runtime.model}/${message.runtime.effort} ${items.map((item) => `${item.key}=${item.runtime.model}/${item.runtime.effort}`).join(' ')}`)
+  } else if (message.type === 'reject_track') {
+    track.state = 'rejected'
+    directory.chats.find((entry) => entry.id === track.chatId).archivedAt = Date.now()
+  } else if (message.type === 'set_track_stopped') {
+    if (message.stopped) track.stoppedAt = Date.now()
+    else delete track.stoppedAt
     line(message.stopped ? 'Stopped. Nothing new starts until you resume.' : 'Resumed.')
-  } else if (message.type === 'land_work_thread') {
-    thread.landed = { ...thread.landed, ...Object.fromEntries(message.sessions.map(({ key }) => [key, Date.now()])) }
-    console.log(`land_work_thread ${thread.id} ${message.sessions.map(({ key }) => key).join(' ')}`)
+  } else if (message.type === 'land_track') {
+    track.landed = { ...track.landed, ...Object.fromEntries(message.sessions.map(({ key }) => [key, Date.now()])) }
+    console.log(`land_track ${track.id} ${message.sessions.map(({ key }) => key).join(' ')}`)
   } else {
-    Object.assign(thread, { state: 'settled', settledAt: Date.now() })
+    Object.assign(track, { state: 'settled', settledAt: Date.now() })
   }
   broadcast(directory)
 }
@@ -2929,7 +2929,7 @@ server.on('connection', (socket, request) => {
   if (DATA_VARIANT === 'limited') {
     // A phone limited to one bot hears its scope first, then only these frames, as from the Mac.
     send(socket, LIMITED_SCOPE)
-    send(socket, { type: 'host_capabilities', wire: 2, externalBrowser: null })
+    send(socket, { type: 'host_capabilities', wire: 3, externalBrowser: null })
     send(socket, roster)
     send(socket, named(directory))
   } else {
@@ -2942,7 +2942,7 @@ server.on('connection', (socket, request) => {
     send(socket, routines)
     send(socket, plugins.servers)
     send(socket, plugins.skills)
-    send(socket, { type: 'host_capabilities', wire: 2, externalBrowser: null })
+    send(socket, { type: 'host_capabilities', wire: 3, externalBrowser: null })
     send(socket, providerUsage)
     for (const status of hostStatuses()) send(socket, status)
   }
@@ -3085,8 +3085,8 @@ server.on('connection', (socket, request) => {
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
-    if (['accept_work_thread', 'reject_work_thread', 'set_work_thread_stopped', 'settle_work_thread', 'land_work_thread'].includes(message.type)) {
-      actOnWorkThread(message)
+    if (['accept_track', 'reject_track', 'set_track_stopped', 'settle_track', 'land_track'].includes(message.type)) {
+      actOnTrack(message)
       send(socket, { type: 'ack', requestId: message.requestId })
       return
     }

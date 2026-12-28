@@ -40,7 +40,7 @@ const HANDOFF_KEYS: Names = {
 }
 
 /** The same object when it has none of the names, so an untouched row is never written. Key order stays. */
-function renameKeys(value: Json, names: Names): Json {
+export function renameKeys(value: Json, names: Names): Json {
   if (!Object.keys(value).some((key) => Object.hasOwn(names, key))) return value
   return Object.fromEntries(Object.entries(value).map(([key, held]) => [Object.hasOwn(names, key) ? names[key]! : key, held]))
 }
@@ -54,7 +54,7 @@ function renamePart(value: Json, field: string, rename: (part: Json) => Json): J
 }
 
 /** Renames a value Manor itself writes in one field, such as an event's type. */
-function renameValue(value: Json, field: string, names: Names): Json {
+export function renameValue(value: Json, field: string, names: Names): Json {
   const held: unknown = value[field]
   return typeof held === 'string' && Object.hasOwn(names, held) ? { ...value, [field]: names[held] } : value
 }
@@ -85,8 +85,8 @@ const RECORDS: Readonly<Record<string, (value: Json) => Json>> = {
 /** Rows read and written at a time, so a transcript of a gigabyte never sits in memory. */
 const BATCH = 2_000
 
-/** Renames one table's JSON in place, in row order. A row without an old name is never parsed. */
-function rewrite(db: SqliteDatabase, read: string, write: string, rename: (value: Json, collection: string) => Json): void {
+/** Renames one table's JSON in place, in row order. A row without `mark` in it is not parsed. */
+export function rewrite(db: SqliteDatabase, mark: RegExp, read: string, write: string, rename: (value: Json, collection: string) => Json): void {
   const rows = db.prepare(read)
   const save = db.prepare(write)
   for (let after = 0; ;) {
@@ -95,7 +95,7 @@ function rewrite(db: SqliteDatabase, read: string, write: string, rename: (value
     for (const row of batch) {
       after = Number(row.id)
       const json = String(row.json)
-      if (!json.includes('gent')) continue
+      if (!mark.test(json)) continue
       const value: unknown = JSON.parse(json)
       if (!isNonArrayRecord(value)) continue
       const next = rename(value, String(row.collection))
@@ -113,11 +113,11 @@ function renameColumn(db: SqliteDatabase, table: string): void {
 export function nameBots(db: SqliteDatabase): void {
   // The index already holds these messages under the same `seq`; its trigger would write each of them again.
   db.exec('DROP TRIGGER IF EXISTS message_search_update')
-  rewrite(db,
+  rewrite(db, /gent/,
     'SELECT seq AS id, payload AS json FROM events WHERE seq > ? ORDER BY seq LIMIT ?',
     'UPDATE events SET payload = ? WHERE seq = ?',
     botEvent)
-  rewrite(db,
+  rewrite(db, /gent/,
     'SELECT ordinal AS id, collection, value AS json FROM records WHERE ordinal > ? ORDER BY ordinal LIMIT ?',
     'UPDATE records SET value = ? WHERE ordinal = ?',
     (value, collection) => RECORDS[collection]?.(value) ?? value)

@@ -22,7 +22,7 @@ export const WorkToolInputSchema = z.object({
   attachments: z.array(z.string().trim().min(1).max(1_000)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
   // A follow-up for a Session the project's thread runs, by its title or id (2026-12-02).
   session: z.string().trim().min(1).max(200).optional(),
-  // Only for a Session a work thread adds within its approved goal (2026-12-26).
+  // Only for a Session a Track adds within its approved goal (2026-12-26).
   serves: z.string().trim().min(1).max(1_000).optional(),
   why: z.string().trim().min(1).max(300).optional(),
   after: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
@@ -30,7 +30,7 @@ export const WorkToolInputSchema = z.object({
 }).strict()
 export type WorkToolInput = z.infer<typeof WorkToolInputSchema>
 
-export const PLAN_TOOL_NAME = 'plan_work_thread' as const
+export const PLAN_TOOL_NAME = 'plan_track' as const
 export const DROP_TOOL_NAME = 'drop_session' as const
 
 const PlannedSessionSchema = z.object({
@@ -62,7 +62,7 @@ export const DropToolInputSchema = z.object({
 export type DropToolInput = z.infer<typeof DropToolInputSchema>
 
 /** What one chat's turn sees of the work tools. Fixed per chat, so its toolset never changes between turns. */
-export type WorkToolRoom = 'project-thread' | 'work-thread' | 'work-session'
+export type WorkToolRoom = 'project-thread' | 'track' | 'work-session'
 
 export const WORK_TOOL_INPUTS = {
   [WORK_TOOL_NAME]: WorkToolInputSchema, [PLAN_TOOL_NAME]: PlanToolInputSchema, [DROP_TOOL_NAME]: DropToolInputSchema,
@@ -79,7 +79,7 @@ export interface WorkToolContext {
   /**
    * A project thread wake: it sees `start_work` so the thread's toolset stays the same
    * on every turn, but only the user's message or a handed-over brief may propose work.
-   * In a work thread the call goes through and counts against the Sessions it adds by itself.
+   * In a Track the call goes through and counts against the Sessions it adds by itself.
    */
   noProposal?: true
   /**

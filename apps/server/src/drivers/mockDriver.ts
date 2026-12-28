@@ -634,12 +634,12 @@ function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_u
 }
 
 /**
- * In a project thread or a work thread, "mock plan thread <Title> [icon <icon>] goal: <goal> sessions: <Session> ;; <Session>"
+ * In a project thread or a Track, "mock plan track <Title> [icon <icon>] goal: <goal> sessions: <Session> ;; <Session>"
  * proposes that goal card, each Session as "<title> [after <title>] [on <provider>/<model>/<effort>] [:: <task>]".
- * In a work thread or its Sessions, "mock add session <title> [on <provider>/<model>/<effort>] serves <words of the goal> because <why>: <task>"
+ * In a Track or its Sessions, "mock add session <title> [on <provider>/<model>/<effort>] serves <words of the goal> because <why>: <task>"
  * adds one, and "mock drop session <title>: <why>" takes one off the list.
  */
-function workThreadScriptFor(line: string, work: AttachedMcpServer, request: typeof fetch): MockWorkStep | undefined {
+function trackScriptFor(line: string, work: AttachedMcpServer, request: typeof fetch): MockWorkStep | undefined {
   const brokerUrl = brokerFlag(work, '--broker-url')
   const capability = work.runtimeEnv?.MANOR_WORK_BROKER_CAPABILITY
   if (brokerUrl === undefined || capability === undefined) return undefined
@@ -659,7 +659,7 @@ function workThreadScriptFor(line: string, work: AttachedMcpServer, request: typ
     const [provider, model, effort] = text?.split('/') ?? []
     return provider === undefined ? {} : { provider, model, effort }
   }
-  const plan = /\bmock plan thread (.+?)(?: icon (\w+))? goal:\s*([\s\S]+?) sessions:\s*([\s\S]+)/i.exec(line)
+  const plan = /\bmock plan track (.+?)(?: icon (\w+))? goal:\s*([\s\S]+?) sessions:\s*([\s\S]+)/i.exec(line)
   if (plan !== null) {
     return call(PLAN_TOOL_NAME, {
       title: plan[1]!, ...(plan[2] === undefined ? {} : { icon: plan[2] }), goal: plan[3]!,
@@ -712,8 +712,8 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
   const line = lastUserLine(input)
   const proposal = /\bmock start work (\S+)(?: with (\S+))?(?: in (.+?))?(?: key ([\w-]+))?(?: on (\w+)\/([\w.-]+)\/(\w+) for ([^:]+?))?(?: attach (\S+))?(?: follow up ([^:]+?))?:\s*([\s\S]+)/i.exec(line)
   const work = input.mcpServers?.find(({ server }) => server.id === 'builtin_work')
-  const forThread = work === undefined ? undefined : workThreadScriptFor(line, work, request)
-  if (forThread !== undefined) return forThread
+  const forTrack = work === undefined ? undefined : trackScriptFor(line, work, request)
+  if (forTrack !== undefined) return forTrack
   if (proposal !== null && work !== undefined) {
     const brokerUrl = brokerFlag(work, '--broker-url')
     const capability = work.runtimeEnv?.MANOR_WORK_BROKER_CAPABILITY
@@ -746,8 +746,8 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
     }
   }
   const folder = input.repoPaths[0]
-  // The final check of a work thread gets a brief from Manor, not a script, and always passes.
-  const finalCheck = line.includes('\nCheck the combined work of the work thread')
+  // The final check of a Track gets a brief from Manor, not a script, and always passes.
+  const finalCheck = line.includes('\nCheck the combined work of the Track')
   const goal = /\bmock (goal|report):\s*([^|\n]+)(?:\|\s*([^\n]+))?/i.exec(finalCheck ? 'mock report: The parts work together.' : line)
   const manor = input.mcpServers?.find(({ server }) => server.id === 'builtin_manor' && server.tools.includes('goal_reached'))
   if (goal !== null && manor !== undefined && folder !== undefined) {
@@ -794,7 +794,7 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
             claims: [{ claim: result, level: 'reproduced', ref: MOCK_RESULT_FILE }],
             report: {
               result,
-              // Read only in a work thread's Session; "tests failed" in the line keeps it from merging by itself.
+              // Read only in a Track's Session; "tests failed" in the line keeps it from merging by itself.
               checks: { tests: !finalCheck && /\btests failed\b/i.test(line) ? 'failed' : 'passed', review: 'not_required' },
               ...(limitations === undefined || limitations === '' ? {} : { limitations }),
               ...(learned === null ? {} : { learnings: [{ kind: 'preference', text: learned[1]!.trim(), quote: learned[1]!.trim() }] }),

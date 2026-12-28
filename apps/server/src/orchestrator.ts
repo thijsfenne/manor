@@ -249,7 +249,7 @@ export interface OrchestratorOptions {
   /** Read and draw the chat's design frames, offered on an attended turn in a Session or a DM. */
   canvasMcp?: (chatId: string, bot: BotConfig, turnId: string) => AttachedMcpServer
   /**
-   * Start one linked Work thread, offered to one directly addressed Chat persona and on
+   * Start one linked Track, offered to one directly addressed Chat persona and on
    * every project thread turn. A thread wake holds it with `mayPropose` false. A Session's
    * lead holds it with `fromSession`, for cards in its project's thread.
    */
@@ -1007,7 +1007,7 @@ export class Orchestrator {
     const { store } = this.options
     const room = await store.getChat(chatId)
     const project = room?.projectId == null ? undefined : await store.getProject(room.projectId)
-    if (project?.threadChatId !== chatId && await store.workThreadForChat(chatId) === undefined) throw new Error('Only a project thread can name its Sessions.')
+    if (project?.threadChatId !== chatId && await store.trackForChat(chatId) === undefined) throw new Error('Only a project thread can name its Sessions.')
     const listed = await threadSessions(store, chatId)
     return named.map(({ chatId: sessionChatId }) => {
       const found = listed.find(({ chat }) => chat.id === sessionChatId)
@@ -2162,7 +2162,7 @@ export class Orchestrator {
     // A thread's wake stays one: it may not do what only the user's own message allows.
     if (continuation.wake !== undefined) {
       chat.halted = false
-      // A work thread stopped while this waits behind another turn drops it.
+      // A Track stopped while this waits behind another turn drops it.
       void this.wakeProjectThread(chatId, { source: 'project_thread', reason: continuation.wake },
         async () => chat.halted ? undefined : ({ instruction: CONTINUE_AFTER_LIMIT_INSTRUCTION, delivered: [] })).catch((error: unknown) =>
         console.warn('manor: the thread wake after the usage limit did not finish', chatId, error))
@@ -2665,8 +2665,8 @@ export class Orchestrator {
     // into its session, which must.
     // A hidden project's archived thread proposes nothing.
     const projectRoom = single && room?.kind === 'project' && room.projectId !== null && room.archivedAt === null
-    const workThreadRoom = projectRoom && await this.options.store.workThreadForChat(chatId) !== undefined
-    const threadRoom = workThreadRoom || projectRoom && (await this.options.store.getProject(room.projectId!))?.threadChatId === chatId
+    const trackRoom = projectRoom && await this.options.store.trackForChat(chatId) !== undefined
+    const threadRoom = trackRoom || projectRoom && (await this.options.store.getProject(room.projectId!))?.threadChatId === chatId
     const briefWake = threadRoom && origin?.source === 'project_thread' && origin.reason === 'brief'
     const requiresWorkHandoff = briefWake || origin === undefined && (
       (workDestination && (room?.projectId != null || workProjects.length === 1)) ||
@@ -2789,7 +2789,7 @@ export class Orchestrator {
         requireWorkHandoff: allowWorkHandoff && requiresWorkHandoff,
         reviewHop: next.reviewHop === true,
         allowComputerTarget: origin === undefined && !next.delegated && room?.kind !== 'side',
-        ...(threadRoom ? { projectThread: { reason: origin === undefined ? 'user' : origin.source === 'project_thread' ? origin.reason : 'wake', ...(workThreadRoom ? { workThread: true as const } : {}) } } : {}),
+        ...(threadRoom ? { projectThread: { reason: origin === undefined ? 'user' : origin.source === 'project_thread' ? origin.reason : 'wake', ...(trackRoom ? { track: true as const } : {}) } } : {}),
         ...(goalOwner === undefined ? {} : { goal: { owner: goalOwner, nudge: next.goalNudge === true } }),
         ...(next.stallNudge === true ? { stallNudge: true as const } : {}),
         ...(single && room?.kind === 'project' && handoff !== undefined && handoff.acceptedAt !== null ? { goalSession: true as const } : {}),

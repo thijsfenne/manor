@@ -6,7 +6,7 @@ if (origin.hostname !== '127.0.0.1' || port < 43180 || port > 43199 || port === 
   console.error(`Refusing ${origin.href}: only a desktop verify spike on 127.0.0.1:43180-43199, never 43182.`)
   process.exit(1)
 }
-const ws = new WebSocket(`ws://${origin.host}/ws?wire=2`)
+const ws = new WebSocket(`ws://${origin.host}/ws?wire=3`)
 let failed = false
 const plan = {
   marlow: { shape: 'round', color: '#8B7EC8', pinned: true, railPinned: true },

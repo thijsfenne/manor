@@ -36,7 +36,7 @@ const chat = (fields: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
 const row = (fields: Partial<Chat> & Pick<Chat, 'id'>): SessionOverviewRow =>
   ({ key: fields.id, title: fields.title ?? fields.id, status: 'working', mark: 'working', state: 'working', chat: chat(fields), line: 'Latest line', at: 1, unread: false, running: true, waiting: false })
 
-const noWaitOrArchive = { threads: [], background: [], archived: [], archiveKeepMs: 1 }
+const noWaitOrArchive = { tracks: [], background: [], archived: [], archiveKeepMs: 1 }
 
 const rows = (working: SessionOverviewRow[]) => {
   const html = renderToStaticMarkup(
@@ -197,7 +197,7 @@ describe('a project thread’s remembered sessions overview', () => {
     waiting: Array.from({ length: 23 }, (_, index) => ({ ...settledRow(index + 100), status: 'waiting', mark: 'waiting', state: 'attention' })),
     working: [],
     background: [],
-    threads: [],
+    tracks: [],
     settled: Array.from({ length: 45 }, (_, index) => settledRow(index)),
     archived: [],
     archiveKeepMs: 1,

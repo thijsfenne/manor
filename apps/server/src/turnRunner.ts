@@ -72,7 +72,7 @@ import {
   withSessionPlanRule,
   withSessionProposalRule,
   withProjectThreadRule,
-  withWorkThreadRule,
+  withTrackRule,
   parseDmRoutineOutcome,
   GOAL_REACHED_TOOL,
 } from './composer.js'
@@ -94,7 +94,7 @@ import { composeBotNotesBundle, notesUpdateOf, readNotesFile } from './botNotes.
 import { composeStandingContextBundle } from './standingContext.js'
 import { composeProjectMemoryBundle } from './projectMemory.js'
 import { composeStructuredMemoryBundle, type MemoryRowRanker, type StructuredMemoryBundle } from './structuredMemory.js'
-import { mergesIntoThread } from './threadMerge.js'
+import { mergesIntoTrack } from './trackMerge.js'
 import { effectiveRepoPaths, liveWorktreeBranch, restoreWorktrees } from './worktree.js'
 import { proofRouteBlock, screenshotRoutes, visibleOnlyFolders } from './verifySkills.js'
 import { captureFolderStats, captureTurnTree, changedFolderFiles, diffTurnTrees, namesFile, unmeasuredPaths } from './turnFileSnapshots.js'
@@ -113,7 +113,7 @@ import {
 } from './turnStream.js'
 import { holdsContext, wantsLiveCompact, type TurnContext } from './turnContext.js'
 import { headroomNote } from './providerUsage.js'
-import { projectWorkThreadsBlock, workThreadBlock } from './workThreads.js'
+import { projectTracksBlock, trackBlock } from './tracks.js'
 import { workRuntimesBlock } from './workTool.js'
 import {
   awaitSessionCompact,
@@ -274,9 +274,9 @@ export interface TurnRequest {
   /**
    * Set on every turn of a project thread, with what started it (2026-10-10). `wake` is
    * a background wake there, which is not the user's message and holds none of their tools.
-   * A work thread's turns set it too, marked, since they answer and read Sessions the same way.
+   * A Track's turns set it too, marked, since they answer and read Sessions the same way.
    */
-  readonly projectThread?: { reason: 'user' | 'wake' | ProjectThreadReason; workThread?: true }
+  readonly projectThread?: { reason: 'user' | 'wake' | ProjectThreadReason; track?: true }
   /** A new bot's interview turn in its DM: offered `write_instructions`, which takes one write. */
   readonly instructionsInterview?: true
   /** Started by the user's reaction in a DM: ending with no words is an answer, not a silence. */
@@ -1044,7 +1044,7 @@ export class TurnRunner {
       ...(turn.reactTarget === undefined ? {} : { reactTarget: turn.reactTarget }),
       ...(quietRoutine ? { heldFiles: [] } : {}),
     }
-    const threadGuarded = (turn.projectThread === undefined || turn.projectThread.workThread === true) && room?.kind !== 'side' && this.options.projectThreadTurns !== undefined
+    const threadGuarded = (turn.projectThread === undefined || turn.projectThread.track === true) && room?.kind !== 'side' && this.options.projectThreadTurns !== undefined
     let goalReached = false
     const stream = createTurnStream({
       chatId,
@@ -1281,11 +1281,11 @@ export class TurnRunner {
       ? projectThreadPaths(this.options.structuredMemoryRoot, project.name)
       : undefined
     const threadTurn = threadPaths !== undefined && project?.threadChatId === chatId
-    // A work thread (2026-12-26) reads and answers its Sessions like the project thread and
+    // A Track (2026-12-26) reads and answers its Sessions like the project thread and
     // starts its own; it writes no project files. Settled, it still speaks as the same thread.
-    const workThread = threadPaths !== undefined && single && !threadTurn && room?.kind === 'project'
-      ? await this.options.store.workThreadForChat(chatId) : undefined
-    const threadRoom = threadTurn || workThread !== undefined
+    const track = threadPaths !== undefined && single && !threadTurn && room?.kind === 'project'
+      ? await this.options.store.trackForChat(chatId) : undefined
+    const threadRoom = threadTurn || track !== undefined
     const structuredMemoryPromise = !aside && (single || bot.memoryScope || room?.projectId != null)
       ? prep.time('structuredMemory', async () => {
           const [projects, events] = await Promise.all([
@@ -1468,7 +1468,7 @@ export class TurnRunner {
       !isAttendedOnly(runningOn) &&
       resolvedRelay.depth < (this.options.relayDepth ?? DEFAULT_RELAY_DEPTH)
     const allowSubagents = !unattended && !aside && relayContext === undefined
-    const reportTargets = workThread !== undefined ? true : !single && (room?.kind === 'dm' || room?.kind === 'group')
+    const reportTargets = track !== undefined ? true : !single && (room?.kind === 'dm' || room?.kind === 'group')
       ? (await Promise.all((await projectsPromise).map((entry) => liveProjectThread(this.options.store, entry)))).some((thread) => thread !== undefined)
       : false
     const threadReason = turn.projectThread?.reason
@@ -1478,9 +1478,9 @@ export class TurnRunner {
     // a Session's question to the user.
     const forwardTurn = threadRoom && threadReason === 'user'
     const allowGoal = turn.goal?.owner.id === bot.id || (single && turn.goalSession === true)
-    // Its work thread keeps its place, so such a Session has no row in notes.md.
+    // Its Track keeps its place, so such a Session has no row in notes.md.
     const startedFrom = allowGoal && threadPaths !== undefined && !threadRoom ? await this.options.store.workHandoffForTarget(chatId) : undefined
-    const ofWorkThread = startedFrom !== undefined && await this.options.store.workThreadForChat(startedFrom.sourceChatId) !== undefined
+    const ofTrack = startedFrom !== undefined && await this.options.store.trackForChat(startedFrom.sourceChatId) !== undefined
     // A side chat gets no interaction tools at all: it may not ask, draft or hand over a file.
     const interactionMcp = aside ? undefined : this.options.interactionMcp?.(chatId, acting, turnId, !unattended, {
       driver: runningOn,
@@ -1508,7 +1508,7 @@ export class TurnRunner {
       mayForward: forwardTurn,
       allowProjectReport: reportTargets,
       // A Session of a project with a thread; the tool itself checks the thread started it.
-      allowSessionStatus: allowGoal && threadPaths !== undefined && !threadRoom && !ofWorkThread,
+      allowSessionStatus: allowGoal && threadPaths !== undefined && !threadRoom && !ofTrack,
       ...(turn.instructionsInterview === true ? { allowInstructions: true } : {}),
       // Memory off keeps no lasting rule, so a chat persona offers it for its instructions instead.
       ...(!bot.memoryScope && !single && canApprove && (room?.kind === 'dm' || room?.kind === 'group')
@@ -1539,15 +1539,15 @@ export class TurnRunner {
     // A Session's lead proposes separate work it found as a card in its project's thread (2026-12-21).
     const sessionProposes = allowGoal && threadPaths !== undefined && !threadRoom && room?.kind === 'project'
     // A thread wake keeps start_work and its rule in view and may not use them.
-    const offersWork = workThread === undefined && (allowWorkHandoff || threadTurn)
+    const offersWork = track === undefined && (allowWorkHandoff || threadTurn)
     // Work may also go to no project at all, which is the home room.
     const home = offersWork ? await this.options.store.getProject(HOME_PROJECT_ID) : undefined
     const workProjects = offersWork ? [...projects, ...(home === undefined ? [] : [home])] : []
     const workMcp = offersWork
       ? this.options.workMcp?.(chatId, acting, turnId, allowWorkHandoff, false, threadTurn ? 'project-thread' : undefined)
-      // In a work thread's own turn a wake may add Sessions too; it only counts as one the user did not start.
-      : workThread !== undefined ? this.options.workMcp?.(chatId, acting, turnId, allowWorkHandoff, false, 'work-thread')
-        : sessionProposes ? this.options.workMcp?.(chatId, acting, turnId, true, true, ofWorkThread ? 'work-session' : undefined) : undefined
+      // In a Track's own turn a wake may add Sessions too; it only counts as one the user did not start.
+      : track !== undefined ? this.options.workMcp?.(chatId, acting, turnId, allowWorkHandoff, false, 'track')
+        : sessionProposes ? this.options.workMcp?.(chatId, acting, turnId, true, true, ofTrack ? 'work-session' : undefined) : undefined
     // Built-ins are not persona registry choices. Every driver receives the same
     // resolved attachment and renders it through its existing per-turn MCP config.
     const builtInServers = [builtInMcp, interactionMcp, artifactMcp, routineMcp, canvasMcp, workMcp]
@@ -1598,11 +1598,11 @@ export class TurnRunner {
       threadTurn && project !== undefined && threadPaths !== undefined
         ? prep.time('threadSessions', async () => [
             threadSessionsBlock(await threadSessions(this.options.store, chatId)),
-            await projectWorkThreadsBlock(this.options.store, project.id),
+            await projectTracksBlock(this.options.store, project.id),
           ].filter((block) => block !== '').join('\n\n'))
-        : workThread !== undefined
+        : track !== undefined
           ? prep.time('threadSessions', async () => [
-              await workThreadBlock(this.options.store, workThread.id),
+              await trackBlock(this.options.store, track.id),
               threadSessionsBlock(await threadSessions(this.options.store, chatId)),
             ].join('\n\n'))
           : Promise.resolve(''),
@@ -1621,7 +1621,7 @@ export class TurnRunner {
     const delegates = allowSubagents && interactionMcp !== undefined &&
       (!single || interactionMcp.server.tools.includes('delegate_task'))
     // Read each turn, so an edited rule reaches the next card without a restart.
-    const choosesModels = offersWork || sessionProposes || workThread !== undefined
+    const choosesModels = offersWork || sessionProposes || track !== undefined
     const modelRules = choosesModels ? await this.options.modelRules?.().catch(() => undefined) : undefined
     // What changes between turns travels in the turn's message rather than the prompt,
     // each block only when it changed for that provider session (`resumedContext`), so
@@ -1635,7 +1635,7 @@ export class TurnRunner {
             // Every thread turn, so a wake does not withdraw it; only the user's turn can act on it.
             { key: 'sessions' as const, text: threadSessionsText },
           ]
-        : workThread !== undefined ? [{ key: 'sessions' as const, text: threadSessionsText }] : []),
+        : track !== undefined ? [{ key: 'sessions' as const, text: threadSessionsText }] : []),
       // Whoever may propose a card picks its model: a thread on every turn, so a wake does not withdraw it.
       ...(!choosesModels
         ? []
@@ -1698,7 +1698,7 @@ export class TurnRunner {
       )
       if (project === undefined) return memoryRuled
       return threadTurn ? withProjectThreadRule(memoryRuled, project.name)
-        : workThread !== undefined ? withWorkThreadRule(memoryRuled, workThread.title, project.name) : memoryRuled
+        : track !== undefined ? withTrackRule(memoryRuled, track.title, project.name) : memoryRuled
     }
     const memoryTraceEnabled = !aside && (acting.memoryScope || room?.projectId != null)
     const memoryRoots = this.options.memoryRoots ?? []
@@ -1876,11 +1876,11 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      injectedMemoryReads, structuredMemory, botNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, beforeTurn, offersWork, threadTurn, ofWorkThread,
+      injectedMemoryReads, structuredMemory, botNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, beforeTurn, offersWork, threadTurn, ofTrack,
       sessionProposes: sessionProposes && workMcp !== undefined,
       proposesWork: threadTurn && allowWorkHandoff && workMcp !== undefined,
       // A Session's own lead: a Single chat in a project that is not the project's thread.
-      sessionLead: single && room?.kind === 'project' && project?.threadChatId !== chatId && workThread === undefined,
+      sessionLead: single && room?.kind === 'project' && project?.threadChatId !== chatId && track === undefined,
       // Set for a goal owner in a project with folders: whether its proof route note may offer verify skills.
       ...(allowGoal && room?.projectId != null && room.projectId !== HOME_PROJECT_ID && repoPaths.length > 0
         ? { proofRouteOffer: project?.verifySkills !== 'declined' } : {}),
@@ -1951,7 +1951,7 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, ofWorkThread, sessionLead, sessionProposes, proofRouteOffer,
+      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, ofTrack, sessionLead, sessionProposes, proofRouteOffer,
     } = setup
     let { sessionId, seededThroughEventId, parentSeededThroughEventId } = setup.session
     let retriedFresh = false
@@ -2118,13 +2118,13 @@ export class TurnRunner {
       ]
       const routed = room?.kind === 'project' && !single
         ? withWorkRoutingRule(skilled, household, turn.goal?.owner)
-        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled, mergesIntoThread(mapping))
+        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled, mergesIntoTrack(mapping))
           : sessionLead ? withSessionPlanRule(skilled) : skilled
       const instructed = offersWork
           ? withWorkHandoffRule(routed, workProjects, room?.projectId, this.roster().filter((candidate) => candidate.placement === 'session'), threadTurn)
           : room !== undefined && room.kind !== 'project' && room.kind !== 'run' && room.kind !== 'side'
             ? withChatCodeChangeRule(routed)
-            : sessionProposes ? withSessionProposalRule(routed, ofWorkThread) : routed
+            : sessionProposes ? withSessionProposalRule(routed, ofTrack) : routed
       const acting = single ? instructed : withHouseStyle(
         room?.kind === 'run'
           ? withRoutineOutcome(instructed)

@@ -86,7 +86,7 @@ export const input = (project: string) => ({
   project,
   title: 'Ship handoffs',
   task: 'Implement the bounded Chat to Work handoff. Do not copy the source transcript.',
-  summary: 'Hand bounded Chat work to a Work thread.',
+  summary: 'Hand bounded Chat work to a Track.',
   supportingPersonas: ['Smith'],
 })
 

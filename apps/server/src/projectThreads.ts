@@ -17,11 +17,11 @@ import type {
   UserInputAnswers,
   UserInputQuestion,
   WorkHandoff,
-  WorkThread,
+  Track,
 } from '@manor/contracts'
 import {
   HOME_PROJECT_ID,
-  isOpenWorkThread,
+  isOpenTrack,
   isProjectThreadFile,
   NEW_SINGLE_CHAT_DEFAULT,
   runtimeOn,
@@ -332,7 +332,7 @@ export interface SessionAnswerInput {
   requestId: string
   answers: UserInputAnswers
   preference?: string | undefined
-  /** Only a work thread: why this is a practical matter inside the goal the user approved. */
+  /** Only a Track: why this is a practical matter inside the goal the user approved. */
   why?: string | undefined
 }
 
@@ -418,27 +418,27 @@ export class ProjectThreads {
   }
 
   /**
-   * The project a thread chat speaks for: its own live thread, or an open work thread
+   * The project a thread chat speaks for: its own live thread, or an open Track
    * under it. Both read their Sessions, pass messages on and answer questions; only the
    * project thread writes the project files (`threadProject`).
    */
-  async threadRoom(chatId: string): Promise<{ project: Project; workThread?: WorkThread } | undefined> {
+  async threadRoom(chatId: string): Promise<{ project: Project; track?: Track } | undefined> {
     const own = await this.threadProject(chatId)
     if (own !== undefined) return { project: own }
-    const workThread = await this.options.store.workThreadForChat(chatId)
-    if (workThread === undefined || !isOpenWorkThread(workThread)) return undefined
-    const project = await this.options.store.getProject(workThread.projectId)
-    return project === undefined || await this.liveThread(project) === undefined ? undefined : { project, workThread }
+    const track = await this.options.store.trackForChat(chatId)
+    if (track === undefined || !isOpenTrack(track)) return undefined
+    const project = await this.options.store.getProject(track.projectId)
+    return project === undefined || await this.liveThread(project) === undefined ? undefined : { project, track }
   }
 
-  /** The thread a Session answers to: the project's own, or the work thread that started it. */
-  private async startedBy(sessionChatId: string): Promise<{ project: Project; handoff: WorkHandoff; threadChatId: string; inWorkThread: boolean } | undefined> {
+  /** The thread a Session answers to: the project's own, or the Track that started it. */
+  private async startedBy(sessionChatId: string): Promise<{ project: Project; handoff: WorkHandoff; threadChatId: string; inTrack: boolean } | undefined> {
     const own = await this.sessionThread(sessionChatId)
-    if (own !== undefined) return { ...own, inWorkThread: false }
+    if (own !== undefined) return { ...own, inTrack: false }
     const handoff = await this.options.store.workHandoffForTarget(sessionChatId)
     const room = handoff === undefined ? undefined : await this.threadRoom(handoff.sourceChatId)
-    return handoff === undefined || room?.workThread === undefined ? undefined
-      : { project: room.project, handoff, threadChatId: handoff.sourceChatId, inWorkThread: true }
+    return handoff === undefined || room?.track === undefined ? undefined
+      : { project: room.project, handoff, threadChatId: handoff.sourceChatId, inTrack: true }
   }
 
   /** The live project thread that started this session, with the handoff that links them. A hidden project's Session stands alone. */
@@ -565,9 +565,9 @@ export class ProjectThreads {
       const session = await store.getChat(handoff.workChatId)
       if (session !== undefined && session.settledAt === null && session.archivedAt === null && handoff.goalConfirmedAt === undefined) open.push(handoff.title)
     }
-    const themes = (await store.listWorkThreads()).filter((thread) => thread.projectId === projectId && isOpenWorkThread(thread))
+    const themes = (await store.listTracks()).filter((track) => track.projectId === projectId && isOpenTrack(track))
     if (themes.length > 0) {
-      throw new Error(`Settle or reject the work threads of this project first: ${themes.map((thread) => `“${thread.title}”`).join(', ')}.`)
+      throw new Error(`Settle or reject the Tracks of this project first: ${themes.map((track) => `“${track.title}”`).join(', ')}.`)
     }
     if (open.length > 0) {
       throw new Error(`Settle the sessions this thread started first: ${open.map((title) => `“${title}”`).join(', ')}.`)
@@ -600,7 +600,7 @@ export class ProjectThreads {
       kind: 'info',
       text: `${handoff.title} ${permission ? 'is waiting for your approval' : 'asks'}: ${questions.map((question) => question.question).join('; ').slice(0, QUESTION_TEXT_MAX)}`,
       sessionQuestion: { sessionChatId, requestId, botId, title: handoff.title.slice(0, 200), questions: [...questions] },
-      ...(permission || capped ? {} : { threadPending: questionPrompt(handoff.title, asker, requestId, questions, linked.inWorkThread) }),
+      ...(permission || capped ? {} : { threadPending: questionPrompt(handoff.title, asker, requestId, questions, linked.inTrack) }),
     })
     if (permission) return true
     if (capped) {
@@ -671,7 +671,7 @@ export class ProjectThreads {
 
   /**
    * The thread answers a session's question from a preferences line it quotes, or, in a
-   * work thread, a practical one inside its approved goal with its reason (2026-12-27).
+   * Track, a practical one inside its approved goal with its reason (2026-12-27).
    */
   async answerFromThread(context: UserInputContext, input: SessionAnswerInput): Promise<string> {
     const project = (await this.threadRoom(context.chatId))?.project
@@ -701,8 +701,8 @@ export class ProjectThreads {
   }
 
   private async goalAnswer(chatId: string, why: string | undefined): Promise<PreferenceSource> {
-    const thread = await this.options.store.workThreadForChat(chatId)
-    if (thread?.approved === undefined || thread.state !== 'active') throw new Error('Quote the covering line in `preference`. Only a work thread with an approved goal may answer with `why` instead.')
+    const track = await this.options.store.trackForChat(chatId)
+    if (track?.approved === undefined || track.state !== 'active') throw new Error('Quote the covering line in `preference`. Only a Track with an approved goal may answer with `why` instead.')
     if (why === undefined) throw new Error('Give `preference`, or in `why` one sentence on what makes this a practical matter inside the approved goal.')
     return { file: 'the approved goal', quote: why }
   }
@@ -731,8 +731,8 @@ export class ProjectThreads {
     if (fromPreference === undefined) this.streaks.delete(sessionChatId)
     const text = Object.values(answers).map(userInputAnswerText).join('; ')
     // Their own answer waits for the thread's next turn, which keeps it only when it is lasting.
-    // A work thread writes no project files; its Session reports what lasts when it is done.
-    const keep = fromPreference === undefined && !isPermission(question.questions) && !linked.inWorkThread
+    // A Track writes no project files; its Session reports what lasts when it is done.
+    const keep = fromPreference === undefined && !isPermission(question.questions) && !linked.inTrack
     await this.append(linked.threadChatId, {
       type: 'system_note',
       kind: 'info',
@@ -790,7 +790,7 @@ export class ProjectThreads {
       kind: 'info',
       text: `Changed to: ${Object.values(answers).map(userInputAnswerText).join('; ')}`,
       sessionAnswer: { sessionChatId, requestId, answers, by: 'user' },
-      ...(linked.inWorkThread ? {} : { threadPending: changedAnswerPrompt(linked.handoff.title, changed, answers, given.sessionAnswer.preference) }),
+      ...(linked.inTrack ? {} : { threadPending: changedAnswerPrompt(linked.handoff.title, changed, answers, given.sessionAnswer.preference) }),
     })
   }
 
@@ -1227,7 +1227,7 @@ export class ProjectThreads {
     const handoff = (await this.options.store.listWorkHandoffs()).find((row) => row.id === handoffId)
     if (handoff?.workChatId == null) return
     await this.idleTick()
-    // Also from a Session of a work thread: only the project thread writes what lasts.
+    // Also from a Session of a Track: only the project thread writes what lasts.
     const linked = await this.startedBy(handoff.workChatId)
     const learnings = handoff.goalReport?.learnings ?? []
     const threadChatId = await this.liveThread(linked?.project)
@@ -1372,8 +1372,8 @@ export class ProjectThreads {
     const project = await this.options.store.getProject(handoff.projectId)
     const threadChatId = await this.liveThread(project)
     if (project === undefined || threadChatId === undefined || handoff.sourceChatId === threadChatId) return false
-    // A work thread starts its own Sessions; the project thread has no part in them.
-    if (await this.options.store.workThreadForChat(handoff.sourceChatId) !== undefined) return false
+    // A Track starts its own Sessions; the project thread has no part in them.
+    if (await this.options.store.trackForChat(handoff.sourceChatId) !== undefined) return false
     const now = Date.now()
     const saved = await this.options.store.linkWorkHandoff(handoff.id, {
       acceptedAt: now, forwardedAt: now, forwardAccept: options, ...(task === undefined ? {} : { task }),
@@ -1601,16 +1601,16 @@ function seedPrompt(projectName: string, paths: ProjectThreadPaths): string {
   ].join('\n')
 }
 
-/** What a work thread decides for its Sessions. The server never lets it answer a permission card. */
-export const WORK_THREAD_ANSWER_RULE =
+/** What a Track decides for its Sessions. The server never lets it answer a permission card. */
+export const TRACK_ANSWER_RULE =
   'Also answer a practical question inside the approved goal yourself, such as how to check something, which tool or test route to use, or the order of steps: call answer_session_question with `why`, one sentence, instead of `preference`. After answering, write at most one short sentence. Always leave to the user: a choice about how the product looks or works, a change of scope or goal, credentials, spending, anything that cannot be undone, and anything you doubt.'
 
-function questionPrompt(title: string, asker: string, requestId: string, questions: readonly UserInputQuestion[], inWorkThread: boolean): string {
+function questionPrompt(title: string, asker: string, requestId: string, questions: readonly UserInputQuestion[], inTrack: boolean): string {
   return [
     `[Manor] The session “${title}” is waiting on a question from ${asker} (requestId ${requestId}):`,
     JSON.stringify(questions.map((question) => ({ id: question.id, question: question.question, options: question.options.map((option) => option.label), ...(question.multi ? { multi: true } : {}) }))),
     'Check preferences.md. When one of its lines answers every question, call answer_session_question with this requestId, an answer per question id, and that line quoted in `preference`.',
-    ...(inWorkThread ? [WORK_THREAD_ANSWER_RULE] : []),
+    ...(inTrack ? [TRACK_ANSWER_RULE] : []),
     'Otherwise do not answer: the card waits for the user here, and your reply stands on it as your advice. Reply with the option you would pick and why, in one or two sentences, without restating the question; with no pick, say in one sentence what the user needs to weigh. Start no session and send nothing else to the session.',
   ].join('\n')
 }

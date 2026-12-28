@@ -10,7 +10,7 @@ import { captureTurnTree } from './turnFileSnapshots.js'
 import { worktreeBase } from './worktree.js'
 
 /**
- * Whether a finished Session of a work thread may merge into the thread's own branch
+ * Whether a finished Session of a Track may merge into the Track's own branch
  * without the user (2026-12-27). Their approval of the goal covers it only when the
  * Session's checks hold. Manor reads what it can itself, the size of the change, whether a
  * reviewer ran and whether the user waived the proof, and takes the Session's word for the rest.
@@ -24,8 +24,8 @@ const run = promisify(execFile)
 const git = async (cwd: string, args: readonly string[]): Promise<string> =>
   (await run(gitBinary(), [...args], { cwd, env: gitEnv(), encoding: 'utf8', maxBuffer: 64_000_000 })).stdout.trim()
 
-/** Whether these worktrees belong to a Session that merges into its work thread instead of the linked folder. */
-export const mergesIntoThread = (worktrees: readonly ChatWorktree[]): boolean =>
+/** Whether these worktrees belong to a Session that merges into its Track instead of the linked folder. */
+export const mergesIntoTrack = (worktrees: readonly ChatWorktree[]): boolean =>
   worktrees.length > 0 && worktrees.every((row) => row.projectPath !== undefined)
 
 /** Whether what these worktrees hold beyond their base, committed or not, is large enough to need a review. */
@@ -61,13 +61,13 @@ async function reviewGap(store: Store, chatId: string, handoff: WorkHandoff, che
 
 /**
  * Refuses a report whose checks cannot be right while the Session can still fix it, in the
- * same turn. Undefined for every Session that does not merge into a work thread.
+ * same turn. Undefined for every Session that does not merge into a Track.
  */
 export async function checksRefusal(store: Store, chatId: string, report: GoalReport | undefined): Promise<string | undefined> {
   const worktrees = await store.loadChatWorktrees(chatId)
-  if (!mergesIntoThread(worktrees)) return undefined
+  if (!mergesIntoTrack(worktrees)) return undefined
   if (report?.checks === undefined) {
-    return 'This Session merges into its work thread by itself once its checks hold. Call goal_reached again with report.checks: tests is passed, failed or not_needed, and review is passed, open (a must finding is unresolved) or not_required.'
+    return 'This Session merges into its Track by itself once its checks hold. Call goal_reached again with report.checks: tests is passed, failed or not_needed, and review is passed, open (a must finding is unresolved) or not_required.'
   }
   const handoff = await store.workHandoffForTarget(chatId)
   const gap = handoff === undefined ? undefined : await reviewGap(store, chatId, handoff, report.checks, worktrees)
@@ -76,8 +76,8 @@ export async function checksRefusal(store: Store, chatId: string, report: GoalRe
   return undefined
 }
 
-/** Why a ready result does not merge into the thread by itself, for its row and card, or undefined when it may. */
-export async function threadMergeHold(store: Store, handoff: WorkHandoff, chatId: string, branch: string): Promise<string | undefined> {
+/** Why a ready result does not merge into the Track by itself, for its row and card, or undefined when it may. */
+export async function trackMergeHold(store: Store, handoff: WorkHandoff, chatId: string, branch: string): Promise<string | undefined> {
   const { goalReport: report } = handoff
   if (report === undefined) return 'It has no report.'
   if ((report.choices?.length ?? 0) > 0) return 'It has a choice for you.'

@@ -195,7 +195,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
       if (kept[threadChatId] === undefined) setCollapsed(threadChatId, 'sessions-overview', false)
     }
     updateRoomSessions(() => kept)
-  }, [roomSessions, workspace.chats, workspace.projects, workspace.workHandoffs, workspace.workThreads, updateRoomSessions])
+  }, [roomSessions, workspace.chats, workspace.projects, workspace.workHandoffs, workspace.tracks, updateRoomSessions])
 
   const openChatOnServer = useCallback(
     (chatId: string) => {
@@ -228,7 +228,7 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
       })
       manor.openChat(chatId)
     },
-    [workspace.chats, workspace.projects, workspace.workHandoffs, workspace.workThreads, sidebarView, phone, manor.openChat, updateRoomSessions],
+    [workspace.chats, workspace.projects, workspace.workHandoffs, workspace.tracks, sidebarView, phone, manor.openChat, updateRoomSessions],
   )
   const inboxReturnId = split?.view === 'inbox' && split.leftChatId !== null && isThreadRoom(workspace, split.leftChatId)
     ? split.leftChatId : null
@@ -345,7 +345,7 @@ export function useSplitActions(
     activeView === 'chat' && !overviewClosed
   const sessionOverview = useMemo(
     () => stageThreadId === null ? null : projectSessionOverview(workspace, stageThreadId),
-    [stageThreadId, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.workThreads, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings],
+    [stageThreadId, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.tracks, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings],
   )
   /** The stage holds two panes: two chats, or the thread beside its overview. */
   const paneSplit = visibleSplit !== null || overviewShown
