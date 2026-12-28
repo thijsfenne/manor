@@ -18,7 +18,7 @@ const { SqliteRecords } = await import(path.join(server, 'stores/sqliteDatabase.
 
 interface Said { from: string; text?: string; tool?: string; detail?: string; output?: string; error?: string; minutesAgo?: number; event?: Record<string, unknown> }
 const setup = JSON.parse(readFileSync(path.join(run, 'setup.json'), 'utf8')) as {
-  room: 'dm' | 'session' | 'thread'
+  room: 'dm' | 'session' | 'thread' | 'track'
   user: string
   records: Record<string, Record<string, unknown>>
   bots: BotConfig[]
@@ -100,6 +100,24 @@ if (setup.room === 'session') {
     collection<WorkHandoff>('workHandoffs').set('handoff-1', { ...handoff(null), sourceChatId: from.id })
   }
 }
+// A Track waits for the user's Accept, which also gives it its own branch. Only its first Session
+// runs; the second is there because a Track's only Session does the final check itself.
+let trackId: string | undefined
+if (setup.room === 'track') {
+  if (projectId === undefined || setup.task === undefined) throw new Error('A Track case needs a workspace folder and a task')
+  const { title, text } = setup.task
+  const thread = await store.createChat({ kind: 'project', mode: 'single', projectId, title: setup.project!.name })
+  await store.setProjectThread(projectId, thread.id)
+  const theme = await store.createChat({ kind: 'project', mode: 'single', projectId, title })
+  const track = await store.createTrack({
+    projectId, chatId: theme.id, sourceChatId: thread.id, title, icon: 'target', state: 'proposed', items: [], extrasSinceUser: 0,
+    proposal: { revision: 1, goal: title, items: [
+      { key: 'task-1', title, summary: title, task: text, after: [], runtime: setup.runtime as never },
+      { key: 'task-2', title: 'Later work', summary: 'Never starts.', task: 'Never starts.', after: ['task-1'], runtime: setup.runtime as never },
+    ] },
+  })
+  trackId = track.id
+}
 
 if (chat !== undefined) {
   const now = Date.now()
@@ -136,5 +154,5 @@ if (chat !== undefined) {
   }
   close(now - 60_000)
 }
-writeFileSync(path.join(run, 'seeded.json'), JSON.stringify({ chatId: chat?.id, projectId }))
+writeFileSync(path.join(run, 'seeded.json'), JSON.stringify({ chatId: chat?.id, projectId, trackId }))
 store.close?.()

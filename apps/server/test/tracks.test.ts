@@ -172,7 +172,7 @@ describe('starting Sessions', () => {
     await t.plan([
       ...free.map((key) => session(key, { files: [`apps/${key}`] })),
       session('ordered', { after: ['a'] }),
-      session('samefile', { files: ['apps/b/src/App.tsx'] }),
+      session('samefile', { after: ['b'], files: ['apps/b/src/App.tsx'] }),
       session('low', { provider: sol.driver, model: sol.model, effort: sol.effort }),
     ])
     await t.accept()
@@ -202,7 +202,21 @@ describe('starting Sessions', () => {
     expect((await t.phases()).b).toBe('running')
   })
 
-  it('runs Sessions on the same files one after another without being asked', () => {
+  it('refuses a plan with two Sessions on the same files unless one builds on the other', async () => {
+    const t = await setup()
+    const files = ['apps/web/src']
+    const apart = [session('a', { files }), session('b', { files: ['./apps/web/src/App.tsx'] })]
+    await expect(t.plan(apart)).rejects.toThrow('“Title a” and “Title b” change the same files')
+    await t.plan([session('a', { files }), session('c', { after: ['a'] }), session('b', { files, after: ['c'] })])
+    // A Session that already runs keeps its place; a new one on its files waits for it.
+    await t.accept()
+    const again = async (sessions: Session[]) => t.tracks.plan(await t.turn(true), { title: 'Performance', goal: GOAL, sessions } as PlanToolInput)
+    await again([session('a', { files }), session('b', { files })])
+    expect((await t.track()).proposal?.items.map(({ key, after }) => [key, after])).toEqual([['b', ['a']]])
+    await expect(again([session('b', { files }), session('d', { files })])).rejects.toThrow('Make them one Session')
+  })
+
+  it('runs an added Session on the same files after the one that has them', () => {
     const items = orderSessions([], [
       { key: 'a', title: 'A', after: [], files: ['apps/web/src'] },
       { key: 'b', title: 'B', after: [], files: ['./apps/web/src/App.tsx'] },

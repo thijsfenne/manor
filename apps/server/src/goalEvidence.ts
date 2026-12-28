@@ -385,5 +385,5 @@ export function goalEvidenceBlock(input: {
     (change.deleted === true || notVisible(change) || !after(input.screenshotsTakenAt, change.changedAt)))
   if (unproven.length === 0) return undefined
   return `The goal is not marked reached: ${names(unproven)} changed after the last successful test, typecheck, build or script run in this Session. ` +
-    `Run the check that proves the current code, then call goal_reached again. ${ask}`
+    `Run the smallest check that proves what changed since, then call goal_reached again. ${ask}`
 }

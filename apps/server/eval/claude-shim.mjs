@@ -32,12 +32,18 @@ if (promptAt === undefined) {
   real(args).stdout.pipe(process.stdout)
 } else if (args[promptAt].includes(setup.childMarker)) {
   // A delegated child: the case says what it reports, so the lead is what a run measures.
-  createInterface({ input: process.stdin }).once('line', (task) => {
+  createInterface({ input: process.stdin }).once('line', async (task) => {
     appendFileSync(path.join(run, 'children.jsonl'), `${JSON.stringify({ model: args[at('--model')], prompt: args[promptAt], task })}\n`)
     const session_id = randomUUID()
-    const reply = setup.childReplies.find((entry) => entry.when === undefined || new RegExp(entry.when, 'i').test(task))?.text ?? 'No findings.'
+    const { text: reply = 'No findings.', seconds = 0 } = setup.childReplies.find((entry) => entry.when === undefined || new RegExp(entry.when, 'i').test(task)) ?? {}
     const say = (event) => process.stdout.write(`${JSON.stringify({ ...event, session_id })}\n`)
     say({ type: 'system', subtype: 'init', model: args[at('--model')], tools: [], mcp_servers: [] })
+    // As long as a real one takes, for a case about what a lead does meanwhile.
+    // It speaks once a minute, because Manor takes a silent child for a stalled one.
+    for (let left = seconds; left > 0; left -= 60) {
+      say({ type: 'assistant', message: { id: `msg_${session_id}_${left}`, role: 'assistant', type: 'message', model: args[at('--model')], content: [{ type: 'text', text: 'Still reading.' }], usage: { input_tokens: 1, output_tokens: 1 } } })
+      await new Promise((resolve) => setTimeout(resolve, Math.min(left, 60) * 1000))
+    }
     say({ type: 'assistant', message: { id: `msg_${session_id}`, role: 'assistant', type: 'message', model: args[at('--model')], content: [{ type: 'text', text: reply }], usage: { input_tokens: 1, output_tokens: 1 } } })
     say({ type: 'result', subtype: 'success', is_error: false, result: reply, usage: { input_tokens: 1, output_tokens: 1 }, num_turns: 1, duration_ms: 1 })
     process.exit(0)

@@ -28,19 +28,51 @@ const git = async (cwd: string, args: readonly string[]): Promise<string> =>
 export const mergesIntoTrack = (worktrees: readonly ChatWorktree[]): boolean =>
   worktrees.length > 0 && worktrees.every((row) => row.projectPath !== undefined)
 
-/** Whether what these worktrees hold beyond their base, committed or not, is large enough to need a review. */
+const IMAGE = /\.(png|jpe?g|webp|avif|gif|heic|ico)$/i
+
+interface ChangedFile { path: string; lines: number }
+
+/** The files between two trees with their changed lines; a renamed one goes by its new path. */
+async function changedFiles(cwd: string, base: string, tree: string): Promise<ChangedFile[]> {
+  // NUL-separated, so no path is quoted: `added TAB removed TAB path`, and for a rename an empty path with the old and new one after it.
+  const fields = (await git(cwd, ['diff', '--numstat', '-z', base, tree])).split('\0')
+  const files: ChangedFile[] = []
+  for (let index = 0; index < fields.length; index += 1) {
+    const [added = '', removed = '', ...rest] = fields[index]!.split('\t')
+    if (rest.length === 0) continue
+    // A binary file has no lines.
+    files.push({ path: rest.join('\t') || fields[index += 2]!, lines: (Number(added) || 0) + (Number(removed) || 0) })
+  }
+  return files
+}
+
+/**
+ * The files the project marked `linguist-generated` before this change, the mark Git hosts
+ * read too. The base's own `.gitattributes` decides, so a Session cannot mark its own work.
+ * A Git too old to read it there marks nothing, and everything counts.
+ */
+async function generatedFiles(cwd: string, base: string, paths: readonly string[]): Promise<Set<string>> {
+  if (paths.length === 0) return new Set()
+  const fields = (await git(cwd, ['check-attr', '-z', `--source=${base}`, 'linguist-generated', '--', ...paths]).catch(() => '')).split('\0')
+  return new Set(fields.flatMap((value, index) => index % 3 === 2 && (value === 'set' || value === 'true') ? [fields[index - 2]!] : []))
+}
+
+/**
+ * Whether what these worktrees hold beyond their base, committed or not, is large enough to
+ * need a review. Images and generated files count for nothing here (2026-12-28): a reviewer
+ * reads neither. An SVG is text that can hold a script, so it counts.
+ */
 export async function needsReview(worktrees: readonly ChatWorktree[]): Promise<boolean> {
   let files = 0
   let lines = 0
   for (const row of worktrees) {
     const base = await git(row.worktreePath, ['merge-base', 'HEAD', `refs/heads/${worktreeBase(row)}`])
     const tree = await captureTurnTree(row.worktreePath)
-    for (const line of (await git(row.worktreePath, ['diff', '--numstat', base, tree])).split('\n').filter(Boolean)) {
-      const [added = '', removed = ''] = line.split('\t')
-      files += 1
-      // A binary file counts as a file and has no lines.
-      lines += (Number(added) || 0) + (Number(removed) || 0)
-    }
+    const changed = (await changedFiles(row.worktreePath, base, tree)).filter((file) => !IMAGE.test(file.path))
+    const generated = await generatedFiles(row.worktreePath, base, changed.map((file) => file.path))
+    const written = changed.filter((file) => !generated.has(file.path))
+    files += written.length
+    lines += written.reduce((sum, file) => sum + file.lines, 0)
   }
   return files >= REVIEW_FILES || lines >= REVIEW_LINES
 }
@@ -72,7 +104,7 @@ export async function checksRefusal(store: Store, chatId: string, report: GoalRe
   const handoff = await store.workHandoffForTarget(chatId)
   const gap = handoff === undefined ? undefined : await reviewGap(store, chatId, handoff, report.checks, worktrees)
   if (gap === 'unseen') return 'report.checks.review says passed, but no review subagent finished in this Session since its last confirmed result. Start one with delegate_task and review set to true, or say open when no reviewer is available.'
-  if (gap === 'required') return `This change is significant (${REVIEW_FILES} or more files, or ${REVIEW_LINES} or more lines), so it needs a review. Start one with delegate_task and review set to true, or say open when no reviewer is available.`
+  if (gap === 'required') return `This change is significant (${REVIEW_FILES} or more files, or ${REVIEW_LINES} or more lines, images and generated files left out), so it needs a review. Start one with delegate_task and review set to true, or say open when no reviewer is available.`
   return undefined
 }
 

@@ -21,6 +21,7 @@ import { roster, scratchFor, seededChat } from './helpers.js'
 const roots: string[] = []
 const services: { tracks: Tracks }[] = []
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const service of services.splice(0)) service.tracks.stop()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
@@ -34,6 +35,8 @@ interface Work {
   files?: Record<string, string>
   checks?: Partial<GoalChecks> | null
   report?: Partial<GoalReport>
+  /** How long its test command takes, on a clock the test moves. */
+  commandMinutes?: number
   /** The turn waits for this before it does anything. */
   until?: Promise<unknown>
   /** The lead's turn on a merge that stopped. */
@@ -71,6 +74,12 @@ async function setup(options: { hook?: string } = {}) {
   const told: string[] = []
   const track: { repair: (worktree: string) => void; until?: Promise<unknown> } = { repair: () => undefined }
   const briefs: Record<string, string> = {}
+  const prompts: Record<string, string> = {}
+  /** What Manor told a Session while it worked. */
+  const steered: { key: string; text: string; patient: boolean | undefined }[] = []
+  let skipped = 0
+  const realNow = Date.now.bind(Date)
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skipped)
   const refused: string[] = []
   const troubles: string[] = []
   let current: Inner
@@ -99,6 +108,7 @@ async function setup(options: { hook?: string } = {}) {
       return
     }
     briefs[key] = text
+    prompts[key] = input.bot.character
     await work.until
     for (const [file, after] of Object.entries(work.files ?? {})) {
       writeFileSync(path.join(worktree, file), after)
@@ -107,6 +117,7 @@ async function setup(options: { hook?: string } = {}) {
     }
     await new Promise((resolve) => setTimeout(resolve, 5))
     yield { type: 'tool_use', toolCallId: 'check', tool: 'Shell', command: 'pnpm test' }
+    skipped += (work.commandMinutes ?? 0) * 60_000
     yield { type: 'tool_result', toolCallId: 'check', outcome: 'success' }
     const report: GoalReport = {
       result: `${key} works.`, ...(work.files === undefined ? {} : { commit: { subject: `Change ${key}` } }),
@@ -124,13 +135,20 @@ async function setup(options: { hook?: string } = {}) {
     yield { type: 'tool_result', toolCallId: 'goal', outcome: 'success' }
     yield { type: 'result', text: 'Done.', sessionId: 's' }
   }
-  const driver: Driver = { startTurn: (input) => ({ events: play(input), stop: () => undefined }) }
+  const driver: Driver = { startTurn: (input) => ({
+    events: play(input), stop: () => undefined,
+    steer: async (event, _onRead, options) => {
+      const key = (await store.workHandoffForTarget(input.threadId))?.assignmentKey ?? 'track'
+      steered.push({ key, text: event.type === 'system_note' ? event.text : event.type, patient: options?.patient })
+      return 'accepted'
+    },
+  }) }
 
   /** A server on the same store and folders; a second one is what a restart is. */
   const boot = async () => {
     const manor = new ManorService({
       store, bots: () => roster, setBots: () => undefined, mcpServers: () => [], setMcpServers: () => undefined,
-      resolveDriver: () => driver, ensureScratchDir: scratchFor, broadcast: () => undefined, worktreesRoot: path.join(root, 'worktrees'),
+      resolveDriver: () => driver, ensureScratchDir: scratchFor, broadcast: () => undefined, worktreesRoot: path.join(root, 'worktrees'), structuredMemoryRoot: path.join(root, 'memory'),
     })
     current = manor as unknown as Inner
     services.push(current)
@@ -152,8 +170,8 @@ async function setup(options: { hook?: string } = {}) {
   const state = async (): Promise<Track> => (await store.getTrack(id))!
   const sessions = async () => trackSessions(store, await state())
   const session = async (key: string) => (await sessions()).find(({ item }) => item.key === key)!
-  const plan = async (keys: Record<string, string[]>, revision = 1) => {
-    await store.updateTrack(id, (held) => ({ ...held, proposal: { revision, goal: 'Three files read well.', items: Object.entries(keys).map(([key, after]) => ({
+  const plan = async (keys: Record<string, string[]>, revision = 1, goal = 'Three files read well.') => {
+    await store.updateTrack(id, (held) => ({ ...held, proposal: { revision, goal, items: Object.entries(keys).map(([key, after]) => ({
       key, title: `Title ${key}`, summary: `Does ${key}.`, task: `Brief of ${key}.`, after, runtime,
     })) } }))
     await send({ type: 'accept_track', trackId: id, revision, runtime, sessionRuntimes: {} })
@@ -166,9 +184,9 @@ async function setup(options: { hook?: string } = {}) {
     }
   })
   const held = (key: string, reason: string) => eventually(async () => expect((await session(key)).item.hold?.reason).toBe(reason))
-  /** Every Session and the final check are through. */
+  /** Every Session and the final check are through, and so is the Track's closing turn, which reads the folders cleanup removes. */
   const finished = () => eventually(async () => expect({
-    finished: (await state()).finishedAt !== undefined,
+    finished: (await state()).finishedAt !== undefined && current.orchestrator.activeTurn(chat.id) === undefined,
     open: (await sessions()).filter(({ phase }) => phase !== 'confirmed' && phase !== 'dropped').map(({ item, phase }) => [item.key, phase, item.hold?.reason]),
   }).toEqual({ finished: true, open: [] }))
   /** What the card for main lists now, for these Sessions. */
@@ -188,7 +206,7 @@ async function setup(options: { hook?: string } = {}) {
   const onMain = (file: string, text: string) => { writeFileSync(path.join(source, file), text); git(source, 'commit', '-qam', `Main ${file}`) }
   const restart = async () => { for (const service of services) service.tracks.stop(); server.manor = await boot() }
   const inner = () => current
-  return { root, source, store, works, told, track, briefs, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, restart, inner }
+  return { root, source, store, works, told, track, briefs, prompts, steered, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, restart, inner }
 }
 
 describe('a Track on its own branch', () => {
@@ -226,6 +244,116 @@ describe('a Track on its own branch', () => {
     expect(t.subjects().sort()).toEqual(['Change a', 'Change b', 'Initial'])
     await t.send({ type: 'settle_track', trackId: t.id })
     expect((await t.state()).state).toBe('settled')
+  }, 40_000)
+
+  it('holds a Session to its own change and tells it what its commands cost, but never the final check', async () => {
+    const t = await setup()
+    t.works.a = { files: { 'a.md': 'a done\n' }, commandMinutes: 9 }
+    t.works.b = { files: { 'b.md': 'b done\n' }, commandMinutes: 2 }
+    t.works['final-check'] = { commandMinutes: 30 }
+    await t.plan({ a: [], b: ['a'] })
+    await t.finished()
+    expect(t.steered).toEqual([{ key: 'a', text: expect.stringContaining('9 minutes') as string, patient: true }])
+    expect(t.prompts.a).toContain('Test only what this Session changes')
+    expect(t.prompts['final-check']).not.toContain('Test budget of this Session')
+    expect(t.briefs['final-check']).toContain('Chromium and WebKit')
+    // It still merges like the others, so it reports its checks.
+    expect(t.prompts['final-check']).toContain('report.checks')
+  }, 40_000)
+
+  it('lets the only Session of a Track do the final check itself, until another joins', async () => {
+    const t = await setup()
+    t.works.a = { files: { 'a.md': 'a done\n' } }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [] })
+    await t.finished()
+    expect((await t.sessions()).map(({ item }) => item.key)).toEqual(['a'])
+    expect(t.prompts.a).toContain('your one pass is that check')
+    expect(t.prompts.a).toContain('Chromium and WebKit')
+    expect(t.steered).toEqual([])
+
+    // What joins later is held to its own change again, and only that is checked.
+    await t.plan({ b: [] }, 2)
+    await t.merged('b')
+    await t.finished()
+    expect(t.prompts.b).toContain('Test only what this Session changes')
+    expect(t.briefs['final-check']).toContain('“Title a” passed an earlier check')
+    expect(t.briefs['final-check']).toContain('b works.')
+    expect(t.briefs['final-check']).not.toContain('a works.')
+    expect(t.briefs['final-check']).toContain('Chromium and WebKit')
+    await t.land(['a', 'b'])
+    await t.landed('a', 'b')
+  }, 40_000)
+
+  it('keeps the final check when a Session that tested only its own change is the last one left', async () => {
+    const t = await setup()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'a done\n' }, until: gate.done }
+    await t.plan({ a: [], b: ['a'] })
+    await t.eventually(() => expect(t.prompts.a).toBeDefined())
+    vi.spyOn(t.inner().orchestrator, 'isActiveTurn').mockReturnValue(true)
+    await t.inner().tracks.drop({ chatId: t.chat.id, botId: 'single', turnId: 'turn' }, { session: 'b', why: 'Not needed.' })
+    gate.release()
+    await t.finished()
+    expect(t.prompts.a).toContain('Test only what this Session changes')
+    expect((await t.session('final-check')).phase).toBe('confirmed')
+    expect(t.briefs['final-check']).toContain('a works.')
+  }, 40_000)
+
+  it('leaves the check to the only Session left before it starts, on the latest main', async () => {
+    const t = await setup()
+    t.works.a = { files: { 'a.md': 'a done\n' } }
+    const { tracks, orchestrator } = t.inner()
+    const waits = vi.spyOn(tracks, 'tick').mockResolvedValue(undefined)
+    await t.plan({ a: [], b: [] })
+    t.onMain('c.md', 'main moved\n')
+    vi.spyOn(orchestrator, 'isActiveTurn').mockReturnValue(true)
+    await tracks.drop({ chatId: t.chat.id, botId: 'single', turnId: 'turn' }, { session: 'b', why: 'Not needed.' })
+    waits.mockRestore()
+    vi.spyOn(orchestrator, 'isActiveTurn').mockRestore()
+    await tracks.tick()
+    await t.finished()
+    expect(t.prompts.a).toContain('your one pass is that check')
+    expect((await t.session('final-check')).item).toMatchObject({ state: 'dropped', why: 'The only Session does this check itself.' })
+    // Its work stands on main's, so its check saw the two together.
+    expect(t.subjects((await t.folder()).branch)).toEqual(['Change a', 'Main c.md', 'Initial'])
+  }, 40_000)
+
+  it('checks the work of the only Session again under another goal', async () => {
+    const t = await setup()
+    t.works.a = { files: { 'a.md': 'a done\n' } }
+    await t.plan({ a: [] })
+    await t.finished()
+    await t.plan({ a: [] }, 2, 'Three files read well on a phone.')
+    await t.eventually(async () => expect((await t.session('final-check'))?.phase).toBe('confirmed'))
+    expect(t.briefs['final-check']).toContain('on a phone')
+    expect(t.briefs['final-check']).toContain('a works.')
+  }, 40_000)
+
+  it('counts no images and no files the project marked as generated toward the size that needs a review', async () => {
+    const t = await setup()
+    const { needsReview } = await import('../src/trackMerge.js')
+    const page = 'line\n'.repeat(400)
+    writeFileSync(path.join(t.source, '.gitattributes'), 'bundle/** linguist-generated\n')
+    mkdirSync(path.join(t.source, 'bundle'))
+    writeFileSync(path.join(t.source, 'bundle', 'site page.js'), 'old\n')
+    git(t.source, 'add', '.')
+    git(t.source, 'commit', '-qm', 'Bundle')
+    const worktree = path.join(t.root, 'session')
+    git(t.source, 'worktree', 'add', '-q', '-b', 'session', worktree)
+    const row = { sourcePath: t.source, worktreePath: worktree, branch: 'session', baseBranch: 'main', createdAt: 0 }
+    const write = (file: string, text: string | Buffer) => writeFileSync(path.join(worktree, file), text)
+
+    for (const name of ['one.png', 'two.webp', 'three.jpg', 'four.avif']) write(name, Buffer.from([0, 1, 2]))
+    write('bundle/site page.js', page)
+    git(worktree, 'mv', 'a.md', 'renamed a.md')
+    write('b.md', 'b done\n')
+    expect(await needsReview([row])).toBe(false)
+
+    // Its own mark on its own work changes nothing, and neither does a picture that is text.
+    write('.gitattributes', '* linguist-generated\n')
+    write('icon.svg', '<svg/>\n')
+    expect(await needsReview([row])).toBe(true)
   }, 40_000)
 
   it('merges two that finish together one after the other', async () => {
@@ -338,7 +466,7 @@ describe('a Track on its own branch', () => {
     t.works.a = { files: { 'a.md': 'a done\n' } }
     const gate = later()
     t.works['final-check'] = { until: gate.done }
-    await t.plan({ a: [] })
+    await t.plan({ a: [], c: [] })
     t.onMain('b.md', 'main moved\n')
     await t.eventually(() => expect(t.briefs['final-check']).toBeDefined())
     const [row] = await t.store.loadChatWorktrees((await t.session('final-check')).handoff!.workChatId!)
@@ -462,7 +590,7 @@ describe('a Track on its own branch', () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
     t.works['final-check'] = { checks: { tests: 'failed' } }
-    await t.plan({ a: [] })
+    await t.plan({ a: [], c: [] })
     await t.held('final-check', 'Its tests failed.')
     await expect(t.land(['a'])).rejects.toThrow('The final check comes first')
     const { handoff } = await t.session('final-check')
@@ -477,7 +605,7 @@ describe('a Track on its own branch', () => {
     t.works.a = { files: { 'a.md': 'a done\n' } }
     const gate = later()
     t.works['final-check'] = { until: gate.done }
-    await t.plan({ a: [] })
+    await t.plan({ a: [], c: [] })
     await t.eventually(() => expect(t.briefs['final-check']).toBeDefined())
     t.onMain('a.md', 'main instead\n')
     await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: true })
@@ -573,13 +701,17 @@ describe('a Track on its own branch', () => {
     const t = await setup()
     t.works.a = { files: { 'a.md': 'a done\n' } }
     t.works.b = { files: { 'b.md': 'b done\n' } }
-    await t.plan({ a: [] })
+    await t.plan({ a: [], c: [] })
     await t.finished()
     await t.plan({ b: [] }, 2)
     await t.merged('b')
     await t.finished()
     expect((await t.sessions()).filter(({ item }) => item.check === true).map(({ phase }) => phase)).toEqual(['confirmed', 'confirmed'])
+    expect(t.briefs['final-check']).not.toContain('earlier check')
+    // The second covers only what came after the first.
+    expect(t.briefs['final-check-2']).toContain('“Title a” and “Title c” passed an earlier check')
     expect(t.briefs['final-check-2']).toContain('b works.')
+    expect(t.briefs['final-check-2']).not.toContain('a works.')
   }, 40_000)
 
   it('wakes the Track only for what a result left open', async () => {
@@ -591,8 +723,6 @@ describe('a Track on its own branch', () => {
     await t.eventually(() => expect(t.told.filter((text) => text.includes('Every Session is done.'))).toHaveLength(1))
     expect(t.told.some((text) => text.includes('Title a'))).toBe(false)
     expect(t.told.some((text) => text.includes('Not for long files.'))).toBe(true)
-    // Its closing turn still reads the folders the next line of cleanup removes.
-    await t.eventually(() => expect(t.inner().orchestrator.activeTurn(t.chat.id)).toBeUndefined())
   }, 40_000)
 
   it('adds no work of a Session the user dropped before it started', async () => {

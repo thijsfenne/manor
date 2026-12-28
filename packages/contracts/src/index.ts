@@ -4276,6 +4276,8 @@ export const TrackItemSchema = TrackPlanItemSchema.extend({
   interrupted: z.literal(true).optional(),
   // The last check over the combined work, which Manor puts at the end of the list itself.
   check: z.literal(true).optional(),
+  // It was the only Session when it started, so it does that check itself and none follows.
+  checksAll: z.literal(true).optional(),
   // Why this result (its handoff `version`) does not merge into the Track by itself.
   hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300) }).optional(),
 })
@@ -6747,8 +6749,10 @@ export interface TurnHandle {
    * Refused means no delivery; uncertain must never be automatically replayed.
    * `onRead` runs once the model has the message in a request, which accepted does not
    * promise. A driver that cannot tell never calls it.
+   * `patient` is for a note that can wait: running work stays in front, and the model
+   * reads the note once that work is done.
    */
-  steer?(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, onRead?: () => void): Promise<'accepted' | 'refused' | 'uncertain'>
+  steer?(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, onRead?: () => void, options?: { patient?: boolean }): Promise<'accepted' | 'refused' | 'uncertain'>
   // Kill the underlying process; the driver must then end the stream.
   stop(): void
 }

@@ -95,6 +95,7 @@ import { composeStandingContextBundle } from './standingContext.js'
 import { composeProjectMemoryBundle } from './projectMemory.js'
 import { composeStructuredMemoryBundle, type MemoryRowRanker, type StructuredMemoryBundle } from './structuredMemory.js'
 import { mergesIntoTrack } from './trackMerge.js'
+import type { TrackTests } from './trackTestBudget.js'
 import { effectiveRepoPaths, liveWorktreeBranch, restoreWorktrees } from './worktree.js'
 import { proofRouteBlock, screenshotRoutes, visibleOnlyFolders } from './verifySkills.js'
 import { captureFolderStats, captureTurnTree, changedFolderFiles, diffTurnTrees, namesFile, unmeasuredPaths } from './turnFileSnapshots.js'
@@ -129,6 +130,7 @@ import { estimateContext } from './contextEstimate.js'
 import { offeredPrefix, prefixChanges, type PrefixParts } from './promptFingerprint.js'
 import { STALL_CONTINUE_NUDGE } from './stalledTurn.js'
 import { repeatNudge, type RepeatedCall } from './repeatedCalls.js'
+import { commandNudge, createCommandClock } from './commandClock.js'
 import { PrepClock } from './runtimeDiagnostics.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -1480,7 +1482,11 @@ export class TurnRunner {
     const allowGoal = turn.goal?.owner.id === bot.id || (single && turn.goalSession === true)
     // Its Track keeps its place, so such a Session has no row in notes.md.
     const startedFrom = allowGoal && threadPaths !== undefined && !threadRoom ? await this.options.store.workHandoffForTarget(chatId) : undefined
-    const ofTrack = startedFrom !== undefined && await this.options.store.trackForChat(startedFrom.sourceChatId) !== undefined
+    const itsTrack = startedFrom === undefined ? undefined : await this.options.store.trackForChat(startedFrom.sourceChatId)
+    const ofTrack = itsTrack !== undefined
+    // The final check has a brief of its own from Manor.
+    const itsItem = itsTrack?.items.find((item) => item.key === startedFrom!.assignmentKey)
+    const trackTests: TrackTests | undefined = !ofTrack || !mergesIntoTrack(mapping) || itsItem?.check === true ? undefined : itsItem?.checksAll === true ? 'all' : 'own'
     // A side chat gets no interaction tools at all: it may not ask, draft or hand over a file.
     const interactionMcp = aside ? undefined : this.options.interactionMcp?.(chatId, acting, turnId, !unattended, {
       driver: runningOn,
@@ -1876,7 +1882,7 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      injectedMemoryReads, structuredMemory, botNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, beforeTurn, offersWork, threadTurn, ofTrack,
+      injectedMemoryReads, structuredMemory, botNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, beforeTurn, offersWork, threadTurn, ofTrack, trackTests,
       sessionProposes: sessionProposes && workMcp !== undefined,
       proposesWork: threadTurn && allowWorkHandoff && workMcp !== undefined,
       // A Session's own lead: a Single chat in a project that is not the project's thread.
@@ -1951,7 +1957,7 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, ofTrack, sessionLead, sessionProposes, proofRouteOffer,
+      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, ofTrack, trackTests, sessionLead, sessionProposes, proofRouteOffer,
     } = setup
     let { sessionId, seededThroughEventId, parentSeededThroughEventId } = setup.session
     let retriedFresh = false
@@ -1970,6 +1976,7 @@ export class TurnRunner {
     let promptedSteeringVersion = 0
     /** The turn already nudged a bot out of a loop; the next loop ends the turn. */
     let repeatNudged = false
+    const commandClock = trackTests === 'own' ? createCommandClock() : undefined
     /** A fresh attempt after a loop on a runtime without mid-turn input starts with this nudge. */
     let repeatNudgeNext: ThreadEvent | undefined
     // What the silent attempt cost. Its `turn_result` is never written (that row is
@@ -2118,7 +2125,7 @@ export class TurnRunner {
       ]
       const routed = room?.kind === 'project' && !single
         ? withWorkRoutingRule(skilled, household, turn.goal?.owner)
-        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled, mergesIntoTrack(mapping))
+        : single && (turn.goal?.owner.id === bot.id || turn.goalSession === true) ? withSingleGoalRule(skilled, mergesIntoTrack(mapping), trackTests)
           : sessionLead ? withSessionPlanRule(skilled) : skilled
       const instructed = offersWork
           ? withWorkHandoffRule(routed, workProjects, room?.projectId, this.roster().filter((candidate) => candidate.placement === 'session'), threadTurn)
@@ -2303,6 +2310,9 @@ export class TurnRunner {
           handle,
           `attempt_${attempt}`,
           (event) => {
+            const cost = commandClock?.observe(event)
+            // Advice: it waits for running work, and one that does not arrive is not sent again.
+            if (cost !== undefined && !state.aborted && !chat.discarded) void handle.steer?.(commandNudge(cost), undefined, { patient: true }).catch(() => undefined)
             // A compaction, reconnect or Codex warning can come before the model reads the prompt.
             if (event.type === 'delta' || event.type === 'message' || event.type === 'reasoning' ||
               event.type === 'todo_update' || (event.type === 'tool_use' && event.tool !== 'codex')) promptAdded = 0
@@ -2316,6 +2326,7 @@ export class TurnRunner {
           onRepeatedCall,
         )
         attemptRunning = false
+        commandClock?.endAttempt()
         // A provider may finish while a durable addition is awaiting delivery.
         // Drain that decision before committing the cursor or choosing a retry.
         state.steerable = false

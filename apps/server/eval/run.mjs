@@ -240,12 +240,12 @@ async function play(entry, settings, folder) {
     let trouble = ''
     seeding.stderr.on('data', (chunk) => { trouble += chunk })
     if (await new Promise((resolve) => seeding.on('close', resolve)) !== 0) throw new Error(`Seeding failed: ${trouble.slice(-1500)}`)
-    const { chatId } = json(path.join(run, 'seeded.json'))
+    const { chatId, trackId } = json(path.join(run, 'seeded.json'))
 
     server = sandboxed([tsx, ...clock, 'src/main.ts'])
     const log = path.join(run, 'server.log')
     for (const stream of [server.stdout, server.stderr]) stream.on('data', (chunk) => appendFileSync(log, chunk))
-    const seen = await converse({ port, chatId, entry, fill, room, runtime: { driver: 'claude', model, effort }, server })
+    const seen = await converse({ port, chatId, trackId, entry, fill, room, runtime: { driver: 'claude', model, effort }, server })
     invalid = seen.invalid
     if (seen.chatId === undefined) throw new Error(seen.invalid ?? 'no Session started')
     const db = new DatabaseSync(path.join(run, 'data/sqlite/manor.db'), { readOnly: true })
@@ -285,7 +285,7 @@ async function play(entry, settings, folder) {
 }
 
 /** Sends the message or accepts the Session, answers cards the case has answers for, and waits until the room is quiet. */
-function converse({ port, chatId, entry, fill, room, runtime, server }) {
+function converse({ port, chatId, trackId, entry, fill, room, runtime, server }) {
   const limit = (entry.minutes ?? 8) * 60_000
   return new Promise((resolve, reject) => {
     let chat = chatId
@@ -296,6 +296,8 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
     let background = 0
     let working = false
     let finished = false
+    let goalCall
+    let through = false
     const next = [...(entry.next ?? [])]
     const finish = (value) => { if (finished) return; finished = true; clearTimeout(cap); clearTimeout(quiet); socket?.terminate(); resolve({ chatId: chat, ...value }) }
     const cap = setTimeout(() => finish({ invalid: `timeout after ${entry.minutes ?? 8} minutes` }), limit)
@@ -307,7 +309,8 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
     server.on('exit', (code) => { if (!finished) { finished = true; clearTimeout(cap); reject(new Error(`Manor stopped with ${code}`)) } })
     const send = (message) => socket.send(JSON.stringify(message))
     const begin = () => {
-      if (entry.message === undefined) send({ type: 'accept_work_handoff', handoffId: 'handoff-1', mode: 'single', runtime, checkout: { mode: entry.checkout ?? 'current' }, requestId: 'accept' })
+      if (trackId !== undefined) send({ type: 'accept_track', trackId, revision: 1, runtime, sessionRuntimes: {}, requestId: 'track' })
+      else if (entry.message === undefined) send({ type: 'accept_work_handoff', handoffId: 'handoff-1', mode: 'single', runtime, checkout: { mode: entry.checkout ?? 'current' }, requestId: 'accept' })
       else { send({ type: 'open_chat', chatId: chat }); send({ type: 'send_message', chatId: chat, text: fill(entry.message), requestId: 'say' }) }
     }
     const dial = (tries) => {
@@ -318,9 +321,17 @@ function converse({ port, chatId, entry, fill, room, runtime, server }) {
         const message = JSON.parse(String(raw))
         if (message.type === 'error' || (message.type === 'notice' && message.requestId !== undefined)) { finish({ invalid: `Manor refused: ${JSON.stringify(message).slice(0, 300)}` }); return }
         if (message.type === 'ack' && message.requestId === 'accept') { chat = message.workChatId; send({ type: 'open_chat', chatId: chat }) }
+        if (trackId !== undefined && chat === undefined && message.type === 'directory') {
+          chat = message.workHandoffs?.find((handoff) => handoff.assignmentKey === 'task-1')?.workChatId ?? undefined
+          if (chat !== undefined) send({ type: 'open_chat', chatId: chat })
+        }
         if (message.chatId !== undefined && chat !== undefined && message.chatId !== chat) return
         // Anything a turn does means it still runs, also when its start came before the room was open.
         if (message.type === 'delta' || (message.type === 'event' && ['tool_use', 'tool_result', 'bot_message'].includes(message.event?.type))) clearTimeout(quiet)
+        // The measured Session is through, so its Track stops before it starts the final check.
+        if (trackId !== undefined && message.type === 'event' && message.event?.type === 'tool_use' && /goal_reached$/.test(message.event.tool)) goalCall = message.event.toolCallId
+        if (message.type === 'event' && message.event?.type === 'tool_result' && message.event.toolCallId === goalCall && message.event.outcome === 'success') through = true
+        if (through && message.type === 'turn_state' && message.state !== 'running') send({ type: 'set_track_stopped', trackId, stopped: true, requestId: 'stop' })
         if (message.type === 'turn_state') { if (message.state === 'running') running.add(message.turnId); else { running.delete(message.turnId); ended = true } if (message.state === 'error') { finish({ invalid: 'the turn crashed' }); return } settle() }
         if (message.type === 'turn_background') { background = (message.agents ?? 0) + (message.commands ?? 0); settle() }
         // A turn can end while its background job runs on; Manor wakes the bot when that job is done.

@@ -1,6 +1,7 @@
 import { option, type McpToolServer } from './stdio.js'
 import { DROP_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_INPUTS, WORK_TOOL_NAME, isWorkToolName, type WorkToolRoom } from '../workTool.js'
 import { isRecord } from '../isRecord.js'
+import { BRIEF_TEST_RULE } from '../trackTestBudget.js'
 import { PROJECT_ICONS } from '@manor/contracts'
 import { z } from 'zod/v4'
 
@@ -92,7 +93,7 @@ const planTrack = {
       goal: { type: 'string', minLength: 1, maxLength: 1000, description: 'What is true when the theme is done, in one to three plain sentences: a result the Sessions can deliver and check, not a score someone else gives. The user approves it and every Session must serve it.' },
       sessions: {
         type: 'array', maxItems: 20,
-        description: 'The Sessions planned now, in the order to start them; more can join within the goal later. What only the user can decide comes first, in a small Session that asks it: approval of content or facts, or a quick sketch to pick from when a visible change could look several ways. Only Sessions that build on the answer wait for it. Each task asks to test what that Session changes. In a project with Git, leave out a test of everything together, which Manor runs at the end, and work that needs the merge to main first, such as a production deploy.',
+        description: 'The Sessions planned now, in the order to start them; more can join within the goal later. What only the user can decide comes first, in a small Session that asks it: approval of content or facts, or a quick sketch to pick from when a visible change could look several ways. Only Sessions that build on the answer wait for it. Small changes to the same files are one Session: two that share files are refused unless one builds on the other through after. In a project with Git, Manor checks everything together at the end, so leave that out, and work that needs the merge to main first, such as a production deploy. ' + BRIEF_TEST_RULE,
         items: {
           type: 'object',
           properties: {

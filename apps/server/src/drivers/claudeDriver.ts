@@ -1659,7 +1659,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       }
 
       /** Steering written but not yet started. A result while one waits is not the turn's last. */
-      const queuedSteers = new Set<string>()
+      const queuedSteers = new Map<string, { patient: boolean }>()
       /** Unsettled steers. `received` ends the receipt clock; only a start settles as accepted. */
       const steerAcks = new Map<string, { received: () => void; settle: (delivery: 'accepted' | 'uncertain') => void }>()
       /** Results of runs that ended while an addition still waited, folded into the last one. */
@@ -1859,7 +1859,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       // Work that starts before the CLI read a steer would hold it the same way.
       // Work started after the steer was read is the answer to it and stays in front.
       parser.onForegroundTask = (toolCallId) => {
-        if (queuedSteers.size > 0) moveToBackground(toolCallId)
+        if ([...queuedSteers.values()].some(({ patient }) => !patient)) moveToBackground(toolCallId)
       }
       // The CLI hands over the end of background work at its next model request too, so a
       // bot that sleeps until the work is done learns of it only when the sleep is over.
@@ -2087,7 +2087,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
 
       return {
         events: queue,
-        async steer(event, onRead) {
+        async steer(event, onRead, { patient = false } = {}) {
           if (!steerable || proc === undefined || !proc.reportsCommands || !proc.inputOpen || !promptWritten ||
             stopped || settled || sawTerminalLine) return 'refused'
           const uuid = randomUUID()
@@ -2102,7 +2102,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
               resolve(delivery)
             }
             steerAcks.set(uuid, { received: () => clearTimeout(timer), settle })
-            queuedSteers.add(uuid)
+            queuedSteers.set(uuid, { patient })
             try {
               writeInput(steeringContent(event, options.bots(), input), uuid, 'next')
             } catch {
@@ -2110,7 +2110,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
               settle('uncertain')
               return
             }
-            if (parser.runsForegroundTask()) moveToBackground()
+            if (!patient && parser.runsForegroundTask()) moveToBackground()
           })
         },
         stop() {

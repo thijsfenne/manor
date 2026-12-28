@@ -1899,6 +1899,24 @@ describe('steering', () => {
       if (live) expect(report).toHaveBeenCalledWith(expect.objectContaining({ type: 'wake' }))
     })
 
+    it('leaves work in front for a patient steer, until one that cannot wait comes along', async () => {
+      const { child, handle, sent, boot } = start()
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      runTool(child, 'toolu_1', 'b1')
+      await tick()
+      void handle.steer?.(addition('Rerun only what failed'), undefined, { patient: true })
+      await tick()
+      child.stdout.write(lifecycle(sent().find((message) => message.priority === 'next')?.uuid, 'queued'))
+      runTool(child, 'toolu_2', 'b2')
+      await tick()
+      expect(controls(sent)).toEqual([])
+
+      void handle.steer?.(addition('Stop, use the staging database'))
+      await tick()
+      expect(controls(sent).map((message) => message.request)).toEqual([{ subtype: 'background_tasks' }])
+    })
+
     it('leaves a steer alone when nothing runs, and moves only work started before the steer was read', async () => {
       const { child, handle, sent, boot } = start()
       onTestFinished(() => { handle.stop() })

@@ -32,6 +32,7 @@ import {
   type Reviewer,
   type SubagentChoice,
 } from '@manor/contracts'
+import { BRIEF_TEST_RULE, trackTestRule, type TrackTests } from './trackTestBudget.js'
 import { connectionCatalogEntry } from './mcp/capabilityCatalog.js'
 import { botNotesPath, type MemoryTarget } from './memoryTarget.js'
 import { BOT_NOTE_LINE_MAX } from './botNotes.js'
@@ -970,7 +971,7 @@ const GOAL_COMMIT_RULE =
 /** The same for a Session that merges into its Track's branch (2026-12-27): no Confirm stands in between. */
 const TRACK_COMMIT_RULE = [
   `Do not commit this Session's changes yourself. Its base is the branch of its Track, and the goal the user approved there covers merging into it. After ${GOAL_REACHED_TOOL} Manor commits exactly this Session's files with the message in report.commit and merges them there; the user confirms only the Track's step to main. When this Session changed files, always pass report.commit: a subject in imperative mood under 72 characters and a body with the why, ending with any attribution lines your instructions require on commits.`,
-  'Always pass report.checks, and truthfully: tests is passed, failed or not_needed; review is passed when the required review ran and no must is open, open when it did not run or a must is open, and not_required when the change is not significant. A failed or open check, or a choice for the user, keeps the result out of the Track until the user decides, so list a choice only when it is really theirs.',
+  'Always pass report.checks, and truthfully: tests is passed, failed or not_needed; review is passed when the required review ran and no must is open, open when it did not run or a must is open, and not_required when the change is not significant. Images and files the project marks linguist-generated in .gitattributes do not count toward that size, but images from protected content, new behaviour, security and data always get a review. A failed or open check, or a choice for the user, keeps the result out of the Track until the user decides, so list a choice only when it is really theirs.',
 ].join(' ')
 
 /**
@@ -978,11 +979,12 @@ const TRACK_COMMIT_RULE = [
  * result card Multiple has, without the team: one voice, no nudge and no chain, and
  * significant changes follow `singleSubagentRule`, without a server review gate.
  */
-export function withSingleGoalRule(bot: BotConfig, intoTrack = false): BotConfig {
+export function withSingleGoalRule(bot: BotConfig, intoTrack = false, tests?: TrackTests): BotConfig {
   const block = [
     '[Manor] Goal of this Session:',
     `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; ${intoTrack ? 'Manor then merges the result into its Track' : 'Manor then shows the user the result card with Confirm where this Session was started'}. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
     SESSION_PLAN_RULE,
+    ...(tests === undefined ? [] : [trackTestRule(tests)]),
     GOAL_REPORT_RULE,
     intoTrack ? TRACK_COMMIT_RULE : GOAL_COMMIT_RULE,
   ].join('\n')
@@ -1053,7 +1055,7 @@ export function withTrackRule(bot: BotConfig, title: string, projectName: string
     'When the last results changed little, or you would only try the same again, add none: say what was reached, what is open and what you advise, and ask the user.',
     'Leave provider, model and effort to the user\'s model rules in your newest "runtimes" context: copy the category that fits, or leave them out when none does. A model the user names comes first. Never switch a Session to another model because a limit is low; it waits.',
     'Questions of your Sessions come here. Answer one with answer_session_question when a preferences.md line, or a Decision line on the card it links to, covers it, quoting that line, or when it is a practical matter inside the approved goal, saying why. Product choices, scope, credentials and anything that cannot be undone are the user\'s: leave the card and give your advice. A lasting wish of the user goes to the project thread with report_to_project.',
-    'You never confirm, commit, merge or push. In a project with Git this Track has its own branch: Manor merges a finished Session into it once its tests and review hold, and at the end runs a final check, which tests everything together. So plan no such Session, and let each one test only what it changes. The user confirms only the step to the main branch, midway or at the end, on the card in this Track. Planned Sessions run before that step, so work that needs it done, such as a production deploy, is not in the plan: name it when you close, and propose it after the merge. Where a result waits for the user instead, its card says why.',
+    `You never confirm, commit, merge or push. In a project with Git this Track has its own branch: Manor merges a finished Session into it once its tests and review hold, and at the end runs a final check over everything together. So plan no such Session. ${BRIEF_TEST_RULE} The user confirms only the step to the main branch, midway or at the end, on the card in this Track. Planned Sessions run before that step, so work that needs it done, such as a production deploy, is not in the plan: name it when you close, and propose it after the merge. Where a result waits for the user instead, its card says why.`,
     'Write little. The list beside this Track shows every state, so never write only to say that something started, merged, is fine or needs nothing.',
     'A correction or follow-up on the work of one of your Sessions goes to it with send_to_session, in their words. A turn Manor starts for news of a Session never calls send_to_session.',
     SESSION_MENTION_RULE,

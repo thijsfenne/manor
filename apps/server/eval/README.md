@@ -19,8 +19,8 @@ A case is a folder in `cases/`. Only `case.json`, `grader.mjs` and one of `task.
 
 | File | What it is |
 | --- | --- |
-| `case.json` | Room (`session`, `dm` or `thread`), model, effort, project, time limit, group, and the real `failure` it stands for |
-| `task.md` | The accepted task of a Session |
+| `case.json` | Room (`session`, `track`, `dm` or `thread`), model, effort, project, time limit, group, and the real `failure` it stands for |
+| `task.md` | The accepted task of a Session. In a `track` room that Session is the first of a Track, and the run ends with it, before anything else in that Track starts. Its files are in `worktrees/` of the result, not in `work/` |
 | `message.md` | The user's newest message in a DM or a project thread |
 | `conversation.jsonl` | What was said before, one `{from, text, minutesAgo}` per line |
 | `persona.md` | The instructions of the DM bot |
@@ -34,7 +34,7 @@ A case is a folder in `cases/`. Only `case.json`, `grader.mjs` and one of `task.
 | `records.json` | Workspace settings |
 | `grader.mjs` | Gets the run and returns `[{name, pass, detail}]`; the run passes when all of them do |
 
-`{{home}}`, `{{memory}}` and `{{work}}` in a file become the folders of that run. Less common keys of `case.json` are `answers` (replies to question cards), `childReplies` (what a delegated child reports), `next` (later messages), `clock` (the local time it happened), `extends` (another case to build on) and `stopAfter` (a tool that ends the run).
+`{{home}}`, `{{memory}}` and `{{work}}` in a file become the folders of that run. Less common keys of `case.json` are `answers` (replies to question cards), `childReplies` (what a delegated child reports, and after how many `seconds`), `next` (later messages), `clock` (the local time it happened), `extends` (another case to build on) and `stopAfter` (a tool that ends the run).
 
 Everything a case leaves out comes from the current source: the system prompt, the tools and what they answer. `prompt-1.md` in a result shows the exact prompt.
 

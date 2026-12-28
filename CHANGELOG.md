@@ -5,6 +5,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 ## Unreleased
 
 - A review or advice from a subagent now reaches the bot that asked as soon as it is given. Before, a command the reviewer had left running could keep the bot waiting for up to half an hour. The bot now also gets the whole report when a short closing message followed it.
+- Sessions in a Track finish sooner. Each has a test budget: quick looks while it builds, one pass over its own change beside the review, and after that only what failed or a fix touches, in one browser. Manor tells it what its commands cost after 8 and 16 minutes. The Track's final check does the other browser and every screen size; after a late change it checks only that, and a Track with one Session leaves the check to that Session. Small changes to the same files go into one Session instead of waiting for each other. Images, and files the project marks `linguist-generated` in `.gitattributes`, no longer make a change large enough to need a review by themselves.
 - A phone that is limited to one bot can no longer approve what that bot wants to do. It shows the request without its options and gets no notification for it. You approve on the Mac or on your own phone.
 - When the mail watch cannot sort a new mail, for example because a usage limit is spent, it now tries once more after twenty minutes. Before, you never heard about that mail.
 - A message that waits behind a running bot is no longer lost when Manor restarts normally. It stays waiting and runs after the start.
