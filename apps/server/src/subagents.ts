@@ -28,7 +28,7 @@ import {
   type UserInputQuestion,
 } from '@manor/contracts'
 import { attachedMcpEnvironment, redactGrantedEnvValues } from './childEnv.js'
-import { ADVISER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from './composer.js'
+import { ADVISER_RULE, FINAL_ANSWER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from './composer.js'
 import type { UserInputContext } from './interactionCapability.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
 import { askModeFor } from './mcp/interactionAttachment.js'
@@ -565,6 +565,7 @@ export class Subagents {
         ...(nestedMcp === undefined ? {} : { mcpServers: [nestedMcp] }),
         catchUp: [catchUp], isFullCatchUp: true, infrastructure: true, delegated: true,
         ...(child.advice === true || onlyReads(child) ? { readOnly: true as const } : {}),
+        ...(judges(child) ? { answerIsFinal: true as const } : {}),
       })
       if (live.cancelReason !== undefined) live.handle.stop()
       const outcome = await stream.consume(live.handle, live.turnId)
@@ -573,7 +574,10 @@ export class Subagents {
         reason = live.cancelReason
       } else if (outcome.kind === 'result') {
         state = 'done'
-        result = scrubCredentialText(outcome.text.slice(0, SUBAGENT_TEXT_MAX), live.redact)
+        // Claude and Antigravity give only the last message as the turn's text.
+        result = judges(child)
+          ? judgement(await this.options.store.loadEvents(live.chatId))
+          : scrubCredentialText(outcome.text.slice(0, SUBAGENT_TEXT_MAX), live.redact)
         usage = outcome.usage
         reportedModel = outcome.reportedModel
         await draftAppend({
@@ -659,6 +663,7 @@ export class Subagents {
           ? 'Make reasonable assumptions and state them in the result. Use ask_user only when you cannot go on without the user: it holds you until they answer in the chat that started you.'
           : 'Nobody can answer questions while you work: make reasonable assumptions and state them in the result.',
         ...(child.advice === true ? [ADVISER_RULE] : onlyReads(child) ? [READING_REVIEWER_RULE] : []),
+        ...(judges(child) ? [FINAL_ANSWER_RULE] : []),
         delegates
           ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, choices)}`
           : 'Do not delegate or start other subagents.',
@@ -714,7 +719,9 @@ export class Subagents {
     // Not live means not running, whatever an interrupted write left on the row.
     const status = child.state === 'running' ? 'cancelled' : child.state
     if (status !== 'done') return { ...base, status, ...(child.reason === undefined ? {} : { reason: child.reason }) }
-    const answer = [...await this.options.store.loadEvents(chat.id)].reverse()
+    const events = await this.options.store.loadEvents(chat.id)
+    if (judges(child)) return { ...base, status, result: judgement(events) }
+    const answer = [...events].reverse()
       .find((event) => event.type === 'bot_message' && event.botId === SUBAGENT_VOICE.id)
     return { ...base, status, result: answer?.type === 'bot_message' ? answer.text.slice(0, SUBAGENT_TEXT_MAX) : '' }
   }
@@ -784,6 +791,27 @@ export function childTools(parentTools: readonly string[], driver: DriverName): 
  * also allowing changes. Reviewers elsewhere keep their tools, to run a probe.
  */
 const onlyReads = (child: SubagentChild): boolean => child.review === true && child.driver === 'antigravity'
+
+/** A child that reviews or advises: its answer is the whole result, unlike a child that does work. */
+const judges = (child: SubagentChild): boolean => child.review === true || child.advice === true
+
+/**
+ * Everything a reviewer or adviser said, since a report is often followed by a short
+ * closing message. Past the limit the oldest messages go first, and the message that no
+ * longer fits keeps its opening.
+ */
+function judgement(events: readonly ThreadEvent[]): string {
+  let text = ''
+  for (const event of [...events].reverse()) {
+    if (event.type !== 'bot_message' || event.botId !== SUBAGENT_VOICE.id || event.text.trim().length === 0) continue
+    const rest = text.length === 0 ? '' : `\n\n${text}`
+    const room = SUBAGENT_TEXT_MAX - rest.length
+    if (room <= 0) break
+    text = event.text.slice(0, room) + rest
+    if (event.text.length > room) break
+  }
+  return text
+}
 
 /** What an adviser reads with. Nothing here writes, runs a command or starts a subagent. */
 const ADVISER_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']

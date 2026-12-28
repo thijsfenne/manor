@@ -1151,6 +1151,10 @@ const READING_REVIEWER_BRIEF =
 export const READING_REVIEWER_RULE =
   'You review code changes by reading only. Your file reading and search tools work; commands and edits are refused, so do not try them. Read the diff and the files your task names, then give your findings.'
 
+/** A reviewer or adviser's turn ends at its answer, so it must not end while a command it needs still runs. */
+export const FINAL_ANSWER_RULE =
+  'Your answer is final when you end your turn: shell commands still running are stopped then, and you are not woken for them. Wait for a command whose outcome you need before you answer.'
+
 /**
  * Reviewer choice stays in the prompt: Settings, sign-in and usage limits change between
  * turns, and the lead sees what delegate_task allows. The reviewers, their order and

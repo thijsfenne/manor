@@ -745,9 +745,13 @@ export class StreamParser {
     return this.unreadEnds.size > 0
   }
 
-  /** Background work whose end the bot still needs. A wait Manor moved aside is not: the turn may end without it. */
-  awaitsBackground(): boolean {
-    return this.unansweredNotification || [...this.backgroundTasks.keys()].some((taskId) => !this.movedWaits.has(taskId))
+  /**
+   * Background work whose end the bot still needs. A wait Manor moved aside is not: the
+   * turn may end without it. A final answer needs only helpers: a command may never end.
+   */
+  awaitsBackground(answerIsFinal: boolean): boolean {
+    return this.unansweredNotification || [...this.backgroundTasks].some(([taskId, { kind }]) =>
+      !this.movedWaits.has(taskId) && (!answerIsFinal || kind === 'agent'))
   }
 
   /** Moved waits that still sleep; the turn that ends without them stops them, or their end would start a run. */
@@ -1674,7 +1678,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       let idleWaitingOnBackground = false
       let backgroundCap: NodeJS.Timeout | undefined
       let staleWait: NodeJS.Timeout | undefined
-      const waitingOnBackground = () => parser.awaitsBackground()
+      const waitingOnBackground = () => parser.awaitsBackground(input.answerIsFinal === true)
       /** The wait the client was last told about, so each change is sent once. */
       let shownWait = { agents: 0, commands: 0 }
       /** While the turn only waits, the client shows what it waits on instead of Thinking. */
@@ -1781,12 +1785,14 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       }
       parser.onBackgroundAck = (toolCallId) => toolIdle.see({ type: 'tool_result', toolCallId })
 
-      const endWith = (event: RuntimeEvent) => {
+      /** `leftRunning`: commands still run, and a CLI that exits on closed input first would orphan them. */
+      const endWith = (event: RuntimeEvent, leftRunning = false) => {
         releaseHeldMessages()
         closeOpenRows()
         sawTerminalLine = true
         if (backgroundCap !== undefined) clearTimeout(backgroundCap)
-        closeInput()
+        if (leftRunning) killChild()
+        else closeInput()
         if (resultGrace === undefined) {
           resultGrace = setTimeout(() => {
             killChild()
@@ -1925,7 +1931,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
               continue
             }
             heldResult = queuedSteers.size > 0 || !answeredPrompt || background ? result : undefined
-            if (heldResult === undefined) endWith(result)
+            if (heldResult === undefined) endWith(result, input.answerIsFinal === true && parser.backgroundTasks.size > 0)
             else if (background) holdForBackground()
           } else if (safeEvent.type === 'error') {
             // A deleted transcript ends in a failed result line before any init.

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -1112,6 +1113,83 @@ describe('background work outliving the main turn', () => {
     } finally {
       delete process.env.MANOR_TEST_CAPABILITY
     }
+  })
+
+  describe('for a reviewer or adviser, whose answer is final', () => {
+    const commandStarted = notification('item/started', { threadId: 'thread-1', item: {
+      type: 'commandExecution', id: 'shell-1', command: 'python3 webkit.py', status: 'inProgress',
+    } })
+    const answered = [said('turn-1', 'msg-1', '## Standards'), said('turn-1', 'msg-2', 'Closing note.'), turnDone('turn-1')]
+
+    it('answers at once and stops a command that never ends', async () => {
+      const { child, events, write, turnStarts } = await start({}, { answerIsFinal: true })
+      await write(commandStarted, ...answered)
+      expect(child.signals).toEqual(['SIGTERM'])
+      child.stdout.end()
+      child.emit('close', null)
+      const seen = await events
+      expect(turnStarts()).toEqual([])
+      expect(seen.filter((event) => event.type === 'error')).toEqual([])
+      expect(seen).toContainEqual({ type: 'tool_result', toolCallId: 'shell-1', outcome: 'stopped' })
+      expect(seen.at(-1)).toMatchObject({ type: 'result', text: '## Standards\n\nClosing note.' })
+    })
+
+    it('still holds the same command for a child that does work', async () => {
+      const { child, handle, events, write } = await start({}, { delegated: true })
+      await write(commandStarted, ...answered)
+      expect(await settledWithin(events, 1_000)).toBe(false)
+      expect(child.signals).toEqual([])
+      handle.stop()
+      await events
+    })
+
+    it('waits for a native helper, then leaves the command that still runs', async () => {
+      const { child, events, write, turnStarts } = await start({}, { answerIsFinal: true })
+      await write(commandStarted, helperStarted, ...answered)
+      expect(await settledWithin(events, 1_000)).toBe(false)
+      expect(child.signals).toEqual([])
+
+      await write(...helperFinished)
+      const wake = await until(turnStarts)
+      expect(wake).toHaveLength(1)
+      await write(JSON.stringify({ id: wake[0]?.id, result: { turn: { id: 'turn-2' } } }),
+        said('turn-2', 'msg-3', 'The helper agrees.'), turnDone('turn-2'))
+      await until(() => child.signals)
+      expect(child.signals).toEqual(['SIGTERM'])
+      child.stdout.end()
+      child.emit('close', null)
+      expect((await events).at(-1)).toMatchObject({ type: 'result', text: '## Standards\n\nClosing note.\n\nThe helper agrees.' })
+    })
+
+    it('leaves no process behind, not even one in its own group that ignores TERM', async () => {
+      vi.useRealTimers()
+      const cli = `
+        const say = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
+        const item = (method, item) => say({ method, params: { threadId: 'thread-1', item } })
+        require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+          const { id } = JSON.parse(line)
+          if (id === 0) say({ id, result: {} })
+          if (id === 1) say({ id, result: { thread: { id: 'thread-1' }, model: 'gpt-5.6-sol', serviceTier: null } })
+          if (id !== 2) return
+          say({ id, result: { turn: { id: 'turn-1' } } })
+          const work = require('node:child_process').spawn(process.execPath,
+            ['-e', "process.on('SIGTERM', () => {}); console.log('up'); setInterval(() => {}, 1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+          work.stdout.once('data', () => {
+            item('item/started', { type: 'commandExecution', id: 'shell-1', command: 'pid ' + work.pid, status: 'inProgress' })
+            item('item/completed', { type: 'agentMessage', id: 'msg-1', text: 'pid ' + work.pid })
+            say({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed', error: null, items: [] } } })
+          })
+        })`
+      const driver = createCodexDriver({
+        bots: () => [sage], personalSkillManifests: async () => [],
+        spawnFn: (_command, _args, options) => spawn(process.execPath, ['-e', cli], { cwd: options.cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true }),
+      })
+      const seen = await drain(driver.startTurn(turnInput(sage, { answerIsFinal: true })).events)
+      const result = seen.at(-1)
+      const pid = Number(result?.type === 'result' ? result.text.replace('pid ', '') : Number.NaN)
+      expect(pid).toBeGreaterThan(1)
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 8_000, interval: 50 })
+    }, 15_000)
   })
 
   it('keeps the idle clock paused when a helper tool closes or an answered ask-user releases it', async () => {

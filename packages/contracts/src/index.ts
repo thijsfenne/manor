@@ -6650,6 +6650,12 @@ export interface TurnInput {
   /** A `delegate_task` child: `infrastructure` for its prompt, but work a bot on a user's turn asked for. */
   delegated?: true
   /**
+   * A `delegate_task` reviewer or adviser: its answer is the whole result, so shell
+   * commands it left running end with the turn instead of holding it open. Its own
+   * helpers still do.
+   */
+  answerIsFinal?: true
+  /**
    * The turn reads and answers but changes nothing, linked folders included: a
    * `delegate_task` adviser. Each driver holds it to that with what its CLI offers.
    */

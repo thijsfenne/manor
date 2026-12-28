@@ -711,6 +711,15 @@ export class CodexStreamParser {
     }))
   }
 
+  /**
+   * Background work the turn's answer still needs, running or ended and unread. A final
+   * answer needs only helpers: a command may never end.
+   */
+  awaitsBackground(answerIsFinal: boolean): boolean {
+    return this.hasUnreported() ||
+      [...this.backgroundWork.keys()].some((id) => !answerIsFinal || !this.openCommands.has(id))
+  }
+
   /** This turn's launches that still run past its answer, re-announced as background work. */
   backgroundLaunches(own: ReadonlySet<string>): Extract<RuntimeEvent, { type: 'tool_use' }>[] {
     return [...this.backgroundWork.keys()].flatMap((id) => {
@@ -1799,7 +1808,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
           })
           return
         }
-        if (parser.backgroundWork.size === 0) {
+        if (!parser.awaitsBackground(input.answerIsFinal === true)) {
           endAnswered()
           return
         }
@@ -1977,7 +1986,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
                 ? { observedSpeed: 'fast' as const }
                 : {}),
             }
-            const background = parser.backgroundWork.size > 0 || parser.hasUnreported()
+            const background = parser.awaitsBackground(input.answerIsFinal === true)
             if (!compacting && background && input.live === true && pendingTurnStarts.size === 0) {
               parkPending = true
               parkWhenDelivered()

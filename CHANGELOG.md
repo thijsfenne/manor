@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A review or advice from a subagent now reaches the bot that asked as soon as it is given. Before, a command the reviewer had left running could keep the bot waiting for up to half an hour. The bot now also gets the whole report when a short closing message followed it.
 - A phone that is limited to one bot can no longer approve what that bot wants to do. It shows the request without its options and gets no notification for it. You approve on the Mac or on your own phone.
 - When the mail watch cannot sort a new mail, for example because a usage limit is spent, it now tries once more after twenty minutes. Before, you never heard about that mail.
 - A message that waits behind a running bot is no longer lost when Manor restarts normally. It stays waiting and runs after the start.

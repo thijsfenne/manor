@@ -2033,6 +2033,39 @@ describe('steering', () => {
       ])
     })
 
+    it('ends a final answer at once and stops the command it left running', async () => {
+      const { child, events, inputEnded } = start({}, { answerIsFinal: true })
+      launch(child)
+      await elapse(child, 0)
+      expect(child.killed).toBe(true)
+      // Closed input could make the CLI exit first and orphan the command.
+      expect(inputEnded()).toBe(false)
+      child.stdout.end()
+      child.emit('close', null)
+      const seen = await events
+      expect(seen.filter((event) => event.type === 'error')).toEqual([])
+      expect(seen.at(-1)).toMatchObject({ type: 'result', text: 'Started it, I will report back.' })
+    })
+
+    it('holds a final answer for a helper, and for an end the bot has not read', async () => {
+      const { child, events } = start({}, { answerIsFinal: true })
+      child.stdout.write(system('task_started', { task_id: 'agent1', description: 'Check the tests', is_backgrounded: true, task_type: 'local_agent' }))
+      launch(child)
+      expect(await settledWithin(child, events, 1_000)).toBe(false)
+      child.stdout.write(system('task_notification', { task_id: 'agent1', status: 'completed' }))
+      expect(await settledWithin(child, events, 0)).toBe(false)
+      expect(child.killed).toBe(false)
+      child.stdout.write(system('status', { status: 'requesting' }))
+      child.stdout.write(said('msg_2', 'The helper agrees.'))
+      child.stdout.write(line({ type: 'result', subtype: 'success', is_error: false, result: 'The helper agrees.', session_id: 'session-1',
+        origin: { kind: 'task-notification' }, usage: { input_tokens: 40, output_tokens: 5 }, total_cost_usd: 0.015 }))
+      await elapse(child, 0)
+      expect(child.killed).toBe(true)
+      child.stdout.end()
+      child.emit('close', null)
+      expect((await events).at(-1)).toMatchObject({ type: 'result', text: 'The helper agrees.' })
+    })
+
     it('redacts attached credentials from the task names in the cap note', async () => {
       process.env.MANOR_TEST_CAPABILITY = 'capability-secret'
       try {

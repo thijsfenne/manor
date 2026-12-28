@@ -1,5 +1,6 @@
 import {
   DEFAULT_SUBAGENT_POLICY,
+  SUBAGENT_TEXT_MAX,
   SUBAGENT_VOICE,
   checkSubagentChoice,
   subagentChoices,
@@ -12,7 +13,7 @@ import {
 } from '@manor/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
-import { ADVISER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from '../src/composer.js'
+import { ADVISER_RULE, FINAL_ANSWER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { Subagents, SubagentRefusal, adviserTools, childTools, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
@@ -437,6 +438,45 @@ describe('own provider for work, any provider to judge', () => {
       .rejects.toThrow('Set review or advice, not both')
     driver.answer(0, 'Keep one queue. Doubt: the wake order.')
     await expect(subagents.result(context, started.taskId)).resolves.toMatchObject({ status: 'done', result: 'Keep one queue. Doubt: the wake order.' })
+  })
+
+  it('hands back a whole report when a closing message follows it, now and when read later', async () => {
+    const { subagents, context, driver } = await setup({ parent: claudeSmith })
+    let judged = 0
+    const say = async (...texts: string[]) => {
+      judged += 1
+      await vi.waitFor(() => expect(driver.turns).toHaveLength(judged))
+      const { queue } = driver.turns.at(-1)!
+      texts.forEach((text, index) => queue.push({ type: 'message', messageId: `m${index}`, text }))
+      // Claude and Antigravity give only the last message as the result.
+      queue.push({ type: 'result', text: texts.at(-1)! })
+      queue.close()
+    }
+    const judge = async (kind: { review: true } | { advice: true }, ...texts: string[]) => {
+      const { taskId } = await subagents.delegate(context, { task: 'Judge it.', model: 'gpt-6.1-sol', effort: 'high', wait: false, ...kind })
+      await say(...texts)
+      const live = await subagents.result(context, taskId)
+      await vi.waitFor(() => expect(subagents.activeTurn(taskId)).toBeUndefined())
+      expect((await subagents.result(context, taskId)).result).toBe(live.result)
+      return live.result
+    }
+    expect(await judge({ review: true }, '## Standards\n\nP1 in a.ts:3', 'The server is closed.')).toBe('## Standards\n\nP1 in a.ts:3\n\nThe server is closed.')
+    expect(await judge({ advice: true }, 'Keep one queue.', 'Done.')).toBe('Keep one queue.\n\nDone.')
+    // Past the limit the oldest text goes first, and a report keeps its opening.
+    const long = await judge({ review: true }, 'Reading the diff.', `Report ${'x'.repeat(SUBAGENT_TEXT_MAX)}`, 'Closed.')
+    expect(long).toHaveLength(SUBAGENT_TEXT_MAX)
+    expect(long).toMatch(/^Report x+\n\nClosed\.$/)
+  })
+
+  it('tells only a judging child that its answer is final, whatever its provider', async () => {
+    const { subagents, context, driver } = await setup({ policy: { ...policy, maxConcurrent: 5 } })
+    const brief = { task: 'Look.', model: 'gpt-6.1-sol', effort: 'high', wait: false } as const
+    await subagents.delegate(context, brief)
+    await subagents.delegate(context, { ...brief, review: true })
+    await subagents.delegate(context, { ...brief, model: 'claude-sonnet-5-5', advice: true })
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(3))
+    expect(driver.turns.map(({ input }) => input.answerIsFinal)).toEqual([undefined, true, true])
+    expect(driver.turns.map(({ input }) => input.bot.character.includes(FINAL_ANSWER_RULE))).toEqual([false, true, true])
   })
 
   it('gives an adviser outside a linked folder only the reading tools its parent holds', () => {
