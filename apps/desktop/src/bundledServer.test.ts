@@ -89,6 +89,15 @@ describe('what the bundled server is started with', () => {
     })
   })
 
+  it('names the Calendar and Reminders helper only when the app carries it', () => {
+    const resources = temp()
+    const base = { env: {}, home: '/Users/sam', path: '', port: 1, resourcesPath: resources }
+    expect(bundledServerEnv(base)).not.toHaveProperty('MANOR_EVENTKIT_HELPER')
+    mkdirSync(path.join(resources, 'eventkit'))
+    writeFileSync(path.join(resources, 'eventkit', 'manor-eventkit'), '')
+    expect(bundledServerEnv(base).MANOR_EVENTKIT_HELPER).toBe(path.join(resources, 'eventkit', 'manor-eventkit'))
+  })
+
   it('finds the bundle only where the app carries one', () => {
     const resources = temp()
     expect(bundledServerEntry(resources)).toBeNull()

@@ -1,6 +1,6 @@
 # Connectors marketplace
 
-Plugins → Connectors is one page for every connector: a search field, a Connected section (mymind, Manor's own MCP rows and the Composio apps connected under the personal or work alias), then Composio's app catalogue as cards grouped into the page's own categories (Productivity, Communication, Documents, Research, Data, Design, Business, AI, Coding, Other), apps that connect in one click first inside each. On the spike the server's mock Composio serves 28 named apps plus 600 filler apps, three seeded accounts (Gmail personal, GitHub personal, Notion work), and sign-ins that land 6 seconds after Connect. Nothing reaches Composio's API.
+Plugins → Connectors is one page for every connector: a search field, a Connected section (mymind, Manor's own MCP rows and the Composio apps connected under the personal or work alias), Manor's own apps under `Connect an app` (see `onboarding.md`), then Composio's app catalogue as cards grouped into the page's own categories (Productivity, Communication, Documents, Research, Data, Design, Business, AI, Coding, Other), apps that connect in one click first inside each. On the spike the server's mock Composio serves 28 named apps plus 600 filler apps, three seeded accounts (Gmail personal, GitHub personal, Notion work), and sign-ins that land 6 seconds after Connect. Nothing reaches Composio's API.
 
 ## Sub-features
 

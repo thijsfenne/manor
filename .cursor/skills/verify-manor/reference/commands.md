@@ -19,7 +19,7 @@ Every command goes through `node .cursor/skills/verify-manor/control-manor.mjs <
 | `press --key <key>` | One key or chord in Playwright form: `Enter`, `Escape`, `Meta+k`, `Shift+Tab` |
 | `hover <locator>` | Rest the mouse on that element and wait 600ms, for a hover card or controls that show on hover |
 | `attach --file <abs path>[,<abs path>…]` | Put files on the page's first file input, which is the composer's attach field |
-| `scheme --value light\|dark` | The colour scheme the page sees; it stays until the next `scheme` or `launch` |
+| `scheme --value light\|dark [--motion reduce\|normal]` | The colour scheme the page sees, and with `--motion` whether it asks for less motion; both stay until the next `scheme` or `launch` |
 | `clock --days-ago <n>` | Set the server's clock back `n` days, so what is sent next is stamped then; `0` puts it back. `launch --fresh` resets it |
 | `wheel <locator> [--dy -600] [--dx <px>] [--path <file.png>]` | Real mouse wheel over that element; negative `dy` scrolls up, positive `dx` is a two-finger swipe to the left. `--path` sends it in steps and keeps it ticking while it screenshots, for a gesture that lets go when the wheel goes idle |
 | `drag <locator> --dx <px> [--dy <px>] [--steps 20] [--from left]` | Press, move by `dx` (and `dy`) in steps, release: a panel's resize grip, a Browser tab, a note picture. `--from left` presses at the element's left edge instead of its centre, to select text from its first letter |
@@ -52,4 +52,5 @@ A changed value restarts the server or browser on the next `launch`.
 | `MANOR_VERIFY_PORT=<port>` | Pin the port (43180 to 43199, never 43182) instead of the first free one; then set it on every command |
 | `MANOR_VERIFY_VAULT_DIR=/tmp/<fixture>` | Fixture vault for Knowledge and search; must live under `/tmp` |
 | `MANOR_VERIFY_INIT_SCRIPT=<abs path>` | Script injected before page load, e.g. `stubs/desktop-browser.js` |
+| `MANOR_VERIFY_FIRST_RUN=1` | An empty house with stand-in providers, which opens on the onboarding; see `features/onboarding.md` |
 | `MANOR_VERIFY_SCROLLBARS=classic` | Draw scrollbars, as macOS does with "Show scroll bars: Always" or a mouse connected. Headless Chromium hides them otherwise |

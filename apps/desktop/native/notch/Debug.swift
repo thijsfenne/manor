@@ -1,4 +1,4 @@
-// Compiled in only by `build-notch-helper.sh --debug`; a release carries none of this.
+// Compiled in only by `build-native-helper.sh notch --debug`; a release carries none of this.
 #if MANOR_NOTCH_DEBUG
 import AppKit
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { BROWSER_HOME_SESSION_ID, DEFAULT_HOUSE_SETTINGS, NOTE_AI_DEFAULTS, type BotConfig, type WorkflowSuggestion, type Chat, type PageContextAttachment, type Project, type Routine } from '@manor/contracts'
+import { appsBinding } from '../connectors/AppTiles'
 import { composioBinding } from '../connectors/composioCatalogue'
 import { PluginsTabs, PluginsView } from '../plugins/PluginsView'
 import { ScheduledTabs } from '../routines/ScheduledTabs'
@@ -335,6 +336,7 @@ export function DestinationView({
               onDialogChange={onDialogChange}
               live={status === 'live'}
               composio={composioBinding(manor)}
+              apps={appsBinding(manor)}
               envFile={workspace.systemInfo?.envFile}
               onRequestInfo={manor.requestSystemInfo}
             />

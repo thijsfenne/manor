@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { mcpHttpUrl, type AttachedMcpServer, type McpServerDraft } from '@manor/contracts'
 import { upstreamProcessEnv } from '../childEnv.js'
 import { terminateCliTree, trackCliChild } from '../drivers/childTermination.js'
-import { calendarMcpDraft } from './calendarRegistration.js'
+import { appleCalendarMcpDraft, calendarMcpDraft } from './calendarRegistration.js'
 import type { EffectProxyUpstream } from './effectProxyAttachment.js'
 import { authorize, deniedResult, toolCallName } from './httpConnector.js'
 import type { McpEndpoint } from './httpHost.js'
@@ -44,7 +44,7 @@ let sharedDrafts: readonly McpServerDraft[] | undefined
  */
 export function sharesStdioProcess(attached: AttachedMcpServer): boolean {
   if (mcpHttpUrl(attached.server) !== undefined) return false
-  sharedDrafts ??= [mailMcpDraft(), calendarMcpDraft(), remindersMcpDraft()]
+  sharedDrafts ??= [mailMcpDraft(), calendarMcpDraft(), appleCalendarMcpDraft() ?? [], remindersMcpDraft()].flat()
   return sharedDrafts.some((draft) => draft.name === attached.server.name && derivedRuntimeUnchanged(attached.server, draft))
 }
 

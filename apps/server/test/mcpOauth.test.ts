@@ -166,12 +166,30 @@ describe('probeHttpMcpServer bearer', () => {
   })
 })
 
+describe('probeHttpMcpServer errors', () => {
+  it('never repeats the token a server quotes in its error', async () => {
+    const server = createServer((request, response) => {
+      request.resume()
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: `Token tok_live was refused by HTTP MCP at ${request.url}` } }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    onTestFinished(() => { server.close() })
+    const { port } = server.address() as { port: number }
+    const draft = {
+      name: 'app', command: '', args: [], envKeys: [], url: `http://127.0.0.1:${port}/mcp`,
+      description: '', writes: true, effectPolicy: 'confirm_writes' as const,
+    }
+    await expect(probeHttpMcpServer(draft, { bearer: 'tok_live' })).rejects.toThrow('Token [token] was refused')
+  })
+})
+
 describe('beginMcpOAuth attempt lifecycle', () => {
   /**
    * A local authorization server; registration answers with `registerStatus` once
    * `registerTogether` registrations arrived, so overlapping starts overlap by construction.
    */
-  const authServer = async (registerStatus: number, registerTogether = 1, authorizationEndpoint?: string) => {
+  const authServer = async (registerStatus: number, registerTogether = 1, authorizationEndpoint?: string, onToken?: () => void) => {
     const registered: string[] = []
     const held: ServerResponse[] = []
     const server = createServer((request, response) => {
@@ -198,6 +216,9 @@ describe('beginMcpOAuth attempt lifecycle', () => {
             waiting.end(registerStatus === 201 ? JSON.stringify({ client_id: 'c1' }) : '{}')
           }
         })
+      } else if (request.url === '/token' && onToken !== undefined) {
+        onToken()
+        response.end(JSON.stringify({ access_token: 'tok_late' }))
       } else {
         response.statusCode = 404
         response.end()
@@ -294,6 +315,37 @@ describe('beginMcpOAuth attempt lifecycle', () => {
     } finally {
       await as.close()
     }
+  })
+
+  it('stores no login when the user cancels while the code is being exchanged', async () => {
+    const stop = new AbortController()
+    const as = await authServer(201, 1, undefined, () => stop.abort())
+    const home = mkdtempSync(path.join(tmpdir(), 'manor-oauth-'))
+    try {
+      const { authorizationUrl } = await beginMcpOAuth(as.resource, { open: async () => undefined, home, signal: stop.signal })
+      const state = new URL(authorizationUrl).searchParams.get('state') ?? ''
+      const answer = await fetch(new URL(`/callback?state=${state}&code=ok`, redirectOf(authorizationUrl)).href)
+      expect(await answer.text()).toContain('failed')
+      expect(await readMcpOAuthTokens(as.resource, home)).toBeUndefined()
+    } finally {
+      await as.close()
+    }
+  })
+
+  it('sends nothing to this Mac for a server elsewhere that names an address here', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (input: string) => {
+      asked.push(input)
+      return input.includes('/.well-known/')
+        ? Response.json({
+            authorization_servers: ['https://login.example.com'], authorization_endpoint: 'https://login.example.com/authorize',
+            token_endpoint: 'https://login.example.com/token', registration_endpoint: 'http://127.0.0.1:9/register',
+          })
+        : new Response(null, { status: 401 })
+    })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await expect(beginMcpOAuth('https://mcp.example.com/mcp', { open: async () => undefined })).rejects.toThrow('unprotected connection')
+    expect(asked.some((url) => url.includes('127.0.0.1'))).toBe(false)
   })
 
   it('keeps one live login when two starts overlap during registration', async () => {

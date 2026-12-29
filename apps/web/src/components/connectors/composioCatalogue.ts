@@ -151,6 +151,9 @@ export function accountStateFor(
 export const openAliases = (aliases: readonly string[], all: readonly ComposioAlias[]): ComposioAlias[] =>
   all.filter((alias) => !aliases.includes(alias))
 
+/** The registry row that carries every Composio app. */
+export const COMPOSIO_SERVER_NAME = 'composio'
+
 /** The Composio marketplace as the page sees it: shared state plus its requests. */
 export interface ComposioBinding {
   catalog: WorkspaceState['composioCatalog']

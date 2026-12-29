@@ -4,7 +4,8 @@
 # It needs Rust (https://rustup.rs): the patched Cua driver is built and embedded in
 # Resources/cua-driver, signed with the app, so Accessibility and Screen Recording are
 # granted to Manor itself. The notch status helper is compiled from native/notch with the
-# Swift compiler of Xcode and embedded in Resources/notch, signed with the app as well.
+# Swift compiler of Xcode and embedded in Resources/notch, signed with the app as well. So
+# is the Calendar and Reminders helper, from native/eventkit into Resources/eventkit.
 #
 #   MANOR_SIGN_IDENTITY   a "Developer ID Application" identity in your keychain: its SHA-1
 #                         hash, or its name without that prefix (`security find-identity -v -p codesigning`)
@@ -32,7 +33,7 @@ profile="${MANOR_NOTARY_PROFILE:-}"
 
 driver_stage=".computer-driver"
 driver="$app/Contents/Resources/cua-driver/cua-driver"
-notch="$app/Contents/Resources/notch/manor-notch"
+helpers=("$app/Contents/Resources/notch/manor-notch" "$app/Contents/Resources/eventkit/manor-eventkit")
 
 say() { printf '[release] %s\n' "$*"; }
 
@@ -49,18 +50,20 @@ check_team() {
   fi
 }
 
-# A build without the helper would ship a switch that is never shown, and a helper signed
-# apart from the app would fail notarization, so both fail here.
-check_notch() {
-  [ -x "$notch" ] || { say "the notch helper is missing from $app"; exit 1; }
-  codesign --verify --strict "$notch"
-  local team notch_team
+# A build without a helper would ship without what it does, and a helper signed apart from
+# the app would fail notarization and ask for permissions as somebody else, so both fail here.
+check_helpers() {
+  local team helper helper_team
   team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-  notch_team="$(codesign -dv "$notch" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-  if [ "$team" != "$notch_team" ]; then
-    say "the notch helper is signed for team '$notch_team', the app for team '$team'"
-    exit 1
-  fi
+  for helper in "${helpers[@]}"; do
+    [ -x "$helper" ] || { say "$(basename "$helper") is missing from $app"; exit 1; }
+    codesign --verify --strict "$helper"
+    helper_team="$(codesign -dv "$helper" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+    if [ "$team" != "$helper_team" ]; then
+      say "$(basename "$helper") is signed for team '$helper_team', the app for team '$team'"
+      exit 1
+    fi
+  done
 }
 
 # electron-builder copies the staged driver from here (extraResources). Removed again on
@@ -73,7 +76,8 @@ if [ -n "$app_only" ] && ! PATH="$HOME/.cargo/bin:$PATH" command -v rustup >/dev
 else
   bash ../server/scripts/build-computer-driver.sh --embed "$driver_stage"
 fi
-bash scripts/build-notch-helper.sh --require
+bash scripts/build-native-helper.sh notch --require
+bash scripts/build-native-helper.sh eventkit --require
 pnpm bundle:app
 pnpm build
 
@@ -82,12 +86,12 @@ if [ -n "$app_only" ]; then
     # The same Developer ID on every install keeps the Accessibility and Screen Recording grants.
     pnpm exec electron-builder --mac dir --arm64 --publish never -c.mac.identity="$identity" -c.mac.notarize=false
     if [ -x "$driver" ]; then check_team; else codesign --verify --deep --strict "$app"; fi
-    check_notch
+    check_helpers
     say "built $app (Developer ID signed, not notarized)"
   else
     pnpm exec electron-builder --mac dir --arm64 --publish never
     pnpm sign:mac
-    check_notch
+    check_helpers
     say "built $app (ad hoc: macOS asks for its permissions again after every install)"
   fi
   exit 0
@@ -104,7 +108,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   pnpm exec electron-builder --mac dir --arm64 --publish never
   pnpm sign:mac
   [ -x "$driver" ] || { say "the embedded driver is missing from $app"; exit 1; }
-  check_notch
+  check_helpers
   pnpm exec electron-builder --mac dmg --arm64 --prepackaged "$app" --publish never
   say "built $dmg (ad hoc)"
   exit 0
@@ -123,7 +127,7 @@ xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
 xcrun stapler staple "$dmg"
 
 check_team
-check_notch
+check_helpers
 xcrun stapler validate "$app"
 xcrun stapler validate "$dmg"
 spctl --assess --type execute "$app"

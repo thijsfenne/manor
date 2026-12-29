@@ -2,9 +2,11 @@ import type { BrowserToolName, McpServerConfig } from '@manor/contracts'
 import { COMPUTER_MCP_NAME, COMPUTER_READ_TOOLS, drivesDesktop } from './computerPolicy.js'
 import { BUILT_IN_BROWSER_MCP_NAME } from './mcp/browserAttachment.js'
 import {
+  APPLE_CALENDAR_MCP_NAME,
   CALENDAR_CREATE_TOOL,
   ICLOUD_CALENDAR_MCP_NAME,
   calendarCreateQuestion,
+  macTimeZone,
   parseCalendarCreate,
 } from './mcp/calendarCreate.js'
 import {
@@ -65,6 +67,7 @@ const REVIEWED_READ_TOOLS = new Map<string, ReadonlySet<string>>([
   ['figma', new Set(['get_metadata', 'get_design_context', 'get_screenshot', 'get_variable_defs'])],
   ['calendar', new Set(['list_calendars', 'list_events'])],
   [ICLOUD_CALENDAR_MCP_NAME, new Set(['list_calendars', 'list_events', 'find_free_time'])],
+  [APPLE_CALENDAR_MCP_NAME, new Set(['list_calendars', 'list_events', 'find_free_time'])],
   [APPLE_REMINDERS_MCP_NAME, new Set(['list_reminder_lists', 'list_reminders'])],
   ['gmail', new Set([
     'get_draft', 'list_drafts',
@@ -128,6 +131,11 @@ const APPROVAL_CARDS = new Map<string, ReadonlyMap<string, ApprovalCard>>([
   // Attended turns follow the effect mode like any guarded write (the maintainer, 2026-11-17).
   [ICLOUD_CALENDAR_MCP_NAME, new Map([
     [CALENDAR_CREATE_TOOL, { question: (arguments_: unknown) => calendarCreateQuestion(parseCalendarCreate(arguments_)) }],
+  ])],
+  [APPLE_CALENDAR_MCP_NAME, new Map([
+    // The connector reads these arguments on the Mac's own clock, so the card does too.
+    [CALENDAR_CREATE_TOOL, { question: (arguments_: unknown) =>
+      calendarCreateQuestion(parseCalendarCreate(arguments_, macTimeZone()), '', macTimeZone()) }],
   ])],
   [APPLE_REMINDERS_MCP_NAME, new Map<string, ApprovalCard>([
     [REMINDER_COMPLETE_TOOL, { question: (arguments_: unknown) =>

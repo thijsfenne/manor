@@ -55,6 +55,8 @@ import { createContextFile, readContextFiles, saveContextFile } from './contextF
 import type { ExternalFileOpener } from './externalFiles.js'
 import type { ConnectCards } from './connectCards.js'
 import type { ComposioMarketplace } from './composioMarketplace.js'
+import { AppConnections, type AppConnectionPorts } from './appConnections.js'
+import { readAboutYou, writeAboutYou, type AboutYou } from './aboutYou.js'
 import type { ComposioKey } from './composioKey.js'
 import type { DriverResolver, DriverSet } from './drivers/index.js'
 import { memoryRoot, type MemoryTarget } from './memoryTarget.js'
@@ -320,6 +322,8 @@ export interface ManorServiceOptions {
   connectCards?: Pick<ConnectCards, 'open' | 'settleLogin'>
   /** The Connectors page's Composio catalogue, connects and disconnects. */
   composioMarketplace?: Pick<ComposioMarketplace, 'handle'>
+  /** How the apps Manor connects itself are signed in to; absent where none can be. */
+  appPorts?: AppConnectionPorts
   /** The Composio key the Connectors page saves and removes. Only a client socket reaches it. */
   composioKey?: Pick<ComposioKey, 'handle'>
   /** Opens that link on this host. Absent on the VPS and every non-Mac runtime. */
@@ -381,6 +385,7 @@ export class ManorService {
   private readonly instructionsOffers = new Map<string, string>()
   /** Read at boot and replaced on save; the lifecycle sweeps read it on every pass. */
   private settings: HouseSettings = DEFAULT_HOUSE_SETTINGS
+  private readonly apps: AppConnections | undefined
   private readonly routineModule: RoutineModule
   private readonly myMindModule: MyMindModule
   private readonly remindersModule: RemindersModule
@@ -788,8 +793,23 @@ export class ManorService {
       ...(options.skillUsage === undefined ? {} : { skillUsage: options.skillUsage }),
       ...(options.discoverSkills === undefined ? {} : { discoverSkills: options.discoverSkills }),
       ...(options.workflowSuggestions === undefined ? {} : { workflowSuggestions: options.workflowSuggestions }),
-      broadcast: options.broadcast,
+      broadcast: (message) => {
+        options.broadcast(message)
+        // A server added, removed or tested in the settings is a connected app less or more.
+        if (message.type === 'mcp_servers' && this.apps !== undefined) options.broadcast(this.apps.document())
+      },
       reloadRoster: () => this.reloadRoster(),
+    })
+    this.apps = options.appPorts === undefined ? undefined : new AppConnections({
+      ports: options.appPorts,
+      servers: options.mcpServers,
+      bots: options.bots,
+      register: (draft, probed) => this.connectionModule.register(draft, probed),
+      saveBot: async (bot) => {
+        await options.store.saveBot(bot)
+        await this.reloadRoster()
+      },
+      broadcast: options.broadcast,
     })
   }
 
@@ -964,7 +984,7 @@ export class ManorService {
     const { store } = this.options
     const chat = await store.createChat({ kind: 'dm', memberIds: [bot.id] })
     const event = await store.appendEvent(chat.id, {
-      type: 'user_message', text: '', instruction: interviewInstruction(bot, this.knownUserName()), mentions: [], dispatchState: 'pending',
+      type: 'user_message', text: '', instruction: interviewInstruction(bot, this.knownUserName(), this.apps?.namesFor(bot)), mentions: [], dispatchState: 'pending',
     })
     if (event.type !== 'user_message') throw new Error('Could not store the interview kickoff.')
     const { interviews } = this.botModule
@@ -973,6 +993,24 @@ export class ManorService {
     void this.orchestrator.runStoredUserMessage(chat.id, event)
       .catch((error: unknown) => console.warn('[manor] the interview turn failed', error))
       .finally(() => interviews.end(bot.id, event.id))
+  }
+
+  /** The apps the onboarding and the Connectors page can connect; undefined where none can be. */
+  appConnections(): ServerMessage | undefined {
+    return this.apps?.document()
+  }
+
+  /** What the onboarding was told about the user so far. */
+  private aboutYou(): AboutYou {
+    const { work = '', language = '' } = this.settings.onboarding ?? {}
+    return { name: this.knownUserName() ?? '', work, language }
+  }
+
+  private async saveOnboarding(onboarding: HouseSettings['onboarding']): Promise<void> {
+    // Once finished it stays finished, also for a second window that was still on a step.
+    if (this.settings.onboarded) return
+    this.settings = await this.options.store.saveHouseSettings({ ...this.settings, onboarding, onboarded: onboarding === null })
+    this.options.broadcast(this.houseSettings())
   }
 
   /** The name from the user's profile, undefined while it is still the placeholder. */
@@ -1016,6 +1054,8 @@ export class ManorService {
     this.subagentPolicy = await this.options.store.getSubagentPolicy()
     this.userProfile = await this.options.store.getProfile()
     this.settings = await this.options.store.getHouseSettings()
+    // A house from before the onboarding, or before this flag, has nothing to be shown.
+    if (!this.settings.onboarded && this.settings.onboarding === null && this.options.bots().length > 0) await this.saveOnboarding(null)
     await this.projectThreads.prime().catch(() => undefined)
     void this.projectThreads.recoverBriefs().catch((error: unknown) => console.warn('[manor] could not recover forwarded briefs', error))
     const ended = await this.orchestrator.subagents.recover()
@@ -1404,11 +1444,73 @@ export class ManorService {
           reply({ type: 'notice', kind: 'error', text: 'At least one model stays on.' })
           return
         }
-        this.settings = await store.saveHouseSettings(checked.data)
+        // Finishing the onboarding is final, also for a client that still sends the settings from before it.
+        this.settings = await store.saveHouseSettings(this.settings.onboarded ? { ...checked.data, onboarding: null, onboarded: true } : checked.data)
         this.options.broadcast(this.houseSettings())
         ack()
         return
       }
+      case 'get_about_you': {
+        const { memory, files } = await readAboutYou(this.memoryDir(), this.aboutYou())
+        reply({ type: 'about_you', memory, files })
+        return
+      }
+      case 'save_about_you': {
+        const checked = UserProfileSchema.safeParse({ ...this.userProfile, name: message.name })
+        if (!checked.success) {
+          reply({ type: 'notice', kind: 'error', text: checked.error.issues[0]?.message ?? 'invalid name' })
+          return
+        }
+        const { work, language } = message
+        // The file first: it is recognised as Manor's own by the answers saved last time.
+        await writeAboutYou(this.memoryDir(), this.aboutYou(), { name: checked.data.name, work, language })
+        this.userProfile = await store.saveProfile(checked.data)
+        this.options.broadcast(this.profile())
+        await this.saveOnboarding({ ...this.settings.onboarding, step: 'subscriptions', work, language })
+        ack()
+        return
+      }
+      case 'begin_first_chat': {
+        const bot = this.options.bots().find((candidate) => candidate.id === message.botId)
+        if (bot === undefined) {
+          reply({ type: 'notice', kind: 'error', text: 'That bot is gone. Create it again.' })
+          return
+        }
+        // Over before anything is awaited: a second click must not introduce the bot twice.
+        const { onboarding } = this.settings
+        if (onboarding !== null) {
+          this.settings = { ...this.settings, onboarding: null }
+          try {
+            await this.startInterview(bot)
+          } catch (error: unknown) {
+            this.settings = { ...this.settings, onboarding }
+            throw error
+          }
+          await this.saveOnboarding(null)
+        }
+        ack()
+        return
+      }
+      case 'list_app_connections':
+        await this.apps?.refresh()
+        return
+      case 'connect_app':
+        if (this.apps === undefined) {
+          reply({ type: 'notice', kind: 'error', text: 'This Manor cannot connect apps.' })
+          return
+        }
+        try {
+          await this.apps.connect(message.app, message.botId)
+        } catch (error: unknown) {
+          // An address that cannot be one, or a missing key: the reason stands under the field.
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'That app could not be connected.' })
+          return
+        }
+        ack()
+        return
+      case 'cancel_app':
+        this.apps?.cancel(message.app)
+        return
       case 'get_context_files':
         reply({ type: 'context_files', ...await readContextFiles(this.memoryDir()), ...(requestId === undefined ? {} : { requestId }) })
         return

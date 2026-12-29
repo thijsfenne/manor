@@ -21,6 +21,7 @@ import { WorkspaceNavRail } from './components/workspace/WorkspaceNavRail'
 import { ExternalLinkProvider, type LinkMenuRoute } from './components/ExternalLink'
 import { AutoRulesConfigProvider } from './components/settings/AutoRulesPage'
 import { DialogBoundary, retryableLazy, ViewBoundary } from './components/RecoveryBoundary'
+import { useFirstRun } from './components/onboarding/useFirstRun'
 import { useOffModels } from './useOffModels'
 import { RepoFileLinkProvider } from './components/RepoFileLink'
 import { SplitDragContext, SplitDragLayer } from './components/SplitDrag'
@@ -81,7 +82,7 @@ import { LiveWorkspaceProvider } from './liveThread'
 
 const WS_URL = resolveWebSocketUrl(import.meta.env.VITE_MANOR_WS, window.location)
 const ConnectScreen = retryableLazy(() => import('./components/ConnectScreen').then((module) => module.ConnectScreen))
-const Onboarding = retryableLazy(() => import('./components/onboarding/Onboarding').then((module) => module.Onboarding))
+const OnboardingHost = retryableLazy(() => import('./components/onboarding/OnboardingHost').then((module) => module.OnboardingHost))
 const NewBotDialog = retryableLazy(() => import('./components/bots/NewBotDialog').then((module) => module.NewBotDialog))
 
 export interface Account {
@@ -341,20 +342,14 @@ function Workspace({
     showEmptyChat,
   } = nav
 
-  // The bot the onboarding creates becomes the first conversation: once the empty
-  // house has somebody in it, their DM opens without another click.
-  const emptyHouse = workspace.hasRoster && workspace.bots.length === 0
-  const wasEmptyHouse = useRef(false)
-  useEffect(() => {
-    if (emptyHouse) {
-      wasEmptyHouse.current = true
-      return
-    }
-    const first = workspace.bots[0]
-    if (!wasEmptyHouse.current || first === undefined) return
-    wasEmptyHouse.current = false
-    openDm(first.id)
-  }, [emptyHouse, workspace.bots, openDm])
+  // A new house starts with the onboarding, until its first bot begins the first chat. The
+  // settings keep a slow connection from flashing it at a house that did not answer yet.
+  const { houseSettings } = workspace
+  const firstRun = useFirstRun(
+    workspace.hasRoster && workspace.deviceScope === null && houseSettings !== null && !houseSettings.onboarded &&
+      (houseSettings.onboarding !== null || workspace.bots.length === 0),
+    () => { if (workspace.bots[0] !== undefined) openDm(workspace.bots[0].id) },
+  )
   // The one rail door the stage is behind, and the list (if any) it brings along.
   const stageKind = activeView === 'new-chat' ? (newChatDraft?.target.kind ?? null) : (open?.kind ?? null)
   const destination = navDestinationOf(activeView, stageKind, sidebarView)
@@ -803,29 +798,19 @@ function Workspace({
     />
   )
 
-  // An empty house has nobody to talk to, so the first-run screens stand in for the
-  // whole app until the first bot exists. `hasRoster` keeps a slow connection from
-  // flashing them at a house that simply has not answered yet.
-  if (emptyHouse) {
-    return (
-      <ViewBoundary resetKey="onboarding" loading={<main className="late-note grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
-        <Onboarding
-          profile={workspace.profile}
-          connections={workspace.providerConnections}
-          bots={workspace.bots}
-          requestEvents={manor.requestEvents}
-          onSaveProfile={manor.saveProfile}
-          onCheckProviders={manor.checkProviders}
-          onSignIn={manor.signInProvider}
-          onCancelSignIn={manor.cancelProviderSignIn}
-          onInstall={manor.installProvider}
-          onSaveBot={manor.saveBot}
-        />
+  const onboarding = !firstRun.shown || houseSettings === null ? null : (
+    <div key="onboarding" className="fixed inset-0 z-50">
+      <ViewBoundary resetKey="onboarding" loading={<main className="late-note grid h-full place-items-center bg-frame p-6 text-[13px] text-dim">Opening…</main>}>
+        <OnboardingHost manor={manor} settings={houseSettings} leaving={firstRun.leaving} />
       </ViewBoundary>
-    )
-  }
+    </div>
+  )
+  // Nothing of the workspace is there to see yet, so it only mounts under the way out.
+  if (onboarding !== null && !firstRun.leaving) return <>{onboarding}</>
 
   return (
+    <>
+    {onboarding}
     <LiveWorkspaceProvider live={manor.live}>
     <PredictionContext.Provider value={manor.requestPrediction}>
     <ExternalLinkProvider open={openWebsiteUrl} route={linkMenuRoute}>
@@ -1096,6 +1081,7 @@ function Workspace({
     </ExternalLinkProvider>
     </PredictionContext.Provider>
     </LiveWorkspaceProvider>
+    </>
   )
 }
 

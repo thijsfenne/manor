@@ -1,7 +1,8 @@
 import ICAL from 'ical.js'
 import {
+  CALENDAR_TIME_ZONE,
   addDays,
-  amsterdamInstant,
+  wallInstant,
   dateKey,
   exactInstant,
   parseDate,
@@ -66,7 +67,7 @@ export function parseRange(from: unknown, to: unknown, maxDays: number): Range {
     ? boundary(to, true)
     : undefined
   if (start === undefined || end === undefined) {
-    throw new Error('from and to must be YYYY-MM-DD or YYYY-MM-DDTHH:MM in Amsterdam time, without an offset.')
+    throw new Error(`from and to must be YYYY-MM-DD or YYYY-MM-DDTHH:MM in ${CALENDAR_TIME_ZONE} time, without an offset.`)
   }
   if (end <= start) throw new Error('to must be after from.')
   if (end - start > maxDays * 86_400_000 + 3_600_000) throw new Error(`A range may cover at most ${maxDays} days.`)
@@ -75,7 +76,7 @@ export function parseRange(from: unknown, to: unknown, maxDays: number): Range {
 
 function boundary(value: string, isEnd: boolean): number | undefined {
   const day = parseDate(value)
-  if (day !== undefined) return amsterdamInstant(isEnd ? parseDate(addDays(value, 1))! : day)
+  if (day !== undefined) return wallInstant(isEnd ? parseDate(addDays(value, 1))! : day)
   const time = parseDateTime(value)
   return time === undefined ? undefined : exactInstant(time, value)
 }
@@ -180,8 +181,8 @@ function push(
     // DTEND on a date is exclusive; a missing one means a single day.
     const endExclusive = endDate?.isDate === true ? dateKey(endDate) : addDays(firstDay, 1)
     const lastDay = endExclusive > firstDay ? addDays(endExclusive, -1) : firstDay
-    startsAt = amsterdamInstant(parseDate(firstDay)!)
-    endsAt = amsterdamInstant(parseDate(addDays(lastDay, 1))!)
+    startsAt = wallInstant(parseDate(firstDay)!)
+    endsAt = wallInstant(parseDate(addDays(lastDay, 1))!)
     start = firstDay
     end = lastDay
   } else {
@@ -208,7 +209,7 @@ function push(
   })
 }
 
-function localStamp(instant: number): string {
+export function localStamp(instant: number): string {
   const time = wallTime(instant)
   return `${dateKey(time)}T${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`
 }
@@ -242,8 +243,8 @@ export function freeSlots(occurrences: readonly Occurrence[], range: Range, opti
   const lastDay = dateKey(wallTime(range.end - 1))
   for (let guard = 0; day <= lastDay && guard < 400; guard += 1, day = addDays(day, 1)) {
     const date = parseDate(day)!
-    const windowStart = Math.max(range.start, amsterdamInstant({ ...date, hour: startHour, minute: startMinute }))
-    const windowEnd = Math.min(range.end, amsterdamInstant({ ...date, hour: endHour, minute: endMinute }))
+    const windowStart = Math.max(range.start, wallInstant({ ...date, hour: startHour, minute: startMinute }))
+    const windowEnd = Math.min(range.end, wallInstant({ ...date, hour: endHour, minute: endMinute }))
     let cursor = windowStart
     for (const block of busy) {
       if (block.end <= cursor || block.start >= windowEnd) continue

@@ -1,5 +1,6 @@
 import type { BotConfig, AttachedMcpServer, McpServerConfig } from '@manor/contracts'
 import { mcpHttpUrl } from '@manor/contracts'
+import { FIGMA_REMOTE_URL } from './figmaAttachment.js'
 import { accessTokenFor, mcpBearerEnvKey } from './oauth.js'
 
 /**
@@ -32,17 +33,16 @@ export function resolveAttachments(
 
 /**
  * Adds a live bearer from the on-disk OAuth store, never from the registry row. A Grok
- * turn gets none: the login was granted to Manor's Claude and Codex clients (`oauth.ts`).
+ * turn gets no Figma login: Figma granted that one to Manor's Claude and Codex clients (`oauth.ts`).
  */
 export async function withMcpOAuth(
   attached: readonly AttachedMcpServer[],
   driver: BotConfig['driver'],
 ): Promise<AttachedMcpServer[]> {
-  if (driver === 'grok') return [...attached]
   return Promise.all(attached.map(async (item) => {
     const url = mcpHttpUrl(item.server)
     // A refresh that cannot reach its server costs this connector its login, never the turn.
-    const token = url === undefined ? undefined : await accessTokenFor(url).catch(() => undefined)
+    const token = url === undefined || (driver === 'grok' && url === FIGMA_REMOTE_URL) ? undefined : await accessTokenFor(url).catch(() => undefined)
     if (token === undefined) return item
     const key = mcpBearerEnvKey(item.server.name)
     return {

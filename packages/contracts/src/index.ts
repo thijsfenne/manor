@@ -34,6 +34,8 @@ import {
   RemoveComposioKeyMessageSchema,
   SetComposioKeyMessageSchema,
 } from './composioApps.js'
+export * from './connectApps.js'
+import { AboutYouMessageSchema, AppConnectionsMessageSchema, ConnectAppsClientMessageSchemas, OnboardingClientMessageSchemas, OnboardingProgressSchema } from './connectApps.js'
 export * from './directoryPatch.js'
 export * from './wireVersion.js'
 export { UrlStringSchema } from './urlString.js'
@@ -3510,6 +3512,10 @@ export const HouseSettingsSchema = z.object({
   /** The colour theme while the light mode shows, and while the dark mode shows. */
   lightTheme: ColorThemeSchema.default('manor'),
   darkTheme: ColorThemeSchema.default('manor'),
+  /** Where the onboarding stands while it runs. */
+  onboarding: OnboardingProgressSchema.nullable().default(null),
+  /** Set once the onboarding ended, and in every house that had a bot before there was one. It never shows again. */
+  onboarded: z.boolean().default(false),
 })
 export type HouseSettings = z.infer<typeof HouseSettingsSchema>
 
@@ -5585,6 +5591,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // so a client cannot turn this into a filesystem reader.
   z.object({ type: z.literal('list_skill_candidates') }),
   z.object({ type: z.literal('list_workflow_suggestions') }),
+  ...ConnectAppsClientMessageSchemas,
+  ...OnboardingClientMessageSchemas,
   ListComposioAppsMessageSchema,
   ConnectComposioAppMessageSchema,
   DisconnectComposioAppMessageSchema,
@@ -5927,6 +5935,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('profile'), profile: UserProfileSchema }),
   // Sent on connect and broadcast after a save, like the profile.
   z.object({ type: z.literal('house_settings'), settings: HouseSettingsSchema }),
+  AppConnectionsMessageSchema,
+  // Reply to get_about_you, and after a save, to that socket.
+  AboutYouMessageSchema,
   // Reply to get_context_files, and after a save or a refused stale save, to that socket.
   z.object({ type: z.literal('context_files'), ...ContextFilesSchema.shape, ...optionalRequestId }),
   z.object({ type: z.literal('system_info'), info: SystemInfoSchema, ...optionalRequestId }),
@@ -7386,6 +7397,8 @@ export const DESKTOP_PERMISSION_IDS = ['accessibility', 'screen-recording'] as c
 export type DesktopPermissionId = (typeof DESKTOP_PERMISSION_IDS)[number]
 /** `pending`: System Settings was opened for it this run and the grant has not arrived yet. */
 export type DesktopPermissionState = 'granted' | 'not-granted' | 'pending'
+/** The System Settings panes Manor can open; macOS itself asks for the last two. */
+export type DesktopPrivacyPane = DesktopPermissionId | 'calendars' | 'reminders'
 export type DesktopPermissionStatus = Record<DesktopPermissionId, DesktopPermissionState>
 
 /**
@@ -7395,7 +7408,7 @@ export type DesktopPermissionStatus = Record<DesktopPermissionId, DesktopPermiss
  */
 export interface DesktopPermissionsBridge {
   status(): Promise<DesktopPermissionStatus>
-  open(id: DesktopPermissionId): Promise<void>
+  open(id: DesktopPrivacyPane): Promise<void>
 }
 
 export type DictationModelState = 'missing' | 'downloading' | 'ready' | 'failed'

@@ -10,6 +10,7 @@ import type {
 } from '@manor/contracts'
 import { mcpHttpUrl } from '@manor/contracts'
 import { checkMcpDraft } from './mcp/draft.js'
+import type { McpProbeResult } from './mcp/probeResult.js'
 import { COMPOSIO_MCP_NAME } from './mcp/composioAttachment.js'
 import { reconcileComposioServer } from './mcp/composioRegistration.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
@@ -52,12 +53,7 @@ interface ConnectionModuleOptions {
   setSkills?: (skills: readonly SkillConfig[]) => void
   /** How a login that Test started ended, for the chat cards waiting on the same row. */
   onLogin?: (serverId: string, result: McpOAuthResult) => void
-  probeMcpServer?: (draft: McpServerDraft) => Promise<{
-    tools: string[]
-    readOnlyTools: string[]
-    schemaChars: number
-    verifiedBy?: string
-  }>
+  probeMcpServer?: (draft: McpServerDraft) => Promise<McpProbeResult>
   hostEnv?: NodeJS.ProcessEnv
   skillUsage?: () => Promise<ReadonlyMap<string, SkillUsage> | null>
   discoverSkills?: () => Promise<DiscoveredSkill[]>
@@ -118,7 +114,7 @@ export class ConnectionModule {
           reply({ type: 'notice', kind: 'error', text: 'This Manor cannot start MCP servers, so it cannot register one.' })
           return
         }
-        let probed: { tools: string[]; readOnlyTools: string[]; schemaChars: number; verifiedBy?: string }
+        let probed: McpProbeResult
         try {
           probed = await probeMcpServer(checked.draft)
         } catch (error: unknown) {
@@ -129,13 +125,7 @@ export class ConnectionModule {
           })
           return
         }
-        const saved = await this.options.store.saveMcpServer(checked.draft, probed)
-        this.mcpChecks.set(saved.id, {
-          checkedAt: new Date().toISOString(),
-          result: probed.verifiedBy === undefined ? 'server_only' : 'verified',
-          ...(probed.verifiedBy === undefined ? {} : { tool: probed.verifiedBy }),
-        })
-        await this.reloadRegistry()
+        await this.register(checked.draft, probed)
         ack()
         return
       }
@@ -179,13 +169,7 @@ export class ConnectionModule {
           // A successful Test is also the freshest security metadata. This matters
           // for OAuth connectors first registered before login: until this write,
           // every tool correctly remains an unknown write.
-          await this.options.store.saveMcpServer(server, probed)
-          this.mcpChecks.set(server.id, {
-            checkedAt: new Date().toISOString(),
-            result: probed.verifiedBy === undefined ? 'server_only' : 'verified',
-            ...(probed.verifiedBy === undefined ? {} : { tool: probed.verifiedBy }),
-          })
-          await this.reloadRegistry()
+          await this.register(server, probed)
           reply({
             type: 'notice',
             kind: 'info',
@@ -304,6 +288,18 @@ export class ConnectionModule {
         return
       }
     }
+  }
+
+  /** Saves a server that just answered its probe, and tells every client. */
+  async register(draft: McpServerDraft, probed: McpProbeResult): Promise<McpServerConfig> {
+    const saved = await this.options.store.saveMcpServer(draft, probed)
+    this.mcpChecks.set(saved.id, {
+      checkedAt: new Date().toISOString(),
+      result: probed.verifiedBy === undefined ? 'server_only' : 'verified',
+      ...(probed.verifiedBy === undefined ? {} : { tool: probed.verifiedBy }),
+    })
+    await this.reloadRegistry()
+    return saved
   }
 
   /**

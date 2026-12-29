@@ -137,8 +137,11 @@ export function bundledServerEnv(options: {
   /** The embedded Cua driver and its daemon's socket; the server points the computer connector there. */
   computer?: { driver: string; socket: string }
 }): NodeJS.ProcessEnv {
+  const eventkit = path.join(options.resourcesPath, 'eventkit', 'manor-eventkit')
   return {
     ...options.env,
+    // Only this server runs under Manor's own name, so only it may ask for Calendar and Reminders.
+    ...(existsSync(eventkit) ? { MANOR_EVENTKIT_HELPER: eventkit } : {}),
     ...(options.computer === undefined ? {} : {
       ...EMBEDDED_DRIVER_ENV,
       MANOR_CUA_DRIVER: options.computer.driver,

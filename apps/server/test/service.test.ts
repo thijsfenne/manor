@@ -722,7 +722,9 @@ describe('ManorService', () => {
     if (archivedAt === null || archivedAt === undefined) throw new Error('expected archive stamp')
     const { manor, broadcast, replies, reply } = service(store)
     await manor.recoverSubagents()
-    expect(manor.houseSettings()).toEqual({ type: 'house_settings', settings: DEFAULT_HOUSE_SETTINGS })
+    // A house with bots is past its onboarding, and stays so whatever a client sends.
+    const house = { ...DEFAULT_HOUSE_SETTINGS, onboarded: true }
+    expect(manor.houseSettings()).toEqual({ type: 'house_settings', settings: house })
 
     // The archive keeps no "never": the waiting room always empties. The wire lets the bad
     // shape through so the refusal can come back as a notice instead of silence.
@@ -730,12 +732,12 @@ describe('ManorService', () => {
     expect(ClientMessageSchema.safeParse(refused).success).toBe(true)
     await manor.handle({ type: 'save_house_settings', settings: refused.settings }, reply)
     expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error' })
-    expect(await store.getHouseSettings()).toEqual(DEFAULT_HOUSE_SETTINGS)
+    expect(await store.getHouseSettings()).toEqual(house)
 
     // An app newer than the running server sends a setting the server has never heard of.
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, archiveRetentionDays: null, browserSearchEngine: 'kagi', fromNewerApp: true } }, reply)
     expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: expect.stringContaining('Restart Manor') })
-    expect(await store.getHouseSettings()).toEqual(DEFAULT_HOUSE_SETTINGS)
+    expect(await store.getHouseSettings()).toEqual(house)
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, browserSearchEngine: 'kagi' } }, reply)
     expect((await store.getHouseSettings()).browserSearchEngine).toBe('kagi')
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, dictationModel: 'nope' } }, reply)
@@ -743,7 +745,7 @@ describe('ManorService', () => {
     expect((await store.getHouseSettings()).dictationModel).toBe('whisper-turbo')
     const dictation = { dictationModel: 'parakeet-tdt-v3', dictationLanguage: 'nl', dictationMicrophone: 'usb-mic-1' } as const
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, browserSearchEngine: 'kagi', ...dictation } }, reply)
-    expect(await store.getHouseSettings()).toEqual({ ...DEFAULT_HOUSE_SETTINGS, browserSearchEngine: 'kagi', ...dictation })
+    expect(await store.getHouseSettings()).toEqual({ ...house, browserSearchEngine: 'kagi', ...dictation })
     // The light and the dark theme are picked apart; a theme the app does not offer is refused.
     const themes = { lightTheme: 'parchment', darkTheme: 'indigo' } as const
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, browserSearchEngine: 'kagi', ...dictation, ...themes } }, reply)
@@ -757,7 +759,7 @@ describe('ManorService', () => {
     const threeDays = 3 * 24 * 60 * 60 * 1000
     expect(await manor.purgeExpiredArchivedChats(archivedAt + threeDays)).toEqual([])
     await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, archiveRetentionDays: 3, autoSettleDays: null } }, reply)
-    expect(broadcast.at(-1)).toEqual({ type: 'house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, archiveRetentionDays: 3, autoSettleDays: null } })
+    expect(broadcast.at(-1)).toEqual({ type: 'house_settings', settings: { ...house, archiveRetentionDays: 3, autoSettleDays: null } })
     expect(manor.currentSettings().autoSettleDays).toBeNull()
     expect(await manor.purgeExpiredArchivedChats(archivedAt + threeDays)).toContain(chat.id)
   })

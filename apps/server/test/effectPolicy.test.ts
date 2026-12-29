@@ -1,6 +1,6 @@
 import type { McpServerConfig } from '@manor/contracts'
-import { describe, expect, it } from 'vitest'
-import { browserEffect, connectorEffect, humanOnlyWrite } from '../src/effectPolicy.js'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { approvalQuestion, browserEffect, connectorEffect, humanOnlyWrite } from '../src/effectPolicy.js'
 
 const server = (overrides: Partial<McpServerConfig> = {}): McpServerConfig => ({
   id: 'mcp_1',
@@ -147,6 +147,15 @@ describe('browserEffect', () => {
     expect(connectorEffect(calendar, 'create_event')).toBe('confirm_write')
     expect(humanOnlyWrite('icloud-calendar', 'create_event')).toBe(false)
     expect(humanOnlyWrite('browser', 'browser_fill_login')).toBe(true)
+  })
+  it('shows an event on the clock its own connector uses', () => {
+    const clock = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone: 'America/New_York' } as Intl.ResolvedDateTimeFormatOptions)
+    onTestFinished(() => { clock.mockRestore() })
+    // New York skips an hour that night, Amsterdam does not.
+    const event = { title: 'Night train', calendar: 'Home', start: '2027-03-14T01:30', durationMinutes: 120 }
+    expect(approvalQuestion('apple-calendar', 'create_event', event)).toContain('to the calendar “Home” on Sun 14 Mar 2027, 01:30–04:30?')
+    expect(approvalQuestion('icloud-calendar', 'create_event', event)).toContain('to the iCloud calendar “Home” on Sun 14 Mar 2027, 01:30–03:30?')
   })
   it('lets Apple Reminders reads and create pass, and keeps complete and delete behind a human on any row', () => {
     const tools = ['list_reminder_lists', 'list_reminders', 'create_reminder', 'complete_reminder', 'delete_reminder']

@@ -1,4 +1,4 @@
-import { type BotConfig, type BotDraft } from '@manor/contracts'
+import type { AvatarFinish, BotConfig, BotDraft } from '@manor/contracts'
 import { PERSONA_COLOR_OPTIONS, expandHex } from '@manor/client-runtime/persona-colors'
 
 export { PERSONA_COLOR_OPTIONS, personaColorChoices, safeHex } from '@manor/client-runtime/persona-colors'
@@ -89,3 +89,20 @@ export function cleanDraft(draft: BotDraft): BotDraft {
 export const cosOf = (bots: BotConfig[]): BotConfig | null =>
   bots.find((bot) => bot.isCos) ?? null
 
+export interface CastBot {
+  name: string
+  color: string
+  shape: string
+  finish: AvatarFinish
+}
+
+/** The bots on the onboarding's stage before the user has one. */
+export const CAST: readonly CastBot[] = [
+  { name: 'Otis', color: '#52BCCF', shape: 'cloud', finish: 'glass' },
+  { name: 'Bram', color: '#E0AF68', shape: 'sun', finish: 'flat' },
+  { name: 'Nora', color: '#8B7EC8', shape: 'boxy', finish: 'fluffy' },
+  { name: 'Wilma', color: '#EE8E64', shape: 'flower', finish: 'clay' },
+  { name: 'Pip', color: '#E183A1', shape: 'heart', finish: 'glass' },
+  { name: 'Juno', color: '#9ECE6A', shape: 'ghost', finish: 'flat' },
+  { name: 'Moss', color: '#7AA2F7', shape: 'star', finish: 'fluffy' },
+]

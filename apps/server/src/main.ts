@@ -77,6 +77,7 @@ import { createEffectReviewer, EFFECT_REVIEW_RUNTIMES } from './effectReviewer.j
 import { EffectCapabilities, InvalidEffectCapabilityError } from './effectCapability.js'
 import { ConnectCards, type ConnectRequest } from './connectCards.js'
 import { liveConnectCardPorts, mockConnectCardPorts } from './connectCardPorts.js'
+import { liveAppConnectionPorts, mockAppConnectionPorts } from './appConnectionPorts.js'
 import { ComposioMarketplace } from './composioMarketplace.js'
 import { liveComposioMarketplacePorts, liveComposioOutbound, mockComposio } from './composioMarketplacePorts.js'
 import { isComposioConnectUrl } from './mcp/connectLinks.js'
@@ -219,6 +220,7 @@ import { createRateLoader } from './usageRates.js'
 import { createMockDriver, mockAntigravityUsage, mockProviderUsage } from './drivers/mockDriver.js'
 import { ProviderUpdateService } from './providerUpdates.js'
 import { connectedUsage } from '@manor/client-runtime/usage'
+import { mockProviders } from './mockProviders.js'
 import { ProviderConnectionService } from './providerConnections.js'
 import { createListedModels } from './listedModels.js'
 import { ProviderUsageHistory } from './providerUsageHistory.js'
@@ -1013,7 +1015,7 @@ async function main(): Promise<void> {
   })
   const providerUpdates = new ProviderUpdateService({ drivers: drivers.byProvider, broadcast: send })
   const providerConnections = new ProviderConnectionService({
-    drivers: drivers.byProvider,
+    drivers: forceMock && process.env.MANOR_MOCK_PROVIDERS === '1' ? mockProviders() : drivers.byProvider,
     broadcast: send,
     onAccountChange: (provider) => usage.refresh(provider),
   })
@@ -1294,6 +1296,7 @@ async function main(): Promise<void> {
     connectCards,
     composioMarketplace,
     composioKey,
+    appPorts: forceMock ? mockAppConnectionPorts() : liveAppConnectionPorts((draft) => probeMcpServer(draft)),
     ...(remindersSource === undefined ? {} : { reminders: remindersSource }),
     ...(openLoops === undefined ? {} : { openLoops }),
     ...(mailSource === undefined ? {} : { mailSource, mailCacheFile: forceMock ? ':memory:' : paths.mailCache }),
@@ -1983,6 +1986,8 @@ async function main(): Promise<void> {
       reply(service.mymindStatus())
       // Where the Composio key comes from, never the key: the Connectors page offers the form on none.
       reply(composioKey.status())
+      const apps = service.appConnections()
+      if (apps !== undefined) reply(apps)
       reply(service.sessionCommits())
       // A capability like the vault status: `off` hides the Mail door, anything else carries the cached cards.
       void service

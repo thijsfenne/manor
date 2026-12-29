@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { DesktopPermissionId, DesktopPermissionsBridge, DesktopPermissionStatus } from '@manor/contracts'
+import type { DesktopPermissionsBridge, DesktopPermissionStatus, DesktopPrivacyPane } from '@manor/contracts'
 import { PermissionsPage } from './PermissionsPage'
 
 let renderer: ReactTestRenderer | undefined
@@ -15,7 +15,7 @@ const text = () => JSON.stringify(renderer?.toJSON())
 
 function fakeBridge(initial: DesktopPermissionStatus) {
   let current = initial
-  const opened: DesktopPermissionId[] = []
+  const opened: DesktopPrivacyPane[] = []
   const bridge: DesktopPermissionsBridge = {
     status: async () => current,
     open: async (id) => { opened.push(id) },

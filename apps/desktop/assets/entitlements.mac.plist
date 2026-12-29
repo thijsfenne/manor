@@ -5,7 +5,7 @@
   connectors run through this same binary (ELECTRON_RUN_AS_NODE), and macOS holds a
   child process such as a provider CLI or remindctl to these entitlements too.
     allow-jit                        V8 compiles JavaScript at run time.
-    personal-information.calendars   EventKit, which covers Reminders, for the remindctl fallback.
+    personal-information.calendars   EventKit, which covers Reminders, for Manor's own helper and remindctl.
     automation.apple-events          Scripts that bots run through osascript.
     device.audio-input               The microphone, while the user dictates a message.
 -->

@@ -20,8 +20,10 @@ import { EmptyState } from '../ui/EmptyState'
 import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { ComposioAppCard, ComposioConnectedRow, DisconnectDialog } from './ComposioApps'
 import { ComposioKeyNote, ComposioKeySetup, RemoveComposioKeyDialog } from './ComposioKey'
+import { AppNotes, AppTile, type AppsBinding } from './AppTiles'
 import {
   ALL_CATEGORIES,
+  COMPOSIO_SERVER_NAME,
   type AppCategoryId,
   type ComposioBinding,
   accountStateFor,
@@ -50,6 +52,8 @@ interface ConnectorsViewProps {
   /** The socket is live; the page asks for the catalogue again whenever it comes back. */
   live: boolean
   composio: ComposioBinding
+  /** The apps Manor connects itself. */
+  apps: AppsBinding
   /** The .env file the server reads, from the system info; named when a key comes from it. */
   envFile?: string | undefined
   onRequestInfo?: (() => void) | undefined
@@ -71,6 +75,7 @@ export function ConnectorsView({
   onDialogChange,
   live,
   composio,
+  apps: ownApps,
   envFile,
   onRequestInfo,
 }: ConnectorsViewProps) {
@@ -93,6 +98,10 @@ export function ConnectorsView({
   useEffect(() => {
     if (keyFromCheckout) onRequestInfo?.()
   }, [keyFromCheckout, onRequestInfo])
+  const { onRefresh: listOwnApps } = ownApps.actions
+  useEffect(() => {
+    if (live) listOwnApps()
+  }, [live, listOwnApps])
   const [mymindOpen, setMyMindOpen] = useState(false)
   const [mymindPending, setMyMindPending] = useState(false)
   const dialog = useMcpDialog({
@@ -166,6 +175,7 @@ export function ConnectorsView({
   const nameOf = (slug: string) => bySlug.get(slug)?.name ?? appLabel(slug)
   const ownRows = [...registry].sort(compareByName).filter((server) =>
     deferredQuery.length === 0 || `${server.name} ${server.description}`.toLowerCase().includes(deferredQuery))
+  const offered = (ownApps.list ?? []).filter(({ name, state }) => state !== 'connected' && name.toLowerCase().includes(deferredQuery))
   const showMyMind = deferredQuery.length === 0 || 'mymind artifacts'.includes(deferredQuery)
   const connectedApps = connected.filter((app) => {
     const entry = bySlug.get(app.toolkit)
@@ -293,6 +303,16 @@ export function ConnectorsView({
         </div>
         {noKey || composio.accounts?.unavailable === undefined ? null : (
           <p className="mt-2 mb-0 px-2 text-label text-muted">Composio accounts: {composio.accounts.unavailable}</p>
+        )}
+
+        {offered.length === 0 ? null : (
+          <>
+            <SectionHeading title="Connect an app" />
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 px-2">
+              {offered.map((app) => <AppTile key={app.id} app={app} actions={ownApps.actions} />)}
+            </div>
+            <div className="mt-2 px-2"><AppNotes apps={offered} actions={ownApps.actions} /></div>
+          </>
         )}
 
         <SectionHeading title="Apps" count={noKey || apps === undefined ? undefined : matchingCount} />
@@ -542,7 +562,6 @@ function ConnectorRow({ server, onOpen }: { server: McpServerConfig; onOpen: () 
 }
 
 /** The registry row Manor keeps for Composio's own MCP server, named by the server. */
-const COMPOSIO_SERVER_NAME = 'composio'
 
 /** Without a key the Composio row is not broken, it is waiting; the setup card says why. */
 const waitingForKey = ({ unavailable: _unavailable, ...server }: McpServerConfig): McpServerConfig => ({

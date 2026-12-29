@@ -195,7 +195,8 @@ async function handle(body) {
   // The system colour scheme the page sees; Manor follows it until a theme is picked.
   if (cmd === 'scheme') {
     if (flags.value !== 'light' && flags.value !== 'dark') throw new Error('scheme takes --value light|dark')
-    await page.emulateMedia({ colorScheme: flags.value })
+    if (flags.motion !== undefined && flags.motion !== 'reduce' && flags.motion !== 'normal') throw new Error('scheme takes --motion reduce|normal')
+    await page.emulateMedia({ colorScheme: flags.value, ...(flags.motion === undefined ? {} : { reducedMotion: flags.motion === 'reduce' ? 'reduce' : 'no-preference' }) })
     await page.waitForTimeout(300)
     return { scheme: flags.value }
   }

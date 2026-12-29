@@ -2,6 +2,16 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { LONG_TERM_FILE, LONG_TERM_STARTER } from './memoryCompress.js'
 
+/** What the onboarding fills in with the user's answers, while nobody else has written in it. */
+export const ABOUT_ME_STARTER = `# About me
+
+Who you are and how you like to work. Bots with memory on read this file at the start of every turn.
+
+- Work:
+- Languages:
+- Preferences:
+`
+
 /**
  * The files a new memory folder starts with. They are the user's to rewrite: each one
  * says what it is for and holds almost nothing, because a made-up preference is worse
@@ -16,14 +26,7 @@ How your bots should sound and what they should care about. Bots with memory on 
 - Say so when you are unsure.
 - Keep replies as short as the question allows.
 `,
-  'user-core.md': `# About me
-
-Who you are and how you like to work. Bots with memory on read this file at the start of every turn.
-
-- Work:
-- Languages:
-- Preferences:
-`,
+  'user-core.md': ABOUT_ME_STARTER,
   'rules.md': `# Rules
 
 Standing rules for every bot with memory on. Add one when you find yourself correcting the same thing twice.

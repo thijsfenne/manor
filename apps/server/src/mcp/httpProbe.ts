@@ -97,7 +97,9 @@ export async function probeHttpMcpServer(
 
     return discovered
   } catch (error: unknown) {
-    throw new Error(httpProbeMessage(url, error, timeoutMs))
+    const message = httpProbeMessage(url, error, timeoutMs)
+    // The server wrote part of this, and it knows the token it was just given.
+    throw new Error(session.bearer ? message.replaceAll(session.bearer, '[token]') : message)
   }
 }
 

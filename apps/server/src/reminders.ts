@@ -13,7 +13,7 @@ import type {
   ReminderWrite,
   ServerMessage,
 } from '@manor/contracts'
-import { clock, dateKey, wallTime } from './mcp/calendarCreate.js'
+import { CALENDAR_TIME_ZONE, clock, dateKey, wallTime } from './mcp/calendarCreate.js'
 
 /**
  * Apple Reminders on this Mac, for the Reminders door and Nova's connector alike.
@@ -25,7 +25,9 @@ import { clock, dateKey, wallTime } from './mcp/calendarCreate.js'
  * `--private` ReminderKit path. When RemCTL is missing or cannot read Apple's store
  * (a macOS update can change it), the plain source takes over through `remindctl`
  * on public EventKit: no sections, assignees, flags, tags, links, repeats or subtasks,
- * but title, notes, list, date and priority stay readable and writable.
+ * but title, notes, list, date and priority stay readable and writable. A Mac with
+ * neither CLI has Manor's own EventKit helper instead, which speaks remindctl's language
+ * (`mcp/eventkit.ts`); only the connector uses it.
  *
  * Ids are Apple's CloudKit identifiers, which both CLIs share. RemCTL's commands take
  * its numeric store ids, so every snapshot refreshes the id map a write resolves by.
@@ -77,9 +79,9 @@ export const runCli: RunCli = (binary, args) =>
     execFile(binary, [...args], {
       timeout: TIMEOUT_MS,
       maxBuffer: 64 * 1024 * 1024,
-      // TZ pins how remindctl reads and prints wall-clock dates. RemCTL's host runs in
+      // TZ pins how the plain CLIs read and print wall-clock dates. RemCTL's host runs in
       // the Mac's own zone, which is Amsterdam.
-      env: { HOME: process.env.HOME ?? homedir(), PATH: '/usr/bin:/bin', TZ: 'Europe/Amsterdam' },
+      env: { HOME: process.env.HOME ?? homedir(), PATH: '/usr/bin:/bin', TZ: CALENDAR_TIME_ZONE },
     }, (error, stdout, stderr) => {
       if (error === null) {
         resolve(String(stdout))
@@ -306,14 +308,14 @@ export function remctlReminders(items: readonly Json[], lists: RemctlLists): { r
   return items.flatMap((item) => remctlReminder(item, lists, uuidByPk) ?? [])
 }
 
-/** The plain source's lists: no sections, sharees or groups. */
+/** The plain source's lists: no sections, sharees or groups. Only the EventKit helper says which are shared. */
 export function plainLists(raw: unknown): ReminderList[] {
   if (!Array.isArray(raw)) throw new Error('remindctl returned no list of lists')
   return raw.map(record).flatMap((list): ReminderList[] => {
     const id = text(list?.id)
     const title = text(list?.title)
     if (id === undefined || title === undefined) return []
-    return [{ id, title, shared: false, open: typeof list?.reminderCount === 'number' ? list.reminderCount : 0, sections: [], sharees: [] }]
+    return [{ id, title, shared: list?.shared === true, open: typeof list?.reminderCount === 'number' ? list.reminderCount : 0, sections: [], sharees: [] }]
   })
 }
 
@@ -558,6 +560,8 @@ interface RemctlSnapshot {
 export interface RemindersSourceOptions {
   run?: RunCli
   binaries?: () => RemindersBinaries
+  /** Manor's own EventKit helper, used instead of both CLIs. */
+  eventkit?: string
   now?: () => number
   log?: (line: string) => void
 }
@@ -569,6 +573,7 @@ export interface RemindersSourceOptions {
 export class RemindersSource {
   private readonly run: RunCli
   private readonly binaries: () => RemindersBinaries
+  private readonly eventkit: string | undefined
   private readonly now: () => number
   private readonly log: (line: string) => void
   private readonly refs = new Map<string, RemctlRef>()
@@ -580,7 +585,9 @@ export class RemindersSource {
 
   constructor(options: RemindersSourceOptions = {}) {
     this.run = options.run ?? runCli
-    this.binaries = options.binaries ?? (() => remindersBinaries())
+    const { eventkit } = options
+    this.eventkit = eventkit
+    this.binaries = options.binaries ?? (eventkit === undefined ? () => remindersBinaries() : () => ({ remindctl: eventkit }))
     this.now = options.now ?? Date.now
     this.log = options.log ?? ((line) => console.warn(`[manor] ${line}`))
   }
@@ -603,11 +610,12 @@ export class RemindersSource {
     this.remctl = undefined
     if (remindctl !== undefined) {
       try {
-        const state = await this.loadPlain(remindctl, `${reason} ${PLAIN_LIMIT}`)
+        const state = await this.loadPlain(remindctl, this.eventkit === undefined ? `${reason} ${PLAIN_LIMIT}` : PLAIN_LIMIT)
         this.source = 'eventkit'
         return state
       } catch (error: unknown) {
-        reason = `${reason} remindctl could not read Reminders either: ${error instanceof Error ? error.message : 'unknown error'}.`
+        const failure = error instanceof Error ? error.message : 'unknown error'
+        reason = this.eventkit === undefined ? `${reason} remindctl could not read Reminders either: ${failure}.` : failure
         this.log(reason)
       }
     } else if (remctl !== undefined) {

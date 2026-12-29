@@ -1,12 +1,9 @@
-import { useEffect, useState } from 'react'
 import { CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
-import type { DesktopPermissionId, DesktopPermissionsBridge, DesktopPermissionState, DesktopPermissionStatus } from '@manor/contracts'
+import type { DesktopPermissionId, DesktopPermissionsBridge, DesktopPermissionState } from '@manor/contracts'
+import { useMacPermissions } from '../../useMacPermissions'
 import { Icon } from '../Icon'
 import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
-
-/** Often enough that a grant shows while System Settings is still in front. */
-const POLL_MS = 1_500
 
 const ROWS: readonly { id: DesktopPermissionId; label: string; description: string }[] = [
   { id: 'accessibility', label: 'Accessibility', description: 'Lets bots click, type and read the apps you lend them.' },
@@ -35,26 +32,10 @@ function StateLabel({ state }: { state: DesktopPermissionState | undefined }) {
 
 /**
  * Manor's own macOS permissions for computer use. Only the desktop app has them, so
- * a browser tab says that and nothing more. In the app each read asks macOS afresh,
- * which is how a grant shows up here without restarting Manor.
+ * a browser tab says that and nothing more.
  */
 export function PermissionsPage({ bridge }: { bridge: DesktopPermissionsBridge | undefined }) {
-  const [status, setStatus] = useState<DesktopPermissionStatus | null>(null)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    if (bridge === undefined) return
-    let live = true
-    const read = () => {
-      bridge.status().then(
-        (next) => { if (live) { setStatus(next); setFailed(false) } },
-        () => { if (live) setFailed(true) },
-      )
-    }
-    read()
-    const timer = setInterval(read, POLL_MS)
-    return () => { live = false; clearInterval(timer) }
-  }, [bridge])
+  const { status, failed, open } = useMacPermissions(bridge)
 
   if (bridge === undefined) {
     return (
@@ -75,9 +56,7 @@ export function PermissionsPage({ bridge }: { bridge: DesktopPermissionsBridge |
               <Button
                 size="compact"
                 variant={state === 'granted' ? 'ghost' : 'primary'}
-                onClick={() => {
-                  void bridge.open(id).then(() => bridge.status()).then(setStatus, () => setFailed(true))
-                }}
+                onClick={() => open(id)}
               >
                 Open System Settings
               </Button>

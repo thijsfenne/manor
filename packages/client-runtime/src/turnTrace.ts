@@ -610,6 +610,7 @@ const MCP_STATUS: Readonly<Record<string, string>> = {
   mail_triage: 'Checking mail…',
   gmail: 'Checking mail…',
   'icloud-calendar': 'Checking calendar…',
+  'apple-calendar': 'Checking calendar…',
   calendar: 'Checking calendar…',
   'apple-reminders': 'Checking reminders…',
   canvas: 'Designing…',

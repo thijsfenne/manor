@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { appsBinding } from '../connectors/AppTiles'
 import { composioBinding } from '../connectors/composioCatalogue'
 import type { ProviderUpdate } from '@manor/contracts'
 import { retryableLazy } from '../RecoveryBoundary'
@@ -181,6 +182,7 @@ export function SettingsHost({
             onDialogChange={onDialogChange}
             live={manor.status === 'live'}
             composio={composioBinding(manor)}
+            apps={appsBinding(manor)}
             envFile={workspace.systemInfo?.envFile}
             onRequestInfo={manor.requestSystemInfo}
             {...common}

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectorsView } from '../src/components/connectors/ConnectorsView'
+import type { AppsBinding } from '../src/components/connectors/AppTiles'
 import type { ComposioBinding } from '../src/components/connectors/composioCatalogue'
 import type { RequestEvents } from '../src/useRequest'
 import {
@@ -67,6 +68,7 @@ const requestEvents: RequestEvents = { subscribe: () => () => {} }
 const noComposio: ComposioBinding = {
   catalog: null, accounts: null, key: null, list: () => true, connect: () => true, disconnect: () => true, setKey: () => true, removeKey: () => true,
 }
+const noApps: AppsBinding = { list: null, actions: { onConnect: () => undefined, onCancel: () => undefined, onRefresh: () => undefined } }
 
 describe('plugin registry layouts', () => {
   it('shows connectors alphabetically in a responsive two-column list', () => {
@@ -94,6 +96,7 @@ describe('plugin registry layouts', () => {
         onDialogChange={() => undefined}
         live={false}
         composio={noComposio}
+        apps={noApps}
       />,
     )
 
@@ -127,6 +130,11 @@ describe('plugin registry layouts', () => {
         onDismissNotice={() => undefined}
         onDialogChange={() => undefined}
         live
+        apps={{ ...noApps, list: [
+          { id: 'notion', name: 'Notion', state: 'idle' },
+          { id: 'dropbox', name: 'Dropbox', state: 'failed', reason: 'Dropbox was not connected. The sign-in was refused.' },
+          { id: 'todoist', name: 'Todoist', state: 'connected', serverId: 'todoist' },
+        ] }}
         composio={{
           ...noComposio,
           catalog: { apps: [app('stripe', 'Stripe', 'own_credentials', 'payment processing'), app('github', 'GitHub', 'one_click', 'developer tools'), app('linear', 'Linear', 'one_click', 'project management')] },
@@ -135,6 +143,11 @@ describe('plugin registry layouts', () => {
       />,
     )
 
+    // Manor's own apps are offered until they are connected; then they are a row like any other.
+    expect(html).toContain('Connect an app')
+    expect(html).toContain('aria-label="Connect, Notion"')
+    expect(html).toContain('Dropbox was not connected. The sign-in was refused.')
+    expect(html).not.toContain('data-app="todoist"')
     expect(html.indexOf('Disconnect GitHub')).toBeLessThan(html.indexOf('data-composio-app="github"'))
     expect(html).toContain('Composio, Personal')
     expect(html).toContain('logos.composio.dev/api/github')
@@ -165,6 +178,7 @@ describe('plugin registry layouts', () => {
         onDialogChange={() => undefined}
         live={false}
         composio={noComposio}
+        apps={noApps}
       />,
     )
     const count = (html: string) => /Connected<span[^>]*>(\d+)<\/span>/.exec(html)?.[1]
@@ -195,6 +209,7 @@ describe('plugin registry layouts', () => {
         onDialogChange={() => undefined}
         live={false}
         composio={noComposio}
+        apps={noApps}
       />,
     )
 
@@ -221,6 +236,7 @@ describe('plugin registry layouts', () => {
         onDialogChange={() => undefined}
         live
         composio={{ ...noComposio, key: 'none' }}
+        apps={noApps}
       />,
     )
 

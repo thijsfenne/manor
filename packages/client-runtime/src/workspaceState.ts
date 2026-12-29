@@ -1,4 +1,5 @@
 import type {
+  AppConnection,
   BackgroundWork,
   WorkflowSuggestion,
   ComposioApp,
@@ -548,6 +549,10 @@ export interface WorkspaceState {
   deviceScope: { botId: string; chatId: string } | null
   /** Household settings; null until the server's connect message lands. */
   houseSettings: HouseSettings | null
+  /** The apps Manor connects itself, null until the server listed them. */
+  appConnections: AppConnection[] | null
+  /** Whose the memory folder is, while the onboarding asks about the user. */
+  aboutYou: { memory: 'new' | 'yours' | 'off'; files: string[] } | null
   /** The Mac's one simulator view; null until a Simulator panel first asked. */
   simulator: SimulatorState | null
   /** The standing context files as last read from disk; null before Settings asked. */
@@ -775,6 +780,8 @@ export const emptyWorkspace: WorkspaceState = {
   profile: null,
   deviceScope: null,
   houseSettings: null,
+  appConnections: null,
+  aboutYou: null,
   simulator: null,
   contextFiles: null,
   systemInfo: null,
@@ -1726,6 +1733,12 @@ export function reduce(
 
     case 'house_settings':
       return { ...state, houseSettings: msg.settings }
+
+    case 'app_connections':
+      return { ...state, appConnections: msg.apps }
+
+    case 'about_you':
+      return { ...state, aboutYou: { memory: msg.memory, files: msg.files } }
 
     case 'context_files':
       return { ...state, contextFiles: { root: msg.root, files: msg.files } }

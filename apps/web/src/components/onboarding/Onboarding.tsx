@@ -1,184 +1,242 @@
-import { useEffect, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
-import { DEFAULT_USER_PROFILE, type BotConfig, type BotDraft, type ProviderConnection, type UserProfile } from '@manor/contracts'
-import { PROVIDERS } from '@manor/client-runtime/runtimes'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion, MotionConfig } from 'motion/react'
+import {
+  DEFAULT_USER_PROFILE,
+  type AppConnection,
+  type BotConfig,
+  type BotDraft,
+  type DesktopPermissionsBridge,
+  type HouseSettings,
+  type OnboardingStep,
+  type ProviderConnection,
+  type UserProfile,
+} from '@manor/contracts'
+import { safeHex } from '../../persona'
+import { useMacPermissions } from '../../useMacPermissions'
 import { useRequest, type RequestEvents } from '../../useRequest'
-import { withRuntime } from '../bots/newBot'
-import { NewBotFields } from '../bots/NewBotFields'
-import { ProviderMark } from '../ProviderMark'
-import { ProviderConnectionStatus } from '../settings/SystemPages'
-import { Button } from '../ui/Button'
-import { FormField, formInputClass } from '../ui/FormField'
-import { firstBotDraft, firstBotToCreate, usableProviders } from './firstBot'
+import { Avatar } from '../Avatar'
+import type { AppActions } from '../connectors/AppTiles'
+import { NAV_RAIL_WIDTH } from '../NavRail'
+import { BotFaceInForm, BotStage, BotStep } from './BotStep'
+import { ConnectStage, ConnectStep, type ComposioDoor } from './ConnectStep'
+import { FIRST_JOBS, draftOfFirstBot, firstBotDraft, firstBotToCreate, firstModels, usableProviders, withModel } from './firstBot'
+import { PermissionsStage, PermissionsStep } from './PermissionsStep'
+import { SubscriptionsStage, SubscriptionsStep, type SubscriptionActions } from './SubscriptionsStep'
+import { YouStage, YouStep, type Answers, type MemoryOwner } from './YouStep'
+import { EASE, Logo, Steps, stepIndex } from './parts'
 
-type Provider = ProviderConnection['provider']
-
-const providerName = (provider: Provider): string => PROVIDERS.find((option) => option.value === provider)?.label ?? provider
-
-/** What each provider runs on, in the user's words rather than a plan name that changes. */
-const SUBSCRIPTION: Record<Provider, string> = {
-  claude: 'Your Claude subscription',
-  codex: 'Your ChatGPT subscription',
-  grok: 'Your Grok subscription',
-  antigravity: 'Your Google account, free or paid',
-}
-
-/** Shown first; the others wait behind "More bots" unless a bot could already run on them. */
-const LEADING: readonly Provider[] = ['claude', 'codex']
+const OFFLINE = 'Manor is not connected. Try again in a moment.'
+/** The new workspace's sidebar and top bar, which the stage makes room for on its way into the chat. */
+const SIDEBAR_WIDTH = 288
+const TOP_BAR_HEIGHT = 38
 
 export interface OnboardingProps {
+  settings: HouseSettings
   profile: UserProfile | null
+  aboutYou: { memory: MemoryOwner; files: string[] } | null
   connections: readonly ProviderConnection[]
-  bots: BotConfig[]
+  bots: readonly BotConfig[]
+  apps: readonly AppConnection[] | null
+  composio: ComposioDoor
+  permissions: DesktopPermissionsBridge | undefined
   requestEvents: RequestEvents
-  onSaveProfile: (profile: UserProfile) => boolean
-  onCheckProviders: () => void
-  onSignIn: (provider: Provider) => void
-  onCancelSignIn: (provider: Provider) => void
-  onInstall: (provider: Provider) => void
-  onSaveBot: (draft: BotDraft, requestId: string, interview?: boolean) => boolean
+  subscriptions: SubscriptionActions
+  appActions: Omit<AppActions, 'onConnect'>
+  onConnectApp: (app: string, botId?: string, requestId?: string) => boolean
+  onAskAboutYou: () => void
+  onSaveAboutYou: (answers: Answers, requestId: string) => boolean
+  onSaveSettings: (settings: HouseSettings) => boolean
+  onSaveBot: (draft: BotDraft, requestId: string) => boolean
+  onBegin: (botId: string, requestId: string) => boolean
+  /** The first chat is open underneath, and this moves out of its way. */
+  leaving: boolean
 }
 
 /**
- * The first minutes in an empty workspace: a name, one provider that is signed in, and
- * one bot to talk to. One decision per screen. It shows while the house has no
- * bot, and saving the bot is what ends it; the workspace then opens that DM.
+ * The first minutes in an empty workspace: who the user is, a subscription, one bot, its
+ * apps and the Mac's permissions, with a live stage beside the form that shows what each
+ * answer changes. Where it stands is kept in the house settings, so a restart (macOS asks
+ * for one after a permission) comes back to the same step. It ends when the first chat begins.
  */
-export function Onboarding({ profile, connections, bots, requestEvents, onSaveProfile, onCheckProviders, onSignIn, onCancelSignIn, onInstall, onSaveBot }: OnboardingProps) {
-  const reduceMotion = useReducedMotion()
+export function Onboarding(props: OnboardingProps) {
+  const { settings, profile, aboutYou, connections, bots, apps, composio, permissions, requestEvents, subscriptions, appActions, onConnectApp, leaving } = props
   const { start, pending } = useRequest(requestEvents)
-  const [step, setStep] = useState<1 | 2 | 3>(1)
-  const [name, setName] = useState<string | null>(null)
-  const [showMore, setShowMore] = useState(false)
-  const [draft, setDraft] = useState<BotDraft | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [answers, setAnswers] = useState<Answers>(() => ({
+    // A name the house already knows is offered back; the placeholder default is not a name.
+    name: profile === null || profile.name === DEFAULT_USER_PROFILE.name ? '' : profile.name,
+    work: settings.onboarding?.work ?? '',
+    language: settings.onboarding?.language ?? '',
+  }))
+  const [wanted, setWanted] = useState<OnboardingStep>(settings.onboarding?.step ?? 'you')
+  // The house was empty when this began, so its bot is the one made here.
+  const made = bots[0]
+  const step = made === undefined && stepIndex(wanted) > stepIndex('bot') ? 'bot' : wanted
+  const [seen, setSeen] = useState(() => made === undefined ? stepIndex(step) : stepIndex('connect'))
+  const reached = Math.max(seen, stepIndex(step))
+  const [job, setJob] = useState<string | null>(settings.onboarding?.job ?? (made === undefined ? FIRST_JOBS[0]!.id : null))
+  const [edited, setEdited] = useState<BotDraft | null>(null)
+  const memory = aboutYou?.memory ?? 'new'
 
-  // A login can change outside Manor, so the rows are asked for again on the way in
-  // and whenever the user comes back from the terminal or the browser they signed in with.
+  const ready = usableProviders(connections)
+  const models = firstModels(ready)
+  const base = edited ?? (made !== undefined ? draftOfFirstBot(made) : ready[0] === undefined ? undefined : firstBotDraft(ready[0], FIRST_JOBS.find(({ id }) => id === job)))
+  // The bot follows the subscriptions: one that signs out must not stay on the card.
+  const draft = base === undefined || models[0] === undefined ? undefined
+    : models.some(({ driver, model }) => driver === base.driver && model === base.model) ? base : withModel(base, models[0])
+  const bot = made === undefined ? draft : draftOfFirstBot(made)
+  const botName = bot?.name.trim() || 'Your bot'
+
+  // A login can change outside Manor, so the rows are asked for again on the way in and
+  // whenever the user comes back from the terminal or the browser they signed in with.
+  // The same goes for a macOS permission switched on in System Settings.
+  const { onCheck } = subscriptions
+  const { onRefresh } = appActions
+  const { onAskAboutYou } = props
   useEffect(() => {
-    onCheckProviders()
-    const check = () => { onCheckProviders() }
+    onAskAboutYou()
+    const check = () => {
+      onCheck()
+      onRefresh()
+    }
+    check()
     window.addEventListener('focus', check)
     return () => window.removeEventListener('focus', check)
-  }, [onCheckProviders])
+  }, [onAskAboutYou, onCheck, onRefresh])
+  const mac = useMacPermissions(permissions, step === 'permissions' && !leaving)
 
-  // A name the house already knows is offered back; the placeholder default is not a name.
-  const known = profile === null || profile.name === DEFAULT_USER_PROFILE.name ? '' : profile.name
-  const typed = name ?? known
-  const ready = usableProviders(connections)
-  // The bot follows the providers until the user has edited it: a provider that
-  // signs out while the card is open must not stay on the card.
-  const bot = draft !== null && ready.includes(draft.driver as Provider)
-    ? draft
-    : ready[0] === undefined ? null : draft === null ? firstBotDraft(bots, ready[0]) : withRuntime(draft, ready[0])
-
-  const saveName = () => {
-    const trimmed = typed.trim()
-    if (trimmed === '') return
-    onSaveProfile({ ...(profile?.avatar === undefined ? {} : { avatar: profile.avatar }), name: trimmed })
-    setStep(2)
-  }
-
-  const create = () => {
-    if (bot === null || bot.name.trim() === '') return
+  const move = (next: OnboardingStep) => {
     setError(null)
-    const sent = start((requestId) => onSaveBot(firstBotToCreate(bot), requestId, true), { onNotice: (notice) => setError(notice.text) })
-    if (!sent) setError('Manor is not connected. Try again in a moment.')
+    setSeen((index) => Math.max(index, stepIndex(next)))
+    setWanted(next)
+    props.onSaveSettings({ ...settings, onboarding: { step: next, work: answers.work.trim(), language: answers.language, ...(job === null ? {} : { job }) } })
+  }
+  const ask = (send: (requestId: string) => boolean, onAck?: () => void) => {
+    setError(null)
+    const sent = start(send, { ...(onAck === undefined ? {} : { onAck }), onNotice: (notice) => setError(notice.text), noticeInPlace: true })
+    if (!sent) setError(OFFLINE)
+  }
+  const saveBot = (next: OnboardingStep) => {
+    if (made !== undefined && edited === null) return move(next)
+    if (draft === undefined || draft.name.trim() === '') return
+    // A second pass changes the same bot, and keeps the apps it got in the meantime.
+    const sent = made === undefined ? firstBotToCreate(draft) : { ...firstBotToCreate(draft), id: made.id, mcpServers: made.mcpServers }
+    ask((requestId) => props.onSaveBot(sent, requestId), () => {
+      setEdited(null)
+      move(next)
+    })
+  }
+  /** Every way on saves the step it leaves; going back never does. */
+  const go = (next: OnboardingStep) => {
+    if (pending) return
+    const onward = stepIndex(next) > stepIndex(step)
+    if (onward && step === 'you') {
+      if (answers.name.trim() !== '') ask((requestId) => props.onSaveAboutYou({ ...answers, name: answers.name.trim(), work: answers.work.trim() }, requestId), () => move(next))
+    } else if (onward && step === 'bot') saveBot(next)
+    else move(next)
   }
 
-  const shown = connections.filter((row) => showMore || LEADING.includes(row.provider) || ready.includes(row.provider))
-  const hidden = connections.filter((row) => !shown.includes(row))
+  const page = useRef<HTMLDivElement>(null)
+  const first = useRef(true)
+  useEffect(() => {
+    // Keyboard and screen reader users start at the top of the step that just opened.
+    if (!first.current) page.current?.focus({ preventScroll: true })
+    first.current = false
+  }, [step])
+
+  const face = (size: number, extra: { face?: 'waiting' } = {}) => bot === undefined ? null
+    : <Avatar name={bot.name} color={safeHex(bot.color)} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={size} {...extra} />
+  const tiles: AppActions = { ...appActions, onConnect: (app) => { onConnectApp(app, made?.id) } }
+
+  const form: Record<OnboardingStep, () => ReactNode> = {
+    you: () => <YouStep answers={answers} memory={memory} pending={pending} error={error} onChange={setAnswers} onNext={() => go('subscriptions')} />,
+    subscriptions: () => <SubscriptionsStep connections={connections} ready={ready} actions={subscriptions} onBack={() => go('you')} onNext={() => go('bot')} />,
+    bot: () => (
+      <BotStep
+        draft={draft} job={job} models={models} made={made !== undefined} pending={pending} error={error}
+        face={draft === undefined ? null : <div className="min-[1040px]:hidden"><BotFaceInForm draft={draft} onDraft={setEdited} /></div>}
+        onDraft={setEdited} onJob={(next) => setJob(next?.id ?? null)} onBack={() => go('subscriptions')} onNext={() => go('connect')}
+      />
+    ),
+    connect: () => (
+      <ConnectStep
+        apps={apps} suggested={FIRST_JOBS.find(({ id }) => id === job)?.apps ?? []} actions={tiles} composio={composio} requestEvents={requestEvents}
+        onConnect={(app, requestId) => onConnectApp(app, made?.id, requestId)} onBack={() => go('bot')} onNext={() => go('permissions')}
+      />
+    ),
+    permissions: () => (
+      <PermissionsStep permissions={mac} name={botName} pending={pending} error={error} onBack={() => go('connect')} onNext={() => {
+        if (made !== undefined) ask((requestId) => props.onBegin(made.id, requestId))
+      }} />
+    ),
+  }
+  const stage: Record<OnboardingStep, () => ReactNode> = {
+    you: () => <YouStage answers={answers} memory={memory} files={aboutYou?.files ?? []} />,
+    subscriptions: () => <SubscriptionsStage connections={connections} ready={ready} />,
+    bot: () => <BotStage draft={draft} creating={pending} onDraft={setEdited} />,
+    connect: () => <ConnectStage apps={apps ?? []} name={botName} face={face(124)} />,
+    permissions: () => <PermissionsStage status={mac.status} name={botName} color={safeHex(bot?.color ?? '')} face={(size, asleep) => face(size, asleep ? { face: 'waiting' } : {})} />,
+  }
 
   return (
-    <main className="flex h-full flex-col bg-bg text-text">
-      <div className="drag-region h-10 flex-none" />
-      <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto px-5 pb-16">
+    <MotionConfig reducedMotion="user">
+      <motion.main
+        className="flex h-full overflow-hidden bg-frame text-text"
+        data-onboarding={leaving ? 'leaving' : step}
+        {...(leaving ? { inert: '' } : {})}
+        initial={false}
+        animate={{ opacity: leaving ? 0 : 1 }}
+        transition={{ duration: 0.18, delay: leaving ? 0.5 : 0 }}
+      >
         <motion.div
-          key={step}
-          className="flex w-full max-w-[460px] flex-col gap-6"
-          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className="relative w-full flex-none overflow-hidden min-[1040px]:w-[600px]"
+          initial={false}
+          animate={leaving ? { width: NAV_RAIL_WIDTH } : {}}
+          transition={{ duration: 0.5, ease: EASE }}
         >
-          <div className="flex gap-1.5" role="img" aria-label={`Step ${step} of 3`}>
-            {[1, 2, 3].map((dot) => (
-              <span key={dot} className={`h-[3px] w-[22px] rounded-full ${dot <= step ? 'bg-text' : 'bg-line'}`} />
-            ))}
-          </div>
-
-          {step === 1 ? (
-            <form className="contents" onSubmit={(event) => { event.preventDefault(); saveName() }}>
-              <Heading title="Welcome to Manor" text="A workspace of AI bots that runs on the subscriptions you already have. Three quick things and you are in." />
-              <FormField label="What should your bots call you?">
-                <input className={formInputClass} value={typed} onChange={(event) => setName(event.target.value)} placeholder="Your first name" autoFocus maxLength={80} />
-              </FormField>
-              <Footer>
-                <span />
-                <Button type="submit" variant="primary" disabled={typed.trim() === ''}>Continue</Button>
-              </Footer>
-            </form>
-          ) : null}
-
-          {step === 2 ? (
-            <>
-              <Heading title="Connect a bot" text="Manor uses the apps you sign in to yourself. One is enough to start." />
-              {connections.length === 0 ? <p className="m-0 text-label text-dim">Asking this Mac…</p> : (
-                <div className="flex flex-col gap-1">
-                  <div className="divide-y divide-line rounded-xl border border-line bg-surface">
-                    {shown.map((row) => (
-                      <div key={row.provider} className="flex min-h-14 items-center gap-3 px-3.5 py-3">
-                        <ProviderMark driver={row.provider} size={18} />
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="text-[14px] font-medium">{providerName(row.provider)}</span>
-                          <span className="text-label text-muted">{row.message ?? SUBSCRIPTION[row.provider]}</span>
-                        </div>
-                        <div className="flex flex-none items-center gap-2">
-                          <ProviderConnectionStatus connection={row} onSignIn={onSignIn} onCancelSignIn={onCancelSignIn} onInstall={onInstall} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  {hidden.length === 0 ? null : (
-                    <button type="button" className="cursor-pointer self-start border-0 bg-transparent px-0.5 py-2 text-label text-muted hover:text-text" onClick={() => setShowMore(true)}>
-                      More bots ({hidden.map((row) => providerName(row.provider)).join(', ')})
-                    </button>
-                  )}
-                </div>
-              )}
-              <Footer>
-                <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
-                <Button variant="primary" disabled={ready.length === 0} onClick={() => setStep(3)}>Continue</Button>
-              </Footer>
-            </>
-          ) : null}
-
-          {step === 3 ? (
-            <form className="contents" onSubmit={(event) => { event.preventDefault(); create() }}>
-              <Heading title="Create your first bot" text="Give it a face, a name and a job. Everything else can change later." />
-              {bot === null ? <p className="m-0 text-label text-muted">No provider is signed in any more. Go back and connect one.</p> : (
-                <div className="flex flex-col gap-2">
-                  <NewBotFields draft={bot} providers={ready} disabled={pending} onChange={setDraft} />
-                  <p className="m-0 text-label text-dim">Your first bot also takes every message you don't address to someone else.</p>
-                </div>
-              )}
-              {error === null ? null : <p className="m-0 text-label text-danger" role="alert">{error}</p>}
-              <Footer>
-                <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
-                <Button type="submit" variant="primary" disabled={bot === null || bot.name.trim() === '' || pending}>{pending ? 'Creating…' : 'Create bot'}</Button>
-              </Footer>
-            </form>
-          ) : null}
+          <motion.div className="mx-auto flex h-full w-screen max-w-[600px] flex-col" initial={false} animate={{ opacity: leaving ? 0 : 1 }} transition={{ duration: 0.15 }}>
+            <div className="drag-region flex h-10 flex-none items-center justify-end pr-5">
+              {step === 'you' ? null : <motion.span layoutId="onboarding-logo" transition={{ duration: 0.45, ease: EASE }}><Logo size={26} /></motion.span>}
+            </div>
+            <div className="px-16 pt-4"><Steps step={step} reached={reached} onGo={go} /></div>
+            {/* A fresh scroller per step, so a long one never leaves the next halfway down. */}
+            <div key={step} className="min-h-0 flex-1 overflow-y-auto px-16 [scrollbar-width:none]">
+              <motion.div
+                ref={page}
+                tabIndex={-1}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
+                className="flex min-h-full flex-col justify-center pt-6 pb-14 outline-none"
+              >
+                {form[step]()}
+              </motion.div>
+            </div>
+          </motion.div>
         </motion.div>
-      </div>
-    </main>
+        <motion.div
+          className={`min-w-0 flex-1 flex-col pr-2 pb-2 ${leaving ? 'flex' : 'hidden min-[1040px]:flex'}`}
+          initial={false}
+          animate={{ paddingTop: leaving ? TOP_BAR_HEIGHT : 8 }}
+          transition={{ duration: 0.5, ease: EASE }}
+        >
+          <div className="flex min-h-0 flex-1 overflow-hidden rounded-frame bg-stage" data-onboarding-stage="">
+            <motion.div className="flex-none bg-sidebar" initial={false} animate={{ width: leaving ? SIDEBAR_WIDTH : 0 }} transition={{ duration: 0.5, ease: EASE }} />
+            <div className="relative min-w-0 flex-1">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={leaving ? 'chat' : step} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+                  {leaving ? (
+                    <div className="flex h-full flex-col items-center justify-center text-center">
+                      {face(112)}
+                      <p className="m-0 mt-4 text-[20px] font-medium">{botName}</p>
+                    </div>
+                  ) : stage[step]()}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        </motion.div>
+      </motion.main>
+    </MotionConfig>
   )
 }
-
-const Heading = ({ title, text }: { title: string; text: string }) => (
-  <div className="flex flex-col gap-1.5">
-    <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{title}</h1>
-    <p className="m-0 text-[14px] text-muted">{text}</p>
-  </div>
-)
-
-const Footer = ({ children }: { children: React.ReactNode }) => <div className="flex items-center justify-between gap-3">{children}</div>

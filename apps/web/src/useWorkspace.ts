@@ -444,6 +444,17 @@ export interface Manor {
   listSkillCandidates: () => boolean
   /** Reads the proposal ledger in the memory folder of this Manor host. */
   listWorkflowSuggestions: () => boolean
+  /** The apps Manor connects itself; asking also reads the macOS permissions again. */
+  listAppConnections: () => boolean
+  /** Connects one app, by its id or an MCP address, and attaches it to the bot when one is given. */
+  connectApp: (app: string, botId?: string, requestId?: string) => boolean
+  /** Gives up on a sign-in, or puts a failed one away. */
+  cancelApp: (app: string) => boolean
+  /** Asks whose the memory folder is; the answer lands in `workspace.aboutYou`. */
+  getAboutYou: () => boolean
+  saveAboutYou: (answers: { name: string; work: string; language: string }, requestId: string) => boolean
+  /** Ends the onboarding: the bot introduces itself in its DM. */
+  beginFirstChat: (botId: string, requestId: string) => boolean
   /** Asks for Composio's app catalogue and this host's connected accounts. */
   listComposioApps: () => boolean
   /** Opens a fresh sign-in for one app under one alias; the page follows it live. */
@@ -1904,6 +1915,18 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const listSkillCandidates = useCallback(() => send({ type: 'list_skill_candidates' }), [send])
 
   const listWorkflowSuggestions = useCallback(() => send({ type: 'list_workflow_suggestions' }), [send])
+  const listAppConnections = useCallback(() => send({ type: 'list_app_connections' }), [send])
+  const connectApp = useCallback(
+    (app: string, botId?: string, requestId?: string) => send({ type: 'connect_app', app, ...(botId === undefined ? {} : { botId }), ...(requestId === undefined ? {} : { requestId }) }),
+    [send],
+  )
+  const cancelApp = useCallback((app: string) => send({ type: 'cancel_app', app }), [send])
+  const getAboutYou = useCallback(() => send({ type: 'get_about_you' }), [send])
+  const saveAboutYou = useCallback(
+    (answers: { name: string; work: string; language: string }, requestId: string) => send({ type: 'save_about_you', ...answers, requestId }),
+    [send],
+  )
+  const beginFirstChat = useCallback((botId: string, requestId: string) => send({ type: 'begin_first_chat', botId, requestId }), [send])
   const listComposioApps = useCallback(() => send({ type: 'list_composio_apps' }), [send])
   const connectComposioApp = useCallback(
     (toolkit: string, alias: ComposioAlias, requestId: string) => send({ type: 'connect_composio_app', toolkit, alias, requestId }),
@@ -2039,6 +2062,12 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     markAllRoutineRunsRead,
     listSkillCandidates,
     listWorkflowSuggestions,
+    listAppConnections,
+    connectApp,
+    cancelApp,
+    getAboutYou,
+    saveAboutYou,
+    beginFirstChat,
     listComposioApps,
     connectComposioApp,
     disconnectComposioApp,

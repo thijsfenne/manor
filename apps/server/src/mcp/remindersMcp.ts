@@ -1,7 +1,8 @@
 import type { Reminder, ReminderList, ReminderPerson } from '@manor/contracts'
 import { serveMcp, type JsonRecord } from './stdio.js'
-import { clock, dateKey, wallTime } from './calendarCreate.js'
+import { CALENDAR_TIME_ZONE, clock, dateKey, wallTime } from './calendarCreate.js'
 import { RemindersSource, type RemindersState } from '../reminders.js'
+import { eventkitHelper } from './eventkit.js'
 import {
   REMINDER_COMPLETE_TOOL,
   REMINDER_CREATE_TOOL,
@@ -16,7 +17,8 @@ import {
 /**
  * Manor's Apple Reminders connector, spoken over stdio MCP. It reads and writes
  * through `../reminders.ts`, the same module behind the Reminders door: RemCTL on
- * this Mac, or plain EventKit through `remindctl` when RemCTL cannot read. Tools:
+ * this Mac, or plain EventKit through `remindctl` when RemCTL cannot read. A Mac without
+ * either is served by Manor's own EventKit helper, whose path is then an argument. Tools:
  * list the lists, read reminders, and create, complete or delete one. No editing,
  * deliberately.
  *
@@ -43,7 +45,7 @@ function tools(): JsonRecord[] {
       name: 'list_reminders',
       description:
         'Reminders from the user’s Apple Reminders. status open (default) sorts by due date with undated ones last; ' +
-        'completed sorts most recently completed first. Due dates are Europe/Amsterdam: YYYY-MM-DD for a day, ' +
+        `completed sorts most recently completed first. Due dates are ${CALENDAR_TIME_ZONE}: YYYY-MM-DD for a day, ` +
         'YYYY-MM-DDTHH:MM for a time. overdue:true marks an open reminder past its due date. ' +
         'id, title and list are what complete_reminder and delete_reminder take. assignee is the person a reminder ' +
         'on a shared list is assigned to, section the heading it sits under inside its list, parent the reminder a ' +
@@ -66,7 +68,7 @@ function tools(): JsonRecord[] {
       description:
         'Create one reminder in one of the user’s Apple Reminders lists. It runs straight away, without an approval card. ' +
         'Create only what the conversation or your task asks for, and in your reply name what you created: title, list, ' +
-        'and any section, assignee or due date. due is Europe/Amsterdam ' +
+        `and any section, assignee or due date. due is ${CALENDAR_TIME_ZONE} ` +
         'wall-clock time without an offset: YYYY-MM-DDTHH:MM notifies at that time, YYYY-MM-DD is a day without a ' +
         'time. Omit due for no date. section and assignee must come from list_reminder_lists for that list.',
       annotations: { readOnlyHint: false },
@@ -302,7 +304,7 @@ export async function callReminders(source: RemindersSource, name: unknown, argu
       (heading === undefined || sectionTitle(reminder)?.toLowerCase() === heading.trim().toLowerCase()))
     const now = Date.now()
     return {
-      timeZone: 'Europe/Amsterdam',
+      timeZone: CALENDAR_TIME_ZONE,
       today: state.today,
       count: chosen.length,
       ...(chosen.length > limit ? { truncated: `first ${limit} shown` } : {}),
@@ -355,7 +357,11 @@ export async function callReminders(source: RemindersSource, name: unknown, argu
 
 // Importable for tests without starting a server on their stdin.
 if (process.argv[1] !== undefined && /remindersMcp\.(?:ts|mjs)$/.test(process.argv[1])) {
-  const source = new RemindersSource({ log: (line) => process.stderr.write(`[manor-reminders] ${line}\n`) })
+  const eventkit = eventkitHelper()
+  const source = new RemindersSource({
+    ...(eventkit === undefined ? {} : { eventkit }),
+    log: (line) => process.stderr.write(`[manor-reminders] ${line}\n`),
+  })
   void serveMcp({
     name: 'manor-apple-reminders',
     tools: tools(),

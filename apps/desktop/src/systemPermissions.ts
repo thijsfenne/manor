@@ -1,14 +1,16 @@
 import { execFile } from 'node:child_process'
-import type { DesktopPermissionId, DesktopPermissionState, DesktopPermissionStatus } from '@manor/contracts'
+import type { DesktopPermissionId, DesktopPermissionState, DesktopPermissionStatus, DesktopPrivacyPane } from '@manor/contracts'
 import { ipcMain, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 
 export const PERMISSIONS_STATUS_CHANNEL = 'manor:permissions:status'
 export const PERMISSIONS_OPEN_CHANNEL = 'manor:permissions:open'
 
 /** The exact Privacy & Security pane per permission. */
-export const PERMISSION_PANES: Record<DesktopPermissionId, string> = {
+export const PERMISSION_PANES: Record<DesktopPrivacyPane, string> = {
   'accessibility': 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
   'screen-recording': 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+  'calendars': 'x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars',
+  'reminders': 'x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders',
 }
 
 export type Grants = Record<DesktopPermissionId, boolean>
@@ -96,8 +98,8 @@ export function registerPermissionsIpc(options: {
   })
   ipcMain.handle(PERMISSIONS_OPEN_CHANNEL, async (event, id: unknown) => {
     fromManor(event)
-    if (!isPermissionId(id)) throw new Error('Unknown permission.')
-    opened.add(id)
-    await shell.openExternal(PERMISSION_PANES[id])
+    if (typeof id !== 'string' || !Object.hasOwn(PERMISSION_PANES, id)) throw new Error('Unknown permission.')
+    if (isPermissionId(id)) opened.add(id)
+    await shell.openExternal(PERMISSION_PANES[id as DesktopPrivacyPane])
   })
 }

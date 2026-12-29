@@ -54,6 +54,8 @@ describe('panes', () => {
   it('opens the exact Privacy & Security pane and accepts only known ids', () => {
     expect(PERMISSION_PANES['accessibility']).toMatch(/Privacy_Accessibility$/)
     expect(PERMISSION_PANES['screen-recording']).toMatch(/Privacy_ScreenCapture$/)
+    expect(PERMISSION_PANES['calendars']).toMatch(/Privacy_Calendars$/)
+    expect(PERMISSION_PANES['reminders']).toMatch(/Privacy_Reminders$/)
     expect(isPermissionId('accessibility')).toBe(true)
     expect(isPermissionId('camera')).toBe(false)
     expect(isPermissionId(undefined)).toBe(false)

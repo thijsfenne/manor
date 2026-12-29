@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { eventkitHelper } from './eventkit.js'
 
 /**
  * The create half of the iCloud calendar connector, kept free of CalDAV and ical.js
@@ -7,12 +8,15 @@ import { randomUUID } from 'node:crypto'
  * same arguments before the call reaches the connector. One parser means the card
  * cannot say 14:00 while the calendar gets 16:00.
  *
- * Every time here is wall-clock time in Europe/Amsterdam. Bots pass `2026-10-03T14:00`,
+ * Every time here is wall-clock time in `CALENDAR_TIME_ZONE`. Bots pass `2026-10-03T14:00`,
  * never an offset, so DST is Manor's problem rather than the model's.
  */
 
-export const CALENDAR_TIME_ZONE = 'Europe/Amsterdam'
+/** A connector on the Mac's own calendar keeps the Mac's own clock; everything else stays on Amsterdam. */
+export const macTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
+export const CALENDAR_TIME_ZONE = eventkitHelper() === undefined ? 'Europe/Amsterdam' : macTimeZone()
 export const ICLOUD_CALENDAR_MCP_NAME = 'icloud-calendar'
+export const APPLE_CALENDAR_MCP_NAME = 'apple-calendar'
 export const CALENDAR_CREATE_TOOL = 'create_event'
 /** The Apple ID and an app-specific password from appleid.apple.com, both in apps/server/.env. */
 export const CALENDAR_ENV_KEYS = ['MANOR_ICLOUD_CALDAV_USER', 'MANOR_ICLOUD_CALDAV_PASSWORD'] as const
@@ -37,16 +41,23 @@ export type CalendarCreate = {
   | { allDay: true; firstDay: string; lastDay: string }
 )
 
-const offsetFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: CALENDAR_TIME_ZONE,
-  hourCycle: 'h23',
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-})
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>()
+function offsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  const known = offsetFormatters.get(timeZone)
+  if (known !== undefined) return known
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+  offsetFormatters.set(timeZone, formatter)
+  return formatter
+}
 
-/** The Amsterdam wall clock at an instant. */
-export function wallTime(instant: number): WallTime {
+/** The wall clock at an instant. */
+export function wallTime(instant: number, zone = CALENDAR_TIME_ZONE): WallTime {
   const parts = Object.fromEntries(
-    offsetFormatter.formatToParts(new Date(instant)).map((part) => [part.type, part.value]),
+    offsetFormatter(zone).formatToParts(new Date(instant)).map((part) => [part.type, part.value]),
   )
   return {
     year: Number(parts.year), month: Number(parts.month), day: Number(parts.day),
@@ -54,12 +65,12 @@ export function wallTime(instant: number): WallTime {
   }
 }
 
-/** The instant an Amsterdam wall-clock time names. A time inside the spring-forward gap lands an hour later. */
-export function amsterdamInstant(time: WallTime): number {
+/** The instant a wall-clock time names. A time inside the spring-forward gap lands an hour later. */
+export function wallInstant(time: WallTime, zone = CALENDAR_TIME_ZONE): number {
   const asUtc = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute)
   let guess = asUtc
   for (let pass = 0; pass < 2; pass += 1) {
-    const seen = wallTime(guess)
+    const seen = wallTime(guess, zone)
     const offset = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute) - guess
     guess = asUtc - offset
   }
@@ -72,16 +83,16 @@ export function amsterdamInstant(time: WallTime): number {
  * picks another time rather than letting Manor guess. Used for event times and for
  * read-range boundaries alike.
  */
-export function exactInstant(time: WallTime, text: string): number {
-  const candidate = amsterdamInstant(time)
+export function exactInstant(time: WallTime, text: string, zone = CALENDAR_TIME_ZONE): number {
+  const candidate = wallInstant(time, zone)
   const same = (instant: number) => {
-    const seen = wallTime(instant)
+    const seen = wallTime(instant, zone)
     return seen.year === time.year && seen.month === time.month && seen.day === time.day &&
       seen.hour === time.hour && seen.minute === time.minute
   }
-  if (!same(candidate)) throw new Error(`${text} does not exist in Amsterdam: the clocks skip that hour. Use another time.`)
+  if (!same(candidate)) throw new Error(`${text} does not exist in ${zone}: the clocks skip that hour. Use another time.`)
   if (same(candidate - 3_600_000) || same(candidate + 3_600_000)) {
-    throw new Error(`${text} happens twice in Amsterdam: the clocks go back that night. Use another time.`)
+    throw new Error(`${text} happens twice in ${zone}: the clocks go back that night. Use another time.`)
   }
   return candidate
 }
@@ -126,7 +137,7 @@ const pad = (value: number) => String(value).padStart(2, '0')
  * Validates `create_event` arguments. Throws a message the model can act on; the
  * broker treats a throw as "nothing to show, so nothing to approve".
  */
-export function parseCalendarCreate(arguments_: unknown): CalendarCreate {
+export function parseCalendarCreate(arguments_: unknown, zone = CALENDAR_TIME_ZONE): CalendarCreate {
   if (typeof arguments_ !== 'object' || arguments_ === null || Array.isArray(arguments_)) {
     throw new Error('create_event needs an arguments object.')
   }
@@ -156,15 +167,15 @@ export function parseCalendarCreate(arguments_: unknown): CalendarCreate {
 
   const startWall = parseDateTime(input.start)
   if (startWall === undefined) {
-    throw new Error('start must be Amsterdam wall-clock time as YYYY-MM-DDTHH:MM, or YYYY-MM-DD for an all-day event. No offsets.')
+    throw new Error(`start must be ${zone} wall-clock time as YYYY-MM-DDTHH:MM, or YYYY-MM-DD for an all-day event. No offsets.`)
   }
-  const start = exactInstant(startWall, input.start)
+  const start = exactInstant(startWall, input.start, zone)
   let end: number
   if (input.end !== undefined) {
     if (input.durationMinutes !== undefined) throw new Error('Pass end or durationMinutes, not both.')
     const endWall = typeof input.end === 'string' ? parseDateTime(input.end) : undefined
-    if (endWall === undefined) throw new Error('end must be Amsterdam wall-clock time as YYYY-MM-DDTHH:MM.')
-    end = exactInstant(endWall, input.end as string)
+    if (endWall === undefined) throw new Error(`end must be ${zone} wall-clock time as YYYY-MM-DDTHH:MM.`)
+    end = exactInstant(endWall, input.end as string, zone)
   } else if (input.durationMinutes !== undefined) {
     const minutes = input.durationMinutes
     if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes <= 0) {
@@ -203,30 +214,30 @@ export function dayLabel(date: string): string {
   return dayFormatter.format(new Date(`${date}T00:00:00Z`)).replace(/,/g, '')
 }
 
-export function clock(instant: number): string {
-  const time = wallTime(instant)
+export function clock(instant: number, zone = CALENDAR_TIME_ZONE): string {
+  const time = wallTime(instant, zone)
   return `${pad(time.hour)}:${pad(time.minute)}`
 }
 
 /** When the event happens, for a human reading an approval card or a reply. */
-export function whenLabel(event: CalendarCreate): string {
+export function whenLabel(event: CalendarCreate, zone = CALENDAR_TIME_ZONE): string {
   if (event.allDay) {
     return event.firstDay === event.lastDay
       ? `${dayLabel(event.firstDay)}, all day`
       : `${dayLabel(event.firstDay)} to ${dayLabel(event.lastDay)}, all day`
   }
-  const startDay = dateKey(wallTime(event.start))
-  const endDay = dateKey(wallTime(event.end))
+  const startDay = dateKey(wallTime(event.start, zone))
+  const endDay = dateKey(wallTime(event.end, zone))
   return startDay === endDay
-    ? `${dayLabel(startDay)}, ${clock(event.start)}–${clock(event.end)}`
-    : `${dayLabel(startDay)} ${clock(event.start)} to ${dayLabel(endDay)} ${clock(event.end)}`
+    ? `${dayLabel(startDay)}, ${clock(event.start, zone)}–${clock(event.end, zone)}`
+    : `${dayLabel(startDay)} ${clock(event.start, zone)} to ${dayLabel(endDay)} ${clock(event.end, zone)}`
 }
 
 /** The approval card's question. Built by Manor from the call arguments, never by the connector. */
-export function calendarCreateQuestion(event: CalendarCreate): string {
+export function calendarCreateQuestion(event: CalendarCreate, kind: 'iCloud ' | '' = 'iCloud ', zone = CALENDAR_TIME_ZONE): string {
   const where = event.location === undefined ? '' : ` Location: ${event.location}.`
   const notes = event.notes === undefined ? '' : ' Includes a note.'
-  return `Add “${event.title}” to the iCloud calendar “${event.calendar}” on ${whenLabel(event)}?${where}${notes}`
+  return `Add “${event.title}” to the ${kind}calendar “${event.calendar}” on ${whenLabel(event, zone)}?${where}${notes}`
 }
 
 /** RFC 5545 TEXT escaping, which also keeps a newline in a title from starting a new property. */

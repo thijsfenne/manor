@@ -7,8 +7,8 @@
   "author": "Thijs Fenne",
   "main": "dist/main.js",
   "scripts": {
-    "build": "bash scripts/build-notch-helper.sh && node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
-    "build:notch": "bash scripts/build-notch-helper.sh",
+    "build": "bash scripts/build-native-helper.sh notch && bash scripts/build-native-helper.sh eventkit && node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
+    "build:notch": "bash scripts/build-native-helper.sh notch",
     "bundle:app": "pnpm --filter @manor/web build && node ../server/scripts/build-bundle.mjs",
     "package:mac": "pnpm bundle:app && pnpm build && electron-builder --mac dir && pnpm sign:mac",
     "sign:mac": "codesign --force --deep --sign - release/mac-arm64/Manor.app && codesign --verify --strict release/mac-arm64/Manor.app && codesign -dv release/mac-arm64/Manor.app 2>&1 | grep -q 'Identifier=com.thijsfenne.manor'",
@@ -74,6 +74,13 @@
         "filter": [
           "manor-notch"
         ]
+      },
+      {
+        "from": ".eventkit-helper",
+        "to": "eventkit",
+        "filter": [
+          "manor-eventkit"
+        ]
       }
     ],
     "mac": {
@@ -85,6 +92,8 @@
       "entitlements": "assets/entitlements.mac.plist",
       "entitlementsInherit": "assets/entitlements.mac.inherit.plist",
       "extendInfo": {
+        "NSCalendarsUsageDescription": "Manor reads your calendars and adds the events you approve.",
+        "NSCalendarsFullAccessUsageDescription": "Manor reads your calendars and adds the events you approve.",
         "NSRemindersUsageDescription": "Manor reads and adds your reminders when you or a bot use Reminders.",
         "NSRemindersFullAccessUsageDescription": "Manor reads and adds your reminders when you or a bot use Reminders.",
         "NSAppleEventsUsageDescription": "A bot in Manor wants to control another app for a task you gave it.",

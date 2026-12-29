@@ -40,6 +40,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
+- [Onboarding](./onboarding.md) covers the first run of an empty house: its five steps, resuming, and the way into the first chat.
 - [Workspace navigation](./workspace-navigation.md) covers the Destinations rail, sidebars, New session, Usage and shortcuts.
 - [Composer send](./composer-send.md) covers sending in a DM and in a Single Session, Send and Enter.
 - [Search](./search-chats.md) covers the ⌘K palette: chats, messages, notes and reminders, opened from the top bar or ⌘K.

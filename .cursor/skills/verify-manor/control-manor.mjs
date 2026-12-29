@@ -251,7 +251,10 @@ function serverEnv(entry) {
     COREPACK_HOME: process.env.COREPACK_HOME ?? join(homedir(), '.cache/node/corepack'),
     // A stand-in Tailscale CLI comes first, so Settings → Phone never touches the real tailnet.
     PATH: [join(SKILL_DIR, 'stubs/bin'), process.env.PATH].filter(Boolean).join(':'),
-    MANOR_STORE: 'memory',
+    // The first run needs a house without bots that also survives a server restart.
+    ...(process.env.MANOR_VERIFY_FIRST_RUN === '1'
+      ? { MANOR_STORE: 'sqlite', MANOR_SQLITE_PATH: join(spikeData(entry.port), 'sqlite', 'manor.db'), MANOR_MOCK_PROVIDERS: '1' }
+      : { MANOR_STORE: 'memory' }),
     MANOR_AUTH: 'off',
     MANOR_DRIVER: 'mock',
     MANOR_DATA_DIR: spikeData(entry.port),
@@ -416,6 +419,8 @@ async function cmdLaunch(flags) {
   if (flags.fresh) {
     await stopSpike(entry)
     rmSync(clockFile(entry.port), { force: true })
+    // A first run keeps its database and memory folder between launches; fresh is a new Mac.
+    if (process.env.MANOR_VERIFY_FIRST_RUN === '1') for (const dir of ['sqlite', 'memory']) rmSync(join(spikeData(entry.port), dir), { recursive: true, force: true })
     entry = { ...entry, server: undefined, browser: undefined }
   }
   entry.lastUsedAt = Date.now()
