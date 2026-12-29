@@ -26,7 +26,7 @@ interface Dragging {
 }
 
 /** How far a press travels before it is a drag rather than a click, as for panel tiles. */
-const DRAG_THRESHOLD = 4
+export const DRAG_THRESHOLD = 4
 
 /**
  * One sidebar-to-stage drag at a time. The stage says where it takes a drop through

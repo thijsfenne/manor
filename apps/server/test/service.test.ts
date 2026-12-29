@@ -713,6 +713,31 @@ describe('ManorService', () => {
     expect(cleaned).toEqual([[chat.id, side.id]])
   })
 
+  it('keeps the saved order of the rail bots to the ones pinned now', async () => {
+    const store = createMemoryStore({ bots: roster })
+    const { manor, broadcast, reply } = service(store)
+    await manor.recoverSubagents()
+    const [first, second] = roster
+    if (first === undefined || second === undefined) throw new Error('expected two bots')
+    const pin = (bot: typeof first, railPinned: boolean) => manor.handle({ type: 'save_bot', bot: { ...bot, railPinned } }, reply)
+    const pins = async () => (await store.getHouseSettings()).rail.pins
+
+    await pin(first, true)
+    await pin(second, true)
+    // Nothing arranged yet, so nothing is saved for the pins.
+    expect(await pins()).toEqual([])
+
+    const rail = { ...DEFAULT_HOUSE_SETTINGS.rail, pins: [first.id, second.id] }
+    await manor.handle({ type: 'save_house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, rail } }, reply)
+    await pin(first, false)
+    expect(await pins()).toEqual([second.id])
+    await pin(first, true)
+    expect(await pins()).toEqual([second.id, first.id])
+    await manor.handle({ type: 'delete_bot', botId: second.id }, reply)
+    expect(await pins()).toEqual([first.id])
+    expect(broadcast.filter((message) => message.type === 'house_settings').at(-1)).toMatchObject({ settings: { rail: { pins: [first.id] } } })
+  })
+
   it('saves house settings, refuses an invalid one, and purges archives by the saved window', async () => {
     const store = createMemoryStore({ bots: roster })
     const [chat] = await store.listChats()

@@ -9,6 +9,7 @@ A permanent left rail (`Destinations`) switches between places: Bots, Sessions, 
 - `nav-sessions` opens `Sessions navigation` with `New session`.
 - `nav-new-session` opens the draft stage in project `Manor`.
 - `nav-doors` covers the doors without a sidebar (Artifacts, Scheduled tasks, Plugins) and the `Usage` modal.
+- `nav-arrange` covers hiding, restoring and reordering the rail's doors, and reordering its pinned bots.
 - `nav-shortcuts` covers ⌘1 to ⌘9 (Nth visible door), ⌘N new session, ⌘S fold sidebar, ⌘K search, ⌘[ / ⌘] back and forward.
 
 ## How to get to it (user POV)
@@ -24,6 +25,7 @@ Preconditions: start from `home`.
 - **Sessions.** `click --role button --name Sessions --exact`. Expect `navigation "Sessions navigation"`, `heading "Sessions"` and an enabled `New session`.
 - **New session.** `click --role button --name "New session"`, then `wait-settle`. Expect in `main` an h1 `What are we working on in … ?` containing `button "Project for this chat"` with text `Manor`, a `tablist "Chat mode"` with `Single` selected, no `switch "Auto mode"` (the spike has no classifier key, so the host has no Auto and the model picker shows instead), and `Send` disabled.
 - **Doors without a sidebar.** One click each on `Artifacts` (needs its stub, see `reference/stubs.md`), `Scheduled tasks`, `Plugins`: no `… navigation` sidebar appears. `Design` opens `Design navigation`; it also names a door in a chat's `Panels`, so scope its click with `--within navigation --within-name Destinations`. `Usage` opens a modal titled `Usage`; close it with `press --key Escape`.
+- **Arranging the rail.** `click --role button --name Design --exact --within navigation --within-name Destinations --button right` opens `Move up`, `Move down`, `Hide Design` and `Show or hide destinations…`, which lists every door as a `menuitemcheckbox` and stays open while you tick. With a door hidden, `Show or hide destinations` (three dots under the doors) opens the same list; its name and dot carry the attention of what is hidden. `drag --role button --name Mail … --dy -80` moves a door two places (40px each). A pinned bot (`Add to rail` in its row's right-click menu) drags the same way; dragged onto the stage it opens the split instead.
 - **Split view.** Needs two Sessions; the row on stage offers no split. Send in a `New session`, then `click --role button --name "Open <other title>" --exact --button right` and `click --role menuitem --name "Open right" --exact`. Expect two `Close pane` buttons.
 - **Proof.** `snapshot --aria` and `screenshot` after the Sessions click and after New session.
 

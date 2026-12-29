@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { INSTANT, POPOVER_IN, POPOVER_PRE_SCALE } from '../../motion'
 import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '../Icon'
+import { CheckboxBox } from './Checkbox'
 import { useDismiss } from './useDismiss'
 
 export interface ContextMenuItem {
@@ -15,6 +16,10 @@ export interface ContextMenuItem {
   tone?: 'default' | 'danger'
   /** A choice that holds: shown with a tick while on, and read out as checked. */
   checked?: boolean
+  /** With `checked`: a tickbox in front instead, and the menu stays open to tick several. */
+  tickbox?: boolean
+  /** A coloured dot at the end; `name` is the item's whole name with what the dot says. */
+  dot?: { fill: string; name: string }
   disabled?: boolean
   /** A tooltip, such as why a disabled item cannot be chosen. */
   hint?: string
@@ -52,7 +57,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
       x: Math.max(INSET, Math.min(x, window.innerWidth - bounds.width - INSET)),
       y: Math.max(INSET, Math.min(y, window.innerHeight - bounds.height - INSET)),
     })
-    menu.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [x, y])
 
   useDismiss(true, onClose, {
@@ -91,17 +96,20 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
           key={`${index}:${item.label}`}
           role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={item.checked}
+          aria-label={item.dot?.name}
           disabled={item.disabled}
           title={item.hint}
           onClick={() => {
             item.onSelect()
-            onClose()
+            if (item.tickbox !== true) onClose()
           }}
         >
+          {item.tickbox === true ? <CheckboxBox checked={item.checked === true} /> : null}
           {item.mark !== undefined ? <span className="flex flex-none text-muted">{item.mark}</span>
             : item.icon === undefined ? null : <Icon icon={item.icon} size={14} className="flex-none" />}
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
-          {item.checked === true ? <Icon icon={Tick02Icon} size={13} className="flex-none" /> : null}
+          {item.dot === undefined ? null : <span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${item.dot.fill}`} />}
+          {item.checked === true && item.tickbox !== true ? <Icon icon={Tick02Icon} size={13} className="flex-none" /> : null}
         </button>,
       ])}
     </motion.div>,

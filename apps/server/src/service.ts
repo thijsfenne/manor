@@ -778,6 +778,7 @@ export class ManorService {
       broadcastRoutines: () => this.routineModule.broadcast(),
       broadcastDirectory: () => this.projectModule.broadcast(),
       startInterview: (bot) => this.startInterview(bot),
+      onRoster: (bots) => this.keepRailPins(bots),
       ...(options.onChatsDeleted === undefined ? {} : { onChatsDeleted: options.onChatsDeleted }),
     })
     this.connectionModule = new ConnectionModule({
@@ -1133,6 +1134,20 @@ export class ManorService {
   /** The household settings: sent on connect beside the profile and broadcast after a save. */
   houseSettings(): ServerMessage {
     return { type: 'house_settings', settings: this.settings }
+  }
+
+  /**
+   * Keeps the saved order of the rail's bots to the ones pinned now, so a bot pinned
+   * again lands at the end like any new pin. Without a saved order there is nothing to keep.
+   */
+  private async keepRailPins(bots: readonly BotConfig[]): Promise<void> {
+    const { rail } = this.settings
+    if (rail.pins.length === 0) return
+    const pinned = bots.filter((bot) => bot.railPinned === true && bot.placement !== 'session').map((bot) => bot.id)
+    const pins = [...new Set([...rail.pins.filter((id) => pinned.includes(id)), ...pinned])]
+    if (pins.join('\n') === rail.pins.join('\n')) return
+    this.settings = await this.options.store.saveHouseSettings({ ...this.settings, rail: { ...rail, pins } })
+    this.options.broadcast(this.houseSettings())
   }
 
   /** What the lifecycle sweeps in `main.ts` act on, as last saved. */

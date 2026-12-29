@@ -146,6 +146,12 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
       'navDestinationOf', 'sidebarPanelOf',
     ],
   },
+  railLayout: {
+    file: 'src/railLayout.ts',
+    functions: [
+      'inSavedOrder', 'movedTo', 'visibleDoors', 'withDoorShown',
+    ],
+  },
   lastProject: {
     file: 'src/lastProject.ts',
     functions: [

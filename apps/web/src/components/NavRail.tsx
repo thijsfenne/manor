@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type ComponentProps, type FocusEvent, type PointerEvent } from 'react'
+import { memo, useEffect, useState, type ComponentProps, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Clock01Icon,
@@ -8,6 +8,7 @@ import {
   CheckListIcon,
   Globe02Icon,
   Mail01Icon,
+  MoreHorizontalIcon,
   PaintBoardIcon,
   PuzzleIcon,
 } from '@hugeicons/core-free-icons'
@@ -22,7 +23,7 @@ import {
   PaintBoardIcon as PaintBoardSolidIcon,
   PuzzleIcon as PuzzleSolidIcon,
 } from '@manor/client-runtime/solid-icons'
-import type { BotConfig, ProviderConnection, ProviderUpdate, ProviderUsage } from '@manor/contracts'
+import type { BotConfig, ProviderConnection, ProviderUpdate, ProviderUsage, RailSettings } from '@manor/contracts'
 import type { NavDestination } from '../navDestination'
 import { modalOpen } from '../modalOpen'
 import type { ThemeChoice } from '../useTheme'
@@ -38,11 +39,17 @@ import { SIDEBAR_NAV_MARKER, SelectionMarker } from './ui/SelectionMarker'
 import { useSplitDragGrab } from './SplitDrag'
 import { useHoverCard } from './ui/useHoverCard'
 import { preloadDestination } from '../preloadScreens'
+import { inSavedOrder, movedTo, visibleDoors } from '../railLayout'
+import { useRailReorder } from '../useRailReorder'
+import { RailMenu, type OpenRailMenu } from './RailMenu'
+
+/** Between two doors and between two faces: `gap-1`. */
+const ITEM_GAP = 4
 
 /** The rail's own width, the L-frame's vertical leg. Everything to its right measures from here. */
 export const NAV_RAIL_WIDTH = 46
 
-interface RailDoor {
+export interface RailDoor {
   id: NavDestination
   label: string
   icon: ComponentProps<typeof Icon>['icon']
@@ -50,6 +57,7 @@ interface RailDoor {
   activeIcon: ComponentProps<typeof Icon>['icon']
 }
 
+/** Every destination, in the order the rail ships with. */
 const DOORS: RailDoor[] = [
   { id: 'chats', label: 'Bots', icon: AiBotHeadLookingIcon, activeIcon: AiBotHeadLookingSolidIcon },
   { id: 'work', label: 'Sessions', icon: CellsIcon, activeIcon: CellsSolidIcon },
@@ -77,10 +85,19 @@ export function doorShortcut(
 /** What a door's dot says. Waiting asks for the user, so it outranks the other two. */
 export type DoorAttention = 'waiting' | 'unread' | 'done' | null
 
+const SHIPPED_RAIL: RailSettings = { doors: [], hidden: [], pins: [] }
+
 const DOOR_DOT: Record<Exclude<DoorAttention, null>, string> = {
   waiting: 'bg-warn-fill',
   unread: 'bg-primary',
   done: 'bg-ok',
+}
+
+/** Loudest first: what the three dots show when several hidden doors call. */
+const LOUDEST: DoorAttention[] = ['waiting', 'unread', 'done']
+
+function DoorDot({ attention }: { attention: DoorAttention }) {
+  return attention === null ? null : <span aria-hidden="true" className={`absolute top-2 right-2 h-1.5 w-1.5 rounded-full ${DOOR_DOT[attention]}`} />
 }
 
 /** A persona the user pinned, under the doors with her DM's standing and its sidebar line. */
@@ -115,7 +132,7 @@ interface NavRailProps {
   sessionsAttention: DoorAttention
   /** The house has no Composio key, so no bot reaches an app; shown until the key is saved. */
   pluginsAttention?: boolean
-  /** Pinned personas, chief first: a door each to their DM below the destinations. */
+  /** Pinned personas in the order they show: a door each to their DM below the destinations. */
   pins: RailPin[]
   /** The persona whose DM is on the stage; her face wears the edge pill, Bots keeps the fill. */
   stageBotId: string | null
@@ -129,8 +146,11 @@ interface NavRailProps {
   /** The user as the face at the foot shows them. */
   profile: { name: string; photo: string }
   theme: { choice: ThemeChoice; set: (choice: ThemeChoice) => void }
-  /** Inside the phone drawer, where the doors need touch-sized targets. */
+  /** Inside the phone drawer, where the doors need touch-sized targets and keep the shipped order. */
   mobile?: boolean
+  /** The user's order and hidden doors; ignored in the phone drawer. */
+  rail?: RailSettings
+  onArrange?: (rail: RailSettings) => void
   onSelect: (destination: NavDestination) => void
   /** The pointer reached a door: what its screen shows first can be under way before the click. */
   onApproach?: (destination: NavDestination) => void
@@ -169,6 +189,8 @@ function NavRailDoors({
   profile,
   theme,
   mobile = false,
+  rail = SHIPPED_RAIL,
+  onArrange,
   onSelect,
   onApproach,
   onOpenUsage,
@@ -176,7 +198,7 @@ function NavRailDoors({
   onOpenSettings,
   onOpenPin,
 }: NavRailProps) {
-  const doors = DOORS.filter(
+  const offered = DOORS.filter(
     (door) =>
       (door.id !== 'knowledge' || hasVault) &&
       (door.id !== 'reminders' || hasReminders) &&
@@ -186,6 +208,27 @@ function NavRailDoors({
       // Design is a desktop page; the phone layout leaves its door out.
       (door.id !== 'design' || !mobile),
   )
+  const offeredIds = offered.map((door) => door.id)
+  const doors = mobile ? offered : visibleDoors(rail, offeredIds).flatMap((id) => offered.find((door) => door.id === id) ?? [])
+  const attentionOf = ({ id }: RailDoor): DoorAttention => {
+    if (id === 'routines') return routineAttention ? 'done' : null
+    if (id === 'mail') return mailAttention ? 'unread' : null
+    if (id === destination) return null
+    if (id === 'chats') return botsAttention
+    if (id === 'work') return sessionsAttention
+    return id === 'plugins' && pluginsAttention ? 'waiting' : null
+  }
+  const nameOf = (door: RailDoor): string => {
+    const attention = attentionOf(door)
+    if (attention === null) return door.label
+    if (door.id === 'plugins') return `${door.label}, Composio needs a key`
+    if (attention === 'waiting') return `${door.label}, waiting for you`
+    if (door.id === 'chats') return `${door.label}, unread messages`
+    if (door.id === 'mail') return `${door.label}, unread mail`
+    return `${door.label}, ${door.id === 'work' ? 'a session is done' : 'a run is done'}`
+  }
+  const hidden = offered.filter((door) => !doors.includes(door))
+  const calling = LOUDEST.flatMap((level) => hidden.find((door) => attentionOf(door) === level) ?? [])[0]
   const size = mobile ? 44 : 36
   const reduceMotion = useReducedMotion() ?? false
   // A pinned face drags onto the stage like a Sessions row, opening her DM beside it.
@@ -197,6 +240,32 @@ function NavRailDoors({
   const peek = (botId: string, anchor: HTMLButtonElement) => {
     previewAnchorRef.current = anchor
     setPreviewId(botId)
+  }
+
+  const arranges = !mobile && onArrange !== undefined
+  const pinIds = pins.map((pin) => pin.bot.id)
+  // Counted over every destination, so one that is hidden or not offered now keeps its place.
+  const moveDoor = (id: string, target: string) =>
+    onArrange?.({ ...rail, doors: movedTo(rail.doors, DOORS.map((door) => door.id), id, target) })
+  const movePin = (id: string, target: string) => onArrange?.({ ...rail, pins: movedTo(pinIds, [], id, target) })
+  const doorDrag = useRailReorder(doors.map((door) => door.id), size + ITEM_GAP, moveDoor)
+  const pinDrag = useRailReorder(pinIds, size + ITEM_GAP, movePin)
+
+  const [menu, setMenu] = useState<OpenRailMenu | null>(null)
+  const openMenu = (target: Pick<OpenRailMenu, 'kind' | 'id'>, event: ReactMouseEvent<HTMLElement>) => {
+    // Pop-ups opened from the rail are its children in React only; a right-click there is theirs.
+    if (!arranges || !event.currentTarget.contains(event.target as Node)) return
+    event.preventDefault()
+    event.stopPropagation()
+    dismiss()
+    setMenu({ ...target, x: event.clientX, y: event.clientY })
+  }
+  const openMenuByKey = (target: Pick<OpenRailMenu, 'kind' | 'id'>, event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!arranges || (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))) return
+    event.preventDefault()
+    dismiss()
+    const box = event.currentTarget.getBoundingClientRect()
+    setMenu({ ...target, x: box.right - 4, y: box.top + 4, returnTo: event.currentTarget })
   }
 
   useEffect(() => {
@@ -226,27 +295,12 @@ function NavRailDoors({
           : 'pt-2.5 pb-2'
       }`}
       style={{ width: NAV_RAIL_WIDTH }}
+      onContextMenu={(event) => openMenu({ kind: 'rail' }, event)}
     >
 
       <div className="flex flex-col items-center gap-1">
         {doors.map((door, index) => {
           const current = door.id === destination
-          const attention: DoorAttention =
-            door.id === 'routines'
-              ? routineAttention ? 'done' : null
-              : door.id === 'mail'
-              ? mailAttention ? 'unread' : null
-              : current
-                ? null
-                : door.id === 'chats' ? botsAttention
-                  : door.id === 'work' ? sessionsAttention
-                    : door.id === 'plugins' && pluginsAttention ? 'waiting' : null
-          const dot = attention === null ? null : DOOR_DOT[attention]
-          const label = attention === null
-            ? door.label
-            : door.id === 'plugins'
-              ? `${door.label}, Composio needs a key`
-              : `${door.label}, ${attention === 'waiting' ? 'waiting for you' : door.id === 'chats' ? 'unread messages' : door.id === 'mail' ? 'unread mail' : door.id === 'work' ? 'a session is done' : 'a run is done'}`
           return (
             <button
               key={door.id}
@@ -254,25 +308,51 @@ function NavRailDoors({
               className={`relative grid cursor-pointer place-items-center rounded-xl border-0 bg-transparent [font:inherit] ${
                 current ? 'text-text' : 'text-muted hover:bg-surface-2 hover:text-text'
               }`}
-              style={{ width: size, height: size }}
+              style={{ width: size, height: size, ...doorDrag.styleOf(door.id) }}
               title={index < 9 ? `${door.label} (⌘${index + 1})` : door.label}
-              aria-label={label}
+              aria-label={nameOf(door)}
               aria-current={current ? 'page' : undefined}
               onPointerEnter={() => {
                 preloadDestination(door.id)
                 onApproach?.(door.id)
               }}
+              onPointerDown={arranges ? (event) => doorDrag.grab(door.id, event) : undefined}
+              onContextMenu={(event) => openMenu({ kind: 'door', id: door.id }, event)}
+              onKeyDown={(event) => openMenuByKey({ kind: 'door', id: door.id }, event)}
               onClick={() => onSelect(door.id)}
             >
               {current ? <SelectionMarker layoutId={SIDEBAR_NAV_MARKER} className="rounded-xl" /> : null}
               {/* A solid glyph takes no stroke: Icon's default one would fill its cutouts. */}
               <Icon icon={current ? door.activeIcon : door.icon} size={20} className="relative" {...(current ? { strokeWidth: 0 } : {})} />
-              {dot === null ? null : (
-                <span aria-hidden="true" className={`absolute top-2 right-2 h-1.5 w-1.5 rounded-full ${dot}`} />
-              )}
+              <DoorDot attention={attentionOf(door)} />
             </button>
           )
         })}
+        {!arranges || hidden.length === 0 ? null : (
+          <button
+            type="button"
+            className="relative grid cursor-pointer place-items-center rounded-xl border-0 bg-transparent [font:inherit] text-muted hover:bg-surface-2 hover:text-text aria-expanded:bg-surface-2 aria-expanded:text-text"
+            style={{ width: size, height: size }}
+            title="Show or hide destinations"
+            aria-label={calling === undefined ? 'Show or hide destinations' : `Show or hide destinations. ${nameOf(calling)}`}
+            aria-haspopup="menu"
+            aria-expanded={menu?.kind === 'rail'}
+            // The open menu would close on this press, and the click after it open it again.
+            onPointerDown={(event) => { if (menu !== null) event.stopPropagation() }}
+            onClick={(event) => {
+              if (menu !== null) {
+                setMenu(null)
+                return
+              }
+              const box = event.currentTarget.getBoundingClientRect()
+              // No pointer made this click, so the keyboard did.
+              setMenu({ kind: 'rail', x: box.right + ITEM_GAP, y: box.top, ...(event.detail === 0 ? { returnTo: event.currentTarget } : {}) })
+            }}
+          >
+            <Icon icon={MoreHorizontalIcon} size={20} />
+            {calling === undefined ? null : <DoorDot attention={attentionOf(calling)} />}
+          </button>
+        )}
       </div>
 
       {pins.length === 0 ? null : (
@@ -287,11 +367,17 @@ function NavRailDoors({
                   key={bot.id}
                   type="button"
                   className="relative grid cursor-pointer place-items-center rounded-xl border-0 bg-transparent [font:inherit] hover:bg-surface-2"
-                  style={{ width: size, height: size }}
+                  style={{ width: size, height: size, ...pinDrag.styleOf(bot.id) }}
                   onPointerDown={(event) => {
                     dismiss()
+                    // Ctrl+click is the context click on macOS, and its menu swallows the release.
+                    if (event.ctrlKey) return
+                    // The split drag first: it copies the face for its card before this one moves it.
                     grab?.({ kind: 'bot', botId: bot.id }, event)
+                    if (arranges) pinDrag.grab(bot.id, event, grab !== null)
                   }}
+                  onContextMenu={(event) => openMenu({ kind: 'pin', id: bot.id }, event)}
+                  onKeyDown={(event) => openMenuByKey({ kind: 'pin', id: bot.id }, event)}
                   // The phone drawer has no hover; there the face opens her DM and nothing else.
                   {...(mobile ? {} : {
                     onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => {
@@ -389,6 +475,26 @@ function NavRailDoors({
           onOpenSettings={onOpenSettings}
         />
       </div>
+      {menu === null || onArrange === undefined ? null : (
+        <RailMenu
+          key={menu.kind}
+          menu={menu}
+          doors={inSavedOrder(rail.doors, offeredIds).flatMap((id) => offered.find((door) => door.id === id) ?? [])}
+          shownIds={doors.map((door) => door.id)}
+          pinIds={pinIds}
+          rail={rail}
+          onArrange={onArrange}
+          onMoveDoor={moveDoor}
+          onMovePin={movePin}
+          onOpenList={() => setMenu({ ...menu, kind: 'rail' })}
+          dotOf={(door) => {
+            const attention = attentionOf(door)
+            return attention === null ? undefined : { fill: DOOR_DOT[attention], name: nameOf(door) }
+          }}
+          // An item that opens the list closes only the menu it stood in.
+          onClose={() => setMenu((current) => (current?.kind === menu.kind ? null : current))}
+        />
+      )}
     </nav>
   )
 }

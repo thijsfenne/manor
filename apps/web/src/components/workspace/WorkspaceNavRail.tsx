@@ -5,6 +5,8 @@ import { NavRail, type DoorAttention } from '../NavRail'
 import type { useProviderUpdates } from '../ProviderUpdates'
 import type { NavDestination } from '../../navDestination'
 import { routinesNeedAttention } from '../../routines'
+import { inSavedOrder } from '../../railLayout'
+import { useRailSettings } from '../../useRailSettings'
 import { railPins, type ChatListRow, type Inbox } from '../../state'
 import type { useSettingsDoors } from './SettingsLayer'
 import type { useTheme } from '../../useTheme'
@@ -63,7 +65,12 @@ export function WorkspaceNavRail({
   const sessionsAttention: DoorAttention = chatInbox.unsettled.some((row) => row.waiting)
     ? 'waiting'
     : chatInbox.unsettled.some((row) => row.unread && !row.running) ? 'done' : null
-  const railFaces = railPins(workspace.bots).map((bot) => {
+  const { rail, arrange } = useRailSettings(manor)
+  // The phone drawer keeps the shipped order; the arrangement is the desktop rail's.
+  const pinned = railPins(workspace.bots)
+  const pinIds = pinned.map((bot) => bot.id)
+  const orderedPins = phone ? pinned : inSavedOrder(rail.pins, pinIds).flatMap((id) => pinned.find((bot) => bot.id === id) ?? [])
+  const railFaces = orderedPins.map((bot) => {
     const row = chatRows.find((candidate) => candidate.kind === 'dm' && candidate.botId === bot.id)
     return {
       bot,
@@ -107,6 +114,8 @@ export function WorkspaceNavRail({
       profile={railProfile}
       theme={theme}
       mobile={phone}
+      rail={rail}
+      onArrange={arrange}
       onSelect={railSelect}
       // The host walks the whole vault for its listing, so the first visit asks as the pointer arrives.
       onApproach={(door) => { if (door === 'knowledge' && workspace.vault.files === null) manor.listVault() }}

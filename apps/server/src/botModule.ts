@@ -28,6 +28,8 @@ interface BotModuleOptions {
   /** Opens a new chat bot's DM on the interview that writes its instructions. */
   startInterview?: (bot: BotConfig) => Promise<void>
   onChatsDeleted?: (chatIds: readonly string[]) => void
+  /** The roster was published, so what is saved per bot can follow it. */
+  onRoster?: (bots: readonly BotConfig[]) => Promise<void>
 }
 
 /**
@@ -48,12 +50,12 @@ export class BotModule {
   async refresh(): Promise<void> {
     const bots = await this.options.store.loadRoster()
     if (JSON.stringify(bots) === JSON.stringify(this.options.bots())) return
-    this.publish(bots)
+    await this.publish(bots)
   }
 
   /** Reloads after a confirmed write, including derived ids and chief-of-staff changes. */
   async reload(): Promise<void> {
-    this.publish(await this.options.store.loadRoster())
+    await this.publish(await this.options.store.loadRoster())
   }
 
   async handle(
@@ -140,8 +142,9 @@ export class BotModule {
     await this.reload()
   }
 
-  private publish(bots: readonly BotConfig[]): void {
+  private async publish(bots: readonly BotConfig[]): Promise<void> {
     this.options.setBots(bots)
     this.options.broadcast({ type: 'roster', bots: [...bots] })
+    await this.options.onRoster?.(bots)
   }
 }

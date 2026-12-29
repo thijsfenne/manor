@@ -3425,6 +3425,21 @@ export type ColorTheme = z.infer<typeof ColorThemeSchema>
 export const SimulatorUdidSchema = z.string().regex(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i)
 
 /**
+ * The user's arrangement of the desktop rail. Empty lists are the rail as it ships.
+ * Ids are plain strings: a destination this version does not know, or this host does not
+ * offer, keeps its place for when it is back.
+ */
+export const RailSettingsSchema = z.object({
+  /** Destinations in the user's order. One missing here follows the ones that are. */
+  doors: z.array(z.string().min(1).max(64)).max(100).default([]),
+  /** Stored as the off list, so a destination added later starts on. */
+  hidden: z.array(z.string().min(1).max(64)).max(100).default([]),
+  /** Ids of the bots pinned in the rail, in the user's order. Empty puts the default bot first. */
+  pins: z.array(z.string().min(1).max(200)).max(1000).default([]),
+})
+export type RailSettings = z.infer<typeof RailSettingsSchema>
+
+/**
  * Household settings the user changes in Settings, kept as one record so a new knob is a
  * key with a default here, not a new message, store method and record. Every default
  * is the behaviour Manor had before the knob existed, so an install that never saved
@@ -3516,6 +3531,8 @@ export const HouseSettingsSchema = z.object({
   onboarding: OnboardingProgressSchema.nullable().default(null),
   /** Set once the onboarding ended, and in every house that had a bot before there was one. It never shows again. */
   onboarded: z.boolean().default(false),
+  /** Order and visibility of the desktop rail, changed in the rail itself. */
+  rail: RailSettingsSchema.prefault({}),
 })
 export type HouseSettings = z.infer<typeof HouseSettingsSchema>
 
