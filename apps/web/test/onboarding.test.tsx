@@ -25,10 +25,13 @@ vi.mock('motion/react', () => {
     useReducedMotion: () => true,
   }
 })
-// The suite runs without a DOM; an EventTarget is all the focus listener needs.
-vi.stubGlobal('window', new EventTarget())
+// The suite runs without a DOM; this is all the focus listener and the copy button need.
+vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout }))
 vi.mock('../src/components/Avatar', () => ({ Avatar: ({ name }: { name: string }) => <span>{name}</span> }))
-vi.mock('../src/components/Modal', () => ({ Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div> }))
+vi.mock('../src/components/Modal', () => ({
+  Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
+  ModalFooter: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
 
 const row = (provider: ProviderConnection['provider'], state: ProviderConnection['state'], over: Partial<ProviderConnection> = {}): ProviderConnection =>
   ({ provider, installed: state !== 'install', version: '1.0.0', signedIn: state === 'ready' ? true : state === 'attention' ? null : false, state, canSignIn: state !== 'install', canInstall: false, ...over })
@@ -309,6 +312,71 @@ describe('onboarding, connectors', () => {
     submit()
     ack(lastCall(props.onConnectApp)[2])
     expect(page!.root.findAllByProps({ 'aria-label': 'MCP address' })).toHaveLength(0)
+  })
+
+  const googleFile = (content: string) => ({ size: content.length, text: async () => content })
+  const choose = (content: string) => act(async () => {
+    page!.root.findByProps({ type: 'file' }).props.onChange({ target: { files: [googleFile(content)], value: 'x' } })
+  })
+
+  it('sets up Google with the file from Google, and says so when it is another file', async () => {
+    const gmail: AppConnection = { ...app('gmail'), setup: 'needed' }
+    const { props, ack, refuse } = await open({ ...here, apps: [gmail] })
+    press('Connect, Gmail')
+    expect(props.onConnectApp).not.toHaveBeenCalled()
+    expect(page!.root.findAllByType('a').map((link) => link.props.href)).toEqual([expect.stringContaining('console.cloud.google.com')])
+
+    await choose('')
+    expect(text()).toContain('That is not the file from Google.')
+    expect(props.onConnectApp).not.toHaveBeenCalled()
+
+    await choose('{"web":{}}')
+    const [id, botId, requestId, client] = lastCall(props.onConnectApp)
+    expect([id, botId, client]).toEqual(['gmail', 'nora', '{"web":{}}'])
+    refuse(requestId, 'That file is for a web app.')
+    expect(text()).toContain('That file is for a web app.')
+
+    await choose('{"installed":{}}')
+    ack(lastCall(props.onConnectApp)[2])
+    expect(page!.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
+  })
+
+  it('signs in with the setup Manor kept after a sign-in that failed, and without a dialog once it worked', async () => {
+    const drive = app('google-drive', 'failed', 'Google Drive was not connected. The sign-in was cancelled.')
+    const { props, update } = await open({ ...here, apps: [{ ...drive, setup: 'saved' }] })
+    press('Try again, Google Drive')
+    press('Sign in')
+    expect(lastCall(props.onConnectApp)).toEqual(['google-drive', 'nora'])
+    expect(page!.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
+    await update({ apps: [app('google-calendar')] })
+    press('Connect, Google Calendar')
+    expect(lastCall(props.onConnectApp)).toEqual(['google-calendar', 'nora'])
+  })
+
+  it('hands over the client ID of the user’s own Slack app', async () => {
+    const { props } = await open({ ...here, apps: [{ ...app('slack'), setup: 'needed' }] })
+    press('Connect, Slack')
+    type('1234567890.1234567890', ' 12.34 ')
+    submit()
+    const [id, , , client] = lastCall(props.onConnectApp)
+    expect([id, client]).toEqual(['slack', '12.34'])
+  })
+
+  it('shows GitHub’s code while it waits, again after it was closed, and cancels from there', async () => {
+    const { props, update } = await open({ ...here, apps: [app('github')] })
+    press('Connect, GitHub')
+    await update({ apps: [app('github', 'waiting')] })
+    expect(page!.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
+    await update({ apps: [{ ...app('github', 'waiting'), code: 'WDJB-MJHT' }] })
+    expect(text()).toContain('WDJB-MJHT')
+    expect(page!.root.findByType('a').props.href).toBe('https://github.com/login/device')
+    press('Cancel')
+    expect(props.appActions.onCancel).toHaveBeenCalledWith('github')
+    expect(text()).not.toContain('WDJB-MJHT')
+    press('Show code GitHub')
+    expect(text()).toContain('WDJB-MJHT')
+    await update({ apps: [app('github', 'connected')] })
+    expect(page!.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
   })
 
   it('gives the bot the Composio apps, after the key when there is none yet', async () => {

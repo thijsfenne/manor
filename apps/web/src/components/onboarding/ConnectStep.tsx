@@ -14,6 +14,11 @@ import { Caption, EASE, Foot, Head, Safe, focusClass, inputClass } from './parts
 const ASKS: Record<ConnectAppId, string> = {
   'apple-calendar': 'Where do I have two free hours this week?',
   'apple-reminders': 'What is still on my list for today?',
+  gmail: 'Which mails still need an answer from me?',
+  'google-calendar': 'What does my week look like?',
+  'google-drive': 'Find the notes from the last workshop.',
+  github: 'Which pull requests are waiting for me?',
+  slack: 'What did I miss since yesterday?',
   notion: 'What changed on the project page this week?',
   granola: 'What did we agree on in my last meeting?',
   figma: 'Which text in this design is still a placeholder?',

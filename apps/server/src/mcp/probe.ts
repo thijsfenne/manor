@@ -4,7 +4,7 @@ import { mcpHttpUrl, type McpServerDraft } from '@manor/contracts'
 import { appendChildErrorTail, childProcessEnv, redactGrantedEnvValues } from '../childEnv.js'
 import { desktopTools } from '../computerPolicy.js'
 import { probeHttpMcpServer } from './httpProbe.js'
-import { accessTokenFor } from './oauth.js'
+import { accessTokenFor, signsInFirst } from './oauth.js'
 import { resolveMcpHttpHeaders } from './httpHeaders.js'
 import { readOnlyToolNames, type McpProbeResult } from './probeResult.js'
 import { isRecord } from '../isRecord.js'
@@ -83,6 +83,8 @@ export async function probeMcpServer(draft: McpServerDraft, options: ProbeOption
     const hostEnv = options.env ?? process.env
     const headers = resolveMcpHttpHeaders(draft, hostEnv)
     const bearer = await accessTokenFor(httpUrl)
+    // Such a server lists its tools to anybody, which would read as connected.
+    if (bearer === undefined && signsInFirst(httpUrl)) throw new Error(`${httpUrl} requires OAuth (HTTP 401)`)
     return probeHttpMcpServer(draft, { timeoutMs: options.timeoutMs, bearer, headers })
   }
 

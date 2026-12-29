@@ -3,11 +3,14 @@ import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, readFile } from 'node:fs/promises'
+import { GITHUB_DEVICE_URL, SLACK_REDIRECT, SLACK_SCOPES, type OwnClientProvider } from '@manor/contracts'
 import { writePrivateFile } from '../privateFile.js'
 import path from 'node:path'
 import { isRecord } from '../isRecord.js'
 import { dataPaths } from '../paths.js'
+import { requestDeviceCode, waitForDeviceLogin, type DeviceClient } from './deviceLogin.js'
 import { FIGMA_REMOTE_URL } from './figmaAttachment.js'
+import { readOwnClient } from './ownClients.js'
 
 /**
  * MCP OAuth for HTTP servers. Tokens live on the machine under
@@ -39,14 +42,57 @@ interface ProviderQuirk {
   tokenAuth?: TokenAuth
   /** Extra parameters on the sign-in address. */
   authorize?: Readonly<Record<string, string>>
+  /** Signs in with the user's own registration, since this provider takes none from Manor. */
+  ownClient?: OwnClientProvider
+  /** Where the provider sends the user back, when it accepts only the registered address. */
+  redirect?: { host: string; port: number }
+  /** Answers `tools/list` without a login too, so the first call does not ask for one. */
+  signInFirst?: true
+  /** Leaves out `resource`: this provider's tokens are tied to scopes, not to an address. */
+  withoutResource?: true
 }
+
+const googleQuirk = (scopes: readonly string[]): ProviderQuirk => ({
+  ownClient: 'google',
+  scope: scopes.map((scope) => `https://www.googleapis.com/auth/${scope}`).join(' '),
+  // Google hands out something to renew with only when asked, and only on a fresh consent.
+  authorize: { access_type: 'offline', prompt: 'consent' },
+  signInFirst: true,
+  withoutResource: true,
+})
 
 /** What a provider needs beyond its own metadata. Everything else follows the standard. */
 const PROVIDER_QUIRKS: Readonly<Record<string, ProviderQuirk>> = {
   [FIGMA_REMOTE_URL]: { clientName: FIGMA_OAUTH_CLIENT_NAME, scope: 'mcp:connect', tokenAuth: 'client_secret_post' },
   // Without it Dropbox hands out four-hour access and nothing to renew it with.
   'https://mcp.dropbox.com/mcp': { authorize: { token_access_type: 'offline' } },
+  'https://gmailmcp.googleapis.com/mcp/v1self': googleQuirk(['gmail.readonly', 'gmail.compose', 'gmail.modify']),
+  'https://calendarmcp.googleapis.com/mcp/v1self': googleQuirk([
+    'calendar.calendarlist.readonly', 'calendar.events.freebusy', 'calendar.events.readonly', 'calendar.events',
+  ]),
+  'https://drivemcp.googleapis.com/mcp/v1self': googleQuirk(['drive.readonly', 'drive.file']),
+  // Its metadata names only a secret, but a Slack app with PKCE signs in without one.
+  'https://mcp.slack.com/mcp': { ownClient: 'slack', tokenAuth: 'none', scope: SLACK_SCOPES.join(' '), redirect: SLACK_REDIRECT },
 }
+
+/**
+ * Sign-ins with a code instead of a callback. The client ID is public: Manor's own OAuth
+ * app at GitHub, which has no secret and lets each user sign in to their own account.
+ */
+const DEVICE_CLIENTS: Readonly<Record<string, DeviceClient>> = {
+  'https://api.githubcopilot.com/mcp/': {
+    clientId: 'Ov23liNlUSAQrtGNqS1i',
+    scope: 'repo read:org read:user',
+    codeEndpoint: 'https://github.com/login/device/code',
+    tokenEndpoint: 'https://github.com/login/oauth/access_token',
+  },
+}
+
+/** Whether a call without a login tells nothing about needing one. */
+export const signsInFirst = (resource: string): boolean => PROVIDER_QUIRKS[resource]?.signInFirst === true
+
+const resourceField = (resource: string, audience: string): Record<string, string> =>
+  PROVIDER_QUIRKS[resource]?.withoutResource === true ? {} : { resource: audience }
 
 export interface McpOAuthTokens {
   /** The connector's address, which the file is named after. */
@@ -75,6 +121,8 @@ interface PendingLogin {
   clientId: string
   clientSecret: string
   tokenEndpoint: string
+  /** Stops listening for the callback, which frees its port at once. */
+  release: () => void
   /** Closes this attempt's callback listener and forgets it, reporting how it ended. Idempotent. */
   cleanup: (result?: McpOAuthResult) => void
   /** Aborted when the user cancels, also while the code is being exchanged. */
@@ -151,7 +199,7 @@ async function refreshMcpOAuth(stored: McpOAuthTokens, home?: string): Promise<M
   const response = await requestToken(stored, {
     grant_type: 'refresh_token',
     refresh_token: stored.refreshToken,
-    resource: stored.audience ?? stored.resource,
+    ...resourceField(stored.resource, stored.audience ?? stored.resource),
   })
   if (!response.ok) return undefined
   const json = (await response.json()) as Record<string, unknown>
@@ -216,12 +264,22 @@ export async function beginMcpOAuth(
      * (a card's or Settings Test's) takes the listener over instead of ending it.
      */
     onResult?: (result: McpOAuthResult) => void
+    /** Shows the user the code a provider without a callback asks for. */
+    onCode?: (code: string) => void
   } = {},
 ): Promise<{ authorizationUrl: string }> {
+  const device = DEVICE_CLIENTS[resource]
+  if (device !== undefined) return beginDeviceLogin(resource, device, options)
   const quirk = PROVIDER_QUIRKS[resource] ?? {}
-  const metadata = await discover(resource)
+  const own = quirk.ownClient === undefined ? undefined : await readOwnClient(oauthDir(options.home), quirk.ownClient)
+  if (quirk.ownClient !== undefined && own === undefined) {
+    throw new Error('This app needs a one-time setup first. Start it from its tile on the Connectors page.')
+  }
+  const metadata = await discover(resource, own === undefined)
   options.signal?.throwIfAborted()
-  const redirect = await listenForCallback(options.home)
+  // A retry needs the fixed port its predecessor still holds.
+  if (quirk.redirect !== undefined) for (const login of pending.values()) if (login.resource === resource) login.release()
+  const redirect = await listenForCallback(options.home, quirk.redirect)
   // From here to `pending.set` nothing awaits, so of two overlapping starts the later one
   // always replaces the earlier and inherits who waits on it.
   const listeners = options.onResult === undefined ? [] : [options.onResult]
@@ -254,16 +312,14 @@ export async function beginMcpOAuth(
   const login: PendingLogin = {
     resource, audience: metadata.audience, tokenAuth: 'none', issuer: metadata.issuer,
     verifier, state, redirectUri: redirect.redirectUri,
-    clientId: '', clientSecret: '', tokenEndpoint: metadata.tokenEndpoint, signal: options.signal, cleanup, listeners, expiry,
+    clientId: '', clientSecret: '', tokenEndpoint: metadata.tokenEndpoint, signal: options.signal, release: () => { redirect.server.close() }, cleanup, listeners, expiry,
   }
   pending.set(state, login)
   try {
-    const client = await registerClient(
-      metadata.registrationEndpoint,
-      redirect.redirectUri,
-      quirk.clientName ?? MANOR_CLIENT_NAME,
-      quirk.tokenAuth ?? metadata.tokenAuth,
-    )
+    const tokenAuth = quirk.tokenAuth ?? metadata.tokenAuth
+    const client = own === undefined
+      ? await registerClient(metadata.registrationEndpoint, redirect.redirectUri, quirk.clientName ?? MANOR_CLIENT_NAME, tokenAuth)
+      : { ...own, tokenAuth }
     // Cancelled, expired or taken over by a newer start while this one registered: the browser stays closed.
     if (cleaned) return { authorizationUrl: '' }
     login.clientId = client.clientId
@@ -279,7 +335,7 @@ export async function beginMcpOAuth(
     authorizationUrl.searchParams.set('state', state)
     authorizationUrl.searchParams.set('code_challenge', challenge)
     authorizationUrl.searchParams.set('code_challenge_method', 'S256')
-    authorizationUrl.searchParams.set('resource', metadata.audience)
+    for (const [name, value] of Object.entries(resourceField(resource, metadata.audience))) authorizationUrl.searchParams.set(name, value)
     for (const [name, value] of Object.entries(quirk.authorize ?? {})) authorizationUrl.searchParams.set(name, value)
     const open = options.open ?? openLoginBrowser
     await open(authorizationUrl.href)
@@ -292,6 +348,46 @@ export async function beginMcpOAuth(
   }
 }
 
+/** The one sign-in with a code that still counts per server; a retry ends the one before it. */
+const deviceLogins = new Map<string, { stop: AbortController; listeners: ((result: McpOAuthResult) => void)[] }>()
+
+/** Shows the code, opens the provider's page and waits for the answer in the background. */
+async function beginDeviceLogin(
+  resource: string,
+  client: DeviceClient,
+  options: NonNullable<Parameters<typeof beginMcpOAuth>[1]>,
+): Promise<{ authorizationUrl: string }> {
+  const { signal, onCode, onResult, home } = options
+  if (onCode === undefined) throw new Error('This app signs in with a code. Press Test on its row on the Connectors page.')
+  const code = await requestDeviceCode(client, signal)
+  onCode(code.userCode)
+  await (options.open ?? openLoginBrowser)(GITHUB_DEVICE_URL)
+  const earlier = deviceLogins.get(resource)
+  const login = { stop: new AbortController(), listeners: [...(onResult === undefined ? [] : [onResult]), ...(earlier?.listeners.splice(0) ?? [])] }
+  deviceLogins.set(resource, login)
+  earlier?.stop.abort()
+  const ended = signal === undefined ? login.stop.signal : AbortSignal.any([signal, login.stop.signal])
+  const finish = async (): Promise<McpOAuthResult> => {
+    try {
+      const json = await waitForDeviceLogin(client, code, ended)
+      ended.throwIfAborted()
+      await writeMcpOAuthTokens({
+        resource, clientId: client.clientId, clientSecret: '', tokenAuth: 'none', tokenEndpoint: client.tokenEndpoint,
+        ...tokenFields(json, json.access_token, ''),
+      }, home)
+      return { status: 'connected' }
+    } catch (error: unknown) {
+      if (ended.aborted) return { status: 'failed', reason: 'The sign-in was cancelled.' }
+      return { status: 'failed', reason: error instanceof Error ? error.message : 'The provider did not accept the sign-in.' }
+    }
+  }
+  void finish().then((result) => {
+    if (deviceLogins.get(resource) === login) deviceLogins.delete(resource)
+    for (const listener of login.listeners) listener(result)
+  })
+  return { authorizationUrl: GITHUB_DEVICE_URL }
+}
+
 interface SignInServer {
   /** What tokens are asked for: the server's own name for itself, on its own address. */
   audience: string
@@ -300,11 +396,15 @@ interface SignInServer {
   tokenAuth: TokenAuth
   authorizationEndpoint: string
   tokenEndpoint: string
+  /** Empty where Manor signs in with the user's own registration. */
   registrationEndpoint: string
 }
 
-/** Where and how to sign in to an MCP server, from its own metadata (RFC 9728, then RFC 8414). */
-async function discover(resource: string): Promise<SignInServer> {
+/**
+ * Where and how to sign in to an MCP server, from its own metadata (RFC 9728, then RFC 8414).
+ * `registers`: Manor has no client there yet, so the server must take new ones.
+ */
+async function discover(resource: string, registers: boolean): Promise<SignInServer> {
   const { origin, pathname } = new URL(resource)
   const challenge = await readChallenge(resource)
   const suffix = pathname === '/' ? '' : pathname
@@ -334,9 +434,9 @@ async function discover(resource: string): Promise<SignInServer> {
   ])
   const authorizationEndpoint = stringField(as ?? {}, 'authorization_endpoint')
   const tokenEndpoint = stringField(as ?? {}, 'token_endpoint')
-  const registrationEndpoint = stringField(as ?? {}, 'registration_endpoint')
+  const registrationEndpoint = registers ? stringField(as ?? {}, 'registration_endpoint') : ''
   if (as === undefined || !authorizationEndpoint || !tokenEndpoint) throw new Error(`${resource} OAuth metadata is incomplete.`)
-  if (!registrationEndpoint) throw new Error(`${resource} does not let new apps such as Manor sign in by themselves.`)
+  if (registrationEndpoint === undefined || (registers && registrationEndpoint === '')) throw new Error(`${resource} does not let new apps such as Manor sign in by themselves.`)
   // The Mac opens this address, and the remote server chose it: anything but a web page
   // could start a local file or another app.
   if (!URL.canParse(authorizationEndpoint) || !['http:', 'https:'].includes(new URL(authorizationEndpoint).protocol)) {
@@ -344,7 +444,7 @@ async function discover(resource: string): Promise<SignInServer> {
   }
   // Only a server on this Mac may send Manor to another address on this Mac.
   const local = isLoopback(new URL(resource))
-  if (![tokenEndpoint, registrationEndpoint].every((address) => isPrivateAddress(address, local))) {
+  if (![tokenEndpoint, ...(registers ? [registrationEndpoint] : [])].every((address) => isPrivateAddress(address, local))) {
     throw new Error(`${resource} wants the sign-in sent over an unprotected connection.`)
   }
   return {
@@ -439,20 +539,22 @@ async function registerClient(
   }
 }
 
-async function listenForCallback(home?: string): Promise<{ redirectUri: string; server: ReturnType<typeof createServer> }> {
+async function listenForCallback(home?: string, fixed?: { host: string; port: number }): Promise<{ redirectUri: string; server: ReturnType<typeof createServer> }> {
   const server = createServer((request, response) => {
     handleCallback(request, response, home).catch(() => response.destroy())
   })
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', resolve)
+    server.once('error', (error: NodeJS.ErrnoException) => reject(error.code === 'EADDRINUSE'
+      ? new Error('Another sign-in is still open in your browser. Finish or cancel that one first.')
+      : error))
+    server.listen(fixed?.port ?? 0, '127.0.0.1', resolve)
   })
   const address = server.address()
   if (address === null || typeof address === 'string') {
     server.close()
     throw new Error('could not bind the OAuth callback port')
   }
-  return { redirectUri: `http://127.0.0.1:${address.port}/callback`, server }
+  return { redirectUri: `http://${fixed?.host ?? '127.0.0.1'}:${address.port}/callback`, server }
 }
 
 async function handleCallback(request: IncomingMessage, response: ServerResponse, home?: string): Promise<void> {
@@ -519,7 +621,7 @@ async function exchangeCode(login: PendingLogin, code: string): Promise<McpOAuth
     code,
     redirect_uri: login.redirectUri,
     code_verifier: login.verifier,
-    resource: login.audience,
+    ...resourceField(login.resource, login.audience),
   })
   if (!response.ok) throw new Error(`token exchange failed (${response.status})`)
   const json = (await response.json()) as Record<string, unknown>

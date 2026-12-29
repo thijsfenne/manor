@@ -68,7 +68,7 @@ const requestEvents: RequestEvents = { subscribe: () => () => {} }
 const noComposio: ComposioBinding = {
   catalog: null, accounts: null, key: null, list: () => true, connect: () => true, disconnect: () => true, setKey: () => true, removeKey: () => true,
 }
-const noApps: AppsBinding = { list: null, actions: { onConnect: () => undefined, onCancel: () => undefined, onRefresh: () => undefined } }
+const noApps: AppsBinding = { list: null, actions: { onConnect: () => undefined, onSetUp: () => true, onCancel: () => undefined, onRefresh: () => undefined, requestEvents } }
 
 describe('plugin registry layouts', () => {
   it('shows connectors alphabetically in a responsive two-column list', () => {

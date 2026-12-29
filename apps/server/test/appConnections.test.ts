@@ -18,6 +18,8 @@ function harness(ports: Partial<AppConnectionPorts> = {}, rows: McpServerConfig[
     signIn: vi.fn(async (url: string) => { signedIn.add(url) }),
     appleAccess: vi.fn(async (): Promise<AppleAccess> => 'granted'),
     appleDraft: (app) => app === 'calendar' ? appleCalendarMcpDraft('/helper') : remindersMcpDraft({}, '/helper'),
+    offers: () => true,
+    ownClients: { has: () => false, save: async () => undefined },
     probe: vi.fn(async (draft: McpServerDraft) => {
       if (draft.url !== undefined && draft.url !== '' && !signedIn.has(draft.url)) throw oauthRequired(draft.url)
       return answered
@@ -55,7 +57,7 @@ describe('connecting an app', () => {
     await h.apps.connect('notion', h.bot().id)
     expect(h.state('notion')?.state).toBe('waiting')
     expect(await h.settled('notion')).toMatchObject({ state: 'connected', serverId: 'notion' })
-    expect(h.live.signIn).toHaveBeenCalledWith(NOTION, expect.anything())
+    expect(h.live.signIn).toHaveBeenCalledWith(NOTION, expect.anything(), expect.anything())
     expect(h.bot().mcpServers).toContainEqual({ serverId: 'notion', disabledTools: [] })
     expect(h.apps.namesFor(h.bot())).toContain('Notion')
   })
@@ -99,6 +101,75 @@ describe('connecting an app', () => {
     expect(await h.settled('notion')).toMatchObject({ state: 'connected', serverId: 'row-1' })
     expect(h.rows()).toHaveLength(1)
     expect(h.rows()[0]?.name).toBe('my-notion')
+  })
+})
+
+describe('an app that signs in with the user’s own registration', () => {
+  /** Keeps a registration as the live port does, and refuses the word "wrong". */
+  const registrations = () => {
+    const held = new Set<string>()
+    return {
+      has: (provider: string) => held.has(provider),
+      save: vi.fn(async (provider: string, given: string) => {
+        if (given === 'wrong') throw new Error('That is not the file from Google.')
+        held.add(provider)
+      }),
+    }
+  }
+
+  it('asks for the setup once and then signs in to every app of that provider', async () => {
+    const h = harness({ ownClients: registrations() })
+    expect(h.state('gmail')).toMatchObject({ state: 'idle', setup: 'needed' })
+    await expect(h.apps.connect('gmail')).rejects.toThrow('Gmail needs a one-time setup first.')
+    await h.apps.connect('gmail', h.bot().id, 'the file')
+    expect(await h.settled('gmail')).toMatchObject({ state: 'connected' })
+    expect(h.state('google-drive')).toEqual({ id: 'google-drive', name: 'Google Drive', state: 'idle' })
+    await h.apps.connect('google-drive')
+    expect((await h.settled('google-drive')).state).toBe('connected')
+  })
+
+  it('starts nothing with a registration it cannot use', async () => {
+    const h = harness({ ownClients: registrations() })
+    await expect(h.apps.connect('gmail', undefined, 'wrong')).rejects.toThrow('That is not the file from Google.')
+    expect(h.state('gmail')).toMatchObject({ state: 'idle', setup: 'needed' })
+    expect(h.live.probe).not.toHaveBeenCalled()
+  })
+
+  it('offers the kept registration again, or a new one, after a sign-in that failed or was cancelled', async () => {
+    const signIn = vi.fn().mockRejectedValueOnce(new Error('The sign-in was cancelled.')).mockReturnValue(new Promise(() => undefined))
+    const h = harness({ ownClients: registrations(), signIn })
+    await h.apps.connect('gmail', undefined, 'the file')
+    expect(await h.settled('gmail')).toMatchObject({ state: 'failed', reason: 'Gmail was not connected. The sign-in was cancelled.', setup: 'saved' })
+    await h.apps.connect('gmail')
+    h.apps.cancel('gmail')
+    expect(h.state('gmail')).toEqual({ id: 'gmail', name: 'Gmail', state: 'idle', setup: 'saved' })
+    expect(h.rows()).toEqual([])
+  })
+})
+
+describe('an app that signs in with a code', () => {
+  it('shows the code only while it waits', async () => {
+    let land: () => void = () => undefined
+    const probe = vi.fn().mockRejectedValueOnce(oauthRequired('https://api.githubcopilot.com/mcp/')).mockResolvedValue(answered)
+    const h = harness({
+      probe,
+      signIn: (_url, _signal, onCode) => new Promise<void>((resolve) => { land = resolve; onCode('WDJB-MJHT') }),
+    })
+    await h.apps.connect('github')
+    await vi.waitFor(() => expect(h.state('github')).toMatchObject({ state: 'waiting', code: 'WDJB-MJHT' }))
+    expect(h.sent.at(-1)?.find(({ id }) => id === 'github')?.code).toBe('WDJB-MJHT')
+    land()
+    expect((await h.settled('github')).state).toBe('connected')
+    expect(h.state('github')).not.toHaveProperty('code')
+  })
+})
+
+describe('an app that is not offered yet', () => {
+  it('has no tile and cannot be connected, by its name or its address', async () => {
+    const h = harness({ offers: (app) => app !== 'slack' })
+    expect(h.state('slack')).toBeUndefined()
+    await expect(h.apps.connect('slack', undefined, '1.2')).rejects.toThrow('Slack cannot be connected yet.')
+    await expect(h.apps.connect('https://mcp.slack.com/mcp')).rejects.toThrow('Slack cannot be connected yet.')
   })
 })
 

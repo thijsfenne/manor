@@ -7,6 +7,7 @@ import {
   type ConnectApp,
   type McpServerConfig,
   type McpServerDraft,
+  type OwnClientProvider,
   type ServerMessage,
 } from '@manor/contracts'
 import { COMPOSIO_MCP_NAME } from './mcp/composioAttachment.js'
@@ -21,7 +22,11 @@ export type AppleApp = 'calendar' | 'reminders'
 /** What reaches outside Manor: the browser, macOS and the app's own server. The spike's are in memory. */
 export interface AppConnectionPorts {
   /** Opens the sign-in and waits for it. Rejects with a reason a person can read; an abort rejects too. */
-  signIn: (url: string, signal: AbortSignal) => Promise<void>
+  signIn: (url: string, signal: AbortSignal, onCode: (code: string) => void) => Promise<void>
+  /** Whether a catalogue app can be connected here at all; one that cannot has no tile. */
+  offers: (app: string) => boolean
+  /** The user's own registrations. `save` rejects one it cannot use, with a reason a person can read. */
+  ownClients: { has: (provider: OwnClientProvider) => boolean; save: (provider: OwnClientProvider, given: string) => Promise<void> }
   /** `request` may show the macOS prompt and then waits for the answer; `status` never shows one. */
   appleAccess: (helper: string, app: AppleApp, ask: 'request' | 'status') => Promise<AppleAccess>
   /** The row an Apple app gets here, undefined on a host that cannot reach it. */
@@ -44,6 +49,8 @@ interface Attempt {
   name: string
   state: 'waiting' | 'failed' | 'blocked'
   reason?: string
+  /** What the user types at the provider to finish. */
+  code?: string
   botId?: string
   stop: AbortController
 }
@@ -71,7 +78,8 @@ export class AppConnections {
     const shown = new Map<string, AppConnection>()
     const add = (id: string, name: string) => shown.set(id, this.describe(id, name))
     for (const app of CONNECT_APPS) {
-      if (APPLE[app.id] === undefined || this.appleDraft(app.id) !== undefined || this.row(app.id) !== undefined) add(app.id, app.name)
+      const offered = APPLE[app.id] === undefined ? this.deps.ports.offers(app.id) : this.appleDraft(app.id) !== undefined
+      if (offered || this.row(app.id) !== undefined) add(app.id, app.name)
     }
     // Servers added by their address, here or in the connector settings.
     for (const server of this.deps.servers()) {
@@ -109,14 +117,20 @@ export class AppConnections {
     this.broadcast()
   }
 
-  /** Starts one attempt; its outcome is broadcast. Rejects only an address that cannot be one. */
-  async connect(app: string, botId?: string): Promise<void> {
+  /**
+   * Starts one attempt; its outcome is broadcast. Rejects an address that cannot be one, and
+   * a missing or unusable registration (`client`) for an app that needs the user's own.
+   */
+  async connect(app: string, botId?: string, client?: string): Promise<void> {
     if (app === COMPOSIO_MCP_NAME) {
       const row = this.deps.servers().find((server) => server.name === COMPOSIO_MCP_NAME && server.unavailable === undefined)
       if (row === undefined) throw new Error('Add your Composio key first.')
       return this.attach(row, botId)
     }
     const target = this.target(app)
+    const provider = catalogueApp(target.id)?.ownClient
+    if (provider !== undefined && client !== undefined) await this.deps.ports.ownClients.save(provider, client)
+    else if (provider !== undefined && !this.deps.ports.ownClients.has(provider)) throw new Error(`${target.name} needs a one-time setup first.`)
     this.attempts.get(target.id)?.stop.abort()
     const attempt: Attempt = { name: target.name, state: 'waiting', stop: new AbortController(), ...(botId === undefined ? {} : { botId }) }
     this.attempts.set(target.id, attempt)
@@ -144,7 +158,10 @@ export class AppConnections {
         Object.assign(attempt, { state: 'blocked', reason: refused })
         return
       }
-      const probed = await this.probe(draft, attempt.stop.signal)
+      const probed = await this.probe(draft, attempt.stop.signal, (code) => {
+        attempt.code = code
+        if (current()) this.broadcast()
+      })
       await this.exclusive(async () => {
         // Cancelled while it waited its turn: nothing is saved for a connection the user dropped.
         if (!current()) return
@@ -171,14 +188,14 @@ export class AppConnections {
     return refusal(access, app)
   }
 
-  private async probe(draft: McpServerDraft, signal: AbortSignal): Promise<McpProbeResult> {
+  private async probe(draft: McpServerDraft, signal: AbortSignal, onCode: (code: string) => void): Promise<McpProbeResult> {
     try {
       return await this.deps.ports.probe(draft)
     } catch (error: unknown) {
       const url = mcpHttpUrl(draft)
       if (url === undefined || !isOauthRequired(error)) throw error
       signal.throwIfAborted()
-      await this.deps.ports.signIn(url, signal)
+      await this.deps.ports.signIn(url, signal, onCode)
       return this.deps.ports.probe(draft)
     }
   }
@@ -186,6 +203,7 @@ export class AppConnections {
   private target(app: string): { id: string; name: string; draft: McpServerDraft } {
     const known = catalogueApp(app) ?? (URL.canParse(app) ? catalogueUrl(app) : undefined)
     if (known !== undefined) {
+      if (known.url !== undefined && this.row(known.id) === undefined && !this.deps.ports.offers(known.id)) throw new Error(`${known.name} cannot be connected yet.`)
       const draft = this.row(known.id) ?? (known.id === FIGMA_MCP_NAME ? figmaMcpDraft() : known.url === undefined
         ? this.appleDraft(known.id)
         : httpDraft(known.id, known.url, known.description ?? ''))
@@ -213,13 +231,31 @@ export class AppConnections {
 
   private describe(id: string, name: string): AppConnection {
     const attempt = this.attempts.get(id)
-    if (attempt !== undefined) return { id, name, state: attempt.state, ...(attempt.reason === undefined ? {} : { reason: attempt.reason }) }
+    if (attempt !== undefined) {
+      const { state, reason, code } = attempt
+      return {
+        id, name, state,
+        ...(reason === undefined ? {} : { reason }),
+        ...(code === undefined || state !== 'waiting' ? {} : { code }),
+        ...(state === 'failed' ? this.setup(id, true) : {}),
+      }
+    }
     const row = this.row(id)
     // A row saved before anybody signed in knows no schemas yet.
-    if (row === undefined || row.unavailable !== undefined || row.schemaChars === 0) return { id, name, state: 'idle' }
+    if (row === undefined || row.unavailable !== undefined || row.schemaChars === 0) return { id, name, state: 'idle', ...this.setup(id, false) }
     const app = APPLE[id]
     const reason = app === undefined || eventkitHelper(row.args) === undefined ? undefined : refusal(this.access.get(id), app)
     return { id, name, serverId: row.id, state: reason === undefined ? 'connected' : 'blocked', ...(reason === undefined ? {} : { reason }) }
+  }
+
+  /** What stands between this app and a sign-in with the user's own registration, if anything. */
+  private setup(id: string, failed: boolean): Pick<AppConnection, 'setup'> {
+    const provider = catalogueApp(id)?.ownClient
+    if (provider === undefined) return {}
+    if (!this.deps.ports.ownClients.has(provider)) return { setup: 'needed' }
+    // A registration that got one app in is good; before that, the user may have to swap it.
+    const proven = CONNECT_APPS.some((app: ConnectApp) => app.ownClient === provider && (this.row(app.id)?.schemaChars ?? 0) > 0)
+    return failed || !proven ? { setup: 'saved' } : {}
   }
 
   /** Free of every other row, so two connectors never share a tool prefix. */

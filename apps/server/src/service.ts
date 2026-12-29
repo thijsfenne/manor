@@ -1515,7 +1515,7 @@ export class ManorService {
           return
         }
         try {
-          await this.apps.connect(message.app, message.botId)
+          await this.apps.connect(message.app, message.botId, message.client)
         } catch (error: unknown) {
           // An address that cannot be one, or a missing key: the reason stands under the field.
           reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'That app could not be connected.' })

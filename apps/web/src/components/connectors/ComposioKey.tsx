@@ -123,7 +123,7 @@ export function ComposioKeySetup({ live, pending, error, onSave }: {
 }
 
 /** A numbered step: the round mark keeps both steps' titles on one line of sight. */
-function StepTitle({ step, children }: { step: number; children: string }) {
+export function StepTitle({ step, children }: { step: number; children: string }) {
   return (
     <span className="flex items-center gap-2.5">
       <span aria-hidden="true" className="grid size-[22px] flex-none place-items-center rounded-full bg-stage text-label text-muted">

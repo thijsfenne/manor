@@ -41,8 +41,8 @@ export interface OnboardingProps {
   permissions: DesktopPermissionsBridge | undefined
   requestEvents: RequestEvents
   subscriptions: SubscriptionActions
-  appActions: Omit<AppActions, 'onConnect'>
-  onConnectApp: (app: string, botId?: string, requestId?: string) => boolean
+  appActions: Pick<AppActions, 'onCancel' | 'onRefresh'>
+  onConnectApp: (app: string, botId?: string, requestId?: string, client?: string) => boolean
   onAskAboutYou: () => void
   onSaveAboutYou: (answers: Answers, requestId: string) => boolean
   onSaveSettings: (settings: HouseSettings) => boolean
@@ -146,7 +146,12 @@ export function Onboarding(props: OnboardingProps) {
 
   const face = (size: number, extra: { face?: 'waiting' } = {}) => bot === undefined ? null
     : <Avatar name={bot.name} color={safeHex(bot.color)} shape={bot.avatarShape} tone={bot.avatarTone} finish={bot.avatarFinish} size={size} {...extra} />
-  const tiles: AppActions = { ...appActions, onConnect: (app) => { onConnectApp(app, made?.id) } }
+  const tiles: AppActions = {
+    ...appActions,
+    requestEvents,
+    onConnect: (app) => { onConnectApp(app, made?.id) },
+    onSetUp: (app, client, requestId) => onConnectApp(app, made?.id, requestId, client),
+  }
 
   const form: Record<OnboardingStep, () => ReactNode> = {
     you: () => <YouStep answers={answers} memory={memory} pending={pending} error={error} onChange={setAnswers} onNext={() => go('subscriptions')} />,

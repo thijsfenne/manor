@@ -798,8 +798,9 @@ function Workspace({
     />
   )
 
+  // Above the workspace only while it leaves; before that its own dialogs open over it.
   const onboarding = !firstRun.shown || houseSettings === null ? null : (
-    <div key="onboarding" className="fixed inset-0 z-50">
+    <div key="onboarding" className={`fixed inset-0 ${firstRun.leaving ? 'z-50' : ''}`}>
       <ViewBoundary resetKey="onboarding" loading={<main className="late-note grid h-full place-items-center bg-frame p-6 text-[13px] text-dim">Opening…</main>}>
         <OnboardingHost manor={manor} settings={houseSettings} leaving={firstRun.leaving} />
       </ViewBoundary>

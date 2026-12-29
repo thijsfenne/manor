@@ -183,14 +183,18 @@ export class ConnectionModule {
           const url = mcpHttpUrl(server)
           if (isOauthRequired(error) && url !== undefined) {
             try {
+              let code: string | undefined
               await beginMcpOAuth(url, {
                 open: openLoginBrowser,
+                onCode: (shown) => { code = shown },
                 onResult: (result) => this.options.onLogin?.(server.id, result),
               })
               reply({
                 type: 'notice',
                 kind: 'info',
-                text: `${server.name} needs a login. A browser window opened. Finish it there, then press Test again.`,
+                text: code === undefined
+                  ? `${server.name} needs a login. A browser window opened. Finish it there, then press Test again.`
+                  : `${server.name} needs a login. Enter the code ${code} in the browser window that opened, then press Test again.`,
               })
               return
             } catch (oauthError: unknown) {

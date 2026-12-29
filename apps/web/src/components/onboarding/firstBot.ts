@@ -38,7 +38,7 @@ export interface FirstJob {
 
 export const FIRST_JOBS: readonly FirstJob[] = [
   { id: 'assistant', label: 'Assistant', name: 'Nora', apps: ['notion', 'granola'], text: 'Be my main assistant. Take any question, keep track of what is open and help me decide what comes first.' },
-  { id: 'week', label: 'Plan my week', name: 'Juno', apps: ['todoist'], text: 'Plan my week, keep track of what is still open and warn me when a day gets too full.' },
+  { id: 'week', label: 'Plan my week', name: 'Juno', apps: ['google-calendar', 'todoist'], text: 'Plan my week, keep track of what is still open and warn me when a day gets too full.' },
   { id: 'research', label: 'Research', name: 'Otis', apps: ['notion', 'dropbox'], text: 'Research a question, compare sources and give me a short answer with links.' },
   { id: 'writing', label: 'Writing', name: 'Wilma', apps: ['notion'], text: 'Draft and sharpen my emails, posts and documents in my own voice.' },
   { id: 'meetings', label: 'Meetings', name: 'Bram', apps: ['granola', 'notion'], text: 'Prepare my meetings, sum up what was agreed and follow up on open actions.' },

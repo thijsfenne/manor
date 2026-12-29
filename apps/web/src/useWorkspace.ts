@@ -447,7 +447,7 @@ export interface Manor {
   /** The apps Manor connects itself; asking also reads the macOS permissions again. */
   listAppConnections: () => boolean
   /** Connects one app, by its id or an MCP address, and attaches it to the bot when one is given. */
-  connectApp: (app: string, botId?: string, requestId?: string) => boolean
+  connectApp: (app: string, botId?: string, requestId?: string, client?: string) => boolean
   /** Gives up on a sign-in, or puts a failed one away. */
   cancelApp: (app: string) => boolean
   /** Asks whose the memory folder is; the answer lands in `workspace.aboutYou`. */
@@ -1917,7 +1917,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const listWorkflowSuggestions = useCallback(() => send({ type: 'list_workflow_suggestions' }), [send])
   const listAppConnections = useCallback(() => send({ type: 'list_app_connections' }), [send])
   const connectApp = useCallback(
-    (app: string, botId?: string, requestId?: string) => send({ type: 'connect_app', app, ...(botId === undefined ? {} : { botId }), ...(requestId === undefined ? {} : { requestId }) }),
+    (app: string, botId?: string, requestId?: string, client?: string) => send({
+      type: 'connect_app', app,
+      ...(botId === undefined ? {} : { botId }), ...(requestId === undefined ? {} : { requestId }), ...(client === undefined ? {} : { client }),
+    }),
     [send],
   )
   const cancelApp = useCallback((app: string) => send({ type: 'cancel_app', app }), [send])

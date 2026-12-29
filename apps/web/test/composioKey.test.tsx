@@ -39,7 +39,7 @@ function renderPage(binding: Partial<ComposioBinding>, envFile?: string) {
         onDialogChange={() => undefined}
         live
         composio={next}
-        apps={{ list: null, actions: { onConnect: () => undefined, onCancel: () => undefined, onRefresh: () => undefined } }}
+        apps={{ list: null, actions: { onConnect: () => undefined, onCancel: () => undefined, onRefresh: () => undefined, onSetUp: () => true, requestEvents: { subscribe: () => () => undefined } } }}
         envFile={envFile}
       />
   )
