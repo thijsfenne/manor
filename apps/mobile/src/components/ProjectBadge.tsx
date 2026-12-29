@@ -7,11 +7,11 @@ import { Text } from './Text'
 import { colors, fonts, radius, spacing } from '@/theme'
 
 /** The project identity shared by Session cards and chat headers. */
-export function ProjectBadge({ name, icon, color, iconSrc, letters, noProject = false, style }: Pick<Project, 'name' | 'icon' | 'color'> & { iconSrc?: string | undefined; letters?: string | undefined; noProject?: boolean; style?: StyleProp<ViewStyle> }) {
+export function ProjectBadge({ name, icon, color, iconSrc, letters, noProject = false, maxFontSizeMultiplier, style }: Pick<Project, 'name' | 'icon' | 'color'> & { iconSrc?: string | undefined; letters?: string | undefined; noProject?: boolean; maxFontSizeMultiplier?: number; style?: StyleProp<ViewStyle> }) {
   return (
     <View style={[styles.badge, { backgroundColor: noProject ? colors.surface2 : `${color}29` }, style]}>
       {noProject ? <HugeiconsIcon color={colors.muted} icon={FolderOffIcon} size={12} strokeWidth={1.8} /> : <ProjectMark color={color} icon={icon} letters={letters} size={12} src={iconSrc} />}
-      <Text numberOfLines={1} style={styles.name}>{noProject ? 'No project' : name}</Text>
+      <Text maxFontSizeMultiplier={maxFontSizeMultiplier} numberOfLines={1} style={styles.name}>{noProject ? 'No project' : name}</Text>
     </View>
   )
 }

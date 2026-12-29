@@ -1238,6 +1238,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         subtitle={subtitle}
         {...(chat?.kind === 'project' && project !== undefined && startedBy === undefined ? { project } : {})}
         projectThread={projectThread}
+        session={chat?.kind === 'project'}
         {...(track === undefined || project === undefined ? {} : { track: { icon: track.icon, projectName: project.name, onProject: openProjectThread } })}
         scrollY={arrivalMotion.scrollOffset}
         {...(sessionOverview === null || chatId === undefined ? {} : { onSessions: () => setOverviewOpen(true), sessionsDot: sessionsMark })}

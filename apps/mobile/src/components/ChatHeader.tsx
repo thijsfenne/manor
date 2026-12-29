@@ -23,7 +23,7 @@ import { DM_BUTTON_TOP, DM_HEADER_HEIGHT, DmIdentity } from '@/components/DmIden
 import { EdgeScrim, SCRIM_REACH } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassPressable } from '@/components/GlassPressable'
-import { GlassGroup } from '@/components/GlassSurface'
+import { GlassGroup, GlassSurface } from '@/components/GlassSurface'
 import { ProviderMark } from '@/components/ProviderMark'
 import { ProjectBadge } from '@/components/ProjectBadge'
 import { SessionsDotMark } from '@/components/SessionsDotMark'
@@ -49,6 +49,8 @@ interface ChatHeaderProps {
   projectThread?: boolean
   /** A Track: its theme's own pill, which leads to the project's thread. */
   track?: { icon: ProjectIcon; projectName: string; onProject: () => void }
+  /** A Session: its title and the line under it stand on one glass pill between the round buttons. */
+  session?: boolean
   /** The provider behind the line under the title, as its mark: a Single Session's, or nothing. */
   driver?: DriverName
   /** Who has a seat in the chat, most recent first. Empty until someone has spoken. */
@@ -110,7 +112,7 @@ function sessionsLabel(dot: SessionsDot | null): string {
  * everyone in the room. The scrim behind it is what lets the transcript slide under
  * without going unread.
  */
-export function ChatHeader({ title, subtitle, project, projectThread = false, track, driver, botIds: participants, bots, pair, onBack, onBots, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, project, projectThread = false, track, session = false, driver, botIds: participants, bots, pair, onBack, onBots, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
   // Only personas who still exist get a face; a room of deleted ones shows the bot mark.
   const botIds = knownBotIds(bots, participants)
   const threadMark = projectThread && project !== undefined ? project : undefined
@@ -190,6 +192,27 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, tr
     )
   }
 
+  // A Session's pill keeps the buttons' height, so its two lines grow only as far as it holds them.
+  const capped = session ? { maxFontSizeMultiplier: 1.1 } : {}
+  const titleLines = (
+    <>
+      <View style={styles.identity}>
+        {pair === undefined ? <Text {...capped} numberOfLines={1} style={styles.title}>{title}</Text> : pair.map((member, index) => (
+          <View key={member.id} style={styles.pairMember}>
+            {index === 0 ? null : <HugeiconsIcon color={colors.dim} icon={ArrowLeftRightIcon} size={16} strokeWidth={1.8} />}
+            <Blobatar color={member.color} name={member.name} shape={member.avatarShape} finish={member.avatarFinish} tone={member.avatarTone} size={22} src={member.avatar} />
+            <Text numberOfLines={1} style={styles.title}>{member.name}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={[styles.under, session && styles.underInPill]}>
+        {project === undefined ? null : <ProjectBadge {...capped} name={project.name} icon={project.icon} color={project.color} iconSrc={project.repoIconSrc} letters={markLetters(project)} noProject={isHomeRoom(project.id)} style={[styles.projectBadge, session && styles.projectInPill]} />}
+        {driver === undefined ? null : <ProviderMark driver={driver} size={12} />}
+        <Text {...capped} numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>
+      </View>
+    </>
+  )
+
   return (
     <View pointerEvents="box-none" style={styles.host}>
       <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} scrollY={scrollY} />
@@ -197,20 +220,9 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, tr
         {onBack === undefined ? <View style={styles.dmButtonGap} /> : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />}
 
         <View pointerEvents="none" style={styles.titles}>
-          <View style={styles.identity}>
-            {pair === undefined ? <Text numberOfLines={1} style={styles.title}>{title}</Text> : pair.map((member, index) => (
-              <View key={member.id} style={styles.pairMember}>
-                {index === 0 ? null : <HugeiconsIcon color={colors.dim} icon={ArrowLeftRightIcon} size={16} strokeWidth={1.8} />}
-                <Blobatar color={member.color} name={member.name} shape={member.avatarShape} finish={member.avatarFinish} tone={member.avatarTone} size={22} src={member.avatar} />
-                <Text numberOfLines={1} style={styles.title}>{member.name}</Text>
-              </View>
-            ))}
-          </View>
-          <View style={styles.under}>
-            {project === undefined ? null : <ProjectBadge name={project.name} icon={project.icon} color={project.color} iconSrc={project.repoIconSrc} letters={markLetters(project)} noProject={isHomeRoom(project.id)} style={styles.projectBadge} />}
-            {driver === undefined ? null : <ProviderMark driver={driver} size={12} />}
-            <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>
-          </View>
+          {session ? (
+            <GlassSurface fallbackStyle={styles.floatingFallback} radius={22} style={styles.titlePill}>{titleLines}</GlassSurface>
+          ) : titleLines}
         </View>
 
         <GlassGroup spacing={8} style={styles.cluster}>
@@ -261,10 +273,17 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   titles: { flex: 1, minWidth: 0, gap: 3 },
+  // As wide as its words, up to the room between the buttons; a longer title truncates.
+  titlePill: { height: 44, maxWidth: '100%', alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: spacing.lg },
+  // Pulled up into the title's line height, so the two lines read about 4pt apart.
+  underInPill: { marginTop: -2 },
   identity: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   pairMember: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // On the line under the title, beside the runtime: a long project name leaves the runtime readable.
   projectBadge: { maxWidth: '45%' },
+  // In a Session's pill it has no fill, which would run into the pill's curve, and a limit in
+  // points, since the pill is as wide as its words and a share of that cuts a short name.
+  projectInPill: { flexShrink: 1, maxWidth: 130, backgroundColor: 'transparent', paddingLeft: 0, paddingVertical: 0 },
   title: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 17, fontWeight: '500', letterSpacing: -0.2 },
   under: { minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
   subtitle: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 13 },
