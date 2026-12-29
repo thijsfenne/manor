@@ -92,9 +92,9 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
     if (entry.state === 'dropped') return <DroppedRow entry={entry} />
     const done = entry.status === 'done'
     const plan = id === 'working' && !done ? entry.chat?.planProgress : undefined
-    // What the user owes stands beside the title of a row lifted out of its group.
-    const asks = from !== undefined || entry.state === 'failed' ? ownRowText(entry.state) : undefined
-    const spoken = [asks ?? (from === undefined ? undefined : 'Needs you'), folded, plan === undefined ? undefined : `${plan.done} of ${plan.total} tasks done`].filter((part) => part !== undefined).join(', ')
+    // What the user owes stands beside the title of a row that names its group or its source.
+    const asks = (from !== undefined && needsUser(entry.status)) || entry.state === 'failed' ? ownRowText(entry.state) : undefined
+    const spoken = [asks ?? (from !== undefined && needsUser(entry.status) ? 'Needs you' : undefined), folded, plan === undefined ? undefined : `${plan.done} of ${plan.total} tasks done`].filter((part) => part !== undefined).join(', ')
     return (
       <View style={styles.item}>
         <Pressable
@@ -133,13 +133,13 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
       </View>
     )
   }
-  const group = (entry: Group, id: SessionOverviewGroup) => {
+  const group = (entry: Group, id: SessionOverviewGroup, from?: GroupName) => {
     const { head, title } = entry
     const folded = isGroupFolded(folds, entry.key, id)
     const fold = <GroupFold folded={folded} title={title} onToggle={() => setGroupFolded(entry.key, !folded)} />
     return (
       <View>
-        {head.kind === 'session' ? row(head.row, id, { fold, folded: folded ? `${entry.done} of ${entry.total} done` : undefined }) : (
+        {head.kind === 'session' ? row(head.row, id, { from, fold, folded: folded ? `${entry.done} of ${entry.total} done` : undefined }) : (
           <View style={styles.item}>
             <Pressable
               accessibilityLabel={`Open Track ${title}, ${entry.done} of ${entry.total} Sessions done`}
@@ -189,7 +189,7 @@ export function SessionOverviewList({ threadId, overview, bots, updates, changea
             />
             {!unfolded[id] ? null : (id === 'settled' ? shownSettled : entries).map((entry) => (
               <Animated.View key={entry.key} layout={TRAVEL}>
-                {entry.kind === 'group' ? group(entry.group, id) : row(entry.row, id, { from: entry.from })}
+                {entry.kind === 'group' ? group(entry.group, id, entry.from) : row(entry.row, id, { from: entry.from })}
               </Animated.View>
             ))}
             {id !== 'settled' || !unfolded[id] || moreSettled <= 0 ? null : (

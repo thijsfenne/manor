@@ -44,7 +44,7 @@ function workspace({ tracks = [track()], chats = [], handoffs = [], running = []
 }
 
 const name = (entry: SessionEntry): string => entry.kind === 'group'
-  ? `[${entry.group.title}: ${entry.group.children.map((row) => `${row.title}=${row.state}`).join(', ')}]`
+  ? `[${entry.group.title}: ${entry.group.children.map((row) => `${row.title}=${row.state}`).join(', ')}]${entry.from === undefined ? '' : ` (${entry.from.title})`}`
   : `${entry.row.title}=${entry.row.state}${entry.from === undefined ? '' : ` (${entry.from.title})`}`
 const places = (grouped: GroupedOverview) =>
   Object.fromEntries(Object.entries(grouped).flatMap(([id, entries]) => entries.length === 0 ? [] : [[id, entries.map(name)]]))
@@ -127,6 +127,57 @@ describe('a Session with follow-ups', () => {
     expect(placed({ ...base, handoffs })).toEqual({ waiting: ['[head: two=ready, one=idle]'] })
     const done = [own('head', confirmed), own('one', { ...from('head'), ...confirmed }), own('two', { ...from('head'), ...confirmed })]
     expect(placed({ ...base, handoffs: done })).toEqual({ settled: ['[head: one=done, two=done]'] })
+  })
+
+  describe('with a settled source', () => {
+    const settled = (id: string, extra: Partial<WorkHandoff> = {}) => own(id, { ...extra, state: 'settled' })
+    const chain = (head: WorkHandoff, one: WorkHandoff, two: WorkHandoff) => ({ ...base, handoffs: [head, one, two] })
+
+    it('leaves the source in Settled and gives each open Session its own row in its own section', () => {
+      const setup = { ...chain(settled('head'), own('one', from('head')), own('two', { ...from('head'), ...reached })), running: ['one'] }
+      expect(placed(setup)).toEqual({ working: ['one=working (From head)'], waiting: ['two=ready (From head)'], settled: ['head=done'] })
+      const grouped = groupedOverview(projectSessionOverview(workspace(setup), 'room'))
+      expect([sectionCount('working', grouped.working), sectionCount('waiting', grouped.waiting), sectionCount('settled', grouped.settled)]).toEqual([1, 1, 1])
+      expect(matchEntry(grouped.working[0]!, 'one')).toBe(grouped.working[0])
+      expect(matchEntry(grouped.settled[0]!, 'one')).toBeNull()
+    })
+
+    it('counts a confirmed source as settled', () => {
+      expect(placed(chain(own('head', confirmed), own('one', from('head')), own('two', { ...from('head'), ...confirmed }))))
+        .toEqual({ working: ['one=idle (From head)'], settled: ['[head: two=done]'] })
+    })
+
+    it('puts them back together when the source is unsettled or the last one settles', () => {
+      const one = own('one', from('head'))
+      const two = settled('two', from('head'))
+      expect(placed(chain(settled('head'), one, two))).toEqual({ working: ['one=idle (From head)'], settled: ['[head: two=done]'] })
+      expect(placed(chain(own('head'), one, two))).toEqual({ working: ['[head: one=idle, two=done]'] })
+      expect(placed(chain(settled('head'), settled('one', from('head')), two))).toEqual({ settled: ['[head: one=done, two=done]'] })
+    })
+
+    it('follows a chain up to the first open Session', () => {
+      const one = from('head')
+      const two = from('one')
+      expect(placed(chain(settled('head'), settled('one', one), own('two', two)))).toEqual({ working: ['two=idle (From one)'], settled: ['[head: one=done]'] })
+      expect(placed(chain(settled('head'), own('one', one), own('two', two)))).toEqual({ working: ['[one: two=idle] (From head)'], settled: ['head=done'] })
+      expect(placed(chain(settled('head'), own('one', one), settled('two', two)))).toEqual({ working: ['[one: two=done] (From head)'], settled: ['head=done'] })
+      const asks = { ...chain(settled('head'), own('one', one), own('two', two)), running: ['two'], asking: ['one'] }
+      expect(placed(asks)).toEqual({ waiting: ['one=question (From head)'], working: ['[one: two=working] (From head)'], settled: ['head=done'] })
+      // The group stays whole while its head is open, whatever settled in between.
+      expect(placed(chain(own('head'), settled('one', one), own('two', two)))).toEqual({ working: ['[head: two=idle, one=done]'] })
+    })
+
+    it('names no source that is archived or deleted', () => {
+      const handoffs = [settled('head'), own('one', from('head'))]
+      expect(placed({ ...base, chats: [chat('head', { settledAt: 5, archivedAt: 6 }), chat('one')], handoffs })).toEqual({ working: ['one=idle'] })
+      expect(placed({ ...base, chats: [chat('one')], handoffs: handoffs.slice(1) })).toEqual({ working: ['one=idle'] })
+    })
+
+    it('names it on a proposal that still waits for Accept', () => {
+      const proposal = own('later', { ...from('head'), workChatId: null, acceptedAt: null })
+      expect(placed({ ...base, chats: [chat('head')], handoffs: [settled('head'), proposal] }))
+        .toEqual({ waiting: ['later=proposed (From head)'], settled: ['head=done'] })
+    })
   })
 
   it('lists a follow-up that waits for Accept under its head', () => {

@@ -74,4 +74,20 @@ describe('a Session that proposed others', () => {
     expect(Working).toContain('Collapse Main')
     expect(Working).toContain('aria-label="Open Extra, Working"')
   })
+
+  it('names its settled source in place of its last message, also at the head of its own group', () => {
+    const settled = working('Main', { status: 'settled', mark: 'done', state: 'done', running: false })
+    const { Working, 'Needs you': asks } = sections({
+      settled: [settled],
+      working: [working('Extra', { sourceChatId: 'Main', line: 'Last words' }), working('Deeper', { sourceChatId: 'Extra' }), working('Halted', { sourceChatId: 'Main', status: 'done', state: 'stopped', running: false })],
+      waiting: [working('Asked', { ...ready, sourceChatId: 'Main' })],
+    })
+    expect(Working!.match(/>From Main</g)).toHaveLength(2)
+    expect(Working).not.toContain('Last words')
+    expect(Working).toContain('Collapse Extra')
+    // Only the user's move stands as a word beside the title, as on every other row there.
+    expect(Working).not.toContain('>Stopped<')
+    expect(asks).toContain('>From Main<')
+    expect(asks).toContain('>Ready<')
+  })
 })

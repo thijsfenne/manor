@@ -1470,7 +1470,8 @@ snapshots['chat-thread-webshop'] = [
 ]
 
 // Sessions that proposed other Sessions, which its Sessions page shows as groups: one with a child
-// that asks, one two steps deep that works and one that finished, one that is wholly settled, and one loose.
+// that asks, one two steps deep that works and one that finished, one whose source is settled with
+// two settled and two open ones, and one loose.
 projects.push({ id: 'project-kassa', name: 'Kassa', icon: 'book', color: '#7FA08A', repoPaths: [], threadChatId: 'chat-thread-kassa' })
 directory.chats.push({ ...chat({ id: 'chat-thread-kassa', projectId: 'project-kassa', title: 'Kassa', preview: 'De controle loopt.', minutesAgo: 3 }), mode: 'single' })
 const kassaSettled = { state: 'settled', result: 'Klaar.', resultAt: now - 90 * 60_000 }
@@ -1478,6 +1479,7 @@ for (const [index, [id, title, from, extra = {}]] of [
   ['audit', 'De kassa controleren'], ['tips', 'Fooi apart op de bon', 'audit'], ['ranked', 'Dagtotaal klopt niet na middernacht', 'audit'],
   ['clock', 'Klok van de kassa gelijkzetten', 'ranked'], ['paper', 'Bonnen dunner drukken', 'audit', kassaSettled], ['loose', 'Zoeken op bonnummer'],
   ['open', 'Openingstijden nalopen', undefined, kassaSettled], ['holiday', 'Feestdagen toevoegen', 'open', kassaSettled], ['sunday', 'Koopzondagen tonen', 'open', kassaSettled],
+  ['summer', 'Zomertijden doorvoeren', 'open'], ['door', 'Bordje bij de deur', 'open'],
 ].entries()) {
   const session = notesSession(`kassa-${id}`, title, 60 - index, { sourceChatId: 'chat-thread-kassa', projectId: 'project-kassa', projectName: 'Kassa', ...extra,
     ...(from === undefined ? {} : { fromSession: { chatId: `chat-kassa-${from}`, title: directory.chats.find((entry) => entry.id === `chat-kassa-${from}`).title } }) })
@@ -1485,6 +1487,7 @@ for (const [index, [id, title, from, extra = {}]] of [
   directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-kassa', title, preview: session.task, minutesAgo: 20 - index, settledMinutesAgo: session.state === 'settled' ? 15 : null }), mode: 'single', lastTurnEnding: 'finished', ...singlePin({ driver: 'claude', model: 'claude-opus-5-5', effort: 'high' }) })
 }
 directory.awaitingInput['chat-kassa-tips'] = ['request-kassa-1']
+directory.awaitingInput['chat-kassa-door'] = ['request-kassa-2']
 directory.chats.find((entry) => entry.id === 'chat-kassa-clock').planProgress = { done: 2, total: 5 }
 snapshots['chat-thread-kassa'] = [
   { id: 'ks-u1', ts: now - 61 * 60_000, type: 'user_message', text: 'Loop de kassa na.', mentions: [] },
@@ -3081,6 +3084,9 @@ server.on('connection', (socket, request) => {
     if (message.type === 'set_chat_settled') {
       const target = directory.chats.find((each) => each.id === message.chatId)
       if (target !== undefined) target.settledAt = message.settled ? Date.now() : null
+      // A seeded settled Session reopens too, whose handoff holds the settle.
+      const reopened = message.settled ? undefined : directory.workHandoffs.find((each) => each.workChatId === message.chatId && each.state === 'settled')
+      if (reopened !== undefined) reopened.state = 'active'
       broadcast(directory)
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return

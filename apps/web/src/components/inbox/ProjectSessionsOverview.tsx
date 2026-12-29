@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
 import { AlertCircleIcon, Archive02Icon, CellsIcon, CancelCircleIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type BotConfig, type Project } from '@manor/contracts'
-import { SESSION_ROW_TEXT, groupedOverview, isArchiveExpired, matchEntry, ownRowText, sectionCount, threadCardKey, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow } from '../../state'
+import { SESSION_ROW_TEXT, groupedOverview, isArchiveExpired, matchEntry, needsUser, ownRowText, sectionCount, threadCardKey, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow } from '../../state'
 import { FOLD_TRAVEL, INSTANT } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
@@ -164,7 +164,7 @@ function Overview({ threadId, overview, bots, onOpen, onRevealProposal, openLabe
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pt-1.5">
                   {shown.map((entry) => entry.kind === 'session' ? sessionOf(entry.row, id, { from: entry.from, key: entry.key }) : (
                     <SessionGroup key={entry.key} group={entry.group} section={id} searching={searching} selectedId={selectedId} actions={actions}
-                      sessionHead={(row, fold) => sessionOf(row, id, { fold })} />
+                      sessionHead={(row, fold) => sessionOf(row, id, { fold, from: entry.from })} />
                   ))}
                   {searching || (id !== 'settled' && id !== 'archived') ? null : (
                     <ShowMoreRow
@@ -261,7 +261,7 @@ export function SessionRow({ row, group, fold, from, selected = false, bots, now
   group: SessionOverviewSection
   /** Set on a head: the control that folds the Sessions under it. */
   fold?: ReactNode
-  /** Set on a row that stands apart from its running group: the group it names. */
+  /** Set on a row that stands apart from its running group or its settled source: what it names. */
   from?: GroupName
   selected?: boolean
   bots: BotConfig[]
@@ -274,7 +274,7 @@ export function SessionRow({ row, group, fold, from, selected = false, bots, now
   onAskDelete: (chat: { id: string; title: string }) => void
 }) {
   const { chat } = row
-  const asks = from === undefined ? undefined : ownRowText(row.state)
+  const asks = from === undefined || !needsUser(row.status) ? undefined : ownRowText(row.state)
   const entry = {
     chat, selected, unread: row.unread, running: false, waiting: false,
     projectName: project?.name ?? '', projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
@@ -290,7 +290,7 @@ export function SessionRow({ row, group, fold, from, selected = false, bots, now
         {...(asks === undefined ? {} : { asks })} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
 }
 
-/** The group a row belongs to, under its title. */
+/** The group or the source a row belongs to, under its title. */
 function GroupLine({ name }: { name: GroupName }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">

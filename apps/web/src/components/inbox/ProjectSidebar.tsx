@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
 import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, CellsIcon, RefreshIcon, Search01Icon, SearchRemoveIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { useSidebarTab, type ProjectSidebarTab } from '../../chatCollapsed'
-import { groupedOverview, matchEntry, needsUser, sectionCount, type SessionEntry, type SessionOverview, type SessionOverviewRow, type WorkHandoffRow } from '../../state'
+import { groupedOverview, matchEntry, needsUser, sectionCount, type GroupName, type SessionEntry, type SessionOverview, type SessionOverviewRow, type WorkHandoffRow } from '../../state'
 import { DISCLOSURE } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
@@ -244,13 +244,14 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
   const actions: GroupActions = {
     onOpen: props.onOpen, onReveal: props.onRevealProposal, onSetSettled: props.onSetSettled, onSetArchived: props.onSetArchived, onAskDelete: setArmed,
   }
-  const row = (entry: SessionOverviewRow, group: 'waiting' | 'working' | 'background' | 'settled', fold?: ReactNode) => entry.chat === null
-    ? <ProposalRow key={entry.key} row={entry} now={now} onReveal={props.onRevealProposal} />
+  const row = (entry: SessionOverviewRow, group: 'waiting' | 'working' | 'background' | 'settled', { from, fold }: { from?: GroupName | undefined; fold?: ReactNode } = {}) => entry.chat === null
+    ? <ProposalRow key={entry.key} row={entry} now={now} {...(from === undefined ? {} : { from })} onReveal={from?.chatId === undefined ? props.onRevealProposal : () => props.onOpen(from.chatId!)} />
     : (
     <SessionRow
       key={entry.key}
       row={{ ...entry, chat: entry.chat }}
       fold={fold}
+      {...(from === undefined ? {} : { from })}
       group={group}
       bots={props.bots}
       now={now}
@@ -291,15 +292,13 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
     if (entry.kind === 'group') {
       return (
         <SessionGroup key={entry.key} group={entry.group} section={section} searching={needle !== ''} actions={actions}
-          sessionHead={(one, fold) => row(one, sectionFor(one), fold)} {...(section === 'waiting' ? { card } : {})} />
+          sessionHead={(one, fold) => row(one, sectionFor(one), { fold, from: entry.from })} {...(section === 'waiting' ? { card } : {})} />
       )
     }
     const { from } = entry
     const large = section === 'waiting' ? card(entry.row, from?.title) : null
     if (large !== null) return <li key={entry.key} className="m-0 min-w-0">{large}</li>
-    return entry.row.chat === null
-      ? <ProposalRow key={entry.key} row={entry.row} now={now} {...(from === undefined ? {} : { from })} onReveal={from?.chatId === undefined ? props.onRevealProposal : () => props.onOpen(from.chatId!)} />
-      : row(entry.row, sectionFor(entry.row))
+    return row(entry.row, sectionFor(entry.row), { from })
   }
   const empty = waiting.length + working.length + days.size === 0
 

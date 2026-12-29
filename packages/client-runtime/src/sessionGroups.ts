@@ -30,7 +30,7 @@ export interface SessionGroup {
   at: number
 }
 
-/** The group a Session standing by itself in Needs you belongs to, named on its second line. A Session head has no icon. */
+/** What a row names on its second line instead of its last message: the group it was lifted out of, or "From" and the settled Session that started it. Only a Track has an icon. */
 export interface GroupName {
   title: string
   icon?: ProjectIcon
@@ -44,7 +44,7 @@ export const threadCardKey = (row: Pick<SessionOverviewRow, 'key'>): string => r
 /** One place in a Sessions list. */
 export type SessionEntry =
   | { kind: 'session'; key: string; row: SessionOverviewRow; from?: GroupName }
-  | { kind: 'group'; key: string; group: SessionGroup }
+  | { kind: 'group'; key: string; group: SessionGroup; /** Its head Session's settled source. */ from?: GroupName }
 
 export type GroupedOverview = Record<SessionOverviewGroup, SessionEntry[]>
 
@@ -91,20 +91,27 @@ function sectionOf(group: SessionGroup): SessionOverviewGroup {
  * The overview as its lists draw it: every Track with its Sessions, and each Session a
  * Session proposed under the one it came from. One level deep: what a child proposed goes under
  * the same head. A row whose source is archived, deleted or not in this list stands on its own.
+ * So does an open one with only settled Sessions above it (2026-12-29), which then names its
+ * source: a settled Session heads only settled ones, so open work never pulls it out of Settled.
  */
 export function groupedOverview(overview: SessionOverview): GroupedOverview {
   const rows = [...overview.waiting, ...overview.working, ...overview.background, ...overview.settled]
   const byChat = new Map(rows.flatMap((row) => row.chat === null ? [] : [[row.chat.id, row] as const]))
+  const sourceOf = (row: SessionOverviewRow) => row.sourceChatId === undefined ? undefined : byChat.get(row.sourceChatId)
+  const isSettled = (row: SessionOverviewRow) => overviewGroup(row.status) === 'settled'
   const headOf = (row: SessionOverviewRow): SessionOverviewRow => {
     const passed = new Set([row])
-    let head = row
+    let first = row
+    // The first open one leads whatever came from it; settled Sessions lead only each other.
+    let open = isSettled(row) ? undefined : row
     for (;;) {
-      const source = head.sourceChatId === undefined ? undefined : byChat.get(head.sourceChatId)
-      if (source === undefined) return head
+      const source = sourceOf(first)
+      if (source === undefined) return open ?? first
       // Sessions that name each other have no first one, so none of them hides another.
       if (passed.has(source)) return row
       passed.add(source)
-      head = source
+      first = source
+      if (!isSettled(source)) open = source
     }
   }
   const heads = new Map<SessionOverviewRow, SessionOverviewRow[]>(rows.flatMap((row) => headOf(row) === row ? [[row, []]] : []))
@@ -114,11 +121,11 @@ export function groupedOverview(overview: SessionOverview): GroupedOverview {
   }
 
   const grouped: GroupedOverview = { waiting: [], working: [], background: [], settled: [] }
-  const place = (group: SessionGroup, name: GroupName) => {
-    grouped[sectionOf(group)].push({ kind: 'group', key: group.key, group })
+  const place = (group: SessionGroup, name: GroupName, from?: GroupName) => {
+    grouped[sectionOf(group)].push({ kind: 'group', key: group.key, group, ...(from === undefined ? {} : { from }) })
     if (!group.running) return
     for (const row of rowsIn(group)) {
-      if (needsUser(row.status)) grouped.waiting.push({ kind: 'session', key: `asks:${row.key}`, row, from: name })
+      if (needsUser(row.status)) grouped.waiting.push({ kind: 'session', key: `asks:${row.key}`, row, from: group.children.includes(row) ? name : from ?? name })
     }
   }
   for (const { track, chat, rows: children, asks, done } of overview.tracks) {
@@ -127,9 +134,11 @@ export function groupedOverview(overview: SessionOverview): GroupedOverview {
     }, chat.lastMessageAt), { title: track.title, icon: track.icon, chatId: chat.id })
   }
   for (const [head, children] of heads) {
+    const source = isSettled(head) ? undefined : sourceOf(head)
+    const from = source !== undefined && isSettled(source) ? { title: `From ${source.title}` } : undefined
     if (children.length === 0) {
       const section = overviewGroup(head.status)
-      if (section !== null) grouped[section].push({ kind: 'session', key: head.key, row: head })
+      if (section !== null) grouped[section].push({ kind: 'session', key: head.key, row: head, ...(from === undefined ? {} : { from }) })
       continue
     }
     const started = (row: SessionOverviewRow) => row.chat?.createdAt ?? row.at
@@ -137,7 +146,7 @@ export function groupedOverview(overview: SessionOverview): GroupedOverview {
     place(sessionGroup({
       key: head.key, title: head.title, head: { kind: 'session', row: head }, children, asks: null,
       done: [head, ...children].filter((row) => row.mark === 'done').length, total: children.length + 1,
-    }, head.at), { title: head.title })
+    }, head.at), { title: head.title }, from)
   }
   for (const entries of Object.values(grouped)) entries.sort((a, b) => entryAt(b) - entryAt(a))
   return grouped
