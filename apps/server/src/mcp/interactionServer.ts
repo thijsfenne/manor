@@ -678,30 +678,32 @@ function enabledTools(argv: readonly string[]): Set<string> {
 }
 
 /** The tool result: the answers as JSON, under Manor's note when it answered from a preference. */
-async function ask(brokerUrl: string, capability: string, questions: unknown, mode: AskMode): Promise<string> {
+async function ask(brokerUrl: string, capability: string, questions: unknown, mode: AskMode, closed?: AbortSignal): Promise<string> {
   const parsed = UserInputQuestionsSchema.safeParse(questions)
   if (!parsed.success) throw new Error('ask_user received invalid questions.')
   const { status, payload } = await postUntilAnswered(brokerUrl, capability, {
     questions: parsed.data,
     ...(mode === 'deferred' ? { deferred: true } : {}),
-  })
+  }, closed)
   if (status < 200 || status >= 300) {
     const message = isRecord(payload) && typeof payload.error === 'string'
       ? payload.error
       : `Ask-user broker returned HTTP ${status}.`
     throw new Error(message)
   }
+  // The answer to an earlier question, whose own call was cut off.
+  if (isRecord(payload) && typeof payload.result === 'string') return payload.result
   const answers = JSON.stringify({ answers: isRecord(payload) ? payload.answers : undefined })
   // An answer Manor gave from a preference says so first, in the words every driver gets.
   return isRecord(payload) && typeof payload.note === 'string' ? `${payload.note}\n${answers}` : answers
 }
 
 /** The result text is Manor's own and never holds the value; a refusal is what the bot should act on. */
-async function requestSecret(secretUrl: string, capability: string, arguments_: JsonRecord, mode: AskMode): Promise<string> {
+async function requestSecret(secretUrl: string, capability: string, arguments_: JsonRecord, mode: AskMode, closed?: AbortSignal): Promise<string> {
   const { status, payload } = await postUntilAnswered(secretUrl, capability, {
     ...arguments_,
     ...(mode === 'deferred' ? { deferred: true } : {}),
-  })
+  }, closed)
   if (status >= 200 && status < 300 && isRecord(payload) && typeof payload.result === 'string') return payload.result
   throw new Error(isRecord(payload) && typeof payload.error === 'string' ? payload.error : `Secret request returned HTTP ${status}.`)
 }
@@ -710,9 +712,10 @@ async function requestSecret(secretUrl: string, capability: string, arguments_: 
  * One POST to the broker that waits as long as the user does. Global `fetch` gives up on
  * response headers after 300 s (undici's `headersTimeout`), which turned every
  * question still open at five minutes into "fetch failed"; `node:http` sets no
- * timeout, so only an answer, a closed turn or a dead server ends this call.
+ * timeout, so only an answer, a closed turn, a dead server or a client that stopped
+ * waiting (`closed`) ends this call. The last one tells the broker by the dropped connection.
  */
-function postUntilAnswered(url: string, capability: string, body: unknown): Promise<{ status: number; payload: unknown }> {
+function postUntilAnswered(url: string, capability: string, body: unknown, closed?: AbortSignal): Promise<{ status: number; payload: unknown }> {
   const data = JSON.stringify(body)
   return new Promise((resolve, reject) => {
     const request = httpRequest(url, {
@@ -722,6 +725,7 @@ function postUntilAnswered(url: string, capability: string, body: unknown): Prom
         'content-length': Buffer.byteLength(data),
         'x-manor-user-input-capability': capability,
       },
+      ...(closed === undefined ? {} : { signal: closed }),
     }, (response) => {
       const chunks: Buffer[] = []
       response.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -884,7 +888,7 @@ export function interactionMcpServer(argv: readonly string[]): McpToolServer {
     ].filter((tool) => enabled.has(tool.name)),
     failureMessage: 'The Manor tool failed.',
     concurrent: (name) => name === 'message_bot' || (SUBAGENT_TOOLS as readonly string[]).includes(name),
-    async callTool(name, arguments_, capability) {
+    async callTool(name, arguments_, capability, closed) {
       if (typeof name !== 'string' || !enabled.has(name)) throw new Error(`Unknown Manor tool ${String(name)}.`)
       if (name === 'prepare_outbound_draft') return text(JSON.stringify(await prepareDraft(draftUrl, capability, arguments_)))
       if (name === 'review_passed') {
@@ -898,9 +902,9 @@ export function interactionMcpServer(argv: readonly string[]): McpToolServer {
       if (name === 'react' && reactUrl !== undefined) return text(await react(reactUrl, capability, arguments_))
       if (name === 'message_bot') return text(await messageBot(relayUrl, capability, arguments_))
       if ((SUBAGENT_TOOLS as readonly string[]).includes(name)) return text(await subagentCall(subagentUrl, capability, name, arguments_))
-      if (name === 'request_secret') return text(await requestSecret(secretUrl, capability, arguments_, askMode))
+      if (name === 'request_secret') return text(await requestSecret(secretUrl, capability, arguments_, askMode, closed))
       if (name !== 'ask_user') throw new Error(`Unknown Manor tool ${name}.`)
-      const answered = await ask(brokerUrl, capability, arguments_.questions, askMode)
+      const answered = await ask(brokerUrl, capability, arguments_.questions, askMode, closed)
       return text(askMode === 'deferred' ? POSTED_ASK_NOTE : answered)
     },
   }

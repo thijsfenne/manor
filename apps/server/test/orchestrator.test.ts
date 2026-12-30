@@ -9380,6 +9380,43 @@ describe('questions that outlive a provider attempt', () => {
     expect(gate.forChat(chatId)).toHaveLength(1)
   })
 
+  /** Claude Code gave up on the held call; the attempt goes on without the answer. */
+  async function cutOffQuestion(steer: NonNullable<ReturnType<Driver['startTurn']>['steer']>) {
+    const built = await asking(steer)
+    const call = new AbortController()
+    void built.broker.ask(built.context, questions, undefined, call.signal).catch(() => undefined)
+    await until(() => built.requests.length === 1, 'the question card')
+    call.abort()
+    return built
+  }
+
+  it('steers the answer to a cut-off question into the running attempt, once', async () => {
+    const steer = vi.fn(async (_event: unknown, onRead?: () => void) => { onRead?.(); return 'accepted' as const })
+    const { chatId, gate, broker, requests, running, context } = await cutOffQuestion(steer)
+    await broker.answer(chatId, requests[0]!, { direction: 'B' })
+    await until(() => steer.mock.calls.length === 1, 'the steered answer')
+    expect(steer.mock.calls[0]![0]).toMatchObject({ type: 'system_note', text: expect.stringContaining('Which direction?\nAnswer: B') })
+    expect(broker.lateAnswers(context.turnId)).toEqual([])
+
+    gate.forChat(chatId)[0]!.finish()
+    await running
+    expect(gate.forChat(chatId)).toHaveLength(1)
+  })
+
+  it('keeps an answer the running attempt did not read for its next question or attempt', async () => {
+    const steer = vi.fn(async () => 'uncertain' as const)
+    const { chatId, gate, broker, requests, running, context } = await cutOffQuestion(steer)
+    await broker.answer(chatId, requests[0]!, { direction: 'B' })
+    await until(() => steer.mock.calls.length === 1, 'the steered answer')
+    expect(broker.lateAnswers(context.turnId)).toHaveLength(1)
+
+    gate.forChat(chatId)[0]!.finish()
+    await until(() => gate.forChat(chatId).length === 2, 'the attempt carrying the answer')
+    expect(gate.forChat(chatId)[1]!.input.catchUp).toEqual([expect.objectContaining({ text: expect.stringContaining('Answer: B') })])
+    gate.forChat(chatId)[1]!.finish()
+    await running
+  })
+
   it('ends the wait on Stop without another attempt', async () => {
     const { orchestrator, chatId, gate, broker, requests, running, context, sent } = await asking()
     await broker.post(context, questions)

@@ -64,6 +64,8 @@ export class McpHttpHost {
   private readonly mounts = new Map<string, Mount>()
   /** Issued token to the token a live process holds it under, so `unmount` still finds it. */
   private readonly moved = new Map<string, string>()
+  /** Running calls by the provider's own tool call id, for a client that names it (Claude Code). */
+  private readonly calls = new Map<string, AbortController>()
 
   constructor(private readonly origin: string) {}
 
@@ -127,6 +129,15 @@ export class McpHttpHost {
     return result
   }
 
+  /**
+   * The provider already has a failed result for this call. Claude Code cuts a call off
+   * without a cancel or a closed connection, so a call still running here would otherwise
+   * wait on, and hold up every serial call after it. A call that ended is no longer listed.
+   */
+  endCall(toolCallId: string): void {
+    this.calls.get(toolCallId)?.abort()
+  }
+
   handles(url: string | undefined): boolean {
     return url?.startsWith(MCP_HTTP_PATH_PREFIX) === true
   }
@@ -163,10 +174,14 @@ export class McpHttpHost {
       if (!response.writableEnded) requestClosed.abort()
     }
     response.once('close', abortRequest)
+    const toolCallId = providerCallId(message)
+    if (toolCallId !== undefined) this.calls.set(toolCallId, requestClosed)
     const closed = AbortSignal.any([mount.closed.signal, requestClosed.signal])
     const answer = mount.endpoint(message, capability!, closed, requestClosed.signal).catch((error: unknown): JsonRecord => ({
       jsonrpc: '2.0', id: id ?? null, error: { code: -32603, message: error instanceof Error ? error.message : 'The Manor tool failed.' },
-    }))
+    })).finally(() => {
+      if (toolCallId !== undefined && this.calls.get(toolCallId) === requestClosed) this.calls.delete(toolCallId)
+    })
     if (id === undefined || id === null) {
       await answer
       response.off('close', abortRequest)
@@ -195,6 +210,12 @@ export class McpHttpHost {
     if (response.headersSent) response.end(`event: message\ndata: ${JSON.stringify(result)}\n\n`)
     else reply(response, 200, result)
   }
+}
+
+function providerCallId(message: JsonRecord): string | undefined {
+  const meta = message.method === 'tools/call' && isRecord(message.params) ? message.params._meta : undefined
+  const id = isRecord(meta) ? meta['claudecode/toolUseId'] : undefined
+  return typeof id === 'string' ? id : undefined
 }
 
 function mountName(url: string | undefined): string | undefined {

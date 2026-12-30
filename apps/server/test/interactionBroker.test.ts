@@ -1,7 +1,6 @@
 import { USER_INPUT_ANSWER_MAX } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { InteractionBroker, askedByModel, preferenceAnswerText, type UserInputRecorder } from '../src/interactionBroker.js'
-import { questionAnswerText } from '../src/turnRunner.js'
+import { InteractionBroker, askedByModel, preferenceAnswerText, questionAnswerText, type UserInputRecorder } from '../src/interactionBroker.js'
 
 const context = { chatId: 'chat_1', botId: 'sage', turnId: 'turn_1' }
 const questions = [{
@@ -269,5 +268,67 @@ describe('InteractionBroker', () => {
     expect(events).toEqual(['hold'])
     broker.closeTurn('turn_1')
     expect(events).toEqual(['hold', 'release'])
+  })
+
+  describe('a question whose call was cut off', () => {
+    const reworded = [{ ...questions[0]!, question: 'So, which direction?' }]
+
+    /** Asks, then loses the call as Claude Code does at its idle limit. */
+    async function cutOff() {
+      const idle: string[] = []
+      const built = harness({ hold: () => idle.push('hold'), release: () => idle.push('release') })
+      const call = new AbortController()
+      void built.broker.ask(context, questions, undefined, call.signal).catch(() => undefined)
+      await vi.waitFor(() => expect(built.requests).toHaveLength(1))
+      call.abort()
+      expect(idle).toEqual(['hold', 'release'])
+      return { ...built, idle }
+    }
+
+    it('gives its answer to a model that asks again, and puts up no second card', async () => {
+      const { broker, requests } = await cutOff()
+      await expect(broker.answer('chat_1', requests[0]!, { direction: 'B, but shorter' })).resolves.toBe(true)
+
+      const again = await broker.ask(context, reworded)
+      expect(again.toolResult).toContain('Which direction?\nAnswer: B, but shorter')
+      expect(again.toolResult).toContain('has not seen the question in this call')
+      expect(requests).toHaveLength(1)
+
+      // Read once: the next question is a card of its own, and no later attempt hears it twice.
+      expect(broker.takeAnswered('turn_1')).toEqual([])
+      void broker.ask(context, reworded).catch(() => undefined)
+      await vi.waitFor(() => expect(requests).toHaveLength(2))
+    })
+
+    it('holds a new question for the open card, and answers it from there', async () => {
+      const { broker, requests, idle } = await cutOff()
+      const again = broker.ask(context, reworded)
+      await Promise.resolve()
+      expect(idle).toEqual(['hold', 'release', 'hold'])
+      expect(broker.pendingAsks()).toEqual({ chat_1: [requests[0]] })
+
+      await broker.answer('chat_1', requests[0]!, { direction: 'A' })
+      expect((await again).toolResult).toContain('Answer: A')
+      expect(requests).toHaveLength(1)
+      expect(idle).toEqual(['hold', 'release', 'hold', 'release'])
+    })
+
+    it('keeps the answer unread when the call that waited for it is cut off too', async () => {
+      const { broker, requests } = await cutOff()
+      const second = new AbortController()
+      const again = broker.ask(context, reworded, undefined, second.signal)
+      second.abort()
+      await expect(again).rejects.toThrow('ended before')
+      await broker.answer('chat_1', requests[0]!, { direction: 'A' })
+      expect(broker.lateAnswers('turn_1').map(({ answers }) => answers)).toEqual([{ direction: 'A' }])
+      expect(requests).toHaveLength(1)
+    })
+
+    it('asks normally once the user steered past the open card', async () => {
+      const { broker, requests } = await cutOff()
+      broker.supersede('turn_1')
+      void broker.ask(context, reworded).catch(() => undefined)
+      await vi.waitFor(() => expect(requests).toHaveLength(2))
+    })
   })
 })

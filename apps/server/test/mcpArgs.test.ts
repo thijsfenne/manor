@@ -88,10 +88,12 @@ describe('claude driver, MCP argv', () => {
     const config = mcpConfigOf(buildArgs(turnInput(sage, {
       singleSession: true, sessionId: 'single-work', mcpServers: attached,
     })))
-    expect(config).toMatchObject({ mcpServers: { manor: { alwaysLoad: true } } })
+    expect(config).toMatchObject({ mcpServers: { manor: { alwaysLoad: true, timeout: 604_800_000 } } })
     expect(config).toEqual({ mcpServers: liveMcpServers(attached, {}) })
     expect(liveMcpServers(attached, {}).supabase).not.toHaveProperty('alwaysLoad')
-    expect(liveMcpServers(attached, {})).toMatchObject({ manor: { alwaysLoad: true } })
+    // A connector that hangs is still cut off by the CLI.
+    expect(liveMcpServers(attached, {}).supabase).not.toHaveProperty('timeout')
+    expect(liveMcpServers(attached, {})).toMatchObject({ manor: { alwaysLoad: true, timeout: 604_800_000 } })
     // A DM or persona room, and a resumed Work room, load the same way.
     for (const room of [{}, { sessionId: 'work-room' }]) {
       expect(mcpConfigOf(buildArgs(turnInput(sage, { ...room, mcpServers: attached }))))

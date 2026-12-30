@@ -44,7 +44,7 @@ import {
   subagentChoices,
 } from '@manor/contracts'
 import { groupTurnTranscript } from './groupTurnRouter.js'
-import { preferenceAnswerText, type AnsweredQuestion } from './interactionBroker.js'
+import { questionAnswerText, type AnsweredQuestion } from './interactionBroker.js'
 import { hydrateNotes } from './noteMarkers.js'
 import { notesContext } from './projectNotes.js'
 import {
@@ -590,27 +590,7 @@ const providerRecoveryNudge = (): ThreadEvent => ({
   text: PROVIDER_RECOVERY_NUDGE,
 })
 
-/**
- * What the attempt after an unread answer is sent. An answer Manor gave from a
- * preference reads exactly as a held call returns it, so no driver mistakes it for the user's.
- */
-export const questionAnswerText = (answered: readonly AnsweredQuestion[]): string => {
-  const plain = answered.filter(({ toolResult }) => toolResult === undefined)
-  return [
-    ...(plain.length === 0 ? [] : ['Your question has been answered. Continue the work with this answer; do not ask it again.']),
-    ...answered.flatMap(({ questions, answers, fromPreference, toolResult }) => {
-      // A secret card speaks for itself, and its result is all the bot ever gets of it.
-      if (toolResult !== undefined) return [`Your secret request has ended.\n${toolResult}`]
-      if (fromPreference !== undefined) return [preferenceAnswerText(questions, answers, fromPreference)]
-      return questions.map((question) => {
-        const answer = answers[question.id]
-        return `${question.question}\nAnswer: ${answer === undefined ? '(none)' : userInputAnswerText(answer)}`
-      })
-    }),
-  ].join('\n\n')
-}
-
-const questionAnswerNudge = (answered: readonly AnsweredQuestion[]): ThreadEvent => ({
+const questionAnswerNudge = (answered: readonly AnsweredQuestion[]): Extract<ThreadEvent, { type: 'system_note' }> => ({
   id: `answer_nudge_${randomUUID()}`,
   ts: Date.now(),
   type: 'system_note',
@@ -1926,6 +1906,25 @@ export class TurnRunner {
   }
 
   /**
+   * Steers an answer into the running attempt when the call that asked for it was cut
+   * off. One the model has not read yet stays with the broker, for its next question or
+   * for the attempt after this one, whichever comes first.
+   */
+  private async relayLateAnswers(turnId: string, handle: TurnHandle, running: () => boolean): Promise<void> {
+    const questions = this.options.openQuestions
+    if (questions === undefined || handle.steer === undefined) return
+    const sent = new Set<string>()
+    while (running()) {
+      for (const answered of questions.lateAnswers(turnId)) {
+        if (sent.has(answered.requestId)) continue
+        sent.add(answered.requestId)
+        void handle.steer(questionAnswerNudge([answered]), () => questions.markRead(turnId, answered.requestId)).catch(() => undefined)
+      }
+      await questions.changed(turnId)
+    }
+  }
+
+  /**
    * Preparation work that may take seconds, raced against Stop: an aborted turn goes on
    * with `stopped` to its end without a provider, and the work finishes unwatched.
    * Steering also stops the handle but does not abort, so it keeps waiting.
@@ -2306,6 +2305,7 @@ export class TurnRunner {
           })
           return 'continue'
         }
+        void this.relayLateAnswers(turnId, handle, () => attemptRunning && !state.aborted && !chat.discarded)
         outcome = await stream.consume(
           handle,
           `attempt_${attempt}`,

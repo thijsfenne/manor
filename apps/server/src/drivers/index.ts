@@ -16,6 +16,8 @@ export interface DriverResolverOptions {
   forceMock?: boolean
   /** Shared with the ask-user broker so a blocked CLI is not killed for silence. */
   idleGate?: TurnIdleGate
+  /** Claude only: the CLI gave the model a failed result for this tool call; see `ClaudeDriverOptions`. */
+  onFailedToolCall?: (toolCallId: string) => void
   /** Spike-only lease card for the mock; see `MockDriverOptions.desktopCard`. */
   mockDesktopCard?: MockDriverOptions['desktopCard']
   /** What every driver's live sessions report between turns; see `LiveSessionEvent`. */
@@ -72,6 +74,7 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
   })
   const claude = createClaudeDriver({
     bots: options.bots, idleGate: options.idleGate,
+    ...(options.onFailedToolCall === undefined ? {} : { onFailedToolCall: options.onFailedToolCall }),
     ...(options.onLiveSession === undefined ? {} : { onLiveSession: options.onLiveSession }),
   })
   const codex = createCodexDriver({

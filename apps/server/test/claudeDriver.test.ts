@@ -1449,6 +1449,21 @@ describe('reasoning and edits', () => {
     expect(events.some((event) => event.type === 'tool_use' || event.type === 'tool_result')).toBe(false)
   })
 
+  // Its card is the row, so the event stream stays silent; the host still has to hear the call is over.
+  it('reports the failed result of a hidden question by the CLI\'s own call id', () => {
+    const parser = new StreamParser()
+    const failed: string[] = []
+    parser.onFailedCall = (toolCallId) => failed.push(toolCallId)
+    const line = (type: string, ...content: unknown[]) => parser.handle(JSON.stringify({ type, message: { content } }))
+    const ask = (id: string) => ({ type: 'tool_use', id, name: 'mcp__manor__ask_user', input: {} })
+    line('assistant', ask('ask-1'), ask('ask-2'))
+    const events = line('user',
+      { type: 'tool_result', tool_use_id: 'ask-1', content: 'sent no response or progress for 300s; aborting.', is_error: true },
+      { type: 'tool_result', tool_use_id: 'ask-2', content: 'ok' })
+    expect(events).toEqual([])
+    expect(failed).toEqual(['ask-1'])
+  })
+
   it('hides Manor-owned interaction cards and leaves third-party tools visible', async () => {
     expect(isAskUserTool('mcp__manor__ask_user')).toBe(true)
     expect(isAskUserTool('manor__ask_user')).toBe(true)

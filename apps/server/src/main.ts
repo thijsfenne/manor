@@ -958,6 +958,7 @@ async function main(): Promise<void> {
     onAntigravitySpend: () => usage.noteSpending('antigravity'),
     forceMock,
     idleGate,
+    onFailedToolCall: (toolCallId) => mcpHost.endCall(toolCallId),
     // Assigned below before any turn can start a live session.
     onLiveSession: (event) => service.onLiveSession(event),
     // A Codex turn attached to a live process takes over the capability tokens that
@@ -2445,6 +2446,13 @@ async function handleArtifactToolRequest(
   }
 }
 
+/** Aborts when the caller goes away before it has its answer. */
+function droppedSignal(response: ServerResponse): AbortSignal {
+  const dropped = new AbortController()
+  response.once('close', () => { if (!response.writableEnded) dropped.abort() })
+  return dropped.signal
+}
+
 async function handleUserInputRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -2472,7 +2480,11 @@ async function handleUserInputRequest(
       return
     }
     const asked = askedByModel(questions.data)
-    const { answers, fromPreference } = await broker.ask(context, asked)
+    const { answers, fromPreference, toolResult } = await broker.ask(context, asked, undefined, droppedSignal(response))
+    if (toolResult !== undefined) {
+      json(response, 200, { result: toolResult })
+      return
+    }
     json(response, 200, { answers, ...(fromPreference === undefined ? {} : { note: preferenceAnswerText(asked, answers, fromPreference) }) })
   } catch (error: unknown) {
     if (error instanceof InvalidUserInputCapabilityError) {
@@ -2503,7 +2515,7 @@ async function handleSecretRequest(
       : request.headers['x-manor-user-input-capability']
     const context = capabilities.take(provided)
     const deferred = (body as { deferred?: unknown }).deferred === true
-    json(response, 200, { result: await secrets.request(context, input.data, deferred) })
+    json(response, 200, { result: await secrets.request(context, input.data, deferred, droppedSignal(response)) })
   } catch (error: unknown) {
     if (error instanceof InvalidUserInputCapabilityError) {
       json(response, 404, { error: 'Not found.' })

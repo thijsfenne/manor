@@ -86,7 +86,7 @@ export class SecretRequests {
   constructor(private readonly deps: SecretRequestDeps) {}
 
   /** Puts the card up. Held, this returns the result; posted, the result reaches the next attempt. */
-  async request(context: UserInputContext, input: SecretRequestInput, posted: boolean): Promise<string> {
+  async request(context: UserInputContext, input: SecretRequestInput, posted: boolean, dropped?: AbortSignal): Promise<string> {
     if (context.canApprove === false) throw new Error('Nobody is here to enter a secret in this turn.')
     const { secret, deliver } = await this.prepare(context, input)
     const requestId = randomUUID()
@@ -107,7 +107,7 @@ export class SecretRequests {
         await this.deps.interactions.post(context, [question], requestId)
         return POSTED_SECRET_NOTE
       }
-      return (await this.deps.interactions.ask(context, [question], requestId)).toolResult ?? JSON.stringify({ status: 'failed' })
+      return (await this.deps.interactions.ask(context, [question], requestId, dropped)).toolResult ?? JSON.stringify({ status: 'failed' })
     } catch (error: unknown) {
       this.drop(requestId)
       throw error

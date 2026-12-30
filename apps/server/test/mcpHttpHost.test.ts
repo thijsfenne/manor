@@ -6,6 +6,8 @@ import { browserMcpAttachment } from '../src/mcp/browserAttachment.js'
 import { browserMcpServer } from '../src/mcp/browserServer.js'
 import { effectProxyUpstream } from '../src/mcp/effectProxyAttachment.js'
 import { HttpConnector } from '../src/mcp/httpConnector.js'
+import { interactionMcpAttachment, USER_INPUT_CAPABILITY_ENV } from '../src/mcp/interactionAttachment.js'
+import { interactionMcpServer } from '../src/mcp/interactionServer.js'
 import { MCP_CAPABILITY_HEADER, McpHttpHost, connectorEndpoint, toolEndpoint } from '../src/mcp/httpHost.js'
 import { toolServerRpc } from '../src/mcp/stdio.js'
 
@@ -323,6 +325,44 @@ describe('McpHttpHost', () => {
     client.abort()
     await closed
     await pending
+  })
+})
+
+// Claude Code's idle limit sends no cancel and leaves the connection open, so only the
+// failed result on its stream says the call is over.
+describe('McpHttpHost.endCall', () => {
+  it('drops the broker request of a cut-off question and lets the calls behind it run', async () => {
+    const asked: string[] = []
+    let dropped = 0
+    let host!: McpHttpHost
+    const broker = createServer(async (request, response) => {
+      asked.push(request.url!)
+      response.once('close', () => { if (!response.writableEnded) dropped += 1 })
+      if (request.url !== '/internal/user-input') response.end(JSON.stringify({ note: 'Written.' }))
+    })
+    const hostServer = createServer((request, response) => { void host.handle(request, response) })
+    try {
+      const attachment = interactionMcpAttachment(`${await listen(broker)}/internal/user-input`, 'cap', { allowSessionStatus: true })
+      host = new McpHttpHost(await listen(hostServer))
+      const { server } = host.serveBuiltIn(attachment, USER_INPUT_CAPABILITY_ENV, interactionMcpServer, 'turn_1')
+      const call = async (id: number, name: string, args: unknown) => (await fetch(server.url!, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', [MCP_CAPABILITY_HEADER]: 'cap' },
+        body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args, _meta: { 'claudecode/toolUseId': `toolu_${id}` } } }),
+      })).text()
+
+      const question = call(1, 'ask_user', { questions: [{ id: 'q', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] })
+      await expect.poll(() => asked).toEqual(['/internal/user-input'])
+      const status = call(2, 'set_session_status', { status: 'Busy' })
+      host.endCall('toolu_1')
+      expect(await status).toContain('Written.')
+      await question
+      expect(dropped).toBe(1)
+      host.endCall('toolu_2')
+    } finally {
+      broker.close()
+      hostServer.close()
+    }
   })
 })
 

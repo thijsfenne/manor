@@ -81,6 +81,8 @@ export interface ClaudeDriverOptions {
   spawnFn?: SpawnFn
   /** Pauses this turn's idle clock while ask-user is waiting. */
   idleGate?: TurnIdleGate
+  /** The CLI gave the model a failed result for this tool call, by the CLI's own id. */
+  onFailedToolCall?: (toolCallId: string) => void
   /** How long a steering message may wait for the CLI to report it queued. */
   steeringTimeoutMs?: number
   /** Longest a finished turn waits for its own background tasks; 30 minutes by default. */
@@ -148,6 +150,13 @@ const ASK_USER_TOOLS = new Set([
 export function isAskUserTool(tool: string): boolean {
   return ASK_USER_TOOLS.has(tool.toLowerCase())
 }
+
+/**
+ * Claude Code cuts an MCP call off after 300 s without a result; keepalive comments do not
+ * count. The per-server `timeout` lifts that for Manor's own server, whose calls wait on the
+ * user or a subagent, and leaves it on every other server. A week, like Grok's `tool_timeouts`.
+ */
+const MANOR_CALL_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000
 
 const isCodexSubagentTool = (tool: string): boolean =>
   [`${BUILT_IN_INTERACTION_MCP_NAME}__codex_subagent`, `mcp__${BUILT_IN_INTERACTION_MCP_NAME}__codex_subagent`]
@@ -298,7 +307,7 @@ function mcpServerConfigs(attached: readonly AttachedMcpServer[]): { servers: Re
     // before the first request, so those tools never need a ToolSearch hop.
     if (server.id === 'builtin_manor') {
       const config = servers[server.name]
-      if (config !== undefined) config.alwaysLoad = true
+      if (config !== undefined) Object.assign(config, { alwaysLoad: true, timeout: MANOR_CALL_TIMEOUT_MS })
     }
     for (const tool of disabledTools) disallowed.push(`mcp__${server.name}__${tool}`)
   }
@@ -624,6 +633,8 @@ export class StreamParser {
    * idle clock, even though its row stays open until the work itself ends.
    */
   onBackgroundAck: ((toolCallId: string) => void) | undefined
+  /** See `ClaudeDriverOptions.onFailedToolCall`. */
+  onFailedCall: ((toolCallId: string) => void) | undefined
   /** Streaming input reports each user message it takes as queued, started, completed or cancelled. */
   onCommand: ((uuid: string, state: string) => void) | undefined
   /** A foreground Bash command or helper the persona itself started began running, by its call. */
@@ -1208,6 +1219,7 @@ export class StreamParser {
           if (!isRecord(block) || asString(block['type']) !== 'tool_result') continue
           const reported = asString(block['tool_use_id'])
           if (reported === undefined) continue
+          if (block['is_error'] === true) this.onFailedCall?.(reported)
           const toolCallId = this.rowOf(reported)
           this.openCalls.delete(toolCallId)
           this.shellCommands.delete(toolCallId)
@@ -1783,6 +1795,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         showWait()
         if (!toolIdle.busy() && options.idleGate?.held(input.threadId, input.bot.id) !== true) clock.resume()
       }
+      parser.onFailedCall = options.onFailedToolCall
       parser.onBackgroundAck = (toolCallId) => toolIdle.see({ type: 'tool_result', toolCallId })
 
       /** `leftRunning`: commands still run, and a CLI that exits on closed input first would orphan them. */
