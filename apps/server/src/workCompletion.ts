@@ -76,7 +76,7 @@ export async function prepareWorkCompletion(
     }))]
     const mapping = mappings.find((row) => row.real === root)
     // Turns do not record every file, so a worktree with commits of its own is read all the same.
-    if (relative.length === 0 && (mapping === undefined || (await ownCommitsSince(root, mapping.branch, mapping.createdAt)).size === 0)) continue
+    if (relative.length === 0 && (mapping === undefined || (await ownCommitsSince(root, mapping.branch, mapping.createdAt, mapping.projectPath !== undefined)).size === 0)) continue
     const branch = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
     const head = await git(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
     const tree = await captureTurnTree(root)
@@ -114,14 +114,15 @@ export async function prepareWorkCompletion(
 async function committedWork(root: string, branch: string, row: ChatWorktree, head: string, tree: string): Promise<{ before: string; files: string[] } | undefined> {
   const home = await git(row.sourcePath, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')
   if (home === '' || row.createdAt <= 0) return undefined
-  const own = await ownCommitsSince(root, branch, row.createdAt)
+  const own = await ownCommitsSince(root, branch, row.createdAt, row.projectPath !== undefined)
   if (own.size === 0) return undefined
   const commits = names(await git(root, ['rev-list', '--reverse', '--topo-order', '-z', 'HEAD', '--not', `refs/heads/${home}`])).filter((hash) => own.has(hash))
   const before = commits[0] === undefined ? '' : await repoHead(root, `${commits[0]}^`)
   if (before === '') return undefined
   const touched = new Set<string>()
   for (const hash of commits) {
-    for (const file of await gitPaths(root, ['diff-tree', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', hash])) touched.add(file)
+    // Of a merge only what it changed itself (`-c`).
+    for (const file of await gitPaths(root, ['diff-tree', '-r', '-c', '--no-commit-id', '--no-renames', '--name-only', '-z', hash])) touched.add(file)
   }
   const changedSince = async (from: string) =>
     (await gitPaths(root, ['diff', '--no-renames', '--name-only', '-z', from, tree])).filter((file) => touched.has(file))
@@ -233,10 +234,19 @@ async function gitPaths(cwd: string, args: string[]): Promise<string[]> {
  * What the Session's branch holds since `from` beyond the approval: a path outside it, or
  * an approved path whose content differs from the published result, as a pre-commit hook
  * that stages or rewrites files leaves it. Empty when the branch adds exactly the approval.
+ * What the approval lets come `along` is left out, so only the other commits' files count.
  */
 export async function beyondApproval(repo: ApprovedRepo, from: string): Promise<string[]> {
   const tip = `refs/heads/${repo.branch}`
-  const changed = await gitPaths(repo.path, ['diff-tree', '-r', '--no-commit-id', '--name-only', '-z', ...(from === '' ? ['--root', tip] : [from, tip])])
+  const changed: string[] = []
+  if (repo.along === undefined || from === '') {
+    changed.push(...await gitPaths(repo.path, ['diff-tree', '-r', '--no-commit-id', '--name-only', '-z', ...(from === '' ? ['--root', tip] : [from, tip])]))
+  } else {
+    // A merge counts only for what it changed itself (`-c`).
+    for (const hash of names(await git(repo.path, ['rev-list', '-z', `${from}..${tip}`, '--not', ...repo.along]))) {
+      changed.push(...await gitPaths(repo.path, ['diff-tree', '-r', '-c', '--no-commit-id', '--name-only', '-z', hash]))
+    }
+  }
   const rewritten = await gitPaths(repo.path, ['diff', '--name-only', '-z', repo.tree, tip, '--', ...literals(repo.files)])
   return [...new Set([...changed.filter((file) => !repo.files.includes(file)), ...rewritten])]
 }
@@ -460,6 +470,8 @@ async function branchReflog(cwd: string, branch: string): Promise<{ hash: string
     })
 }
 
+/** A merge commit made here, clean or after a conflict; a fast-forward makes none. */
+const MERGED = /^(?:commit \(merge\): |(?:merge|pull)\b.*: Merge made by )/
 const REBASE_FINISH = /^(?:rebase|pull --rebase)\b.*\(finish\): \S+ onto ([0-9a-f]+)$/
 
 /**
@@ -467,13 +479,14 @@ const REBASE_FINISH = /^(?:rebase|pull --rebase)\b.*\(finish\): \S+ onto ([0-9a-
  * each commit, and the commits a rebase (or pull --rebase) created, those that were not
  * already in the branch's history before it. A merge or fast-forward from main, a reset
  * and a cherry-pick bring in other chats' commits, so they make no one the author. An
- * expired reflog proves nothing, and the contents decide alone.
+ * expired reflog proves nothing, and the contents decide alone. With `merges` the merge
+ * commit itself is the Session's; what it brought in stays someone else's.
  */
-async function sessionCommits(cwd: string, branch: string): Promise<Set<string>> {
+async function sessionCommits(cwd: string, branch: string, merges = false): Promise<Set<string>> {
   const own = new Set<string>()
   const entries = await branchReflog(cwd, branch)
   for (const [at, { hash, subject }] of entries.entries()) {
-    if (/^commit(?: \((?:amend|initial)\))?: /.test(subject)) own.add(hash)
+    if (/^commit(?: \((?:amend|initial)\))?: /.test(subject) || (merges && MERGED.test(subject))) own.add(hash)
     const base = REBASE_FINISH.exec(subject)?.[1]
     // Without the branch's value before the rebase, what it created cannot be told apart.
     const before = entries[at + 1]?.hash
@@ -496,8 +509,8 @@ async function onBranch(cwd: string, branch: string, hashes: Iterable<string>): 
 }
 
 /** Reflogs retain superseded amend/rebase versions; only current branch ancestors are deliverable. */
-export async function currentSessionCommits(cwd: string, branch: string): Promise<Set<string>> {
-  return onBranch(cwd, branch, await sessionCommits(cwd, branch))
+export async function currentSessionCommits(cwd: string, branch: string, merges = false): Promise<Set<string>> {
+  return onBranch(cwd, branch, await sessionCommits(cwd, branch, merges))
 }
 
 /** Author, author time and subject: what a rebase carries over to each commit it replays, conflict or not. */
@@ -515,8 +528,9 @@ async function replayIdentities(cwd: string, hashes: readonly string[]): Promise
  * commit the branch already carried, or one picked in from elsewhere, stays foreign. Reflog
  * times are whole seconds, so an entry in the second the worktree was created counts as
  * foreign; that second holds no turn yet, and a miss withholds the merge, never widens it.
+ * `merges` as in `sessionCommits`.
  */
-export async function ownCommitsSince(cwd: string, branch: string, since: number): Promise<Set<string>> {
+export async function ownCommitsSince(cwd: string, branch: string, since: number, merges = false): Promise<Set<string>> {
   const own = new Set<string>()
   const entries = await branchReflog(cwd, branch)
   // Oldest first, so a rewrite can ask whether what it replaced was already the Session's.
@@ -524,6 +538,10 @@ export async function ownCommitsSince(cwd: string, branch: string, since: number
     const { hash, time, subject } = entries[at]!
     if (!(time >= since)) continue
     const previous = entries[at + 1]?.hash
+    if (merges && MERGED.test(subject)) {
+      own.add(hash)
+      continue
+    }
     const commit = /^commit(?: \((amend|initial)\))?: /.exec(subject)
     if (commit !== null) {
       if (commit[1] !== 'amend' || (previous !== undefined && own.has(previous))) own.add(hash)

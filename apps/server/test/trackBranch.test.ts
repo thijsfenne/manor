@@ -9,9 +9,11 @@ import { ManorService } from '../src/service.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import type { ProjectThreads } from '../src/projectThreads.js'
 import type { WorkModule } from '../src/workModule.js'
-import type { Tracks } from '../src/tracks.js'
+import { trackBlock, type Tracks } from '../src/tracks.js'
 import { trackSessions } from '../src/trackSessions.js'
 import type { WorkToolContext } from '../src/workTool.js'
+import { foreignCommits } from '../src/sessionGit.js'
+import { foreignHold } from '../src/trackMerge.js'
 import { roster, scratchFor, seededChat } from './helpers.js'
 
 /**
@@ -40,6 +42,10 @@ interface Work {
   commandMinutes?: number
   /** The turn waits for this before it does anything. */
   until?: Promise<unknown>
+  /** What it does with Git before it edits its files. */
+  before?: (worktree: string) => void
+  /** Only answers, without a result. */
+  talk?: true
   /** The lead's turn on a merge that stopped. */
   trouble?: (worktree: string) => void
 }
@@ -111,6 +117,8 @@ async function setup(options: { hook?: string } = {}) {
     briefs[key] = text
     prompts[key] = input.bot.character
     await work.until
+    work.before?.(worktree)
+    if (work.talk === true) { yield { type: 'result', text: 'Done by hand.', sessionId: 's' }; return }
     for (const [file, after] of Object.entries(work.files ?? {})) {
       writeFileSync(path.join(worktree, file), after)
       yield { type: 'tool_use', toolCallId: `edit_${file}`, tool: 'Edit', edits: [{ path: path.join(worktree, file), after }] }
@@ -205,9 +213,23 @@ async function setup(options: { hook?: string } = {}) {
   const folder = async () => (await store.loadChatWorktrees(chat.id))[0]!
   const subjects = (branch = 'main') => git(source, 'log', '--no-merges', '--format=%s', '--topo-order', branch).split('\n')
   const onMain = (file: string, text: string) => { writeFileSync(path.join(source, file), text); git(source, 'commit', '-qam', `Main ${file}`) }
+  /** A commit on a branch of its own, made by nobody in this Track. */
+  const elsewhere = (branch: string, file: string, subject: string) => {
+    const worktree = path.join(root, branch)
+    git(source, 'worktree', 'add', '-q', '-b', branch, worktree, 'main')
+    writeFileSync(path.join(worktree, file), `${subject}\n`)
+    git(worktree, 'add', '.')
+    git(worktree, 'commit', '-qm', subject)
+    return git(worktree, 'rev-parse', '--short', 'HEAD')
+  }
+  const worktreeOf = async (key: string) => (await store.loadChatWorktrees((await session(key)).handoff!.workChatId!))[0]!.worktreePath
+  const confirm = async (key: string) => {
+    const { handoff } = await session(key)
+    await send({ type: 'confirm_work_goal', handoffId: handoff!.id, version: handoff!.version, mergeInto: (await folder()).branch })
+  }
   const restart = async () => { for (const service of services) service.tracks.stop(); server.manor = await boot() }
   const inner = () => current
-  return { root, source, store, works, told, track, briefs, prompts, steered, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, restart, inner }
+  return { root, source, store, works, told, track, briefs, prompts, steered, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, elsewhere, worktreeOf, confirm, restart, inner }
 }
 
 describe('a Track on its own branch', () => {
@@ -787,5 +809,161 @@ describe('a Track on its own branch', () => {
     await t.land(['a'])
     await t.landed('a')
     expect(t.subjects()).toEqual(['Change a', 'Initial'])
+  }, 40_000)
+
+  it.each<[string, (worktree: string) => void]>([
+    ['a fast-forward', (worktree) => { git(worktree, 'merge', '-q', '--ff-only', 'main') }],
+    ['a merge commit after its own commit', (worktree) => {
+      writeFileSync(path.join(worktree, 'own.md'), 'own\n')
+      git(worktree, 'add', '.')
+      git(worktree, 'commit', '-qm', 'Own step')
+      git(worktree, 'merge', '-q', '--no-edit', 'main')
+    }],
+  ])('merges a Session that took main in with %s by itself, and starts the next one', async (_name, before) => {
+    const t = await setup()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'a done\n' }, until: gate.done, before }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [], b: ['a'] })
+    await t.eventually(() => expect(t.briefs.a).toBeDefined())
+    // More lines than a change may have without a review: they are main's, not the Session's.
+    t.onMain('c.md', 'main moved\n'.repeat(400))
+    // Reflog times are whole seconds, and the second its folder was made in proves no author.
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    gate.release()
+    await t.merged('a', 'b')
+    expect((await t.session('a')).item.hold).toBeUndefined()
+    const { branch } = await t.folder()
+    const subjects = t.subjects(branch)
+    expect(subjects.filter((subject) => subject === 'Main c.md')).toHaveLength(1)
+    expect(subjects).toEqual(expect.arrayContaining(['Change a', 'Change b']))
+    expect(git(t.source, 'merge-base', 'main', branch)).toBe(git(t.source, 'rev-parse', 'main'))
+    expect(t.subjects()).toEqual(['Main c.md', 'Initial'])
+  }, 40_000)
+
+  it('keeps main\'s commits as they are when the Track moved while a Session took main in', async () => {
+    const t = await setup()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'a done\n' }, until: gate.done, before: (worktree) => { git(worktree, 'merge', '-q', '--ff-only', 'main') } }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [], b: [] })
+    await t.merged('b')
+    t.onMain('c.md', 'main moved\n')
+    gate.release()
+    await t.merged('a')
+    const { branch } = await t.folder()
+    expect(t.subjects(branch).sort()).toEqual(['Change a', 'Change b', 'Initial', 'Main c.md'])
+    expect(git(t.source, 'merge-base', 'main', branch)).toBe(git(t.source, 'rev-parse', 'main'))
+  }, 40_000)
+
+  it('merges a Session whose only work is how it brought the Track and main together', async () => {
+    const t = await setup()
+    const gate = later()
+    t.works.b = { files: { 'c.md': 'the Track\n' } }
+    t.works.a = { until: gate.done, before: (worktree) => {
+      try { git(worktree, 'merge', '-q', '--no-edit', 'main') } catch { /* the conflict */ }
+      writeFileSync(path.join(worktree, 'c.md'), 'both\n')
+      git(worktree, 'commit', '-qam', 'Bring both together')
+    } }
+    await t.plan({ b: [], a: ['b'], d: ['a'] })
+    await t.eventually(() => expect(t.briefs.a).toBeDefined())
+    t.onMain('c.md', 'main moved\n')
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    gate.release()
+    await t.merged('a', 'd')
+    expect(git(t.source, 'show', `${(await t.folder()).branch}:c.md`)).toBe('both')
+  }, 40_000)
+
+  it('names the newest commits when a list is long, and lets no Confirm cover more than it can name', async () => {
+    const commits = (amount: number) => Array.from({ length: amount }, (_, at) => ({ hash: `${at}`, short: `${at}`.padStart(8, '0'), subject: `A title that takes some room ${at}` }))
+    const t = await setup()
+    t.elsewhere('other', 'other-0.md', 'Other work 0')
+    const other = path.join(t.root, 'other')
+    for (let at = 1; at < 12; at += 1) git(other, 'commit', '-q', '--allow-empty', '-m', `Other work ${at}`)
+    const row = { sourcePath: t.source, worktreePath: other, branch: 'other', createdAt: 0 }
+    const [found] = await foreignCommits([row], 'main')
+    const hold = await foreignHold([found!])
+    expect(hold.reason).toMatch(/^Confirm also brings in 12 commits from elsewhere: “Other work 11” \([0-9a-f]+\) and the 11 before it\.$/)
+    expect(hold.commits).toEqual([git(other, 'rev-parse', 'HEAD')])
+    // Twelve that do not stand on each other.
+    const tree = git(other, 'rev-parse', 'HEAD^{tree}')
+    const loose = commits(12).map((commit) => ({ ...commit, hash: git(other, 'commit-tree', tree, '-m', commit.subject) }))
+    const many = await foreignHold([{ row, commits: loose }], 'Its tests failed.')
+    expect(many.commits).toBeUndefined()
+    expect(many.reason).toBe('Its tests failed. Its branch holds 12 commits from elsewhere, too many to name here. Say in the Session which may come along.')
+  }, 40_000)
+
+  it('names a commit from elsewhere on the card, and Confirm brings in exactly that one', async () => {
+    const t = await setup()
+    const short = t.elsewhere('other', 'other.md', 'Other work')
+    t.works.a = { files: { 'a.md': 'a done\n' }, before: (worktree) => { git(worktree, 'merge', '-q', '--ff-only', 'other') } }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [], b: ['a'] })
+    await t.held('a', `Confirm also brings in a commit from elsewhere: “Other work” (${short}).`)
+    const { branch } = await t.folder()
+    expect(t.subjects(branch)).toEqual(['Initial'])
+    const block = await trackBlock(t.store, t.id)
+    expect(block).toMatch(/- a: .*waits for the user: Confirm also brings in a commit from elsewhere/)
+    expect(block).toMatch(/- b: .*Planned, after a\./)
+    await t.confirm('a')
+    await t.merged('a', 'b')
+    expect(t.subjects(branch)).toEqual(['Change b', 'Change a', 'Other work', 'Initial'])
+    expect(t.subjects()).toEqual(['Initial'])
+  }, 40_000)
+
+  it('refuses a Confirm for a commit added after the card was shown, and names it then', async () => {
+    const t = await setup()
+    const first = t.elsewhere('other', 'other.md', 'Other work')
+    t.elsewhere('late', 'late.md', 'Late work')
+    t.works.a = { files: { 'a.md': 'a done\n' }, before: (worktree) => { git(worktree, 'merge', '-q', '--ff-only', 'other') } }
+    await t.plan({ a: [], b: ['a'] })
+    await t.held('a', `Confirm also brings in a commit from elsewhere: “Other work” (${first}).`)
+    git(await t.worktreeOf('a'), 'cherry-pick', 'late')
+    const second = git(await t.worktreeOf('a'), 'rev-parse', '--short', 'HEAD')
+    await expect(t.confirm('a')).rejects.toThrow('its card did not name')
+    expect((await t.session('a')).phase).toBe('ready')
+    const { branch } = await t.folder()
+    expect(t.subjects(branch)).toEqual(['Initial'])
+    await t.held('a', `Confirm also brings in 2 commits from elsewhere: “Late work” (${second}), “Other work” (${first}).`)
+    await t.confirm('a')
+    await t.merged('a')
+    expect(t.subjects(branch)).toEqual(expect.arrayContaining(['Change a', 'Late work', 'Other work']))
+  }, 40_000)
+
+  it.each([['on the Track only', false], ['on main already', true]])('counts a Session confirmed for its commit alone and merged by hand as in the Track, %s', async (_name, onMain) => {
+    const t = await setup()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'a done\n' } }
+    t.works.c = { files: { 'c.md': 'c done\n' }, until: gate.done }
+    await t.plan({ a: [], c: [], d: ['a', 'c'] })
+    await t.merged('a')
+    // As an earlier Manor left it: Confirm only committed, and the lead merged by hand once the chat was opened again.
+    const { branch, worktreePath } = await t.folder()
+    const { handoff } = await t.session('a')
+    const { mergeInto: _into, ...repo } = handoff!.goalCompletion!.repos[0]!
+    const tick = vi.spyOn(t.inner().tracks, 'tick').mockResolvedValue(undefined)
+    git(worktreePath, 'reset', '-q', '--hard', 'main')
+    await t.store.updateWorkCompletion(handoff!.id, { ...handoff!.goalCompletion!, operation: 'commit', repos: [repo] })
+    const block = await trackBlock(t.store, t.id)
+    expect(block).toMatch(/- a: .*Not in this Track: its commit is only on its own branch/)
+    expect(block).toMatch(/- d: .*after a, c, cannot start before a is in this Track\./)
+    t.works.a = { talk: true, before: (worktree) => {
+      git(worktreePath, 'merge', '-q', '--ff-only', git(worktree, 'rev-parse', 'HEAD'))
+      if (onMain) git(t.source, 'merge', '-q', '--ff-only', branch)
+    } }
+    await t.send({ type: 'send_message', chatId: handoff!.workChatId!, text: 'It may come along, merge it.' })
+    await t.eventually(async () => expect((await t.store.getChat(handoff!.workChatId!))?.settledAt).not.toBeNull())
+    tick.mockRestore()
+    await t.inner().tracks.tick()
+    await t.eventually(async () => expect((await t.session('a')).phase).toBe('confirmed'))
+    gate.release()
+    await t.finished()
+    expect(t.briefs['final-check']).toContain('Title a')
+    expect((await t.card(['a', 'c'])).map(({ mergedAt }) => mergedAt > 0)).toEqual([!onMain, true])
+    // Its own time, so a round after it that is not on main would still show.
+    if (onMain) expect((await t.state()).landed?.a).toBe(handoff!.goalCompletion!.completedAt)
+    await t.land(onMain ? ['c'] : ['a', 'c'])
+    await t.landed('a', 'c')
+    expect(t.subjects().sort()).toEqual(['Change a', 'Change c', 'Initial'])
   }, 40_000)
 })

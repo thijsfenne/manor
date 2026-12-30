@@ -202,11 +202,13 @@ async function scopeOf(checkout: SessionCheckout): Promise<ScopedRepo[]> {
 /**
  * Whether Confirm takes the commits already on these worktree branches along: every
  * linked folder is on one branch to merge into, and no other commit holds the merge back.
+ * Into a Track it takes all of them: any from elsewhere is named on the card first.
  */
 async function mergesCommits(worktrees: readonly ChatWorktree[]): Promise<boolean> {
   const homes = new Set(await Promise.all(worktrees.map((row) => currentBranch(row.sourcePath))))
   const [home] = homes
-  return homes.size === 1 && home != null && (await unreviewedCommits(worktrees, home)).length === 0
+  if (homes.size !== 1 || home == null) return false
+  return worktrees.every((row) => row.projectPath !== undefined) || (await unreviewedCommits(worktrees, home)).length === 0
 }
 
 /**
@@ -216,16 +218,32 @@ async function mergesCommits(worktrees: readonly ChatWorktree[]): Promise<boolea
  * tells them apart from commits a reused branch already carried or that came from elsewhere.
  */
 export async function unreviewedCommits(worktrees: readonly ChatWorktree[], mergeInto: string): Promise<string[]> {
-  const lines: string[] = []
+  return foreignLines(await foreignCommits(worktrees, mergeInto))
+}
+
+/** The commits on one worktree branch its Session did not make; undefined when Git could not read them. */
+export interface ForeignCommits {
+  row: ChatWorktree
+  commits: { hash: string; short: string; subject: string }[] | undefined
+}
+
+/**
+ * The same per worktree, only those with any. `target` is the branch a Track goes into: what
+ * it holds is nobody's unreviewed work, and neither is the merge that brought it in.
+ */
+export async function foreignCommits(worktrees: readonly ChatWorktree[], mergeInto: string, target?: string): Promise<ForeignCommits[]> {
+  const found: ForeignCommits[] = []
   for (const row of worktrees) {
     // A row without its creation time (0) proves no authorship.
-    const own = row.createdAt > 0 ? await ownCommitsSince(row.worktreePath, row.branch, row.createdAt) : new Set<string>()
-    const commits = await commitsNotIn(row.worktreePath, mergeInto, own)
-    if (commits === null) lines.push(`- ${row.branch}: Manor could not read its history`)
-    else lines.push(...commits.map((commit) => `- ${row.branch}: ${commit}`))
+    const own = row.createdAt > 0 ? await ownCommitsSince(row.worktreePath, row.branch, row.createdAt, target !== undefined) : new Set<string>()
+    const commits = await commitsNotIn(row.worktreePath, [mergeInto, ...(target === undefined ? [] : [`refs/heads/${target}`])], own)
+    if (commits === null || commits.length > 0) found.push({ row, commits: commits ?? undefined })
   }
-  return lines
+  return found
 }
+
+export const foreignLines = (found: readonly ForeignCommits[]): string[] => found.flatMap(({ row, commits }) =>
+  commits?.map(({ short, subject }) => `- ${row.branch}: ${short} ${subject}`) ?? [`- ${row.branch}: Manor could not read its history`])
 
 /**
  * Of the paths a Session's turns recorded, the ones its live scope still holds:

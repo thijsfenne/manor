@@ -261,7 +261,7 @@ async function mergeRepo(
     const fix = await conflictFix(repo, conflict, tip, approved !== undefined)
     if (fix !== undefined) return { kind: 'approve', fix, verified }
   }
-  const own = await currentSessionCommits(source, repo.branch)
+  const own = await currentSessionCommits(source, repo.branch, repo.along !== undefined)
   if (await isAncestor(source, tip, `refs/heads/${into}`)) {
     // A repair that took the Session's commit off the branch leaves the target's own tip or an
     // earlier round's, which is no landing: the change may be nothing but edits in the worktree.
@@ -271,10 +271,20 @@ async function mergeRepo(
     return { kind: 'landed', verified, tip }
   }
 
-  // The approval covers this Session's commits alone: the lead's, its amends and the rebases of them.
-  const foreign = (await gitText(source, ['rev-list', `refs/heads/${into}..${tip}`])).split('\n').filter((hash) => hash.length > 0 && !own.has(hash))
+  // The approval covers this Session's commits alone: the lead's, its amends and the rebases
+  // of them. Into a Track it also covers what may come `along`.
+  const foreign = (await revisions(source, `refs/heads/${into}..${tip}`, ...(repo.along === undefined ? [] : ['--not', ...repo.along]))).filter((hash) => !own.has(hash))
   if (foreign.length > 0) {
     return { kind: 'blocked', message: `Your choice: ${repo.branch} carries ${foreign.length === 1 ? 'a commit' : `${foreign.length} commits`} this approval does not cover (${foreign.slice(0, 3).map((hash) => hash.slice(0, 8)).join(', ')}).` }
+  }
+
+  // What the Session took in from the branch the Track goes into joins the Track as itself
+  // first, since the rebase below would copy those commits. A conflict there is the rebase's.
+  for (const ref of repo.along?.filter((rev) => rev.startsWith('refs/heads/')) ?? []) {
+    const shared = await gitText(source, ['merge-base', tip, ref])
+    if (!await isAncestor(source, shared, `refs/heads/${into}`) && !await isAncestor(source, `refs/heads/${into}`, tip)) {
+      await takeIn({ worktree: source, source, branch: into, into: ref.slice('refs/heads/'.length) }, shared)
+    }
   }
 
   for (let attempt = 0; ; attempt++) {

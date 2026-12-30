@@ -194,15 +194,16 @@ export async function sharedBranch(dirs: readonly string[]): Promise<string | nu
 }
 
 /**
- * The commits on `dir`'s HEAD that `base` lacks, leaving out the full hashes in `except`,
- * one `<short hash> <subject>` per line, newest first. Null when git cannot tell, which
- * callers treat as not known clean.
+ * The commits on `dir`'s HEAD that none of `bases` holds, leaving out the full hashes in
+ * `except`, newest first. Null when git cannot tell, which callers treat as not known clean.
  */
-export async function commitsNotIn(dir: string, base: string, except: ReadonlySet<string> = new Set()): Promise<string[] | null> {
-  const result = await git(dir, ['log', '--format=%H %h %s', `${base}..HEAD`])
+export async function commitsNotIn(dir: string, bases: readonly string[], except: ReadonlySet<string> = new Set()): Promise<{ hash: string; short: string; subject: string }[] | null> {
+  const result = await git(dir, ['log', '--format=%H%x1f%h%x1f%s', 'HEAD', '--not', ...bases])
   if (!result.ok) return null
-  if (result.stdout.length === 0) return []
-  return result.stdout.split('\n').filter((line) => !except.has(line.slice(0, line.indexOf(' ')))).map((line) => line.slice(line.indexOf(' ') + 1))
+  return result.stdout.split('\n').filter(Boolean).flatMap((line) => {
+    const [hash = '', short = '', subject = ''] = line.split('\x1f')
+    return except.has(hash) ? [] : [{ hash, short, subject }]
+  })
 }
 
 export type TreeStatus = 'missing' | 'clean' | 'dirty' | 'unknown'

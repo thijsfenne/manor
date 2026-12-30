@@ -327,7 +327,7 @@ describe('the goal card', () => {
 
 describe('a Track on its own branch', () => {
   const branch = { name: 'manor/0a1b2c3d', into: 'main' }
-  const merge = (status: 'complete' | 'pending' = 'complete'): Partial<WorkHandoff> => ({
+  const merge = (status: 'complete' | 'pending' | 'blocked' = 'complete'): Partial<WorkHandoff> => ({
     ...reached, goalConfirmedAt: 4,
     goalCompletion: {
       status, operation: 'merge' as const, ...(status === 'complete' ? { completedAt: 5 } : {}),
@@ -427,5 +427,11 @@ describe('a Track on its own branch', () => {
     const own = setup({}, [handoff('a', { ...reached, intoTrack: {} }), handoff('b', { ...reached, intoTrack: { hold: 'Its tests failed.' } })])
     expect(projectSessionOverview(own, 'room').tracks[0]?.rows.map((row) => [row.state, row.line])).toEqual([['working', ''], ['ready', 'Its tests failed.']])
     expect(lists(own).waiting).toEqual(['b=ready (Performance)'])
+  })
+
+  it('stands under Needs you while the merge of one of its Sessions waits for the user', () => {
+    const own = setup({}, [handoff('a', merge('blocked')), handoff('b')])
+    expect(projectThreads(own)[0]?.tracks).toMatchObject([{ waiting: true }])
+    expect(lists(own).waiting).toEqual(['[Performance: a=blocked, b=idle]'])
   })
 })

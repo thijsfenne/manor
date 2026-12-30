@@ -13,7 +13,7 @@ import { askedText, keepAsks, quotedMessage, turnMessages } from './trackAsks.js
 import { landingRuns, type LandingSession, type TrackLander } from './trackLanding.js'
 import { mergesIntoTrack, trackMergeHold } from './trackMerge.js'
 import { CONTINUE_MARGIN_MS, localMoment } from './usageContinuation.js'
-import { reachedBase } from './workCompletion.js'
+import { observeWorkCompletion, reachedBase } from './workCompletion.js'
 import { trackSessions, type TrackSession } from './trackSessions.js'
 import { FINAL_CHECK_SCOPE, lateCheckScope } from './trackTestBudget.js'
 import { checkedRuntime, type DropToolInput, type OrderToolInput, type PlanToolInput, type WorkToolContext, type WorkToolInput } from './workTool.js'
@@ -368,7 +368,8 @@ export class Tracks {
     // Its step to main goes on after a restart, also while the Track is stopped: the user confirmed it.
     this.options.landing.resume(track)
     if (track.branch !== undefined && track.stoppedAt === undefined && !landingRuns(track)) {
-      changed = await this.mergeReady(track, track.branch.name)
+      changed = await this.adoptMerged(track, track.branch)
+      changed = await this.mergeReady(track, track.branch.name) || changed
       changed = await this.keepFinalCheck(trackId) || changed
     }
     if (track.stoppedAt === undefined) changed = await this.holdSharedFiles(trackId) || changed
@@ -427,6 +428,34 @@ export class Tracks {
   }
 
   /**
+   * A result confirmed for its commit alone, whose work Git shows on the Track's branch after
+   * all, such as a merge by hand, counts as merged there: it is in the Track, and the card
+   * for main names it, unless main holds it already.
+   */
+  private async adoptMerged(track: Track, { name, into }: NonNullable<Track['branch']>): Promise<boolean> {
+    const { store } = this.options
+    const folders = new Set((await store.loadChatWorktrees(track.chatId)).map((row) => row.worktreePath))
+    let changed = false
+    for (const { item, handoff, chat } of await trackSessions(store, track)) {
+      for (const round of [handoff?.goalCompletion, ...(handoff?.goalConfirmations ?? []).map(({ completion }) => completion)]) {
+        if (handoff === undefined || chat === undefined || round?.operation !== 'commit' || round.status !== 'complete' ||
+            round.repos.some(({ sourcePath }) => sourcePath === undefined || !folders.has(sourcePath))) continue
+        const events = await store.loadEvents(chat.id)
+        const on = (branch: string) => observeWorkCompletion({ ...round, operation: 'merge', status: 'pending', repos: round.repos.map((repo) => ({ ...repo, mergeInto: branch })) }, events)
+        const seen = await on(name)
+        if (seen.status !== 'complete') continue
+        const landed = (await on(into)).status === 'complete'
+        // On main already it keeps its own time, so a later round that is not there yet still shows.
+        const completedAt = landed ? round.completedAt ?? 0 : seen.completedAt
+        await store.updateWorkCompletion(handoff.id, { ...seen, completedAt })
+        if (landed) await store.updateTrack(track.id, (held) => ({ ...held, landed: { ...held.landed, [item.key]: Math.max(held.landed?.[item.key] ?? 0, completedAt ?? 0) } }))
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  /**
    * Merges each finished Session into the Track's branch when its checks hold. One that may
    * not keeps the reason on its row, and the user's Confirm or a new result decides.
    */
@@ -437,14 +466,16 @@ export class Tracks {
       if (phase !== 'ready' || handoff === undefined || chat === undefined || item.hold?.version === handoff.version || !this.options.isIdle(chat.id)) continue
       // One from before the Track had its branch merges where it started, on the user's word.
       if (!mergesIntoTrack(await store.loadChatWorktrees(chat.id))) continue
-      let reason = await trackMergeHold(store, handoff, chat.id, branch).catch((error: unknown) => `Manor could not read its change: ${messageOf(error)}`)
-      if (reason === undefined) {
+      const stop = (reason: string): Omit<NonNullable<TrackItem['hold']>, 'version'> => ({ reason: reason.slice(0, 300) })
+      let hold = await trackMergeHold(store, handoff, chat.id, branch).catch((error: unknown) => stop(`Manor could not read its change: ${messageOf(error)}`))
+      if (hold === undefined) {
         // Stop lands between two merges too.
         if ((await store.getTrack(track.id))?.stoppedAt !== undefined) break
-        reason = await this.options.mergeResult(handoff.id, branch, handoff.version).then(() => undefined, messageOf)
+        hold = await this.options.mergeResult(handoff.id, branch, handoff.version).then(() => undefined, (error: unknown) => stop(messageOf(error)))
       }
-      const held = reason
-      if (held !== undefined) await this.patchItem(track.id, item.key, (row) => ({ ...row, hold: { version: handoff.version, reason: held.slice(0, 300) } }))
+      const held = hold
+      // A refusal over commits from elsewhere already wrote its own, with their names.
+      if (held !== undefined) await this.patchItem(track.id, item.key, (row) => row.hold?.version === handoff.version ? row : { ...row, hold: { version: handoff.version, ...held } })
       changed = true
     }
     return changed
@@ -1093,6 +1124,11 @@ export async function trackBlock(store: Store, trackId: string): Promise<string>
   if (track === undefined) return ''
   const sessions = await trackSessions(store, track)
   const lines = [`[Manor] This Track now. Theme: ${track.title}.`]
+  const missing = new Map<string, string>()
+  for (const { item, phase, handoff } of sessions) {
+    const reason = await missingFrom(track, item, phase, handoff)
+    if (reason !== undefined) missing.set(item.key, reason)
+  }
   if (track.branch !== undefined) lines.push(`Its own branch is ${track.branch.name}. Manor merges finished Sessions into it; the user brings it to ${track.branch.into}.`)
   if (track.approved !== undefined) lines.push(`Approved goal (version ${track.approved.revision}): ${track.approved.goal}`)
   if (askedText(track) !== '') lines.push(askedText(track))
@@ -1102,8 +1138,9 @@ export async function trackBlock(store: Store, trackId: string): Promise<string>
   }
   if (sessions.length > 0) {
     lines.push(`Sessions, ${sessions.filter(({ phase }) => isDoneTrackPhase(phase)).length}/${sessions.length} confirmed or dropped:`,
-      ...sessions.map(({ item, phase, handoff }) => `- ${item.key}: ${item.title}. ${phaseText(track, item, phase, handoff)}${phase === 'planned' && item.held !== undefined ? ', waits for the usage limit of its provider to reset' : ''}${
-        phase === 'planned' && item.after.length > 0 ? `, after ${item.after.join(', ')}` : ''}. ${runtimeText(item.runtime)}.`))
+      ...sessions.map(({ item, phase, handoff }) => `- ${item.key}: ${item.title}. ${missing.get(item.key) ?? phaseText(track, item, phase, handoff)}${phase === 'planned' && item.held !== undefined ? ', waits for the usage limit of its provider to reset' : ''}${
+        phase === 'planned' && item.after.length > 0 ? `, after ${item.after.join(', ')}` : ''}${
+        phase === 'planned' ? waitsText(item, missing) : ''}. ${runtimeText(item.runtime)}.`))
   }
   if (track.stoppedAt !== undefined) lines.push('The user stopped this Track: nothing new starts until they press Resume.')
   if (track.stuckAt !== undefined) lines.push('You added the most Sessions you may add by yourself. Ask the user before adding another.')
@@ -1133,8 +1170,22 @@ function phaseText(track: Track, item: TrackItem, phase: TrackItemPhase, handoff
   if (track.branch === undefined) return PHASE_TEXT[phase]
   if (phase === 'ready') return item.hold?.version === handoff?.version ? `Ready, waits for the user: ${item.hold!.reason}` : 'Ready, merges into this Track by itself'
   if (isInTrackOnly(track, item, handoff)) return `In this Track, not on ${track.branch.into} yet`
-  if (phase === 'confirmed' && handoff?.goalCompletion?.status === 'blocked') return 'Could not merge into this Track; its card says why and waits for the user'
   return PHASE_TEXT[phase]
+}
+
+/** Why a confirmed result is not in what the next Session starts from, or undefined when it is. */
+async function missingFrom(track: Track, item: TrackItem, phase: TrackItemPhase, handoff: WorkHandoff | undefined): Promise<string | undefined> {
+  const completion = handoff?.goalCompletion
+  if (phase !== 'confirmed' || track.branch === undefined || isInTrackOnly(track, item, handoff) || await reachedBase(completion).catch(() => false)) return undefined
+  if (completion?.status === 'blocked') return `Not in this Track: its ${completion.operation} stopped and waits for the user${completion.message === undefined ? '' : `. ${completion.message.replace(/\.$/, '')}`}`
+  if (completion?.status === 'complete') return 'Not in this Track: its commit is only on its own branch and nothing merges it by itself, so the user decides in that Session'
+  return 'Confirmed, Manor is merging it into this Track'
+}
+
+/** Which confirmed Sessions a planned one waits for although they look done. */
+function waitsText(item: TrackItem, missing: ReadonlyMap<string, string>): string {
+  const open = [...missing.keys()].filter((key) => item.check === true || item.after.includes(key))
+  return open.length === 0 ? '' : `, cannot start before ${open.join(', ')} ${open.length === 1 ? 'is' : 'are'} in this Track`
 }
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -1159,7 +1210,7 @@ function reportLines({ item, phase, handoff }: TrackSession): string {
   const report = handoff?.goalReport
   const found = foundNotes(report)
   return [
-    `- ${quoted(item.title)} (${item.key}) is ${phase === 'confirmed' ? 'done' : 'ready'}: ${report?.result ?? 'no report'}`,
+    `- ${quoted(item.title)} (${item.key}) is ${phase === 'confirmed' ? 'done' : 'ready'}: ${report?.result ?? 'no report kept, so read its commits'}`,
     ...(report?.points ?? []).map((point) => `  ${point}`),
     ...(report?.limitations === undefined ? [] : [`  Limitation: ${report.limitations}`]),
     ...found.map((text) => `  Found: ${text}`),

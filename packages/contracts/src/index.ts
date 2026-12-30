@@ -2619,6 +2619,9 @@ export const WorkCompletionSchema = z.object({
     path: z.string(), branch: z.string(), before: z.string(), tree: z.string(),
     files: z.array(z.string()),
     sourcePath: z.string().optional(), sourceHead: z.string().optional(), mergeInto: z.string().optional(),
+    // What a merge into a Track may bring along beside the Session's own commits: the branch
+    // the Track goes into, and the commits the user's card named (each with its history).
+    along: z.array(z.string()).optional(),
   })),
   commits: z.array(z.object({ path: z.string(), hash: z.string() })).optional(),
   // Repo paths whose commit Git already shows on the Session's own branch, and whose
@@ -4304,7 +4307,8 @@ export const TrackItemSchema = TrackPlanItemSchema.extend({
   // The Track stopped it on the user's word: what waits for its result does not start without it.
   stopped: z.literal(true).optional(),
   // Why this result (its handoff `version`) does not merge into the Track by itself.
-  hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300) }).optional(),
+  // `commits` are the ones from elsewhere the reason names; the user's Confirm covers exactly those.
+  hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300), commits: z.array(z.string()).optional() }).optional(),
 })
 export type TrackItem = z.infer<typeof TrackItemSchema>
 

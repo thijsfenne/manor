@@ -226,11 +226,46 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     await reachAgain(repo, s, 'Unused message')
     expect((await completionOf(repo.h, s.handoffId))?.repos[0]?.files).toEqual(['a.md'])
     await s.confirm()
-    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 10_000 })
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('blocked'), { timeout: 10_000 })
     expect(repo.requests()).toHaveLength(1)
     expect(repo.requests()[0]!.confirmRequest?.variant).toBe('merge_withheld')
-    expect((await completionOf(repo.h, s.handoffId))?.operation).toBe('commit')
+    // The commit is there, the merge waits for the user: the Session stays open for them, also at a later look.
+    await repo.h.module.reconcileCompletion(s.workChatId)
+    expect(await completionOf(repo.h, s.handoffId)).toMatchObject({ operation: 'merge', status: 'blocked', committed: [expect.stringContaining('Carried')] as string[],
+      message: 'Your choice: the branch holds commits from elsewhere, so nothing was merged into main.', retryRefused: expect.any(String) as string })
+    expect((await repo.h.store.getChat(s.workChatId))?.settledAt).toBeNull()
+    await repo.h.module.retryCompletion(s.handoffId)
+    expect(repo.requests()).toHaveLength(1)
     expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Initial')
+    // The user says yes there and the lead merges by hand: that ends it.
+    git(repo.source, 'merge', '-q', '--ff-only', s.branch)
+    await repo.h.module.reconcileCompletion(s.workChatId)
+    expect(await completionOf(repo.h, s.handoffId)).toMatchObject({ operation: 'merge', status: 'complete' })
+    await vi.waitFor(async () => expect((await repo.h.store.getChat(s.workChatId))?.settledAt).not.toBeNull())
+  }, 20_000)
+
+  it('stays open when the lead ends its commit on a choice for the user', async () => {
+    const repo = await linkedFolder({ 'a.md': 'a\n' })
+    const s = await repo.session('Asks', { 'a.md': 'mine\n' }, null)
+    // Without a worktree of its own the lead commits, not Manor.
+    await repo.h.store.updateProject(repo.h.projectId, 'Manor', [s.worktree])
+    await repo.h.store.replaceChatWorktrees(s.workChatId, [])
+    await s.reach(null, [])
+    const commit = s.scripted.commit
+    s.scripted.commit = async () => {
+      await commit()
+      await repo.h.store.appendEvent(s.workChatId, { type: 'bot_message', botId: 'sage', turnId: 'commit', text: 'Your choice: may the older commit come along?' } as never)
+    }
+    const ready = (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)!
+    await repo.h.module.confirmGoal(s.handoffId, undefined, ready.version)
+    await vi.waitFor(async () => expect(await completionOf(repo.h, s.handoffId)).toMatchObject({
+      operation: 'commit', status: 'blocked', message: 'Your choice: may the older commit come along?' }), { timeout: 10_000 })
+    expect((await repo.h.store.getChat(s.workChatId))?.settledAt).toBeNull()
+    // Their answer, once its turn is over, closes it: the commit is all this Confirm asked for.
+    await repo.h.store.appendEvent(s.workChatId, { type: 'user_message', text: 'Leave it out.', mentions: [], dispatchState: 'completed' } as never)
+    await repo.h.store.appendEvent(s.workChatId, { type: 'turn_result', botId: 'sage', turnId: 'answer' } as never)
+    await repo.h.module.reconcileCompletion(s.workChatId)
+    await vi.waitFor(async () => expect((await repo.h.store.getChat(s.workChatId))?.settledAt).not.toBeNull())
   }, 20_000)
 
   it('never takes an older committed version for the approved one when the commit is refused', async () => {

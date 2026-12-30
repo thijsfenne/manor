@@ -8,15 +8,15 @@ import type { TrackSessionStart } from './tracks.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import { BRIEF_KEY, liveProjectThread } from './projectThreads.js'
 import { currentBranch, effectiveRepoPaths, gitRoots, sharedBranch } from './worktree.js'
-import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, uncommittedFiles, unconfirmedCompletion, undoCommit } from './workCompletion.js'
+import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, stopLine, uncommittedFiles, unconfirmedCompletion, undoCommit } from './workCompletion.js'
 import { MergeLanes, committedTips, mergeSession, troubleText, type MergeOutcome } from './workMerge.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { proposedRuntime, type WorkToolContext, type WorkToolInput } from './workTool.js'
 import { goalReviewBlock, sessionChangedFiles } from './goalReview.js'
 import { loadHandoffAttachments, resolveHandoffAttachments, type HandoffAttachmentContent } from './handoffAttachments.js'
-import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage, unreviewedCommits } from './sessionGit.js'
+import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage, foreignCommits, foreignLines, type ForeignCommits } from './sessionGit.js'
 import type { WriteCommitMessage } from './commitMessage.js'
-import { mergesIntoTrack } from './trackMerge.js'
+import { foreignHeads, mergesIntoTrack, trackMergeHold, trackTarget } from './trackMerge.js'
 
 type WorkAcceptanceOptions = Pick<Extract<ClientMessage, { type: 'accept_work_handoff' }>, 'checkout' | 'mode' | 'runtime' | 'task'>
 
@@ -146,13 +146,15 @@ export function commitRequest(lead: string | undefined, worktrees: readonly Chat
  * The Confirm request Manor runs itself in a worktree Session (2026-10-21): no turn answers
  * it. Manor commits exactly the approved files on each branch, with the message the lead
  * handed in on `goal_reached` (else one its writer composes), then merges as above. The
- * text stays in the transcript, so a later turn knows the commit was Manor's.
+ * text stays in the transcript, so a later turn knows the commit was Manor's. `along` lists
+ * the commits from elsewhere the user's card named (`trackMergeHold`).
  */
-export function manorCommitRequest(worktrees: readonly ChatWorktree[], mergeInto: string | undefined): string {
+export function manorCommitRequest(worktrees: readonly ChatWorktree[], mergeInto: string | undefined, along: readonly string[] = []): string {
   const trees = worktrees.map((row) => `- worktree ${row.worktreePath} on branch ${row.branch}, linked folder ${row.sourcePath}`).join('\n')
   const approval = approvalLine(worktrees, mergeInto === undefined ? 'to commit, not to merge' : `to commit and to merge into ${mergeInto}`)
   const then = mergeInto === undefined ? 'and leaves them unmerged' : `and then merges them into ${mergeInto}`
-  return `[Manor] ${approval} Manor commits this Session's changes on each worktree's branch below itself ${then}; nothing is asked of you.\n${trees}`
+  return `[Manor] ${approval} Manor commits this Session's changes on each worktree's branch below itself ${then}; nothing is asked of you.\n${trees}${
+    along.length === 0 ? '' : `\nThe user's Confirm also covers these commits from elsewhere:\n${along.join('\n')}`}`
 }
 
 /**
@@ -238,6 +240,11 @@ const awaitingAccept = (row: WorkHandoff): boolean =>
 async function changedFiles(store: Store, chatId: string): Promise<boolean> {
   return sessionChangedFiles(await store.loadEvents(chatId)).length > 0
 }
+
+/** A Confirm that approved the commit alone, because the branch held commits nobody reviewed. */
+const isWithheld = (event: ThreadEvent | undefined): event is Extract<ThreadEvent, { type: 'user_message' }> =>
+  event?.type === 'user_message' && event.confirmRequest?.variant === 'merge_withheld'
+const WITHHELD_RETRY = 'Say in the Session which of its commits may come along.'
 
 /** A merge stage without its place in the queue, which only a waiting merge has. */
 const withoutQueue = ({ after: _after, ahead: _ahead, ...merge }: WorkMerge): WorkMerge => merge
@@ -854,13 +861,16 @@ export class WorkModule {
       ((handoff.goalCompletion?.repos.length ?? 0) > 0 || await changedFiles(store, chatId))
     const worktrees = changed && chatId !== null ? await store.loadChatWorktrees(chatId) : []
     if (changed && chatId !== null && mergeInto !== undefined) await assertMergeTarget(chatId, worktrees, mergeInto)
-    const unreviewed = changed && mergeInto !== undefined ? await unreviewedCommits(worktrees, mergeInto) : []
+    const target = changed ? await trackTarget(store, handoff, worktrees) : undefined
+    const foreign = changed && mergeInto !== undefined ? await foreignCommits(worktrees, mergeInto, target) : []
+    if (target !== undefined && chatId !== null && mergeInto !== undefined) await this.assertNamed(handoff, chatId, mergeInto, foreign)
+    // Into a Track those are approved by name; everywhere else they hold the merge back.
+    const unreviewed = target === undefined ? foreignLines(foreign) : []
     if (handoff.goalConfirmedAt === undefined && chatId !== null) {
       const project = await store.getProject(handoff.projectId)
       const completion = await prepareWorkCompletion(
         effectiveRepoPaths(project?.repoPaths ?? [], worktrees),
-        handoff.goalChangedFiles ?? sessionChangedFiles(await store.loadEvents(chatId)), worktrees,
-        unreviewed.length === 0 ? mergeInto : undefined,
+        handoff.goalChangedFiles ?? sessionChangedFiles(await store.loadEvents(chatId)), worktrees, mergeInto,
       )
       // A repo whose approved files were committed elsewhere drops out of `completion`; read it live.
       const landed = (handoff.goalCompletion?.repos ?? []).filter((repo) =>
@@ -871,6 +881,12 @@ export class WorkModule {
       // Clicked before the client knew the branch: committing alone would settle the Session with its work off that branch.
       const home = mergeInto === undefined && completion.operation !== 'none' ? await sharedBranch(worktrees.map((row) => row.sourcePath)) : null
       if (home !== null) throw new MergeTargetMoved(chatId, `This result now merges into ${home}. Nothing was confirmed; confirm again.`)
+      if (target !== undefined) {
+        for (const repo of completion.repos) {
+          const named = foreign.find(({ row }) => row.sourcePath === repo.sourcePath)
+          repo.along = [`refs/heads/${target}`, ...(named === undefined ? [] : await foreignHeads(named))]
+        }
+      }
       const lead = await this.addressee(handoff, chatId)
       await this.options.projectThreads?.assertSessionStatusWritable(chatId)
       // Manor commits a Session-owned worktree itself; a withheld merge needs the lead to tell the user why,
@@ -881,7 +897,7 @@ export class WorkModule {
       const confirmed = completion.operation === 'none'
         ? await store.confirmWorkGoal(handoff.id, version, completion)
         : await store.confirmWorkGoal(handoff.id, version, completion,
-          manor ? manorCommitRequest(worktrees, mergeInto) : commitRequest(lead, worktrees, mergeInto, unreviewed, completion.repos),
+          manor ? manorCommitRequest(worktrees, mergeInto, foreignLines(foreign)) : commitRequest(lead, worktrees, mergeInto, unreviewed, completion.repos),
           { ...confirmRequestOf(worktrees, mergeInto, unreviewed), ...(manor ? { manor: true as const } : {}) })
       if (confirmed && completion.operation !== 'none') {
         const saved = await this.handoffFor(handoff.id)
@@ -902,6 +918,26 @@ export class WorkModule {
     await store.confirmWorkGoal(handoff.id, version)
     if (chatId !== null) await this.options.projectThreads?.completeSessionStatus(chatId)
     await this.options.broadcastDirectory()
+  }
+
+  /**
+   * The user's Confirm in a Track covers only the commits from elsewhere their card named.
+   * With any other on the branch nothing is confirmed, and the card names the new list.
+   */
+  private async assertNamed(handoff: WorkHandoff, chatId: string, branch: string, foreign: readonly ForeignCommits[]): Promise<void> {
+    if (foreign.length === 0) return
+    const { store } = this.options
+    const track = await store.trackForChat(handoff.sourceChatId)
+    const shown = track?.items.find((item) => item.handoffId === handoff.id)?.hold
+    const heads = (await Promise.all(foreign.map(foreignHeads))).flat().sort().join()
+    if (foreign.every(({ commits }) => commits !== undefined) && shown?.version === handoff.version && [...shown.commits ?? []].sort().join() === heads) return
+    const hold = await trackMergeHold(store, handoff, chatId, branch)
+    if (track !== undefined && hold !== undefined) {
+      await store.updateTrack(track.id, (held) => ({ ...held, items: held.items.map((item) =>
+        item.handoffId === handoff.id ? { ...item, hold: { version: handoff.version, ...hold } } : item) }))
+      await this.options.broadcastDirectory()
+    }
+    throw new Error('This result brings in commits its card did not name. Nothing was confirmed; read the card and confirm again.')
   }
 
   /**
@@ -931,7 +967,7 @@ export class WorkModule {
       if (attempt?.type === 'user_message' && (attempt.dispatchState === 'pending' || attempt.dispatchState === 'started')) {
         throw new Error('The last attempt is still running.')
       }
-      const refused = await retryRefusal(held)
+      const refused = isWithheld(attempt) ? WITHHELD_RETRY : await retryRefusal(held)
       if (refused !== undefined) {
         if (held.retryRefused !== refused) {
           await store.updateWorkCompletion(handoff.id, { ...held, retryRefused: refused })
@@ -957,7 +993,7 @@ export class WorkModule {
    */
   private runAttempt(handoffId: string, chatId: string, event: Extract<ThreadEvent, { type: 'user_message' }>, completion: WorkCompletion): void {
     // A merge's place in line is the click's, not the commit turn's end.
-    if (completion.operation === 'merge') this.lanes.reserve(handoffId, mergeFolders(completion))
+    if (completion.operation === 'merge' && !isWithheld(event)) this.lanes.reserve(handoffId, mergeFolders(completion))
     const answered = this.options.orchestrator.runStoredUserMessage(chatId, event)
     const after = () => this.reconcileCompletion(chatId)
     // The turn is over: its merge has queued by now, or the reserved place goes.
@@ -1271,6 +1307,7 @@ export class WorkModule {
 
   private async reconcile(handoffs: readonly (WorkHandoff | undefined)[]): Promise<void> {
     const landed: string[] = []
+    const reopened: string[] = []
     try {
       for (const handoff of handoffs) {
         if (handoff === undefined || handoff.workChatId === null) continue
@@ -1326,8 +1363,12 @@ export class WorkModule {
               if (latest) landedLive = false
               continue
             }
+            // Commits nobody approved, or a lead that ends on the user's choice: the user moves next.
+            const withheld = isWithheld(event)
+            const said = latest && finished && !manor ? stopLine(held, events) : undefined
+            const asks = said?.startsWith('Your choice:') === true
             // Every repo of an approved merge is committed: the rest is Manor's.
-            if (latest && finished && held.operation === 'merge' && held.status === 'pending' && seen.status !== 'complete' &&
+            if (latest && finished && !withheld && !asks && held.operation === 'merge' && held.status === 'pending' && seen.status !== 'complete' &&
                 (seen.committed?.length ?? 0) >= held.repos.length) {
               const queued = { ...held, committed: seen.committed, merge: { stage: 'queued' as const, verified: await committedTips(held) } }
               await this.options.store.updateWorkCompletion(current.id, queued)
@@ -1335,14 +1376,22 @@ export class WorkModule {
               await this.options.broadcastDirectory()
               continue
             }
-            // While the commit turn runs Git can tick steps, never block: the merge comes after it.
-            const observed = await this.withRetry(!finished && seen.status === 'blocked'
-              ? { ...held, ...(seen.committed === undefined ? {} : { committed: seen.committed }), ...(seen.merged === undefined ? {} : { merged: seen.merged }) }
-              : seen.status === 'pending' && finished ? unconfirmedCompletion(seen) : seen, latest)
+            const target = event?.type === 'user_message' ? event.confirmRequest?.mergeInto : undefined
+            const next: WorkCompletion = asks && held.operation === 'commit' && seen.status === 'complete'
+              ? { ...held, status: 'blocked', committed: held.repos.map((repo) => repo.path), message: said }
+              : (withheld || asks) && finished && seen.status !== 'complete' && seen.committed !== undefined
+                ? { ...seen, status: 'blocked', message: said ?? `Your choice: the branch holds commits from elsewhere, so nothing was merged into ${target ?? 'the target'}.` }
+                // While the commit turn runs Git can tick steps, never block: the merge comes after it.
+                // Nor does the lead's commit end it yet: its last words may still ask the user.
+                : !finished && (seen.status === 'blocked' || (latest && held.operation === 'commit' && seen.status === 'complete'))
+                  ? { ...held, ...(seen.committed === undefined ? {} : { committed: seen.committed }), ...(seen.merged === undefined ? {} : { merged: seen.merged }) }
+                  : seen.status === 'pending' && finished ? unconfirmedCompletion(seen) : seen
+            const observed = await this.withRetry(next, latest, withheld)
             if (JSON.stringify(observed) === JSON.stringify(listed)) continue
             await this.options.store.updateWorkCompletion(current.id, observed)
             await this.options.broadcastDirectory()
             if (latest) landedLive = observed.status === 'complete'
+            else if (observed.status === 'complete') reopened.push(current.workChatId)
           }
           // Also a change that landed before a restart cut its settle short.
           if (landedLive && current.state === 'active') landed.push(current.id)
@@ -1352,13 +1401,14 @@ export class WorkModule {
       await this.pollWhileBlocked().catch(() => this.armPoll())
     }
     for (const handoffId of landed) await this.afterLanded(handoffId).catch(() => undefined)
+    for (const chatId of reopened) await this.resettleWhenQuiet(chatId).catch(() => undefined)
   }
 
   /** Only the current round's blocked card offers Retry; it says why not when it cannot. */
-  private async withRetry(completion: WorkCompletion, current: boolean): Promise<WorkCompletion> {
+  private async withRetry(completion: WorkCompletion, current: boolean, withheld = false): Promise<WorkCompletion> {
     const { retryRefused: _refused, ...rest } = completion
     if (!current || completion.status !== 'blocked') return rest
-    const refused = await retryRefusal(completion)
+    const refused = withheld ? WITHHELD_RETRY : await retryRefusal(completion)
     return refused === undefined ? rest : { ...rest, retryRefused: refused }
   }
 
@@ -1619,12 +1669,16 @@ export class WorkModule {
   private async quietAfterReopen(chatId: string): Promise<boolean> {
     const { store, orchestrator } = this.options
     if (!orchestrator.isIdle(chatId) || (this.options.awaitingInput?.()[chatId]?.length ?? 0) > 0) return false
-    const [room, reopenedAt] = await Promise.all([store.getChat(chatId), store.chatReopenedAt(chatId)])
-    if (room === undefined || room.kind !== 'project' || room.settledAt !== null || room.archivedAt !== null || reopenedAt === undefined) return false
+    const [room, unsettledAt] = await Promise.all([store.getChat(chatId), store.chatReopenedAt(chatId)])
+    if (room === undefined || room.kind !== 'project' || room.settledAt !== null || room.archivedAt !== null) return false
     // Read only for a room that can still be quiet: it parses every Session's record, and
     // the hourly worktree sweep idles settled project chats.
     const handoff = await store.workHandoffForTarget(chatId)
     if (handoff === undefined || handoff.state !== 'active' || handoff.acceptedAt === null) return false
+    // One whose stopped merge landed while the user talked to it was never settled, and is done all the same.
+    const round = handoff.goalConfirmations?.at(-1)
+    const reopenedAt = unsettledAt ?? (round?.completion?.status === 'complete' ? round.confirmedAt : undefined)
+    if (reopenedAt === undefined) return false
     // A result to confirm, or a confirmed one whose commit or merge still needs the user, is not quiet.
     if (handoff.goalReport !== undefined && handoff.goalReachedAt !== undefined && handoff.goalConfirmedAt === undefined) return false
     // Files changed and nobody could confirm them yet, so the work is not done.

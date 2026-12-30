@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A Session in a Track that took in the latest main now merges into the Track by itself. Before, Manor saw main's commits as someone else's and held it back. When a branch does hold other commits, the card names them and Confirm brings in exactly those. A Session whose merge was held back, or that ends with a choice for you, stays under Needs you, and the Track can tell you why a next Session waits.
 - In a Session, Sent from and the project's name now stands right under a message that came from a project thread, in line with its right edge. Before, it floated above the message and its pictures. This is on the Mac and the phone. The phone needs a new build of the app.
 - A question from a bot on Claude now stays open until you answer it. Before, Claude stopped waiting after five minutes: the card stayed up, but the bot went on without your answer, could ask the same thing again, and its other Manor tools hung behind the open question. If a question is ever cut off anyway, your answer still reaches the bot in the same turn, before it can ask you something new.
 - A settled Session in a project's Sessions list now stays under Settled, also while a Session it started is still open. Before, it came back under Working or Needs you. The open one stands by itself in its own section, with From and the title of the Session that started it on its second line. This is on the Mac, the web and the phone; the phone needs a new build of the app.

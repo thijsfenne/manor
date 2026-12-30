@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { GoalChecks, GoalReport, WorkHandoff } from '@manor/contracts'
+import type { GoalChecks, GoalReport, TrackItem, WorkHandoff } from '@manor/contracts'
 import { gitBinary } from './gitBinary.js'
 import { waiverTimes } from './goalEvidence.js'
 import { sessionChangedFiles } from './goalReview.js'
-import { gitEnv, unreviewedCommits } from './sessionGit.js'
+import { foreignCommits, gitEnv, type ForeignCommits } from './sessionGit.js'
 import type { ChatWorktree, Store } from './store.js'
 import { captureTurnTree } from './turnFileSnapshots.js'
 import { worktreeBase } from './worktree.js'
@@ -27,6 +27,10 @@ const git = async (cwd: string, args: readonly string[]): Promise<string> =>
 /** Whether these worktrees belong to a Session that merges into its Track instead of the linked folder. */
 export const mergesIntoTrack = (worktrees: readonly ChatWorktree[]): boolean =>
   worktrees.length > 0 && worktrees.every((row) => row.projectPath !== undefined)
+
+/** The branch the Track of this Session goes into, whose commits are nobody's unreviewed work; undefined outside a Track. */
+export const trackTarget = async (store: Store, handoff: Pick<WorkHandoff, 'sourceChatId'> | undefined, worktrees: readonly ChatWorktree[]): Promise<string | undefined> =>
+  handoff !== undefined && mergesIntoTrack(worktrees) ? (await store.trackForChat(handoff.sourceChatId))?.branch?.into : undefined
 
 const IMAGE = /\.(png|jpe?g|webp|avif|gif|heic|ico)$/i
 
@@ -60,13 +64,17 @@ async function generatedFiles(cwd: string, base: string, paths: readonly string[
 /**
  * Whether what these worktrees hold beyond their base, committed or not, is large enough to
  * need a review. Images and generated files count for nothing here (2026-12-28): a reviewer
- * reads neither. An SVG is text that can hold a script, so it counts.
+ * reads neither. An SVG is text that can hold a script, so it counts. What a Session took in
+ * from `target`, the branch the Track goes into, is not its change.
  */
-export async function needsReview(worktrees: readonly ChatWorktree[]): Promise<boolean> {
+export async function needsReview(worktrees: readonly ChatWorktree[], target?: string): Promise<boolean> {
   let files = 0
   let lines = 0
   for (const row of worktrees) {
-    const base = await git(row.worktreePath, ['merge-base', 'HEAD', `refs/heads/${worktreeBase(row)}`])
+    const fork = await git(row.worktreePath, ['merge-base', 'HEAD', `refs/heads/${worktreeBase(row)}`])
+    // The tree of both forks together; where Git cannot make it, everything since the first counts.
+    const base = target === undefined ? fork : await git(row.worktreePath, ['merge-base', 'HEAD', `refs/heads/${target}`])
+      .then((taken) => git(row.worktreePath, ['merge-tree', '--write-tree', fork, taken])).catch(() => fork)
     const tree = await captureTurnTree(row.worktreePath)
     const changed = (await changedFiles(row.worktreePath, base, tree)).filter((file) => !IMAGE.test(file.path))
     const generated = await generatedFiles(row.worktreePath, base, changed.map((file) => file.path))
@@ -87,7 +95,7 @@ async function wasReviewed(store: Store, chatId: string, handoff: WorkHandoff): 
 /** What a claim about the review misses, in the words after "the review". */
 async function reviewGap(store: Store, chatId: string, handoff: WorkHandoff, checks: GoalChecks, worktrees: readonly ChatWorktree[]): Promise<'unseen' | 'required' | undefined> {
   if (checks.review === 'passed' && !await wasReviewed(store, chatId, handoff)) return 'unseen'
-  if (checks.review === 'not_required' && await needsReview(worktrees)) return 'required'
+  if (checks.review === 'not_required' && await needsReview(worktrees, await trackTarget(store, handoff, worktrees))) return 'required'
   return undefined
 }
 
@@ -108,8 +116,48 @@ export async function checksRefusal(store: Store, chatId: string, report: GoalRe
   return undefined
 }
 
-/** Why a ready result does not merge into the Track by itself, for its row and card, or undefined when it may. */
-export async function trackMergeHold(store: Store, handoff: WorkHandoff, chatId: string, branch: string): Promise<string | undefined> {
+type Hold = Omit<NonNullable<TrackItem['hold']>, 'version'>
+const HOLD_MAX = 300
+const TITLE_MAX = 60
+
+/**
+ * Why a ready result does not merge into the Track by itself, for its row and card, or
+ * undefined when it may. Commits from elsewhere are named whatever else holds it, since the
+ * user's Confirm brings them along.
+ */
+export async function trackMergeHold(store: Store, handoff: WorkHandoff, chatId: string, branch: string): Promise<Hold | undefined> {
+  const worktrees = await store.loadChatWorktrees(chatId)
+  const reason = await checksHold(store, handoff, chatId, worktrees)
+  const foreign = await foreignCommits(worktrees, branch, await trackTarget(store, handoff, worktrees))
+  return foreign.length > 0 ? foreignHold(foreign, reason) : reason === undefined ? undefined : { reason }
+}
+
+/** The newest foreign commits of one worktree; every other one is in their history. */
+export const foreignHeads = async ({ row, commits }: ForeignCommits): Promise<string[]> => commits === undefined ? []
+  : (await git(row.worktreePath, ['merge-base', '--independent', ...commits.map(({ hash }) => hash)])).split('\n')
+
+/**
+ * The hold for commits from elsewhere: what else holds the result, then which commits a
+ * Confirm brings along. Every one is named, or else the newest with how many stand before
+ * them; where even that does not fit, no Confirm covers them.
+ */
+export async function foreignHold(foreign: readonly ForeignCommits[], reason?: string): Promise<Hold> {
+  const lead = reason === undefined ? '' : `${reason} `
+  if (foreign.some(({ commits }) => commits === undefined)) return { reason: `${lead}Manor could not read its commits.` }
+  const all = foreign.flatMap(({ commits }) => commits ?? [])
+  const commits = (await Promise.all(foreign.map(foreignHeads))).flat()
+  const named = (listed: typeof all) => listed.map(({ short, subject }) => `“${subject.length > TITLE_MAX ? `${subject.slice(0, TITLE_MAX - 1).trimEnd()}…` : subject}” (${short})`).join(', ')
+  const intro = `${lead}Confirm also brings in ${all.length === 1 ? 'a commit' : `${all.length} commits`} from elsewhere: `
+  const before = all.length - commits.length
+  const text = [`${intro}${named(all)}.`, `${intro}${named(all.filter(({ hash }) => commits.includes(hash)))}${
+    before === 0 ? '' : ` and the ${before === 1 ? 'one' : before} before ${commits.length === 1 ? 'it' : 'them'}`}.`].find((line) => line.length <= HOLD_MAX)
+  return text === undefined
+    ? { reason: `${lead}Its branch holds ${all.length} commits from elsewhere, too many to name here. Say in the Session which may come along.` }
+    : { reason: text, commits }
+}
+
+/** What in the result itself keeps it from merging without the user. */
+async function checksHold(store: Store, handoff: WorkHandoff, chatId: string, worktrees: readonly ChatWorktree[]): Promise<string | undefined> {
   const { goalReport: report } = handoff
   if (report === undefined) return 'It has no report.'
   if ((report.choices?.length ?? 0) > 0) return 'It has a choice for you.'
@@ -122,10 +170,8 @@ export async function trackMergeHold(store: Store, handoff: WorkHandoff, chatId:
   if ((handoff.goalChangedFiles ?? sessionChangedFiles(events)).length === 0) return undefined
   const since = Math.max(0, ...(handoff.goalConfirmations ?? []).map((round) => round.confirmedAt))
   if (waiverTimes(events).some((at) => at > since)) return 'It reported without proof.'
-  const worktrees = await store.loadChatWorktrees(chatId)
   const gap = await reviewGap(store, chatId, handoff, checks, worktrees)
   if (gap === 'unseen') return 'No reviewer finished.'
   if (gap === 'required') return 'It needs a review.'
-  if ((await unreviewedCommits(worktrees, branch)).length > 0) return 'Its branch holds commits from elsewhere.'
   return undefined
 }
