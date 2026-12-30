@@ -226,7 +226,7 @@ export function TrackStep({ row, controls }: { row: TrackStepRow; controls: Trac
 }
 
 /**
- * The step to main (2026-12-27): which Sessions go along, and Merge. It stands at the foot while anything waits, so an urgent fix can go early.
+ * The step to main (2026-12-27): which Sessions go along, and Merge. It stands at the foot while anything can go, so an urgent fix can go early.
  */
 function LandingCard({ track, landing, controls }: { track: Track; landing: TrackLandingView; controls: TrackControls }) {
   const { busy, error, run } = useTrackAction(controls.act)
@@ -273,7 +273,7 @@ function LandingCard({ track, landing, controls }: { track: Track; landing: Trac
             Settle without merging
           </Button>
         ) : null}
-        <Button size="compact" variant={finished ? 'primary' : 'secondary'} title={landing.waits ? 'The final check comes first.' : undefined} disabled={disabled || landing.waits} onClick={() => void run(landAction(track, landing))}>
+        <Button size="compact" variant={finished ? 'primary' : 'secondary'} disabled={disabled} onClick={() => void run(landAction(track, landing))}>
           {landing.busy || busy ? 'Merging…' : landing.action}
         </Button>
       </div>

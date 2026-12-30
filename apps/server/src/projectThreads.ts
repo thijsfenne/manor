@@ -72,6 +72,7 @@ import {
   type ThreadLineOp,
 } from './projectFiles.js'
 import type { Store, WorkHandoffNote } from './store.js'
+import { keepAsks, turnMessages } from './trackAsks.js'
 
 /**
  * Why Manor starts a project thread turn that the user did not type. Each reason grants
@@ -802,18 +803,20 @@ export class ProjectThreads {
    * of their messages reaches one Session once. The thread shows it under their bubble.
    */
   async forwardToSession(context: UserInputContext, input: SessionForwardInput): Promise<string> {
-    const project = (await this.threadRoom(context.chatId))?.project
+    const { project, track } = await this.threadRoom(context.chatId) ?? {}
     if (project === undefined || !this.options.isActiveTurn(context.chatId, context.botId, context.turnId)) {
       throw new Error('Only a running project thread turn can send a message to a Session.')
     }
-    if (context.mayForward !== true) {
+    // In a Track, a message the user adds while a turn Manor started runs is their word too.
+    const own = track === undefined ? [] : await turnMessages(this.options.store, context, context.mayForward === true)
+    if (context.mayForward !== true && own.length === 0) {
       throw new Error('Only a thread turn that the user\'s own message started can send to a Session; a report, result or question from a Session never does.')
     }
     const threadChatId = context.chatId
     const target = await this.namedSession(project, threadChatId, input.session, 'Send')
     const events = await this.options.store.loadEvents(threadChatId)
     // The message this turn runs on: their newest one that is not still queued behind it.
-    const source = [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'user_message' }> =>
+    const source = own.at(-1) ?? [...events].reverse().find((event): event is Extract<ThreadEvent, { type: 'user_message' }> =>
       event.type === 'user_message' && event.source === undefined &&
       event.dispatchState !== 'pending' && event.dispatchState !== 'uncertain')
     if (source === undefined) throw new Error('There is no message from the user in this thread to send on.')
@@ -844,6 +847,7 @@ export class ProjectThreads {
         hintFor: source.id,
         sessionForward: { sessionChatId: target.chat.id, title, turnId: context.turnId, botId: context.botId, ...(reopened ? { reopened: true as const } : {}) },
       })
+      if (track !== undefined) await keepAsks(this.options.store, track.id, [source])
       return `Sent to “${title}” as the user's message${reopened ? '; it was settled and is open again' : ''}. Say so in one sentence that names the Session; its link shows under your reply. Start no Session for this.`
     } finally {
       this.forwarding.delete(key)

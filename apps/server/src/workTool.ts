@@ -24,6 +24,8 @@ export const WorkToolInputSchema = z.object({
   session: z.string().trim().min(1).max(200).optional(),
   // Only for a Session a Track adds within its approved goal (2026-12-26).
   serves: z.string().trim().min(1).max(1_000).optional(),
+  // The user's own words in the Track, which approve the work as the goal does (2026-12-30).
+  asked: z.string().trim().min(1).max(1_000).optional(),
   why: z.string().trim().min(1).max(300).optional(),
   after: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
   files: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
@@ -32,6 +34,7 @@ export type WorkToolInput = z.infer<typeof WorkToolInputSchema>
 
 export const PLAN_TOOL_NAME = 'plan_track' as const
 export const DROP_TOOL_NAME = 'drop_session' as const
+export const ORDER_TOOL_NAME = 'order_sessions' as const
 
 const PlannedSessionSchema = z.object({
   key: z.string().trim().min(1).max(100),
@@ -58,14 +61,24 @@ export type PlanToolInput = z.infer<typeof PlanToolInputSchema>
 export const DropToolInputSchema = z.object({
   session: z.string().trim().min(1).max(200),
   why: z.string().trim().min(1).max(300),
+  asked: z.string().trim().min(1).max(1_000).optional(),
 }).strict()
 export type DropToolInput = z.infer<typeof DropToolInputSchema>
+
+export const OrderToolInputSchema = z.object({
+  order: z.array(z.object({
+    session: z.string().trim().min(1).max(200),
+    after: z.array(z.string().trim().min(1).max(200)).max(20),
+  }).strict()).min(1).max(20),
+}).strict()
+export type OrderToolInput = z.infer<typeof OrderToolInputSchema>
 
 /** What one chat's turn sees of the work tools. Fixed per chat, so its toolset never changes between turns. */
 export type WorkToolRoom = 'project-thread' | 'track' | 'work-session'
 
 export const WORK_TOOL_INPUTS = {
   [WORK_TOOL_NAME]: WorkToolInputSchema, [PLAN_TOOL_NAME]: PlanToolInputSchema, [DROP_TOOL_NAME]: DropToolInputSchema,
+  [ORDER_TOOL_NAME]: OrderToolInputSchema,
 } as const
 export type WorkToolName = keyof typeof WORK_TOOL_INPUTS
 export const isWorkToolName = (name: string): name is WorkToolName => Object.hasOwn(WORK_TOOL_INPUTS, name)

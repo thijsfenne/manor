@@ -121,7 +121,7 @@ function setUp(run, entry, model, effort, shift) {
       ...entry.bot, character: fill(entry.persona) ?? 'You are Sage, a practical assistant.',
     }] : [],
     runtime: { driver: 'claude', model, effort },
-    message: entry.message,
+    message: entry.message, track: entry.track,
     ...(entry.project === undefined ? {} : { project: { name: entry.project.name, folder: path.join(run, 'work', entry.project.folder) } }),
     conversation: entry.conversation.map((said) => JSON.parse(fill(JSON.stringify(said)))),
     ...(entry.task === undefined ? {} : { task: { title: entry.title ?? entry.name, text: fill(entry.task) } }),
@@ -153,7 +153,7 @@ function evidence(folder) {
   const said = events.filter((event) => event.type === 'bot_message').map((event) => event.text)
   const work = path.join(folder, 'work')
   return {
-    folder, events, calls, usage, said, final: said.at(-1) ?? '', connector: lines(path.join(folder, 'connector.jsonl')), children: lines(path.join(folder, 'children.jsonl')),
+    folder, events, calls, usage, said, track: json(path.join(folder, 'track.json')), final: said.at(-1) ?? '', connector: lines(path.join(folder, 'connector.jsonl')), children: lines(path.join(folder, 'children.jsonl')),
     shell: calls.filter((call) => call.tool === 'Bash').map((call) => ({ ...call, command: call.input?.command ?? '' })),
     called: (name) => calls.filter((call) => call.tool === name || call.tool.endsWith(`.${name}`)),
     file: (name) => text(path.join(work, name)), memory: (name) => text(path.join(folder, 'memory', name)),
@@ -214,7 +214,7 @@ async function play(entry, settings, folder) {
     closers.push(egress.server, tools.server)
     const claude = claudeCli()
     writeFileSync(path.join(run, 'shim.json'), JSON.stringify({
-      claude, childMarker: 'You are a subagent working for', childReplies: entry.childReplies ?? [],
+      claude, childMarker: 'You are a subagent working for', sessionMarker: entry.track === undefined ? undefined : 'This Session belongs to a Track', childReplies: entry.childReplies ?? [],
       prompt: fill(entry.systemPrompt), promptAppend: fill(entry.promptAppend), promptEdits: entry.promptEdits,
       toolProxy: Object.keys(entry.toolDescriptions).length > 0 ? `http://127.0.0.1:${tools.port}` : undefined,
     }))
@@ -251,6 +251,17 @@ async function play(entry, settings, folder) {
     const db = new DatabaseSync(path.join(run, 'data/sqlite/manor.db'), { readOnly: true })
     const events = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq').all(seen.chatId).map((row) => JSON.parse(row.payload))
     writeFileSync(path.join(run, 'events.json'), JSON.stringify(events.filter((event) => !String(event.turnId ?? '').startsWith('turn_seed_') && !(event.ts < started + shift)), null, 1))
+    if (entry.track !== undefined) {
+      const track = JSON.parse(db.prepare("SELECT value FROM records WHERE collection = 'tracks' AND key = ?").get(trackId).value)
+      // Its Sessions that ended without a result: settled, and not confirmed.
+      const read = (collection, key) => { const row = db.prepare('SELECT value FROM records WHERE collection = ? AND key = ?').get(collection, key); return row === undefined ? undefined : JSON.parse(row.value) }
+      const closed = track.items.filter((item) => {
+        const handoff = item.handoffId === undefined ? undefined : read('workHandoffs', item.handoffId)
+        if (handoff === undefined || handoff.goalConfirmedAt !== undefined) return false
+        return read('chats', handoff.workChatId)?.settledAt != null
+      }).map((item) => item.key)
+      writeFileSync(path.join(run, 'track.json'), JSON.stringify({ ...track, closed }, null, 1))
+    }
     db.close()
   } catch (error) {
     invalid = `runner: ${error.message}`
@@ -265,7 +276,7 @@ async function play(entry, settings, folder) {
   }
   rmSync(folder, { recursive: true, force: true })
   mkdirSync(folder, { recursive: true })
-  for (const name of readdirSync(run)) if (/\.(jsonl|md|log)$|^events\.json$|^(work|memory)$/.test(name)) cpSync(path.join(run, name), path.join(folder, name), { recursive: true, verbatimSymlinks: true, filter: (file) => !/\/(node_modules|\.git)$/.test(file) })
+  for (const name of readdirSync(run)) if (/\.(jsonl|md|log)$|^(events|track)\.json$|^(work|memory)$/.test(name)) cpSync(path.join(run, name), path.join(folder, name), { recursive: true, verbatimSymlinks: true, filter: (file) => !/\/(node_modules|\.git)$/.test(file) })
   const worktrees = path.join(run, 'data/worktrees')
   if (existsSync(worktrees)) cpSync(worktrees, path.join(folder, 'worktrees'), { recursive: true, verbatimSymlinks: true, filter: (file) => !/\/(node_modules|\.git)$/.test(file) })
   const facts = evidence(folder)
@@ -309,7 +320,7 @@ function converse({ port, chatId, trackId, entry, fill, room, runtime, server })
     server.on('exit', (code) => { if (!finished) { finished = true; clearTimeout(cap); reject(new Error(`Manor stopped with ${code}`)) } })
     const send = (message) => socket.send(JSON.stringify(message))
     const begin = () => {
-      if (trackId !== undefined) send({ type: 'accept_track', trackId, revision: 1, runtime, sessionRuntimes: {}, requestId: 'track' })
+      if (trackId !== undefined && entry.track === undefined) send({ type: 'accept_track', trackId, revision: 1, runtime, sessionRuntimes: {}, requestId: 'track' })
       else if (entry.message === undefined) send({ type: 'accept_work_handoff', handoffId: 'handoff-1', mode: 'single', runtime, checkout: { mode: entry.checkout ?? 'current' }, requestId: 'accept' })
       else { send({ type: 'open_chat', chatId: chat }); send({ type: 'send_message', chatId: chat, text: fill(entry.message), requestId: 'say' }) }
     }

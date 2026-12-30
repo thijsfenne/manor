@@ -3,8 +3,8 @@ import type { WorkspaceShape } from './quietState'
 
 /**
  * What a Track's card for main says (2026-12-27): the Sessions whose work goes along,
- * and why a try stopped. The list of Sessions already shows the final check, so the card
- * does not. Read the same on the Mac and the phone.
+ * and why a try stopped. While the final check still has to finish there is nothing to press
+ * and no card; the list of Sessions shows that check. Read the same on the Mac and the phone.
  */
 export interface TrackLandingView {
   into: string
@@ -13,8 +13,6 @@ export interface TrackLandingView {
   problem?: string
   /** Manor or the Track is at it, so there is nothing to press. */
   busy: boolean
-  /** The final check comes first, so Merge waits for it. */
-  waits: boolean
   /** The button's word: main did not go in for the final check, so a press tries that again. */
   action: 'Merge' | 'Try again'
   /** Every Session is done, so the Track can also be put away without this step. */
@@ -32,7 +30,7 @@ const sessionsOf = (state: State, track: Track) => track.items.map((item) => {
 export const trackFinished = (state: State, track: Track): boolean =>
   track.items.length > 0 && sessionsOf(state, track).every(({ phase, handoff }) => isDoneTrackItem(phase, handoff))
 
-/** Undefined while nothing in the Track waits for main. */
+/** Undefined while nothing in the Track waits for main, or the final check comes first. */
 export function trackLandingView(state: State, track: Track): TrackLandingView | undefined {
   const { branch, landing } = track
   if (branch === undefined || track.state !== 'active') return undefined
@@ -43,11 +41,13 @@ export function trackLandingView(state: State, track: Track): TrackLandingView |
   })
   if (sessions.length === 0) return undefined
   const busy = landing !== undefined && landing.state !== 'blocked'
-  const waits = openFinalCheck(all) !== undefined
+  const waits = openFinalCheck(track, all) !== undefined
   const retry = waits && landing?.step === 'check' && landing.state === 'blocked'
+  // A step the user confirmed before the check came up shows until it ends.
+  if (waits && !retry && !(busy && landing.step === 'main')) return undefined
   const { into } = branch
   return {
-    into, sessions, busy, waits: waits && !retry, action: retry ? 'Try again' : 'Merge',
+    into, sessions, busy, action: retry ? 'Try again' : 'Merge',
     finished: track.proposal === undefined && all.every(({ phase, handoff }) => isDoneTrackItem(phase, handoff)),
     ...(landing?.state === 'blocked' && landing.message !== undefined ? { problem: landing.message } : {}),
   }

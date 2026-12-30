@@ -4301,6 +4301,8 @@ export const TrackItemSchema = TrackPlanItemSchema.extend({
   check: z.literal(true).optional(),
   // It was the only Session when it started, so it does that check itself and none follows.
   checksAll: z.literal(true).optional(),
+  // The Track stopped it on the user's word: what waits for its result does not start without it.
+  stopped: z.literal(true).optional(),
   // Why this result (its handoff `version`) does not merge into the Track by itself.
   hold: z.object({ version: z.number().int().nonnegative(), reason: z.string().max(300) }).optional(),
 })
@@ -4363,6 +4365,9 @@ export const TrackSchema = z.object({
   // When the user last brought each Session's work to `branch.into`.
   landed: z.record(TrackItemKeySchema, z.number()).optional(),
   landing: TrackLandingSchema.optional(),
+  // What the user asked for here since the first Accept and the Track took up, in their own
+  // words (2026-12-30). It counts beside the goal; the directory leaves it out.
+  asks: z.array(z.object({ eventId: z.string(), at: z.number(), text: z.string().max(4_000) })).max(40).optional(),
 })
 export type Track = z.infer<typeof TrackSchema>
 
@@ -4377,18 +4382,21 @@ export const trackOf = (tracks: readonly Track[] | undefined, chatId: string): T
 /**
  * Where one Session of a Track stands, for the server's dependencies and
  * the clients' counts alike. `closed` is a started Session the user settled, archived or
- * deleted without confirming it, which counts as dropped.
+ * deleted without confirming it, which counts as dropped. One opened again that ended without
+ * a new result stands on the one that merged before.
  */
 export type TrackItemPhase = 'planned' | 'starting' | 'failed' | 'dropped' | 'running' | 'ready' | 'confirmed' | 'closed'
 export function trackItemPhase(
   item: Pick<TrackItem, 'state'>,
-  handoff: Pick<WorkHandoff, 'state' | 'goalConfirmedAt' | 'goalReachedAt'> | undefined,
+  handoff: Pick<WorkHandoff, 'state' | 'goalConfirmedAt' | 'goalReachedAt' | 'goalConfirmations'> | undefined,
   chat: { settledAt?: number | null; archivedAt?: number | null } | undefined,
 ): TrackItemPhase {
   if (item.state !== 'started') return item.state
   if (handoff?.goalConfirmedAt !== undefined) return 'confirmed'
   if (handoff === undefined || handoff.state === 'deleted' || chat === undefined) return 'closed'
-  if (chat.settledAt != null || chat.archivedAt != null) return 'closed'
+  if (chat.settledAt != null || chat.archivedAt != null) {
+    return handoff.goalConfirmations?.some(({ completion }) => completion?.operation === 'merge' && completion.status === 'complete') === true ? 'confirmed' : 'closed'
+  }
   return handoff.goalReachedAt === undefined ? 'running' : 'ready'
 }
 /** Confirmed or dropped: what the count counts, and what lets the Track be settled. */
@@ -4415,18 +4423,26 @@ export function inTrackOnlySince(
     (round.completedAt ?? 0) > (track.landed?.[item.key] ?? -1) ? [round.completedAt ?? 0] : [])
   return merged.length === 0 ? undefined : Math.max(...merged)
 }
+/** The only Session of a Track did its check itself (`checksAll`), up to its first merge; what it merges when sent back to work is new. */
+export function checkedItselfAt(item: Pick<TrackItem, 'checksAll'>, handoff: Pick<WorkHandoff, 'goalCompletion' | 'goalConfirmations'> | undefined): number {
+  const merged = item.checksAll !== true ? [] : [...(handoff?.goalConfirmations ?? []).map((round) => round.completion), handoff?.goalCompletion]
+    .flatMap((round) => round?.operation === 'merge' && round.status === 'complete' ? [round.completedAt ?? 0] : [])
+  return merged[0] ?? 0
+}
 /** Whether this Session's work sits on the Track's branch and not on main: "In Track" on its row. */
 export const isInTrackOnly = (...of: Parameters<typeof inTrackOnlySince>): boolean => inTrackOnlySince(...of) !== undefined
 
 /**
  * The final check the last step to main waits for: every other Session is done and it is not.
- * While others still work the step is midway and waits for none. One that could not start
- * holds nothing up; the card says so.
+ * While others still work the step is midway and waits for none, unless it holds work that
+ * merged after an earlier check. One that could not start holds nothing up; the card says so.
  */
-export function openFinalCheck<T extends { item: Pick<TrackItem, 'check'>; phase: TrackItemPhase; handoff?: Pick<WorkHandoff, 'goalCompletion'> | undefined }>(sessions: readonly T[]): T | undefined {
+export function openFinalCheck<T extends { item: Pick<TrackItem, 'key' | 'check' | 'checksAll'>; phase: TrackItemPhase; handoff?: Pick<WorkHandoff, 'goalCompletion' | 'goalConfirmations' | 'acceptedAt'> | undefined }>(track: Pick<Track, 'branch' | 'landed'>, sessions: readonly T[]): T | undefined {
   const check = sessions.filter(({ item, phase }) => item.check === true && phase !== 'dropped').at(-1)
   if (check === undefined || check.phase === 'failed' || isDoneTrackItem(check.phase, check.handoff)) return undefined
-  return sessions.every(({ item, phase, handoff }) => item.check === true || isDoneTrackItem(phase, handoff)) ? check : undefined
+  const checkedAt = Math.max(0, ...sessions.map(({ item, phase, handoff }) => item.check === true && phase === 'confirmed' ? handoff?.acceptedAt ?? 0 : checkedItselfAt(item, handoff)))
+  const unchecked = checkedAt > 0 && sessions.some(({ item, handoff }) => item.check !== true && (inTrackOnlySince(track, item, handoff) ?? 0) > checkedAt)
+  return unchecked || sessions.every(({ item, phase, handoff }) => item.check === true || isDoneTrackItem(phase, handoff)) ? check : undefined
 }
 
 /** Still in use: it can start or hold Sessions, or waits for its first approval. */

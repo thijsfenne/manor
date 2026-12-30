@@ -107,7 +107,7 @@ import type { GenerateWorkOutcome } from './workOutcome.js'
 import { SessionModule } from './sessionModule.js'
 import type { WriteCommitMessage } from './commitMessage.js'
 import { Tracks } from './tracks.js'
-import { DROP_TOOL_NAME, PLAN_TOOL_NAME, type WorkToolCall, type WorkToolContext, type WorkToolRoom } from './workTool.js'
+import { DROP_TOOL_NAME, ORDER_TOOL_NAME, PLAN_TOOL_NAME, type WorkToolCall, type WorkToolContext, type WorkToolRoom } from './workTool.js'
 import type { RelayTurnContext } from './botRelay.js'
 import type { Subagents } from './subagents.js'
 import type { SubagentToolCatalog } from './mcp/interactionServer.js'
@@ -622,6 +622,7 @@ export class ManorService {
       isActiveTurn: (chatId, botId, turnId) => this.orchestrator.isActiveTurn(chatId, botId, turnId),
       startSession: (start) => this.workModule.startApproved(start),
       stopChat: (chatId) => this.orchestrator.stopChat(chatId, 'Stopped with its Track.'),
+      closeSession: (chatId) => this.workModule.setSettled(chatId, true),
       // One an earlier Stop still holds is not done: the next Resume has to let it go on.
       isIdle: (chatId) => this.orchestrator.isIdle(chatId) && !this.orchestrator.isHalted(chatId),
       continueSession: async (chatId, threadId) => {
@@ -1319,6 +1320,7 @@ export class ManorService {
     const run = async (): Promise<unknown> => {
       if (call.tool === PLAN_TOOL_NAME) return this.tracks.plan(context, call.input)
       if (call.tool === DROP_TOOL_NAME) return this.tracks.drop(context, call.input)
+      if (call.tool === ORDER_TOOL_NAME) return this.tracks.order(context, call.input)
       // One level only: from a Track or one of its Sessions it joins that Track's list.
       return await this.tracks.joins(context) === undefined ? this.workModule.useTool(context, call.input) : this.tracks.add(context, call.input)
     }

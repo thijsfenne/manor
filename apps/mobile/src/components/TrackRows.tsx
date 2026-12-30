@@ -263,7 +263,7 @@ function LandingCard({ track, landing, connected }: { track: Track; landing: Tra
         {finished && !landing.busy ? (
           <CardButton accessibilityHint="The work stays on the Track's branch" label="Settle without merging" variant="quiet" disabled={disabled} onPress={() => void run({ type: 'settle_track', trackId: track.id, unmerged: true })} />
         ) : null}
-        <CardButton {...(landing.waits ? { accessibilityHint: 'The final check comes first' } : {})} label={landing.busy || busy ? 'Merging…' : landing.action} variant={finished ? 'primary' : 'secondary'} disabled={disabled || landing.waits} busy={landing.busy || busy} onPress={() => void run(landAction(track, landing))} />
+        <CardButton label={landing.busy || busy ? 'Merging…' : landing.action} variant={finished ? 'primary' : 'secondary'} disabled={disabled} busy={landing.busy || busy} onPress={() => void run(landAction(track, landing))} />
       </View>
     </GlassSurface>
   )

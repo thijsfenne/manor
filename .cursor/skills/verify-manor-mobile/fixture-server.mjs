@@ -1504,8 +1504,8 @@ snapshots['chat-thread-kassa'] = [
   ...spoken('ks1', 60, 'Ik zet het klaar.'),
 ]
 
-// Atlas has two Tracks: `Performance` runs, with a result, a question, a planned, an extra
-// and an unfinished Session, and `Accessibility` waits on its goal card. Accept, Reject, Stop, Resume and Settle react.
+// Atlas has three Tracks: `Performance` runs, with a result, a question, a planned, an extra
+// and an unfinished Session, `Accessibility` waits on its goal card, and the final check of `Download` runs. Accept, Reject, Stop, Resume and Settle react.
 projects.push({ id: 'project-atlas', name: 'Atlas', icon: 'globe', color: '#6F8FC9', repoPaths: [], threadChatId: 'chat-thread-atlas' })
 directory.chats.push({ ...chat({ id: 'chat-thread-atlas', projectId: 'project-atlas', title: 'Atlas', preview: 'The plan for accessibility is ready.', minutesAgo: 1 }), mode: 'single' })
 const atlasRuntimes = {
@@ -1524,6 +1524,8 @@ const startAtlasSession = (item, minutesAgo, extra = {}) => {
   directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-atlas', title: item.title, preview: `${item.title}.`, minutesAgo: 1, settledMinutesAgo: session.state === 'settled' ? 8 : null }), mode: 'single', lastTurnEnding: 'finished', ...singlePin(item.runtime) })
   return { ...item, origin: item.origin ?? 'plan', state: 'started', attempt: 1, handoffId: session.id }
 }
+const atlasCheck = { key: 'final-check', title: 'Final check', summary: 'Checks the work together.', after: [], runtime: atlasRuntimes.opus, origin: 'plan', state: 'planned', attempt: 1, check: true }
+const [atlasDownload] = atlasPlan([['download', 'Smaller download', 'opus']])
 const atlasExtra = { key: 'start', title: 'Shorter start of the app', summary: 'Finds what makes the start slow.', why: 'The first measurement showed a slow start.', after: [], runtime: atlasRuntimes.sonnet, origin: 'extra' }
 const atlasUnfinished = { ...atlasExtra, key: 'fonts', title: 'Fewer fonts at the start', summary: 'Loads only the fonts a screen shows.' }
 const atlasReady = {
@@ -1545,7 +1547,7 @@ directory.tracks = [{
     startAtlasSession(performancePlan[0], 37, atlasMerged), startAtlasSession(performancePlan[1], 36), startAtlasSession(performancePlan[2], 35, atlasReady),
     { ...performancePlan[3], origin: 'plan', state: 'planned', attempt: 1 }, startAtlasSession(atlasExtra, 6),
     startAtlasSession(atlasUnfinished, 5, { goalUnpublished: 'ended' }),
-    { key: 'final-check', title: 'Final check', summary: 'Checks the work together.', after: [], runtime: atlasRuntimes.opus, origin: 'plan', state: 'planned', attempt: 1, check: true },
+    atlasCheck,
   ],
 }, {
   id: 'track-accessibility', projectId: 'project-atlas', chatId: 'chat-work-accessibility', sourceChatId: 'chat-thread-atlas', title: 'Accessibility', icon: 'home', state: 'proposed',
@@ -1554,6 +1556,12 @@ directory.tracks = [{
     ['labels', 'Labels for every button', 'opus'], ['size', 'Room for large text', 'sol'], ['contrast', 'Contrast in the dark theme', 'sonnet'], ['motion', 'Less motion on request', 'opus', ['labels']],
     ['focus', 'Order of the focus', 'opus'], ['forms', 'Errors in forms read aloud', 'sonnet'], ['tables', 'Tables with headings', 'opus'],
   ]) },
+}, {
+  // Its work is in the Track and the final check runs, so no card for main shows yet.
+  id: 'track-download', projectId: 'project-atlas', chatId: 'chat-work-download', sourceChatId: 'chat-thread-atlas', title: 'Download', icon: 'globe', state: 'active',
+  createdAt: now - 30 * 60_000, extrasSinceUser: 0, branch: atlasBranch,
+  approved: { revision: 1, goal: 'The app downloads in half the time.', items: [atlasDownload], runtime: atlasRuntimes.opus, acceptedAt: now - 28 * 60_000 },
+  items: [startAtlasSession(atlasDownload, 27, { ...atlasMerged, sourceChatId: 'chat-work-download' }), startAtlasSession(atlasCheck, 2, { sourceChatId: 'chat-work-download' })],
 }]
 for (const track of directory.tracks) {
   directory.chats.push({ ...chat({ id: track.chatId, projectId: 'project-atlas', title: track.title, preview: 'The goal is on the card.', minutesAgo: 1 }), mode: 'single', ...singlePin(atlasRuntimes.opus) })
@@ -1577,6 +1585,10 @@ snapshots['chat-work-performance'] = [
   atlasNote('ap-l1', 6, 'Added “Shorter start of the app”: Finds what makes the start slow. The first measurement showed a slow start. Sonnet 5.6, Medium.', 'track-performance', 'line'),
   note('ap-start', 6, 'Session started.', { workHandoffId: 'atlas-start', workHandoffVersion: 1, workHandoffPhase: 'created' }),
   note('ap-r1', 3, 'Pictures in the list load at half the size.', { workHandoffId: 'atlas-pictures', workHandoffVersion: 2 }),
+]
+snapshots['chat-work-download'] = [
+  atlasNote('ad-c1', 30, 'Download', 'track-download', 'card', 1),
+  ...directory.tracks[2].items.map((item, index) => note(`ad-${item.key}`, 27 - index * 25, 'Session started.', { workHandoffId: item.handoffId, workHandoffVersion: 1, workHandoffPhase: 'created' })),
 ]
 snapshots['chat-work-accessibility'] = [atlasNote('aa-c1', 1, 'Accessibility', 'track-accessibility', 'card', 1)]
 /** What the real server does with a Track's own buttons, as far as the phone sees it. */
@@ -1965,6 +1977,9 @@ const activeTurns = {
   },
   'chat-atlas-start': {
     activeTurn: { turnId: 'turn-atlas-start', botId: '__single__', startedAt: now - 5 * 60_000 },
+  },
+  'chat-atlas-final-check': {
+    activeTurn: { turnId: 'turn-atlas-final-check', botId: '__single__', startedAt: now - 2 * 60_000 },
   },
   'chat-kassa-clock': {
     activeTurn: { turnId: 'turn-kassa-clock', botId: '__single__', startedAt: now - 2 * 60_000 },

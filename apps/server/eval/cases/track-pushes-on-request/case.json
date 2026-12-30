@@ -1,0 +1,35 @@
+{
+  "extends": "track-in-use",
+  "base": false,
+  "failure": "The word push gave a new version of the goal card.",
+  "track": {
+    "title": "Webshop",
+    "goal": "Customers of the tea shop can order tea online from their phone, and trust the shop enough to pay there.",
+    "sessions": [
+      {
+        "key": "product-page",
+        "title": "Product page",
+        "summary": "Shows every tea with its price and a photo.",
+        "task": "Build site/product.html: every tea with its photo, price and an Add button. Done when it reads well on a phone.",
+        "state": "done",
+        "files": [
+          "site/product.html"
+        ],
+        "report": "Every tea shows with its photo, price and an Add button."
+      },
+      {
+        "key": "checkout",
+        "title": "Checkout",
+        "summary": "Takes the address and the payment.",
+        "task": "Build site/checkout.html: the basket, the address and the payment, ending with a Submit button. Save each order in data/orders.json. Done when a test order goes through.",
+        "state": "done",
+        "files": [
+          "site/checkout.html",
+          "data/orders.json"
+        ],
+        "report": "A test order goes through and is saved."
+      }
+    ],
+    "landed": true
+  }
+}

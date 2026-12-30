@@ -49,6 +49,7 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
       return h.module.startApproved(start)
     },
     stopChat: (chatId) => { stopped.push(chatId) },
+    closeSession: (chatId) => h.module.setSettled(chatId, true),
     isIdle: (chatId) => !h.busy.has(chatId),
     continueSession: async (chatId) => { continued.push(chatId) },
     startKickoff: (chatId) => h.module.startKickoff(chatId),
@@ -88,7 +89,19 @@ async function setup(options: { usage?: ProviderUsage[] | null } = {}) {
   const lines = async (chatId?: string) => (await notes(chatId)).filter((note) => note.track?.as === 'line').map((note) => note.text)
   /** A turn in the Track: the user's own message, or one Manor started. */
   const turn = async (own: boolean): Promise<WorkToolContext> => ({ chatId: (await track()).chatId, botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_work', ...(own ? {} : { noProposal: true as const }) })
-  return { h, room, clock, usage, wakes, stopped, continued, starts, hooks, boot, tracks, inRoom, track, plan, accept, phases, handoffOf, ready, confirm, notes, lines, turn }
+  /** The user writes in the Track: a turn of their own, or into the one Manor started (`turnId`). */
+  const says = async (text: string, steers?: WorkToolContext): Promise<WorkToolContext> => {
+    const { chatId } = await track()
+    await h.store.appendEvent(chatId, { type: 'user_message', text, mentions: [], ...(steers === undefined ? {} : { steersTurnId: steers.turnId }) } as never)
+    return steers ?? turn(true)
+  }
+  /** The user's correction reaches a finished Session, which opens it again. */
+  const reopen = async (key: string) => {
+    await h.store.appendEvent((await handoffOf(key)).workChatId!, { type: 'user_message', text: 'Not quite.', mentions: [] } as never)
+    await tracks.tick()
+  }
+  const after = async () => Object.fromEntries((await track()).items.map((item) => [item.key, item.after]))
+  return { h, room, clock, usage, wakes, stopped, continued, starts, hooks, boot, tracks, inRoom, track, plan, accept, phases, handoffOf, ready, confirm, notes, lines, turn, says, reopen, after }
 }
 
 describe('the goal card', () => {
@@ -338,7 +351,7 @@ describe('Sessions on the fly', () => {
     expect((await t.track()).items.at(-1)).toMatchObject({ key: 'scroll', origin: 'extra', runtime: sol })
     expect(await t.phases()).toEqual({ a: 'running', scroll: 'running' })
     expect(await t.lines()).toEqual([expect.stringMatching(/^Added “Title scroll”: Does scroll\. A measurement asks for it\. .*Sol.*, High\.$/)])
-    await expect(t.tracks.add(await t.turn(true), add('login', { serves: 'a new login screen' }))).rejects.toThrow('plan_track')
+    await expect(t.tracks.add(await t.turn(true), add('login', { serves: 'a new login screen' }))).rejects.toThrow('approved goal')
     await expect(t.tracks.add(await t.turn(true), { ...add('login'), serves: undefined })).rejects.toThrow('approved goal')
     expect((await t.track()).items.length).toBe(2)
   })
@@ -407,14 +420,14 @@ describe('Sessions on the fly', () => {
     expect(await t.tracks.joins(t.inRoom)).toBeUndefined()
   })
 
-  it('drops a planned Session with its reason, never a started one', async () => {
+  it('drops a planned Session with its reason, never a started one by itself', async () => {
     const t = await setup()
     await t.plan([session('a'), session('b', { after: ['a'] })])
     await t.accept()
     await t.tracks.drop(await t.turn(false), { session: 'Title b', why: 'The first one already solved it' })
     expect((await t.phases()).b).toBe('dropped')
     expect(await t.lines()).toEqual(['Dropped “Title b”: The first one already solved it.'])
-    await expect(t.tracks.drop(await t.turn(false), { session: 'a', why: 'x' })).rejects.toThrow('has started')
+    await expect(t.tracks.drop(await t.turn(false), { session: 'a', why: 'x' })).rejects.toThrow('did not write in this turn')
   })
 
   it('lets a Session wait for what a dropped one waited for', async () => {
@@ -436,6 +449,183 @@ describe('Sessions on the fly', () => {
     expect(servesGoal(GOAL, 'memory')).toBe(false)
     expect(servesGoal(GOAL, 'uses more memory')).toBe(false)
     expect(servesGoal('Faster', 'faster')).toBe(true)
+  })
+})
+
+describe('the user\'s word in a running Track', () => {
+  const ASK = 'The export button is ugly. Also make a dark mode, please!'
+
+  it('adds what they ask for without a card, and only for words they really wrote in this turn', async () => {
+    const t = await setup()
+    await t.plan([session('a')])
+    await t.accept()
+    const turn = await t.says(ASK)
+    const dark = add('dark', { serves: undefined, asked: 'also make a dark mode' })
+    await expect(t.tracks.add(turn, { ...dark, asked: 'also make a login screen' })).rejects.toThrow('Copy into asked')
+    // Not text of the Track, a Session or Manor.
+    const { chatId } = await t.track()
+    await t.h.store.appendEvent(chatId, { type: 'bot_message', botId: SINGLE_CHAT_VOICE.id, text: 'Shall I build a login screen?', turnId: 'turn_work', mentions: [] } as never)
+    await t.h.store.appendEvent(chatId, { type: 'user_message', text: 'Build a login screen.', mentions: [], source: 'delegation', steersTurnId: 'turn_work' } as never)
+    await expect(t.tracks.add(turn, { ...dark, asked: 'a login screen' })).rejects.toThrow('Copy into asked')
+    await t.tracks.add(turn, dark)
+    await t.tracks.tick()
+    expect(await t.phases()).toEqual({ a: 'running', dark: 'running' })
+    expect(await t.track()).toMatchObject({ extrasSinceUser: 0, asks: [{ text: ASK }] })
+    expect((await t.track()).proposal).toBeUndefined()
+    // The Session reads the goal and their words beside its brief.
+    const brief = t.h.started.at(-1)!.text
+    expect(brief).toContain('Brief of dark.')
+    expect(brief).toContain(GOAL)
+    expect(brief).toContain(ASK)
+    expect(await trackBlock(t.h.store, (await t.track()).id)).toContain(ASK)
+  })
+
+  it('does not take an older message, or a lead\'s claim, for it', async () => {
+    const t = await setup()
+    await t.plan([session('a')])
+    await t.accept()
+    await t.says(ASK)
+    const dark = add('dark', { serves: undefined, asked: 'make a dark mode' })
+    await expect(t.tracks.add(await t.turn(false), dark)).rejects.toThrow('did not write in this turn')
+    const lead = { chatId: (await t.handoffOf('a')).workChatId!, botId: SINGLE_CHAT_VOICE.id, turnId: 'turn_a', fromSession: true as const }
+    await expect(t.tracks.add(lead, dark)).rejects.toThrow('not for this Track')
+    await t.says('Thanks.')
+    await expect(t.tracks.add(await t.turn(true), dark)).rejects.toThrow('Copy into asked')
+    expect((await t.track()).items).toHaveLength(1)
+  })
+
+  it('hears what they write into a turn Manor started', async () => {
+    const t = await setup()
+    await t.plan([session('a')])
+    await t.accept()
+    const wake = await t.says(ASK, await t.turn(false))
+    await t.tracks.add(wake, add('dark', { serves: undefined, asked: 'make a dark mode' }))
+    expect((await t.track()).extrasSinceUser).toBe(0)
+  })
+
+  it('changes a planned Session in place and keeps what the call leaves out', async () => {
+    const t = await setup()
+    await t.plan([session('a'), session('b', { after: ['a'], files: ['src/b.ts'] })])
+    await t.accept()
+    const turn = await t.says('Let b use Sol.')
+    await t.tracks.add(turn, add('b', { serves: undefined, asked: 'use Sol', provider: sol.driver, model: sol.model, effort: sol.effort }))
+    expect((await t.track()).items).toHaveLength(2)
+    expect((await t.track()).items[1]).toMatchObject({ key: 'b', origin: 'plan', runtime: sol, after: ['a'], files: ['src/b.ts'], state: 'planned', task: expect.stringMatching(/^Brief of b\.\n\nChanged since.*\nBrief of b\.$/s) })
+    // Without their word it stays as it is.
+    expect(await t.tracks.add(await t.turn(false), add('b', { title: 'Other' }))).toMatchObject({ state: 'planned', next: expect.stringContaining('already on the list') })
+  })
+
+  it('stops a Session at work only on their word, keeps it, and never starts what waits for it', async () => {
+    const t = await setup()
+    await t.plan([session('a'), session('b', { after: ['a'] }), session('c')])
+    await t.accept()
+    const a = (await t.handoffOf('a')).workChatId!
+    const stop = { session: 'a', why: 'The user no longer wants it.' }
+    await expect(t.tracks.drop(await t.turn(false), { ...stop, asked: 'stop a' })).rejects.toThrow('did not write in this turn')
+    const turn = await t.says('Stop a, I do not need that any more.')
+    await expect(t.tracks.drop(turn, stop)).rejects.toThrow('Copy into asked')
+    await expect(t.tracks.drop(turn, { ...stop, asked: 'stop c' })).rejects.toThrow('Copy into asked')
+    expect((await t.phases()).a).toBe('running')
+    expect(await t.tracks.drop(turn, { ...stop, asked: 'Stop a' })).toMatchObject({ state: 'stopped', cannotStart: ['Title b'] })
+    expect(t.h.stopped).toEqual([a])
+    expect(await t.h.store.getChat(a)).toMatchObject({ archivedAt: null })
+    await t.tracks.tick()
+    await t.boot().tick()
+    expect(await t.phases()).toEqual({ a: 'closed', b: 'planned', c: 'running' })
+    // It does not hang silently either: the Track is told once until it decides.
+    expect((await t.wakes.at(-1)!.compose())?.instruction).toContain('“Title b” (b) waits for “Title a”, which was stopped')
+    await expect(t.tracks.add(turn, add('d', { after: ['a'] }))).rejects.toThrow('was stopped and brings no result')
+    await t.tracks.order(await t.turn(false), { order: [{ session: 'b', after: [] }] })
+    await t.tracks.tick()
+    expect((await t.phases()).b).toBe('running')
+    // Opened again it brings a result after all, so work can wait for it.
+    await t.h.store.setChatSettled(a, false)
+    await t.reopen('a')
+    await t.tracks.add(turn, add('d', { after: ['a'] }))
+    expect((await t.after()).d).toEqual(['a'])
+  })
+
+  it('keeps what they no longer want for the final check', async () => {
+    const t = await setup()
+    await t.plan([session('a'), session('b', { after: ['a'] })])
+    await t.accept()
+    await t.tracks.drop(await t.says('Forget b.'), { session: 'b', why: 'Not wanted.' })
+    expect((await t.track()).asks).toMatchObject([{ text: 'Forget b.' }])
+  })
+
+  it('does not stop what is done', async () => {
+    const t = await setup()
+    await t.plan([session('a')])
+    await t.accept()
+    await t.ready('a')
+    await t.confirm('a')
+    await expect(t.tracks.drop(await t.says('Stop a.'), { session: 'a', why: 'x', asked: 'Stop a' })).rejects.toThrow('is done')
+  })
+
+  it('holds what builds on a Session sent back to work, by its order or by its files', async () => {
+    const t = await setup({ usage: [reading('claude', 10), reading('codex', 100)] })
+    const later = { provider: sol.driver, model: sol.model, effort: sol.effort }
+    await t.plan([session('a', { files: ['src'] }), session('b', { after: ['a'], ...later }), session('c', { files: ['docs'], ...later })])
+    await t.accept()
+    await t.ready('a')
+    await t.confirm('a')
+    // The limit held these two; one builds on a, one is planned on its files meanwhile.
+    await t.tracks.add(await t.turn(true), add('files', { files: ['src/x.ts'], ...later }))
+    expect((await t.after()).files).toEqual([])
+    await t.reopen('a')
+    t.usage.readings = [reading('claude', 10), reading('codex', 10)]
+    await t.tracks.tick()
+    expect(await t.phases()).toEqual({ a: 'running', b: 'planned', c: 'running', files: 'planned' })
+    expect((await t.after()).files).toEqual(['a'])
+    // A new one can wait for it too.
+    await t.tracks.add(await t.turn(true), add('d', { after: ['a'] }))
+    await t.tracks.tick()
+    expect((await t.phases()).d).toBe('planned')
+    await t.ready('a')
+    await t.confirm('a')
+    expect(await t.phases()).toEqual({ a: 'confirmed', b: 'running', c: 'running', files: 'running', d: 'running' })
+  })
+})
+
+describe('the order of planned Sessions', () => {
+  const planned = async () => {
+    const t = await setup()
+    await t.plan([session('a'), session('b', { after: ['a'] }), session('c', { after: ['a'] }), session('d', { after: ['c'] })])
+    await t.accept()
+    return t
+  }
+
+  it('changes without a card, also in a turn Manor started, and adds nothing', async () => {
+    const t = await planned()
+    const before = await t.track()
+    expect(await t.tracks.order(await t.turn(false), { order: [{ session: 'Title c', after: ['b'] }, { session: 'd', after: [] }] }))
+      .toMatchObject({ order: ['“Title c” waits for “Title b”.', '“Title d” waits for no other Session.'] })
+    await t.tracks.tick()
+    expect(await t.after()).toEqual({ a: [], b: ['a'], c: ['b'], d: [] })
+    expect(await t.phases()).toEqual({ a: 'running', b: 'planned', c: 'planned', d: 'running' })
+    const now = await t.track()
+    expect(now.proposal).toBeUndefined()
+    expect(now.approved?.revision).toBe(before.approved?.revision)
+    expect(now.extrasSinceUser).toBe(0)
+  })
+
+  it('takes a swap in one call, and refuses a circle, an unknown Session and one at work', async () => {
+    const t = await planned()
+    const turn = await t.turn(true)
+    await t.tracks.order(turn, { order: [{ session: 'c', after: ['d'] }, { session: 'd', after: ['a'] }] })
+    const held = await t.after()
+    expect(held).toMatchObject({ c: ['d'], d: ['a'] })
+    await expect(t.tracks.order(turn, { order: [{ session: 'd', after: ['c'] }] })).rejects.toThrow('wait for itself')
+    await expect(t.tracks.order(turn, { order: [{ session: 'd', after: ['nobody'] }] })).rejects.toThrow('not a Session of this Track')
+    await expect(t.tracks.order(turn, { order: [{ session: 'nobody', after: [] }] })).rejects.toThrow('not a Session of this Track')
+    await expect(t.tracks.order(turn, { order: [{ session: 'a', after: ['b'] }] })).rejects.toThrow('a started Session never waits')
+    expect(await t.after()).toEqual(held)
+  })
+
+  it('leaves the order to the card while a new goal waits', async () => {
+    const t = await planned()
+    await t.tracks.plan(await t.turn(true), { title: 'Performance', goal: 'Something else entirely.', sessions: [session('d')] } as PlanToolInput)
+    await expect(t.tracks.order(await t.turn(true), { order: [{ session: 'd', after: [] }] })).rejects.toThrow('waits for the user')
   })
 })
 

@@ -17,6 +17,8 @@ const { createStore } = await import(path.join(server, 'stores/index.ts')) as ty
 const { SqliteRecords } = await import(path.join(server, 'stores/sqliteDatabase.ts')) as typeof import('../src/stores/sqliteDatabase.js')
 
 interface Said { from: string; text?: string; tool?: string; detail?: string; output?: string; error?: string; minutesAgo?: number; event?: Record<string, unknown> }
+/** A Session of a Track that already runs: at work, merged into the Track, or still planned. */
+interface SeededSession { key: string; title: string; summary: string; task: string; after?: string[]; files?: string[]; state: 'running' | 'done' | 'planned'; report?: string }
 const setup = JSON.parse(readFileSync(path.join(run, 'setup.json'), 'utf8')) as {
   room: 'dm' | 'session' | 'thread' | 'track'
   user: string
@@ -30,6 +32,7 @@ const setup = JSON.parse(readFileSync(path.join(run, 'setup.json'), 'utf8')) as 
   task?: { title: string; text: string }
   goal: boolean
   message?: string
+  track?: { title: string; goal: string; landed?: boolean; sessions: SeededSession[] }
 }
 
 const store = createStore({ kind: 'sqlite', filename: path.join(run, 'data/sqlite/manor.db') })
@@ -103,7 +106,48 @@ if (setup.room === 'session') {
 // A Track waits for the user's Accept, which also gives it its own branch. Only its first Session
 // runs; the second is there because a Track's only Session does the final check itself.
 let trackId: string | undefined
-if (setup.room === 'track') {
+if (setup.room === 'track' && setup.track !== undefined) {
+  if (projectId === undefined) throw new Error('A Track case needs a project')
+  // A Track in use, for what it does with a message. Its Sessions only stand on the list: no model runs in them.
+  const { title, goal, landed, sessions } = setup.track
+  const hour = 3_600_000
+  const now = Date.now()
+  const thread = await store.createChat({ kind: 'project', mode: 'single', projectId, title: setup.project!.name })
+  await store.setProjectThread(projectId, thread.id)
+  chat = await store.createChat({ kind: 'project', mode: 'single', projectId, title })
+  await store.setChatOverride(chat.id, single, setup.runtime)
+  const branch = { name: 'manor/track', into: 'main' }
+  const plan = sessions.map(({ state: _state, report: _report, after = [], ...item }) => ({ ...item, after, runtime: setup.runtime as never }))
+  const items = []
+  for (const [at, session] of sessions.entries()) {
+    const base = { ...plan[at]!, origin: 'plan' as const, attempt: 1 }
+    if (session.state === 'planned') { items.push({ ...base, state: 'planned' as const }); continue }
+    const work = await store.createChat({ kind: 'project', mode: 'single', projectId, title: session.title })
+    await store.setChatOverride(work.id, single, setup.runtime)
+    const done = session.state === 'done'
+    const id = `handoff-${session.key}`
+    await store.appendEvent(work.id, { type: 'user_message', text: session.task, dispatchState: 'completed', mentions: [], workHandoffId: id } as never)
+    await store.appendEvent(work.id, { type: 'bot_message', botId: single, turnId: `turn_seed_${session.key}`, messageId: `msg_seed_${session.key}`, text: done ? session.report ?? 'Done.' : 'I have read the page and started on it.' } as never)
+    if (done) await store.setChatSettled(work.id, true)
+    // After its messages: one that lands in a confirmed Session opens it again.
+    collection<WorkHandoff>('workHandoffs').set(id, {
+      id, sourceChatId: chat.id, sourceTurnId: `track:seeded:1`, assignmentKey: session.key, task: session.task, summary: session.summary,
+      workChatId: work.id, projectId, projectName: setup.project!.name, title: session.title, leadBotId: single, leadBotName: 'Single',
+      supportingBotIds: [], supportingBotNames: [], state: 'active', result: null, resultAt: null, version: 1, createdAt: now - 3 * hour, acceptedAt: now - 3 * hour,
+      ...(done ? {
+        goalReachedAt: now - 2 * hour, goalConfirmedAt: now - 2 * hour, goalReport: { result: session.report ?? 'Done.' },
+        goalCompletion: { status: 'complete', operation: 'merge', completedAt: now - 2 * hour, repos: [{ path: setup.project!.folder, branch: `manor/${session.key}`, before: '', tree: '', files: session.files ?? [], mergeInto: branch.name }] },
+      } : {}),
+    } as WorkHandoff)
+    items.push({ ...base, state: 'started' as const, handoffId: id })
+  }
+  const track = await store.createTrack({
+    projectId, chatId: chat.id, sourceChatId: thread.id, title, icon: 'target', state: 'active', items, extrasSinceUser: 0, branch,
+    approved: { revision: 1, goal, items: plan, runtime: setup.runtime as never, acceptedAt: now - 3 * hour },
+    ...(landed === true ? { finishedAt: now - hour, landed: Object.fromEntries(items.map((item) => [item.key, now - hour])) } : {}),
+  })
+  trackId = track.id
+} else if (setup.room === 'track') {
   if (projectId === undefined || setup.task === undefined) throw new Error('A Track case needs a workspace folder and a task')
   const { title, text } = setup.task
   const thread = await store.createChat({ kind: 'project', mode: 'single', projectId, title: setup.project!.name })

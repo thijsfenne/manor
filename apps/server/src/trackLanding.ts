@@ -88,7 +88,7 @@ export class TrackLander {
     }
     const merging = sessions.find(({ handoff }) => handoff?.goalCompletion?.operation === 'merge' && handoff.goalCompletion.status === 'pending')
     if (merging !== undefined) throw new Error(`“${merging.item.title}” is merging into this Track. Merge again in a moment.`)
-    if (openFinalCheck(sessions) !== undefined) {
+    if (openFinalCheck(track, sessions) !== undefined) {
       if (track.landing?.step !== 'check') throw new Error('The final check comes first. Merge once it is done.')
       await this.write(trackId, { step: 'check', state: 'pending', keys: [] })
       this.resume((await store.getTrack(trackId))!)

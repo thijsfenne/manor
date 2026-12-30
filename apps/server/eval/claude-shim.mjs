@@ -48,6 +48,14 @@ if (promptAt === undefined) {
     say({ type: 'result', subtype: 'success', is_error: false, result: reply, usage: { input_tokens: 1, output_tokens: 1 }, num_turns: 1, duration_ms: 1 })
     process.exit(0)
   })
+} else if (setup.sessionMarker !== undefined && args[promptAt].includes(setup.sessionMarker)) {
+  // A Session of the Track a case is about: it takes its message and stays at work, without a model.
+  const session_id = randomUUID()
+  const say = (event) => process.stdout.write(`${JSON.stringify({ ...event, session_id })}\n`)
+  say({ type: 'system', subtype: 'init', model: args[at('--model')], tools: [], mcp_servers: [] })
+  const work = () => say({ type: 'assistant', message: { id: `msg_${randomUUID()}`, role: 'assistant', type: 'message', model: args[at('--model')], content: [{ type: 'text', text: 'Working on it.' }], usage: { input_tokens: 1, output_tokens: 1 } } })
+  createInterface({ input: process.stdin }).once('line', work)
+  setInterval(work, 60_000)
 } else if (mcpNames().length === 0) {
   // A side job. Its caller falls back to a plain answer when no provider can do it.
   process.stdin.resume()

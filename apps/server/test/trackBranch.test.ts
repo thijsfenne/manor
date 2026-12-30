@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Orchestrator } from '../src/orchestrator.js'
 import { ManorService } from '../src/service.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
+import type { ProjectThreads } from '../src/projectThreads.js'
 import type { WorkModule } from '../src/workModule.js'
 import type { Tracks } from '../src/tracks.js'
 import { trackSessions } from '../src/trackSessions.js'
@@ -43,7 +44,7 @@ interface Work {
   trouble?: (worktree: string) => void
 }
 
-interface Inner { tracks: Tracks; workModule: WorkModule; orchestrator: Orchestrator }
+interface Inner { tracks: Tracks; projectThreads: ProjectThreads; workModule: WorkModule; orchestrator: Orchestrator }
 
 const PASSED: GoalChecks = { tests: 'passed', review: 'not_required' }
 const later = () => { let release = () => undefined as void; const done = new Promise<void>((resolve) => { release = resolve }); return { done, release } }
@@ -712,6 +713,54 @@ describe('a Track on its own branch', () => {
     expect(t.briefs['final-check-2']).toContain('“Title a” and “Title c” passed an earlier check')
     expect(t.briefs['final-check-2']).toContain('b works.')
     expect(t.briefs['final-check-2']).not.toContain('a works.')
+  }, 40_000)
+
+  it('checks a Session sent back to work again before the next step to main, with the user\'s words', async () => {
+    const t = await setup()
+    t.works.a = { files: { 'a.md': 'a done\n' } }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [], b: [] })
+    await t.finished()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'a better\n' }, until: gate.done }
+    const active = vi.spyOn(t.inner().orchestrator, 'isActiveTurn').mockReturnValue(true)
+    // A turn Manor started sends nothing, until the user writes into it.
+    const send = () => t.inner().projectThreads.forwardToSession({ chatId: t.chat.id, botId: '__single__', turnId: 'turn_x' }, { session: 'Title a', message: 'Make a better.' })
+    await expect(send()).rejects.toThrow('user\'s own message')
+    await t.store.appendEvent(t.chat.id, { type: 'user_message', text: 'Make a better.', mentions: [], steersTurnId: 'turn_x' } as never)
+    await send()
+    active.mockRestore()
+    await t.eventually(async () => expect((await t.session('a')).phase).toBe('running'))
+    gate.release()
+    await t.eventually(async () => expect((await t.sessions()).filter(({ item }) => item.check === true)).toHaveLength(2))
+    await t.finished()
+    expect(git((await t.folder()).worktreePath, 'show', 'HEAD:a.md')).toBe('a better')
+    expect(t.briefs['final-check-2']).toContain('a works.')
+    expect(t.briefs['final-check-2']).toContain('Make a better.')
+    expect(t.briefs['final-check-2']).not.toContain('b works.')
+    expect(t.subjects()).toEqual(['Initial'])
+  }, 40_000)
+
+  it('keeps the work of a stopped Session, out of the Track and off main', async () => {
+    const t = await setup()
+    const gate = later()
+    t.works.a = { files: { 'a.md': 'half\n' }, until: gate.done }
+    t.works.b = { files: { 'b.md': 'b done\n' } }
+    await t.plan({ a: [], b: [], c: ['a'] })
+    await t.merged('b')
+    const { handoff } = await t.session('a')
+    const [row] = await t.store.loadChatWorktrees(handoff!.workChatId!)
+    writeFileSync(path.join(row!.worktreePath, 'a.md'), 'half\n')
+    await t.store.appendEvent(t.chat.id, { type: 'user_message', text: 'Stop a.', mentions: [] } as never)
+    vi.spyOn(t.inner().orchestrator, 'isActiveTurn').mockReturnValue(true)
+    await t.inner().tracks.drop({ chatId: t.chat.id, botId: '__single__', turnId: 'turn_x' }, { session: 'a', why: 'Not wanted.', asked: 'Stop a' })
+    gate.release()
+    await t.inner().tracks.tick()
+    expect((await t.session('a')).phase).toBe('closed')
+    expect((await t.session('c')).phase).toBe('planned')
+    expect(readFileSync(path.join(row!.worktreePath, 'a.md'), 'utf8')).toBe('half\n')
+    expect(t.subjects((await t.folder()).branch)).toEqual(['Change b', 'Initial'])
+    expect(t.subjects()).toEqual(['Initial'])
   }, 40_000)
 
   it('wakes the Track only for what a result left open', async () => {

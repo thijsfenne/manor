@@ -120,7 +120,7 @@ describe('the other rows of a Track', () => {
   it('confirms exactly the Sessions on the card for main, and settles without them only when asked', async () => {
     const sent: TrackAction[] = []
     const controls = { connected: true, runtime: { override: opus, fallback: opus, onChange: vi.fn() }, act: async (action: TrackAction) => { sent.push(action) }, onOpenChat: vi.fn() }
-    const landing = { into: 'main', sessions: [{ key: 'a', title: 'Less memory', mergedAt: 5 }, { key: 'b', title: 'Faster start', mergedAt: 6 }], busy: false, waits: false, action: 'Merge' as const, finished: true }
+    const landing = { into: 'main', sessions: [{ key: 'a', title: 'Less memory', mergedAt: 5 }, { key: 'b', title: 'Faster start', mergedAt: 6 }], busy: false, action: 'Merge' as const, finished: true }
     const card = (extra: Partial<typeof landing> & { problem?: string } = {}) =>
       <TrackStep row={{ kind: 'track_step', key: 's', track: track('land', { state: 'active' }), step: 'land', landing: { ...landing, ...extra } }} controls={controls} />
     act(() => { tree = create(card()) })
@@ -134,8 +134,6 @@ describe('the other rows of a Track', () => {
     act(() => tree.update(card({ finished: false, problem: 'main moved on.' })))
     expect(button('Settle without merging')).toBeUndefined()
     expect(words()).toContain('main moved on.')
-    act(() => tree.update(card({ waits: true })))
-    expect(button('Merge')!.props.disabled).toBe(true)
     act(() => tree.update(card({ busy: true })))
     expect(button('Merging…')!.props.disabled).toBe(true)
   })

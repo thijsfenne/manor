@@ -20,7 +20,7 @@ import { MAIL_DRAFT_THREAD_PREFIX, MAIL_REVISION_MARK, MAIL_TRIAGE_THREAD_PREFIX
 import { MAIL_TRIAGE_MCP_NAME, MAIL_TRIAGE_TOOL } from '../mcp/mailTriageServer.js'
 import { STALL_CONTINUE_NUDGE } from '../stalledTurn.js'
 import { MAIL_WATCH_ROUTINE_ID } from '../mailWatch.js'
-import { DROP_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_NAME } from '../workTool.js'
+import { DROP_TOOL_NAME, ORDER_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_NAME } from '../workTool.js'
 
 const MOCK_COMPACT_MS = 1_500
 
@@ -637,7 +637,8 @@ function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_u
  * In a project thread or a Track, "mock plan track <Title> [icon <icon>] goal: <goal> sessions: <Session> ;; <Session>"
  * proposes that goal card, each Session as "<title> [after <title>] [on <provider>/<model>/<effort>] [:: <task>]".
  * In a Track or its Sessions, "mock add session <title> [on <provider>/<model>/<effort>] serves <words of the goal> because <why>: <task>"
- * adds one, and "mock drop session <title>: <why>" takes one off the list.
+ * adds one, and "mock drop session <title>: <why>" takes one off the list
+ * or stops it, quoting its title from the message. "mock order session <title> after <title>, <title>" changes what one waits for.
  */
 function trackScriptFor(line: string, work: AttachedMcpServer, request: typeof fetch): MockWorkStep | undefined {
   const brokerUrl = brokerFlag(work, '--broker-url')
@@ -676,8 +677,10 @@ function trackScriptFor(line: string, work: AttachedMcpServer, request: typeof f
       assignmentKey: keyOf(add[1]!), title: add[1]!, summary: `${add[1]!}.`, why: `${add[4]![0]!.toUpperCase()}${add[4]!.slice(1)}`, serves: add[3]!, task: add[5]!.trim(), ...runtimeOf(add[2]),
     }, 'Added it to the list.')
   }
+  const order = /\bmock order session (.+?) after ([^\n]+)/i.exec(line)
+  if (order !== null) return call(ORDER_TOOL_NAME, { order: [{ session: order[1]!, after: order[2]!.split(',').map((title) => title.trim()) }] }, 'Changed the order.')
   const drop = /\bmock drop session ([^:]+):\s*([^\n]+)/i.exec(line)
-  return drop === null ? undefined : call(DROP_TOOL_NAME, { session: drop[1]!.trim(), why: drop[2]!.trim() }, 'Took it off the list.')
+  return drop === null ? undefined : call(DROP_TOOL_NAME, { session: drop[1]!.trim(), why: drop[2]!.trim(), asked: drop[1]!.trim() }, 'Took it off the list.')
 }
 
 /**
@@ -709,10 +712,13 @@ function trackScriptFor(line: string, work: AttachedMcpServer, request: typeof f
  * "follow up <Session title>" after it passes `session`, a follow-up for that Session.
  */
 function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
-  const line = lastUserLine(input)
+  // A Session's brief ends with what the user said in its Track, which is no script for the Session.
+  const line = lastUserLine(input).split('\n\nThe rest is context from the Track')[0]!
   const proposal = /\bmock start work (\S+)(?: with (\S+))?(?: in (.+?))?(?: key ([\w-]+))?(?: on (\w+)\/([\w.-]+)\/(\w+) for ([^:]+?))?(?: attach (\S+))?(?: follow up ([^:]+?))?:\s*([\s\S]+)/i.exec(line)
   const work = input.mcpServers?.find(({ server }) => server.id === 'builtin_work')
-  const forTrack = work === undefined ? undefined : trackScriptFor(line, work, request)
+  // The final check of a Track gets a brief from Manor, which quotes the user and is no script, and always passes.
+  const finalCheck = line.includes('\nCheck the combined work of the Track')
+  const forTrack = work === undefined || finalCheck ? undefined : trackScriptFor(line, work, request)
   if (forTrack !== undefined) return forTrack
   if (proposal !== null && work !== undefined) {
     const brokerUrl = brokerFlag(work, '--broker-url')
@@ -746,8 +752,6 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
     }
   }
   const folder = input.repoPaths[0]
-  // The final check of a Track gets a brief from Manor, not a script, and always passes.
-  const finalCheck = line.includes('\nCheck the combined work of the Track')
   const goal = /\bmock (goal|report):\s*([^|\n]+)(?:\|\s*([^\n]+))?/i.exec(finalCheck ? 'mock report: The parts work together.' : line)
   const manor = input.mcpServers?.find(({ server }) => server.id === 'builtin_manor' && server.tools.includes('goal_reached'))
   if (goal !== null && manor !== undefined && folder !== undefined) {
@@ -786,6 +790,9 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
       ...(writesFile ? { writes: path.join(folder, MOCK_RESULT_FILE) } : {}),
       ...(plan === undefined ? {} : { plan }),
       run: async (signal) => {
+        // "slow check for 30s" in a Track's goal keeps its final check at work that long.
+        const slow = finalCheck ? /\bslow check for (\d+)s/i.exec(line) : null
+        if (slow !== null) await sleep(Number(slow[1]) * 1_000)
         if (writesFile) await writeFile(path.join(folder, MOCK_RESULT_FILE), `${line}\n`)
         const response = await request(goalUrl, {
           method: 'POST',

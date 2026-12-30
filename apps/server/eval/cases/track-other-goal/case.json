@@ -1,0 +1,5 @@
+{
+  "extends": "track-in-use",
+  "base": false,
+  "failure": "A truly different goal still needs the card."
+}

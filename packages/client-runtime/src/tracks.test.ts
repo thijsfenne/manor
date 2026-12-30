@@ -273,6 +273,16 @@ describe('the rows of a Track', () => {
   })
 })
 
+describe('an order the Track changed', () => {
+  it('shows on the rows of the planned Sessions, without a new goal card', () => {
+    const rows = (after: string[]) => projectSessionOverview(workspace({
+      tracks: [track({ items: [started('a'), item('b', { after }), item('c', { after: ['b'] })] })], chats: [chat('a')], handoffs: [handoff('a')], running: ['a'],
+    }), 'room').tracks[0]?.rows.map((row) => row.line)
+    expect(rows([])?.slice(1)).toEqual(['Planned', 'After b'])
+    expect(rows(['a'])?.slice(1)).toEqual(['After a', 'After b'])
+  })
+})
+
 describe('Stop in a Track', () => {
   it('is there while a Session works or still has to start, not for one that rests', () => {
     const stops = (setup: Setup) => runningTrack(workspace({ chats: [chat('a')], handoffs: [handoff('a')], ...setup }), 'work') !== undefined
@@ -360,13 +370,53 @@ describe('a Track on its own branch', () => {
     expect(eventNotices(setup({}, [handoff('a', merge()), handoff('b', merge('pending'))]), setup(), directory, 9)).toMatchObject([{ title: 'Ready for main', chatId: 'work' }])
   })
 
-  it('lets the last step wait for the final check, not a step midway', () => {
+  it('shows no card for main while the final check still has to finish, but keeps one midway', () => {
     const check = item('check', { check: true })
     const late = (b: WorkHandoff, extra: Partial<Track> = {}) => step(setup({ items: [started('a'), started('b'), check], ...extra }, [handoff('a', merge()), b]))
-    expect(late(handoff('b'))).toMatchObject({ landing: { waits: false } })
-    expect(late(handoff('b', merge()))).toMatchObject({ landing: { waits: true } })
-    const landing = { step: 'check' as const, state: 'blocked' as const, keys: [], message: 'A conflict.' }
-    expect(late(handoff('b', merge()), { landing })).toMatchObject({ landing: { waits: false, action: 'Try again', problem: 'A conflict.' } })
+    expect(late(handoff('b'))).toMatchObject({ step: 'land', landing: { action: 'Merge' } })
+    expect(late(handoff('b', merge()))).toBeUndefined()
+    // Manor takes main in for the check: still nothing to press. Once that stops, there is.
+    const landing = { step: 'check' as const, state: 'pending' as const, keys: [] }
+    expect(late(handoff('b', merge()), { landing })).toBeUndefined()
+    expect(late(handoff('b', merge()), { landing: { ...landing, state: 'blocked', message: 'A conflict.' } })).toMatchObject({ landing: { action: 'Try again', problem: 'A conflict.' } })
+    // A step confirmed midway stays in sight when the last Session ends under it.
+    expect(late(handoff('b', merge()), { landing: { step: 'main', state: 'pending', keys: ['a'] } })).toMatchObject({ landing: { busy: true } })
+  })
+
+  it('brings the card back when the final check is over, however it ended', () => {
+    const ended = (check: Partial<TrackItem>, held: { handoff?: Partial<WorkHandoff>; settledAt?: number } = {}) => step(workspace({
+      tracks: [track({ branch, items: [started('a'), item('check', { check: true, ...check })] })],
+      chats: [chat('a'), chat('check', held.settledAt === undefined ? {} : { settledAt: held.settledAt })],
+      handoffs: [handoff('a', merge()), ...(held.handoff === undefined ? [] : [handoff('check', held.handoff)])],
+    }))
+    const run = { state: 'started' as const, handoffId: 'h:check' }
+    expect(ended(run, { handoff: {} })).toBeUndefined()
+    expect(ended(run, { handoff: confirmed })).toMatchObject({ landing: { action: 'Merge', busy: false, finished: true } })
+    // Settled by the user before it was done: they can merge, or settle the Track without.
+    expect(ended(run, { handoff: {}, settledAt: 6 })).toMatchObject({ landing: { action: 'Merge', busy: false, finished: true } })
+    expect(ended({ state: 'failed' })).toMatchObject({ landing: { action: 'Merge', busy: false } })
+  })
+
+  it('waits midway too when it holds work from after an earlier check', () => {
+    const checked = item('check', { check: true, state: 'started', handoffId: 'h:check' })
+    const again = item('check-2', { check: true })
+    const midway = (acceptedAt: number) => step(workspace({
+      tracks: [track({ branch, landed: { a: 1 }, items: [started('a'), checked, started('b'), again] })], chats: [chat('a'), chat('check'), chat('b')],
+      handoffs: [handoff('a', merge()), handoff('check', { ...confirmed, acceptedAt }), handoff('b')],
+    }))
+    // a merged again at 5: the check that began at 4 has not seen that, the one at 6 has.
+    expect(midway(4)).toBeUndefined()
+    expect(midway(6)).toMatchObject({ step: 'land', landing: { action: 'Merge' } })
+    // The only Session checked itself, and work that joined later merged while more is under way.
+    const joined = (a: Partial<WorkHandoff>) => step(workspace({
+      tracks: [track({ branch, landed: { a: 1 }, items: [{ ...started('a'), checksAll: true }, started('b'), started('c'), again] })], chats: [chat('a'), chat('b'), chat('c')],
+      handoffs: [handoff('a', a), handoff('b', merge()), handoff('c')],
+    }))
+    const goalCompletion = merge().goalCompletion!
+    const first = { ...goalCompletion, completedAt: 3 }
+    expect(joined({ ...merge(), goalCompletion: first })).toBeUndefined()
+    // Sent back to work, its first round still stands as the check it was.
+    expect(joined({ goalConfirmations: [{ confirmedAt: 4, version: 1, completion: first }] })).toBeUndefined()
   })
 
   it('counts a Session only once its merge is through', () => {

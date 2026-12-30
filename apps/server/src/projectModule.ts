@@ -132,8 +132,8 @@ interface ProjectReplyContext {
  */
 const TRACK_OPEN = 'This Track is still open. Reject its goal or settle it first.'
 
-/** A Track as clients list it: the briefs of its Sessions stay on the server, which starts them. */
-function listedTrack(track: Track): Track {
+/** A Track as clients list it: its Sessions' briefs and the user's kept words stay on the server, which starts them. */
+function listedTrack({ asks: _asks, ...track }: Track): Track {
   const brief = <T extends { task?: string | undefined }>({ task: _task, ...item }: T) => item
   const plan = (held: TrackPlan): TrackPlan => ({ ...held, items: held.items.map(brief) })
   return {

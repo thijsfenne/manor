@@ -1,0 +1,1 @@
+A few things. The button in the checkout must say Order now, not Submit. Drop the questions page, nobody will read it. I do want a page about the shop itself, with our opening hours. And the order mail has to wait for that page, because it links to it.

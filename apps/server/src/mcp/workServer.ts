@@ -1,5 +1,5 @@
 import { option, type McpToolServer } from './stdio.js'
-import { DROP_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_INPUTS, WORK_TOOL_NAME, isWorkToolName, type WorkToolRoom } from '../workTool.js'
+import { DROP_TOOL_NAME, ORDER_TOOL_NAME, PLAN_TOOL_NAME, WORK_TOOL_INPUTS, WORK_TOOL_NAME, isWorkToolName, type WorkToolRoom } from '../workTool.js'
 import { isRecord } from '../isRecord.js'
 import { BRIEF_TEST_RULE } from '../trackTestBudget.js'
 import { PROJECT_ICONS } from '@manor/contracts'
@@ -52,8 +52,8 @@ const startWork = {
 const shared = startWork.inputSchema.properties
 const FILES = { type: 'array', items: { type: 'string', minLength: 1, maxLength: 500 }, maxItems: 50, description: 'Files or folders of the project this Session will change, relative to its folder. Manor runs Sessions that name the same ones one after another, so name them as well as you can.' } as const
 
-/** `start_work` inside a Track and its Sessions: no card, but bound to the approved goal. */
-const addSession = {
+/** `start_work` in a Session of a Track: no card, but bound to the approved goal. */
+const addFromSession = {
   name: WORK_TOOL_NAME,
   description:
     'Add one Session to this Track, within the goal the user approved. It needs no Accept: Manor puts it on the list and starts it in its own worktree when its dependencies and the limit of its provider allow. ' +
@@ -80,20 +80,41 @@ const addSession = {
   },
 } as const
 
+const ASKED = { type: 'string', minLength: 1, maxLength: 1000 } as const
+
+/** The same in the Track's own chat, where the user's message approves work as the goal does. */
+const addSession = {
+  name: WORK_TOOL_NAME,
+  description:
+    'Add one Session to this Track without a card, for work the user asks for in this turn or the approved goal needs. Manor starts it in its own worktree when its order and the limit of its provider allow. ' +
+    'Quote what it is for: in asked the words of the user\'s message, or in serves the words of the approved goal. In a turn Manor started only serves counts. ' +
+    'With the key of a Session that is still planned, and asked, it changes that one: task then holds only the change, which Manor puts under its brief, and what you leave out stays. With the key of one that could not start it tries again.',
+  inputSchema: {
+    ...addFromSession.inputSchema,
+    properties: {
+      ...addFromSession.inputSchema.properties,
+      why: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying why it is needed now. It shows in the Track.' },
+      asked: { ...ASKED, description: 'The words of the user\'s message in this turn that ask for this work, copied exactly.' },
+      after: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 20, description: 'Keys of the Sessions it waits for: it needs their result, or what the user has yet to approve there. A finished one you just sent back to work counts too. Leave it out for work that can run beside the rest.' },
+    },
+    required: ['assignmentKey', 'title', 'summary', 'why', 'task'],
+  },
+} as const
+
 const planTrack = {
   name: PLAN_TOOL_NAME,
   description:
     'Propose a Track: a temporary thread for one theme that needs several Sessions, with a goal the user approves once. It opens with a goal card; nothing starts before the user accepts it, and after that the Track starts and follows its own Sessions. ' +
-    'Inside a Track the same call makes the next version of its goal card, for when the user changes the goal, the plan or the models, or when work falls outside the approved goal. Give the whole card each time: Sessions that already started stay as they are, and a planned one you leave out is dropped when the user accepts.',
+    'Inside a Track the same call makes the next version of its goal card, only for when the intended result becomes materially different or the user asks for a new plan: nothing new starts while it waits for them. Give the whole card each time: Sessions that already started stay as they are, and a planned one you leave out is dropped when the user accepts.',
   inputSchema: {
     type: 'object',
     properties: {
       title: { type: 'string', minLength: 1, maxLength: 60, description: 'The theme in one to three words, e.g. Performance.' },
       icon: { type: 'string', enum: [...PROJECT_ICONS], description: 'The icon that fits the theme.' },
-      goal: { type: 'string', minLength: 1, maxLength: 1000, description: 'What is true when the theme is done, in one to three plain sentences: a result the Sessions can deliver and check, not a score someone else gives. The user approves it and every Session must serve it.' },
+      goal: { type: 'string', minLength: 1, maxLength: 1000, description: 'What is true when the theme is done, in one to three plain sentences: a result the Sessions can deliver and check, not a score someone else gives. Name who the result is for. The user approves it and every Session must serve it.' },
       sessions: {
         type: 'array', maxItems: 20,
-        description: 'The Sessions planned now, in the order to start them; more can join within the goal later. What only the user can decide comes first, in a small Session that asks it: approval of content or facts, or a quick sketch to pick from when a visible change could look several ways. Only Sessions that build on the answer wait for it. Small changes to the same files are one Session: two that share files are refused unless one builds on the other through after. In a project with Git, Manor checks everything together at the end, so leave that out, and work that needs the merge to main first, such as a production deploy. ' + BRIEF_TEST_RULE,
+        description: 'The Sessions planned now, in the order to start them; more can join within the goal later. What only the user can decide comes first, in a small Session that asks it: approval of content or facts, or a quick sketch to pick from when a visible change could look several ways. Work that depends on that look waits for it. Only Sessions that build on the answer wait for it. Small changes to the same files are one Session: two that share files are refused unless one builds on the other through after. In a project with Git, Manor checks everything together at the end, so leave that out, and work that needs the merge to main first, such as a production deploy. ' + BRIEF_TEST_RULE,
         items: {
           type: 'object',
           properties: {
@@ -120,25 +141,50 @@ const planTrack = {
 
 const dropSession = {
   name: DROP_TOOL_NAME,
-  description: 'Take a Session off the list of this Track before it starts, because the goal no longer needs it. A Session that has started is the user\'s to end.',
+  description: 'Take a planned Session off the list of this Track, or stop one at work. Stopping needs a message of the user in this turn that asks for it or makes that work pointless, quoted in asked. Its chat, changes and worktree stay.',
   inputSchema: {
     type: 'object',
     properties: {
       session: { type: 'string', minLength: 1, maxLength: 200, description: 'Its key or exact title.' },
       why: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence saying why it is no longer needed.' },
+      asked: { ...ASKED, description: 'Only to stop a Session at work: the words of the user\'s message that ask for it or make its work pointless, copied exactly.' },
     },
     required: ['session', 'why'],
     additionalProperties: false,
   },
 } as const
 
+const orderSessions = {
+  name: ORDER_TOOL_NAME,
+  description: 'Change what planned Sessions of this Track wait for, without a card. Name only the Sessions whose place changes, all in one call. A Session at work never waits.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      order: {
+        type: 'array', minItems: 1, maxItems: 20,
+        items: {
+          type: 'object',
+          properties: {
+            session: { type: 'string', minLength: 1, maxLength: 200, description: 'Key or exact title of a planned Session.' },
+            after: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 200 }, maxItems: 20, description: 'Every Session it waits for from now on, by key. This replaces what it waited for; empty means none.' },
+          },
+          required: ['session', 'after'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['order'],
+    additionalProperties: false,
+  },
+} as const
+
 const TOOLS = {
   'project-thread': [startWork, planTrack],
-  'track': [addSession, planTrack, dropSession],
-  'work-session': [addSession],
+  'track': [addSession, planTrack, dropSession, orderSessions],
+  'work-session': [addFromSession],
 } as const satisfies Record<WorkToolRoom, readonly unknown[]>
 
-const TRACK_INSTRUCTIONS = 'This chat belongs to a Track whose goal the user approves once. start_work adds a Session within that goal without a card; plan_track changes the goal or the plan through a new card.'
+const TRACK_INSTRUCTIONS = 'This chat belongs to a Track whose goal the user approves once. start_work adds a Session without a card, for that goal or for what the user asks here; plan_track is for a different goal.'
 
 export function workMcpServer(argv: readonly string[]): McpToolServer {
   const brokerUrl = option('--broker-url', argv)

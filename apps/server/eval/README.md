@@ -21,7 +21,7 @@ A case is a folder in `cases/`. Only `case.json`, `grader.mjs` and one of `task.
 | --- | --- |
 | `case.json` | Room (`session`, `track`, `dm` or `thread`), model, effort, project, time limit, group, and the real `failure` it stands for |
 | `task.md` | The accepted task of a Session. In a `track` room that Session is the first of a Track, and the run ends with it, before anything else in that Track starts. Its files are in `worktrees/` of the result, not in `work/` |
-| `message.md` | The user's newest message in a DM or a project thread |
+| `message.md` | The user's newest message in a DM, a project thread or a Track that is already in use (`track` in `case.json`) |
 | `conversation.jsonl` | What was said before, one `{from, text, minutesAgo}` per line |
 | `persona.md` | The instructions of the DM bot |
 | `work/<folder>/` | The project folder, with its own `CLAUDE.md` and `AGENTS.md`. It becomes a git repository |
@@ -34,7 +34,7 @@ A case is a folder in `cases/`. Only `case.json`, `grader.mjs` and one of `task.
 | `records.json` | Workspace settings |
 | `grader.mjs` | Gets the run and returns `[{name, pass, detail}]`; the run passes when all of them do |
 
-`{{home}}`, `{{memory}}` and `{{work}}` in a file become the folders of that run. Less common keys of `case.json` are `answers` (replies to question cards), `childReplies` (what a delegated child reports, and after how many `seconds`), `next` (later messages), `clock` (the local time it happened), `extends` (another case to build on) and `stopAfter` (a tool that ends the run).
+`{{home}}`, `{{memory}}` and `{{work}}` in a file become the folders of that run. Less common keys of `case.json` are `answers` (replies to question cards), `childReplies` (what a delegated child reports, and after how many `seconds`), `next` (later messages), `clock` (the local time it happened), `extends` (another case to build on), `stopAfter` (a tool that ends the run) and `track` (a Track in use: its goal and its Sessions, each `done`, `running` or `planned`). The Sessions of such a Track run no model, and `track.json` in the result is its list afterwards.
 
 Everything a case leaves out comes from the current source: the system prompt, the tools and what they answer. `prompt-1.md` in a result shows the exact prompt.
 
