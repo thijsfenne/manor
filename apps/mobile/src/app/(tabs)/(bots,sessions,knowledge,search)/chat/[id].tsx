@@ -2274,8 +2274,8 @@ const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
     )
     return hints.length === 0 && forwards.length === 0 && forwarded === null ? message : (
       <View style={styles.hinted}>
-        {forwarded}
         {message}
+        {forwarded}
         {hints.map((hint, index) => <Text key={index} style={styles.hint}>{hint}</Text>)}
         {forwards.map((link) => (
           <View key={link.sessionChatId} style={styles.forward}>

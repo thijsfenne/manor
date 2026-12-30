@@ -105,6 +105,8 @@ export function dateDividers(rows: readonly Row[], mode: DateDividerMode, now = 
 
 const isIncomingRelay = (row: Row): boolean => row.kind === 'event' && row.event.type === 'bot_relay' && row.event.phase === 'received'
 
+const isForwarded = (row: Row): boolean => row.kind === 'event' && row.event.type === 'user_message' && row.event.forwardedFrom !== undefined
+
 /** Whose side of a shared DM a user bubble is on: a guest's name, or undefined for the user. A pending one is whoever holds this device. */
 const guestOf = (row: Row, guestDevice: boolean): string | undefined => {
   if (row.kind === 'pending') return guestDevice ? '' : undefined
@@ -122,11 +124,12 @@ function sameSender(row: Row, previous: Row, guestDevice: boolean): boolean {
  * Whether a row sits at the bubble gap under the row above instead of the feed gap: the
  * same speaker again with no time line between, the user anywhere and a bot in a DM.
  * A DM reply that ends on a reaction keeps the feed gap, because its badge hangs into it.
+ * So does a message forwarded from a project thread, or the note under it would read as the next one's.
  * In a DM two people write in, each keeps their own run. `guestDevice` is a phone limited to that DM.
  */
 export function joinsBubbleAbove(row: Row, previous: Row | undefined, dateLabel: string | undefined, dm: boolean, guestDevice = false): boolean {
   if (dateLabel !== undefined || previous === undefined) return false
-  if (isUserBubble(row)) return isUserBubble(previous) && sameSender(row, previous, guestDevice)
+  if (isUserBubble(row)) return isUserBubble(previous) && !isForwarded(previous) && sameSender(row, previous, guestDevice)
   if (!dm || row.kind !== 'turn' || previous.kind !== 'turn' || row.botId !== previous.botId) return false
   const closing = previous.tail.filter(standsInDm).at(-1)
   return messageTime(row, 'gaps', 0) !== undefined && messageTime(previous, 'gaps', 0) !== undefined

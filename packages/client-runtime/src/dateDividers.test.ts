@@ -85,6 +85,14 @@ describe('bubbles that join the one above', () => {
     expect(joinsBubbleAbove(reply('t2', t), reacted, undefined, true)).toBe(false)
   })
 
+  it('keeps the gap under a forwarded message, whose note stands below it', () => {
+    const forwarded: Row = {
+      kind: 'event', key: 'f', event: { id: 'f', ts: t, type: 'user_message', text: 'Hi', mentions: [], forwardedFrom: { threadChatId: 'thread', eventId: 'e' } },
+    }
+    expect(joinsBubbleAbove(user('u1', t), forwarded, undefined, false)).toBe(false)
+    expect(joinsBubbleAbove(forwarded, user('u1', t), undefined, false)).toBe(true)
+  })
+
   it('keeps two people in one DM apart, and a message on its way with whoever holds the device', () => {
     const from = (key: string, sender: { name: string; guest?: true }): Row => ({
       kind: 'event', key, event: { id: key, ts: t, type: 'user_message', text: 'Hi', mentions: [], sender },

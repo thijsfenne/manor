@@ -1415,9 +1415,10 @@ const EventRow = memo(function EventRow({
           <SessionChip link={link} {...(onOpenRelay === undefined ? {} : { onOpen: onOpenRelay })} />
         </span>
       ))
-      // In the Session: the same message, saying which thread sent it here.
+      // In the Session: the same message, saying right under it which thread sent it here.
+      // The auto margin holds it to the right inside a turn too, where the parent is a plain block.
       const forwarded = event.forwardedFrom === undefined ? null : (
-        <p className="m-0 mb-1 max-w-[78%] self-end text-right text-[12px] leading-[1.4] text-dim">
+        <p className="m-0 mt-1.5 ml-auto w-fit max-w-[78%] self-end text-right text-[12px] leading-[1.4] text-dim">
           {forwardSource === undefined ? 'Sent from the project thread' : `Sent from ${forwardSource}`}
         </p>
       )
@@ -1474,7 +1475,7 @@ const EventRow = memo(function EventRow({
           } : {})}
         />
       )
-      return hints === null && forwards === undefined && forwarded === null ? message : <>{forwarded}{message}{hints}{forwards}</>
+      return hints === null && forwards === undefined && forwarded === null ? message : <>{message}{forwarded}{hints}{forwards}</>
     }
     case 'system_note':
       // Inside a turn the fold says it; a `/compact` result stands alone.

@@ -907,6 +907,16 @@ const snapshots = {
       forwardedFrom: { threadChatId: 'chat-thread-notes', eventId: 'tn4' } },
     { id: 'wm3', ts: now - 2 * 60_000, type: 'bot_message', turnId: 'turn-wm', botId: '__single__', messageId: 'wm-m1', text: 'Pasta staat op donderdag.' },
     { id: 'wm4', ts: now - 2 * 60_000 + 1, type: 'turn_result', turnId: 'turn-wm', botId: '__single__' },
+    // Forwarded too: one long enough to fold, one with a picture above its bubble, one of a picture only.
+    { id: 'wm5', ts: now - 110_000, type: 'user_message', mentions: [],
+      text: Array.from({ length: 14 }, (_, index) => `Dag ${index + 1}: kook iets met groente van het seizoen, houd het onder een half uur en schrijf de boodschappen erbij.`).join('\n\n'),
+      forwardedFrom: { threadChatId: 'chat-thread-notes', eventId: 'tn4' } },
+    { id: 'wm6', ts: now - 100_000, type: 'user_message', text: 'Zo zag het vorige week eruit.', mentions: [],
+      images: [{ name: evidence[0].name, src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }],
+      forwardedFrom: { threadChatId: 'chat-thread-notes', eventId: 'tn4' } },
+    { id: 'wm7', ts: now - 90_000, type: 'user_message', text: '', mentions: [],
+      images: [{ name: evidence[0].name, src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }],
+      forwardedFrom: { threadChatId: 'chat-thread-notes', eventId: 'tn4' } },
   ],
   'chat-tasks-card': [
     // A plan finished in full: its header mark is a check, not a closed ring.
