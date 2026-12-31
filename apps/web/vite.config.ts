@@ -47,12 +47,13 @@ export default defineConfig({
   } : {}),
   server: {
     port: 5173,
-    // Artifact thumbnails, note pictures, project icons and the simulator stay same-origin in production. Mirror those
+    // Artifact thumbnails, note pictures, project icons, app icons and the simulator stay same-origin in production. Mirror those
     // paths in Vite so development needs no wider CSP and no credentials in the renderer.
     proxy: {
       '/internal/mymind-thumbnail': { target: serverOrigin },
       '/media/vault/': { target: serverOrigin },
       '/media/project-icon/': { target: serverOrigin },
+      '/media/app-icon/': { target: serverOrigin },
       '/simulator/': { target: serverOrigin, ws: true },
     },
   },

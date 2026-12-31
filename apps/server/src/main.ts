@@ -243,6 +243,9 @@ import { createVaultMedia } from './vaultMedia.js'
 import { createRepoIconMedia } from './repoIcons.js'
 import { createSystemInfo, folderStates } from './systemInfo.js'
 import { createKeepAwake } from './keepAwake.js'
+import { createAppIcons } from './appIcons.js'
+import { createMachineBreakdown } from './machineBreakdown.js'
+import { createMachineLoad, machineReadings } from './machineLoad.js'
 import { createSimulatorHost, liveSimulatorDeps, type SimulatorHost } from './simulator.js'
 import { createSimulatorProxy } from './simulatorProxy.js'
 import { RemindersSource, remindersBinaries } from './reminders.js'
@@ -898,6 +901,14 @@ async function main(): Promise<void> {
   const keepAwake = createKeepAwake()
   // A count over in-memory maps, so it runs at every moment the mode or the work may change.
   const syncKeepAwake = () => { keepAwake.sync(service.currentSettings().keepAwake, service.activeWork()) }
+  const machineLoad = createMachineLoad({ readings: machineReadings(homedir()) })
+  const appIcons = createAppIcons()
+  const machineBreakdown = createMachineBreakdown({
+    scratch: paths.scratch,
+    worktrees: paths.worktrees,
+    getChat: (chatId) => store.getChat(chatId),
+    iconSrc: appIcons.src,
+  })
   // The one simulator view, reached only through the signed proxy; see `simulatorProxy.ts`.
   let simulator: SimulatorHost | undefined
   const simulatorProxy = createSimulatorProxy({ hubPort: () => simulator?.hubPort(), allowedOrigins: origins.origins })
@@ -1778,6 +1789,7 @@ async function main(): Promise<void> {
     }
     if (vaultMedia?.handle(request, response) === true) return
     if (repoIconMedia.handle(request, response)) return
+    if (appIcons.handle(request, response)) return
     if (chatMedia.handle(request, response)) return
     if (service.handleMailHttp(request, response)) return
     if (request.url?.startsWith(MYMIND_THUMBNAIL_PREFIX) === true) {
@@ -2061,6 +2073,15 @@ async function main(): Promise<void> {
         presence.report(socket, message.data.active)
         return
       }
+      if (message.data.type === 'watch_machine_load') {
+        if (message.data.on) machineLoad.watch(socket, reply)
+        else machineLoad.unwatch(socket)
+        return
+      }
+      if (message.data.type === 'get_machine_breakdown') {
+        void machineBreakdown().then((breakdown) => reply({ type: 'machine_breakdown', breakdown }))
+        return
+      }
       if (message.data.type === 'update_providers') {
         void providerUpdates.install(message.data.provider)
         return
@@ -2117,6 +2138,7 @@ async function main(): Promise<void> {
       scopes.delete(socket)
       phone.detach(socket)
       presence.drop(socket)
+      machineLoad.unwatch(socket)
       browser.unregister(browserHost)
       canvasPictures.unregister(browserHost)
       const orphaned = desktopLease.detachHost(browserHost)

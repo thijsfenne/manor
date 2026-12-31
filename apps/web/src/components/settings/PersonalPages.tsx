@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
-import { DEFAULT_USER_PROFILE, MAIL_LABEL_NAME, MAIL_LABELS, type HouseSettings, type SystemInfo, type UserProfile } from '@manor/contracts'
+import { DEFAULT_HOUSE_SETTINGS, DEFAULT_USER_PROFILE, MAIL_LABEL_NAME, MAIL_LABELS, type HouseSettings, type SystemInfo, type UserProfile } from '@manor/contracts'
 import { AVATAR_ACCEPT, shrinkToAvatar } from '../../avatar'
 import { DEFAULT_THEMES, type ThemePair } from '../../colorThemes'
 import type { Notice } from '../../state'
@@ -9,6 +9,7 @@ import { DEFAULT_PROFILE_PHOTO } from '../AccountPopover'
 import { Button } from '../ui/Button'
 import { formInputClass } from '../ui/FormField'
 import { RequestNotice } from '../ui/RequestNotice'
+import { Switch } from '../ui/Switch'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 import { FontGroup } from './FontSettings'
 import { NotchGroup } from './NotchSettings'
@@ -143,6 +144,9 @@ export function AppearancePage({ choice, onChange, settings, onSaveSettings }: {
   const saveThemes = ({ light, dark }: ThemePair) => {
     if (settings !== null) onSaveSettings({ ...settings, lightTheme: light, darkTheme: dark })
   }
+  const saveMeter = (resourceMeterAlways: boolean) => {
+    if (settings !== null) onSaveSettings({ ...settings, resourceMeterAlways })
+  }
   return (
     <SettingsPage title="Appearance">
       <SettingsGroup title="Mode" onRestore={() => onChange('system')} restoreDisabled={choice === 'system'}>
@@ -164,6 +168,20 @@ export function AppearancePage({ choice, onChange, settings, onSaveSettings }: {
         </SettingsGroup>
       )}
       <FontGroup />
+      {settings === null ? null : (
+        <SettingsGroup
+          title="Left rail"
+          onRestore={() => saveMeter(DEFAULT_HOUSE_SETTINGS.resourceMeterAlways)}
+          restoreDisabled={settings.resourceMeterAlways === DEFAULT_HOUSE_SETTINGS.resourceMeterAlways}
+        >
+          <SettingsRow
+            label="Always show memory and CPU"
+            description="When this is off, they appear only at 90% or more."
+          >
+            <Switch label="Always show memory and CPU" checked={settings.resourceMeterAlways} onChange={saveMeter} />
+          </SettingsRow>
+        </SettingsGroup>
+      )}
     </SettingsPage>
   )
 }

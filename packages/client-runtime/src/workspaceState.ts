@@ -1710,6 +1710,9 @@ export function reduce(
     case 'chat_find_results':
     // Held by the link title store, so an arriving title repaints only the links it names.
     case 'link_titles':
+    // Held by the rail's meter, so a reading every few seconds repaints nothing else.
+    case 'machine_load':
+    case 'machine_breakdown':
       return state
 
     case 'auto_rules':

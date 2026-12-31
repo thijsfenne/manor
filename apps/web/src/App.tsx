@@ -794,6 +794,7 @@ function Workspace({
       doors={settingsDoors}
       onSelect={openDestination}
       onOpenUsage={openUsage}
+      onOpenChat={openChatFromSidebar}
       onOpenPin={openPinnedDm}
     />
   )

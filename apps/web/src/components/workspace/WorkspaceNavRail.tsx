@@ -1,6 +1,7 @@
 import { DEFAULT_USER_PROFILE } from '@manor/contracts'
 import { mailWantsALook } from '@manor/client-runtime/mail'
 import { DEFAULT_PROFILE_PHOTO } from '../AccountPopover'
+import { ChatMark } from '../ChatMark'
 import { NavRail, type DoorAttention } from '../NavRail'
 import type { useProviderUpdates } from '../ProviderUpdates'
 import type { NavDestination } from '../../navDestination'
@@ -34,6 +35,7 @@ export function WorkspaceNavRail({
   doors,
   onSelect,
   onOpenUsage,
+  onOpenChat,
   onOpenPin,
 }: {
   manor: Manor
@@ -54,6 +56,7 @@ export function WorkspaceNavRail({
   doors: ReturnType<typeof useSettingsDoors>
   onSelect: (destination: NavDestination) => void
   onOpenUsage: () => void
+  onOpenChat: (chatId: string) => void
   onOpenPin: (botId: string) => void
 }) {
   const { workspace } = manor
@@ -116,10 +119,13 @@ export function WorkspaceNavRail({
       mobile={phone}
       rail={rail}
       onArrange={arrange}
+      resourceMeterAlways={workspace.houseSettings?.resourceMeterAlways ?? false}
       onSelect={railSelect}
       // The host walks the whole vault for its listing, so the first visit asks as the pointer arrives.
       onApproach={(door) => { if (door === 'knowledge' && workspace.vault.files === null) manor.listVault() }}
       onOpenUsage={railOpenUsage}
+      onOpenChat={leaveSettingsThen(onOpenChat)}
+      chatMark={(chatId) => <ChatMark chat={workspace.chats.find((chat) => chat.id === chatId)} projects={workspace.projects} bots={workspace.bots} />}
       onUsageOpened={() => manor.refreshProviderUsage(true)}
       onOpenSettings={doors.openSettings}
       onOpenPin={railOpenPin}

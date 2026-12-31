@@ -17,6 +17,8 @@ interface ModalProps {
    * a width picked for something else.
    */
   width?: 'default' | 'wide'
+  /** An icon button for the whole card, left of the close button. */
+  action?: ReactNode
   /**
    * Escape, the backdrop, and the card's own close route all land here. What
    * closing means for the draft inside is the caller's decision, not this shell's.
@@ -35,7 +37,7 @@ const widthClass: Record<NonNullable<ModalProps['width']>, string> = {
  * this owns the heading, the width the form asked for, and the one way out that is
  * visible before it is tried: Escape and the backdrop only exist once you know them.
  */
-export function Modal({ title, subtitle, width = 'default', onClose, children }: ModalProps) {
+export function Modal({ title, subtitle, width = 'default', action, onClose, children }: ModalProps) {
   const titleId = useId()
 
   return (
@@ -59,7 +61,10 @@ export function Modal({ title, subtitle, width = 'default', onClose, children }:
         </div>
         {/* Negative margins pull the button's padding back, so the mark itself sits
             on the card's padding line the way the title does. */}
-        <IconButton icon={Cancel01Icon} label="Close" onClick={onClose} className="-mt-1 -mr-1.5" />
+        <div className="-mt-1 -mr-1.5 flex flex-none">
+          {action}
+          <IconButton icon={Cancel01Icon} label="Close" onClick={onClose} />
+        </div>
       </div>
       {children}
     </Dialog>

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type ComponentProps, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent } from 'react'
+import { memo, useEffect, useState, type ComponentProps, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Clock01Icon,
@@ -34,6 +34,7 @@ import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon } from './customIcons'
 import { Icon } from './Icon'
 import { ProviderUpdateRailButton, type UpdateProviders } from './ProviderUpdates'
 import { RailPinPreview } from './RailPinPreview'
+import { ResourceMeter } from './ResourceMeter'
 import { UsagePanel } from './UsagePanel'
 import { SIDEBAR_NAV_MARKER, SelectionMarker } from './ui/SelectionMarker'
 import { useSplitDragGrab } from './SplitDrag'
@@ -151,11 +152,17 @@ interface NavRailProps {
   /** The user's order and hidden doors; ignored in the phone drawer. */
   rail?: RailSettings
   onArrange?: (rail: RailSettings) => void
+  /** The resource meter also shows while memory and CPU have room. */
+  resourceMeterAlways?: boolean
   onSelect: (destination: NavDestination) => void
   /** The pointer reached a door: what its screen shows first can be under way before the click. */
   onApproach?: (destination: NavDestination) => void
   /** The Usage page, from the rings' pop-up and from the account popover. */
   onOpenUsage: () => void
+  /** Opens a chat the resource meter's details list. */
+  onOpenChat?: (chatId: string) => void
+  /** The project icon or face those details put before a chat. */
+  chatMark?: (chatId: string) => ReactNode
   /** The rings' pop-up came on screen. */
   onUsageOpened: () => void
   onOpenSettings: () => void
@@ -191,9 +198,12 @@ function NavRailDoors({
   mobile = false,
   rail = SHIPPED_RAIL,
   onArrange,
+  resourceMeterAlways = false,
   onSelect,
   onApproach,
   onOpenUsage,
+  onOpenChat = () => {},
+  chatMark = () => null,
   onUsageOpened,
   onOpenSettings,
   onOpenPin,
@@ -456,6 +466,7 @@ function NavRailDoors({
         {mobile || providerUpdates.length === 0 || onUpdateProviders === undefined ? null : (
           <ProviderUpdateRailButton entries={providerUpdates} onUpdate={onUpdateProviders} />
         )}
+        {mobile ? null : <ResourceMeter always={resourceMeterAlways} onOpenChat={onOpenChat} chatMark={chatMark} />}
         <UsagePanel
           perProvider={providerUsage}
           connections={providerConnections}

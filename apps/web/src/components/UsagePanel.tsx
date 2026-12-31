@@ -18,6 +18,7 @@ import {
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { ProviderMark } from './ProviderMark'
+import { RailRing } from './ui/RailRing'
 import { PaceMark } from './usage/PaceMark'
 import { useMinuteClock } from '../useMinuteClock'
 import { preloadUsage } from '../preloadScreens'
@@ -50,10 +51,6 @@ interface UsagePanelProps {
   now?: () => number
 }
 
-const RING_SIZE = 28
-const RING_STROKE = 2.5
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 const heatStroke = (heat: Heat) => (heat === 'critical' ? 'stroke-danger' : heat === 'warn' ? 'stroke-warn-fill' : 'stroke-muted')
 
 /**
@@ -98,7 +95,11 @@ export function UsagePanel({ perProvider, connections, onOpenDetails, onOpened, 
         {rings.length === 0 ? (
           <Icon icon={DashboardSpeed02Icon} size={18} className="opacity-70" />
         ) : (
-          rings.map((ring) => <UsageRing key={ring.provider} {...ring} />)
+          rings.map((ring) => (
+            <span key={ring.provider} data-usage-ring={ring.provider}>
+              <RailRing percent={ring.left} stroke={heatStroke(ring.heat)}><ProviderMark driver={ring.provider} size={12} /></RailRing>
+            </span>
+          ))
         )}
       </button>
 
@@ -116,35 +117,6 @@ export function UsagePanel({ perProvider, connections, onOpenDetails, onOpened, 
         </Modal>
       ) : null}
     </div>
-  )
-}
-
-function UsageRing({ provider, left, heat }: { provider: ProviderUsage['provider']; left: number; heat: Heat }) {
-  // `remainingPercent` is already clamped, so a spent plan draws no arc at all.
-  const fraction = left / 100
-  const centre = RING_SIZE / 2
-
-  return (
-    <span className="relative grid flex-none place-items-center" style={{ width: RING_SIZE, height: RING_SIZE }} data-usage-ring={provider}>
-      <svg className="absolute inset-0 -rotate-90" width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${String(RING_SIZE)} ${String(RING_SIZE)}`} aria-hidden="true">
-        <circle className="stroke-line" cx={centre} cy={centre} r={RING_RADIUS} fill="none" strokeWidth={RING_STROKE} />
-        {fraction > 0 ? (
-          <circle
-            className={`${heatStroke(heat)} transition-[stroke-dasharray] duration-[400ms] ease-arrive motion-reduce:transition-none`}
-            cx={centre}
-            cy={centre}
-            r={RING_RADIUS}
-            fill="none"
-            strokeWidth={RING_STROKE}
-            strokeLinecap="round"
-            strokeDasharray={`${String(RING_CIRCUMFERENCE * fraction)} ${String(RING_CIRCUMFERENCE)}`}
-          />
-        ) : null}
-      </svg>
-      <span className="relative inline-flex">
-        <ProviderMark driver={provider} size={12} />
-      </span>
-    </span>
   )
 }
 

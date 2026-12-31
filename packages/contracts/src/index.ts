@@ -3536,8 +3536,46 @@ export const HouseSettingsSchema = z.object({
   onboarded: z.boolean().default(false),
   /** Order and visibility of the desktop rail, changed in the rail itself. */
   rail: RailSettingsSchema.prefault({}),
+  /** The rail's resource meter also shows while memory and CPU have room. */
+  resourceMeterAlways: z.boolean().default(false),
 })
 export type HouseSettings = z.infer<typeof HouseSettingsSchema>
+
+/** From this percentage on a machine reading warns, and from the next one it is high. */
+export const MACHINE_LOAD_WARN = 75
+export const MACHINE_LOAD_HIGH = 90
+
+const MachineShareSchema = z.object({ used: z.number().nonnegative(), total: z.number().positive(), percent: z.number().int().min(0).max(100) })
+export type MachineShare = z.infer<typeof MachineShareSchema>
+
+/** How full the machine the server runs on is. A part it could not read is null. */
+export const MachineLoadSchema = z.object({
+  memory: MachineShareSchema.nullable(),
+  /** Percent of all cores together, averaged over half a minute; null until that has passed. */
+  cpu: z.number().int().min(0).max(100).nullable(),
+  disk: MachineShareSchema.nullable(),
+  /** Memory or CPU is high. Stays true until both are clearly below it again, so the meter does not flicker. */
+  high: z.boolean(),
+})
+export type MachineLoad = z.infer<typeof MachineLoadSchema>
+
+/** One chat or app and what its processes use together. */
+export const MachineUserSchema = z.object({
+  /** The Session or chat whose turns started them, null for an app. */
+  chatId: z.string().nullable(),
+  name: z.string(),
+  /** The server's link to the app's icon; absent for a chat, macOS and a program that is no app. */
+  iconSrc: z.string().optional(),
+  /** Bytes, with what macOS compressed or moved to disk. */
+  memory: z.number().nonnegative(),
+  /** Percent of all cores together, as in `MachineLoad`. */
+  cpu: z.number().nonnegative(),
+})
+export type MachineUser = z.infer<typeof MachineUserSchema>
+
+/** Who uses the machine the server runs on; null where it cannot tell. */
+export const MachineBreakdownSchema = z.object({ users: z.array(MachineUserSchema).nullable() })
+export type MachineBreakdown = z.infer<typeof MachineBreakdownSchema>
 
 export const DEFAULT_HOUSE_SETTINGS: HouseSettings = HouseSettingsSchema.parse({})
 
@@ -5253,6 +5291,11 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // The Simulator panel: list the devices, boot or power off one, or watch one's screen.
   // Refused while the Settings toggle is off. The answer is a `simulator_state` broadcast.
   z.object({ type: z.literal('simulator'), action: SimulatorActionSchema, udid: SimulatorUdidSchema.optional() }),
+  // The rail's resource meter came on screen, or left it. While it is on, this socket gets
+  // `machine_load`; the server samples nothing while no socket asked.
+  z.object({ type: z.literal('watch_machine_load'), on: z.boolean() }),
+  // The meter's details are open. Answered with one `machine_breakdown`, to this socket only.
+  z.object({ type: z.literal('get_machine_breakdown') }),
   // Start, or stop waiting for, the provider's own sign-in. It opens the browser on the Mac.
   z.object({ type: z.literal('sign_in_provider'), provider: ProviderConnectionSchema.shape.provider }),
   // Ask the provider CLI to sign out. The answer is the ordinary `provider_connections` broadcast.
@@ -5989,6 +6032,10 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('grok_models'), models: z.array(GrokModelSchema) }),
   // The simulator view, broadcast after every change; see `SimulatorStateSchema`.
   z.object({ type: z.literal('simulator_state'), state: SimulatorStateSchema }),
+  // Every few seconds, only to sockets that sent `watch_machine_load`. Never stored.
+  z.object({ type: z.literal('machine_load'), load: MachineLoadSchema }),
+  // Reply to `get_machine_breakdown`. Never stored.
+  z.object({ type: z.literal('machine_breakdown'), breakdown: MachineBreakdownSchema }),
   // Reply to get_usage_report, to the asking socket only. Not a broadcast: it is a
   // snapshot of a moment somebody asked about, and a second tab redrawing its Usage
   // view because a turn ended elsewhere is movement nobody asked for.

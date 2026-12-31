@@ -103,6 +103,7 @@ import {
   type WorkspaceStore,
 } from './state'
 import { linkTitles } from './linkTitles'
+import { machineLoad } from './machineLoad'
 
 export type { ConnectionStatus } from '@manor/client-runtime/connection'
 
@@ -938,6 +939,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       onStatus: setStatus,
       onOpen: () => {
         linkTitles.setSender(send)
+        machineLoad.setSender(send)
         externalBrowserRef.current = null
         setExternalBrowser(null)
         setRepoFileApps([])
@@ -971,6 +973,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       },
       onClose: () => {
         linkTitles.setSender(null)
+        machineLoad.setSender(null)
         // The server can no longer disarm Escape through this socket, so the shell
         // posts the stop itself and lets go of Escape only once it has landed.
         void desktopComputer()?.connectionLost?.()
@@ -996,6 +999,14 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         if (parsed.type === 'vault_file') commands.vaultFileRead(parsed.path)
         if (parsed.type === 'link_titles') {
           linkTitles.receive(parsed)
+          return
+        }
+        if (parsed.type === 'machine_load') {
+          machineLoad.receive(parsed.load)
+          return
+        }
+        if (parsed.type === 'machine_breakdown') {
+          machineLoad.receiveBreakdown(parsed.breakdown)
           return
         }
         // The palette's and find bar's answers go to whoever asked; workspace state never holds them.
