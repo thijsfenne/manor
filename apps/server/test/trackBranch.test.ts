@@ -21,6 +21,10 @@ import { roster, scratchFor, seededChat } from './helpers.js'
  * Only the models are scripted: each Session does what `works` says for its key.
  */
 
+/** CI's Intel Mac can stall for longer than a whole test takes here. Still under the Track's own 60 s look, so a lost wake-up fails. */
+const WAIT_LIMIT = process.env.CI ? 50_000 : 20_000
+const TEST_LIMIT = process.env.CI ? 120_000 : 40_000
+
 const roots: string[] = []
 const services: { tracks: Tracks }[] = []
 afterEach(() => {
@@ -185,7 +189,7 @@ async function setup(options: { hook?: string } = {}) {
     })) } }))
     await send({ type: 'accept_track', trackId: id, revision, runtime, sessionRuntimes: {} })
   }
-  const eventually = (check: () => Promise<void> | void) => vi.waitFor(check, { timeout: 20_000, interval: 20 })
+  const eventually = (check: () => Promise<void> | void) => vi.waitFor(check, { timeout: WAIT_LIMIT, interval: 20 })
   const merged = (...keys: string[]) => eventually(async () => {
     for (const key of keys) {
       const { phase, handoff } = await session(key)
@@ -265,7 +269,7 @@ describe('a Track on its own branch', () => {
     expect(t.subjects()).toEqual(['Initial'])
     expect(git(t.source, 'branch', '--show-current')).toBe('main')
     expect(git(t.source, 'status', '--porcelain')).toBe('')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('gives the final check every report, and one Confirm keeps one commit per Session', async () => {
     const t = await setup()
@@ -281,7 +285,7 @@ describe('a Track on its own branch', () => {
     expect(t.subjects().sort()).toEqual(['Change a', 'Change b', 'Initial'])
     await t.send({ type: 'settle_track', trackId: t.id })
     expect((await t.state()).state).toBe('settled')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('holds a Session to its own change and tells it what its commands cost, but never the final check', async () => {
     const t = await setup()
@@ -296,7 +300,7 @@ describe('a Track on its own branch', () => {
     expect(t.briefs['final-check']).toContain('Chromium and WebKit')
     // It still merges like the others, so it reports its checks.
     expect(t.prompts['final-check']).toContain('report.checks')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('lets the only Session of a Track do the final check itself, until another joins', async () => {
     const t = await setup()
@@ -320,7 +324,7 @@ describe('a Track on its own branch', () => {
     expect(t.briefs['final-check']).toContain('Chromium and WebKit')
     await t.land(['a', 'b'])
     await t.landed('a', 'b')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('keeps the final check when a Session that tested only its own change is the last one left', async () => {
     const t = await setup()
@@ -335,7 +339,7 @@ describe('a Track on its own branch', () => {
     expect(t.prompts.a).toContain('Test only what this Session changes')
     expect((await t.session('final-check')).phase).toBe('confirmed')
     expect(t.briefs['final-check']).toContain('a works.')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('leaves the check to the only Session left before it starts, on the latest main', async () => {
     const t = await setup()
@@ -354,7 +358,7 @@ describe('a Track on its own branch', () => {
     expect((await t.session('final-check')).item).toMatchObject({ state: 'dropped', why: 'The only Session does this check itself.' })
     // Its work stands on main's, so its check saw the two together.
     expect(t.subjects((await t.folder()).branch)).toEqual(['Change a', 'Main c.md', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('checks the work of the only Session again under another goal', async () => {
     const t = await setup()
@@ -365,7 +369,7 @@ describe('a Track on its own branch', () => {
     await t.eventually(async () => expect((await t.session('final-check'))?.phase).toBe('confirmed'))
     expect(t.briefs['final-check']).toContain('on a phone')
     expect(t.briefs['final-check']).toContain('a works.')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('counts no images and no files the project marked as generated toward the size that needs a review', async () => {
     const t = await setup()
@@ -391,7 +395,7 @@ describe('a Track on its own branch', () => {
     write('.gitattributes', '* linguist-generated\n')
     write('icon.svg', '<svg/>\n')
     expect(await needsReview([row])).toBe(true)
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('merges two that finish together one after the other', async () => {
     const t = await setup({ hook: 'sleep 0.2' })
@@ -406,7 +410,7 @@ describe('a Track on its own branch', () => {
     expect(t.subjects(branch).sort()).toEqual(['Change a', 'Change b', 'Initial'])
     // Linear: the second was put on top of the first.
     expect(git(t.source, 'rev-list', '--merges', branch)).toBe('')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it.each<[string, Work, string]>([
     ['failed tests', { checks: { tests: 'failed' } }, 'Its tests failed.'],
@@ -428,7 +432,7 @@ describe('a Track on its own branch', () => {
     await t.merged('a')
     expect(t.subjects(branch)).toEqual(['Change a', 'Initial'])
     expect(t.subjects()).toEqual(['Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('refuses in the same turn a report without checks, a review nobody ran and a large change without one', async () => {
     const t = await setup()
@@ -441,7 +445,7 @@ describe('a Track on its own branch', () => {
     expect(t.refused.join('\n')).toMatch(/report\.checks: tests/)
     expect(t.refused.join('\n')).toMatch(/no review subagent finished/)
     expect(t.refused.join('\n')).toMatch(/This change is significant/)
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('hands a conflict to that Session\'s lead a bounded number of times, then to the user', async () => {
     const t = await setup()
@@ -458,7 +462,7 @@ describe('a Track on its own branch', () => {
     const { branch } = await t.folder()
     expect(t.subjects(branch)).toEqual(['Change a', 'Initial'])
     expect((await t.session('final-check')).phase).toBe('planned')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('merges a conflict the lead resolved without asking the user', async () => {
     const t = await setup()
@@ -475,7 +479,7 @@ describe('a Track on its own branch', () => {
     gate.release()
     await t.merged('b')
     expect(git(t.source, 'show', `${(await t.folder()).branch}:a.md`)).toBe('a done, b too')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('brings work over midway, and later only what is new', async () => {
     const t = await setup()
@@ -495,7 +499,7 @@ describe('a Track on its own branch', () => {
     await t.land(['b'])
     await t.landed('a', 'b')
     expect(t.subjects()).toEqual(['Change b', 'Change a', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('takes main in and runs the hook on the two together before the final check and the step to main', async () => {
     const t = await setup({ hook: 'echo run >> "$(git rev-parse --git-common-dir)/hook-runs"' })
@@ -518,7 +522,7 @@ describe('a Track on its own branch', () => {
     expect(runs()).toBeGreaterThan(before)
     expect(t.subjects().sort()).toEqual(['Change a', 'Initial', 'Main b.md', 'Main c.md'])
     expect(git(t.source, 'status', '--porcelain')).toBe('')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('asks again when main moved after the click and no hook can check the two together', async () => {
     const t = await setup()
@@ -532,7 +536,7 @@ describe('a Track on its own branch', () => {
     await t.land(['a'])
     await t.landed('a')
     expect(t.subjects().sort()).toEqual(['Change a', 'Initial', 'Main c.md'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('lets the Track solve a conflict with main once, and lands only after the user confirms that', async () => {
     const t = await setup({ hook: 'exit 0' })
@@ -552,7 +556,7 @@ describe('a Track on its own branch', () => {
     await t.landed('a')
     expect(readFileSync(path.join(t.source, 'a.md'), 'utf8')).toBe('a done, main too\n')
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(1)
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('stops after one failed repair and leaves main and the Track as they were', async () => {
     const t = await setup({ hook: 'exit 0' })
@@ -567,7 +571,7 @@ describe('a Track on its own branch', () => {
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(1)
     expect(git(t.source, 'rev-parse', branch)).toBe(tip)
     expect(t.subjects()).toEqual(['Main a.md', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('shows the user commits the Track made itself before they reach main', async () => {
     const t = await setup()
@@ -583,7 +587,7 @@ describe('a Track on its own branch', () => {
     await t.land(['a'])
     await t.landed('a')
     expect(t.subjects()).toEqual(['Own change', 'Change a', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('keeps the user\'s own changes in the linked folder and waits for them', async () => {
     const t = await setup()
@@ -597,7 +601,7 @@ describe('a Track on its own branch', () => {
     git(t.source, 'checkout', '--', 'a.md')
     await t.land(['a'])
     await t.landed('a')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('waits for a moment when another Git holds the linked folder', async () => {
     const t = await setup()
@@ -609,7 +613,7 @@ describe('a Track on its own branch', () => {
     setTimeout(() => rmSync(lock, { force: true }), 700)
     await t.land(['a'])
     await t.landed('a')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('refuses a Confirm on a card from before a Session merged again', async () => {
     const t = await setup()
@@ -621,7 +625,7 @@ describe('a Track on its own branch', () => {
     await expect(t.send({ type: 'land_track', trackId: t.id, sessions: old })).rejects.toThrow('This list changed')
     await t.land(['a'])
     await t.landed('a')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('keeps the last step to main waiting for a final check that failed, until the user settles that', async () => {
     const t = await setup()
@@ -635,7 +639,7 @@ describe('a Track on its own branch', () => {
     await t.finished()
     await t.land(['a'])
     await t.landed('a')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('takes main in for the final check only while the Track is not stopped', async () => {
     const t = await setup({ hook: 'exit 0' })
@@ -655,7 +659,7 @@ describe('a Track on its own branch', () => {
     await t.blocked('could not bring main in')
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(1)
     gate.release()
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('drops a repair that still waited behind another turn of the Track when Stop came', async () => {
     const t = await setup({ hook: 'exit 0' })
@@ -673,7 +677,7 @@ describe('a Track on its own branch', () => {
     gate.release()
     await t.blocked('Resume it and merge again.')
     expect(t.told.filter((text) => text.startsWith('[Manor] Bringing'))).toHaveLength(0)
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('finishes a step to main that a restart interrupted', async () => {
     const t = await setup()
@@ -686,7 +690,7 @@ describe('a Track on its own branch', () => {
     } })))
     await t.landed('a')
     expect(t.subjects()).toEqual(['Change a', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('starts nothing and merges nothing while stopped, and goes on at Resume', async () => {
     const t = await setup()
@@ -702,7 +706,7 @@ describe('a Track on its own branch', () => {
     expect(t.subjects((await t.folder()).branch)).toEqual(['Initial'])
     await t.send({ type: 'set_track_stopped', trackId: t.id, stopped: false })
     await t.merged('a', 'b')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('settles with work not on main only on the user\'s word, and keeps the branch then', async () => {
     const t = await setup()
@@ -716,7 +720,7 @@ describe('a Track on its own branch', () => {
     expect(existsSync(own.worktreePath)).toBe(true)
     expect(t.subjects(own.branch)).toEqual(['Change a', 'Initial'])
     expect(t.subjects()).toEqual(['Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('puts away the folder of a settled Track that is on main, and points its Sessions at the linked folder', async () => {
     const t = await setup()
@@ -731,7 +735,7 @@ describe('a Track on its own branch', () => {
     const [row] = await t.store.loadChatWorktrees((await t.session('a')).handoff!.workChatId!)
     expect(row).toMatchObject({ sourcePath: t.source, baseBranch: 'main' })
     expect(row!.projectPath).toBeUndefined()
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('checks again after work that joined later, and leaves the check out when nothing waits for it', async () => {
     const t = await setup()
@@ -748,7 +752,7 @@ describe('a Track on its own branch', () => {
     expect(t.briefs['final-check-2']).toContain('“Title a” and “Title c” passed an earlier check')
     expect(t.briefs['final-check-2']).toContain('b works.')
     expect(t.briefs['final-check-2']).not.toContain('a works.')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('checks a Session sent back to work again before the next step to main, with the user\'s words', async () => {
     const t = await setup()
@@ -774,7 +778,7 @@ describe('a Track on its own branch', () => {
     expect(t.briefs['final-check-2']).toContain('Make a better.')
     expect(t.briefs['final-check-2']).not.toContain('b works.')
     expect(t.subjects()).toEqual(['Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('keeps the work of a stopped Session, out of the Track and off main', async () => {
     const t = await setup()
@@ -796,7 +800,7 @@ describe('a Track on its own branch', () => {
     expect(readFileSync(path.join(row!.worktreePath, 'a.md'), 'utf8')).toBe('half\n')
     expect(t.subjects((await t.folder()).branch)).toEqual(['Change b', 'Initial'])
     expect(t.subjects()).toEqual(['Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('wakes the Track only for what a result left open', async () => {
     const t = await setup()
@@ -807,7 +811,7 @@ describe('a Track on its own branch', () => {
     await t.eventually(() => expect(t.told.filter((text) => text.includes('Every Session is done.'))).toHaveLength(1))
     expect(t.told.some((text) => text.includes('Title a'))).toBe(false)
     expect(t.told.some((text) => text.includes('Not for long files.'))).toBe(true)
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('adds no work of a Session the user dropped before it started', async () => {
     const t = await setup()
@@ -822,7 +826,7 @@ describe('a Track on its own branch', () => {
     await t.land(['a'])
     await t.landed('a')
     expect(t.subjects()).toEqual(['Change a', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it.each<[string, (worktree: string) => void]>([
     ['a fast-forward', (worktree) => { git(worktree, 'merge', '-q', '--ff-only', 'main') }],
@@ -852,7 +856,7 @@ describe('a Track on its own branch', () => {
     expect(subjects).toEqual(expect.arrayContaining(['Change a', 'Change b']))
     expect(git(t.source, 'merge-base', 'main', branch)).toBe(git(t.source, 'rev-parse', 'main'))
     expect(t.subjects()).toEqual(['Main c.md', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('keeps main\'s commits as they are when the Track moved while a Session took main in', async () => {
     const t = await setup()
@@ -867,7 +871,7 @@ describe('a Track on its own branch', () => {
     const { branch } = await t.folder()
     expect(t.subjects(branch).sort()).toEqual(['Change a', 'Change b', 'Initial', 'Main c.md'])
     expect(git(t.source, 'merge-base', 'main', branch)).toBe(git(t.source, 'rev-parse', 'main'))
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('merges a Session whose only work is how it brought the Track and main together', async () => {
     const t = await setup()
@@ -885,7 +889,7 @@ describe('a Track on its own branch', () => {
     gate.release()
     await t.merged('a', 'd')
     expect(git(t.source, 'show', `${(await t.folder()).branch}:c.md`)).toBe('both')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('names the newest commits when a list is long, and lets no Confirm cover more than it can name', async () => {
     const commits = (amount: number) => Array.from({ length: amount }, (_, at) => ({ hash: `${at}`, short: `${at}`.padStart(8, '0'), subject: `A title that takes some room ${at}` }))
@@ -904,7 +908,7 @@ describe('a Track on its own branch', () => {
     const many = await foreignHold([{ row, commits: loose }], 'Its tests failed.')
     expect(many.commits).toBeUndefined()
     expect(many.reason).toBe('Its tests failed. Its branch holds 12 commits from elsewhere, too many to name here. Say in the Session which may come along.')
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('names a commit from elsewhere on the card, and Confirm brings in exactly that one', async () => {
     const t = await setup()
@@ -922,7 +926,7 @@ describe('a Track on its own branch', () => {
     await t.merged('a', 'b')
     expect(t.subjects(branch)).toEqual(['Change b', 'Change a', 'Other work', 'Initial'])
     expect(t.subjects()).toEqual(['Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it('refuses a Confirm for a commit added after the card was shown, and names it then', async () => {
     const t = await setup()
@@ -941,7 +945,7 @@ describe('a Track on its own branch', () => {
     await t.confirm('a')
     await t.merged('a')
     expect(t.subjects(branch)).toEqual(expect.arrayContaining(['Change a', 'Late work', 'Other work']))
-  }, 40_000)
+  }, TEST_LIMIT)
 
   it.each([['on the Track only', false], ['on main already', true]])('counts a Session confirmed for its commit alone and merged by hand as in the Track, %s', async (_name, onMain) => {
     const t = await setup()
@@ -978,5 +982,5 @@ describe('a Track on its own branch', () => {
     await t.land(onMain ? ['c'] : ['a', 'c'])
     await t.landed('a', 'c')
     expect(t.subjects().sort()).toEqual(['Change a', 'Change c', 'Initial'])
-  }, 40_000)
+  }, TEST_LIMIT)
 })

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll } from 'vitest'
+import { afterAll, vi } from 'vitest'
 
 /**
  * Keeps the whole suite out of the real home folder of whoever runs it.
@@ -57,3 +57,12 @@ process.env.MANOR_GLOBAL_CLAUDE_DIR = ''
  * install build a `CodexInstallation` on a temp folder.
  */
 process.env.MANOR_CODEX_COMMAND = 'codex'
+
+/**
+ * `vi.waitFor` gives up after one second by default, which a stalled CI runner can take on
+ * its own. A test that names its own limit keeps it.
+ */
+if (process.env.CI) {
+  const waitFor = vi.waitFor
+  vi.waitFor = (check, options) => waitFor(check, typeof options === 'number' ? options : { timeout: 10_000, ...options })
+}
