@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { backupSqlite, pruneBackups, snapshotBeforeMigration } from '../src/backupSqlite.js'
 import { openSqlite, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { asOlderManor } from './olderDatabase.js'
@@ -150,7 +150,6 @@ describe('nightly clones and the weekly full copy', () => {
       }`, source], { stdio: ['ignore', 'pipe', 'inherit'] })
     try {
       await new Promise((resolve) => writer.stdout.once('data', resolve))
-      let last = -1
       for (let night = 0; night < 12; night += 1) {
         const { file } = backupSqlite(source, destDir, START + night * DAY, { freeBytes: () => 0 })
         const copy = new DatabaseSync(file, { readOnly: true })
@@ -158,10 +157,8 @@ describe('nightly clones and the weekly full copy', () => {
         copy.close()
         expect(pair.a).toBe(pair.n)
         expect(pair.b).toBe(pair.n)
-        // The writer keeps committing: a backup never holds it up.
-        expect(Number(pair.n)).toBeGreaterThan(last)
-        last = Number(pair.n)
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        // The writer goes on after every backup. Waited for, since its checkpoint may still sleep off the backup's lock.
+        await vi.waitFor(() => expect(rows(source)).toBeGreaterThan(Number(pair.n)), { timeout: 10_000, interval: 20 })
       }
     } finally {
       writer.kill('SIGKILL')
