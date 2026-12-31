@@ -65,7 +65,7 @@ describe('the button of an empty list', () => {
   it('starts a new task when only earlier tasks are left', () => {
     const ended = { id: 'call', projectId: null, chatId: 'dm', botId: 'smith', name: 'Call', prompt: '', cron: '', runAt: 1, nextRunAt: null, lastRunAt: 1, enabled: false, endState: 'done', endedAt: 1, action: 'remind' } as unknown as Routine
     press(
-      <ChatRoutines chatId="dm" botId="smith" routines={[ended]} loaded histories={{}} projects={[]} chats={[]} bots={[]} notice={null} requestEvents={requestEvents} onRequestHistory={() => {}} onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} selectedId={null} onSelect={() => {}} />,
+      <ChatRoutines chatId="dm" botId="smith" routines={[ended]} loaded histories={{}} projects={[]} chats={[]} bots={[]} notice={null} requestEvents={requestEvents} onRequestHistory={() => {}} onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRemoveCheck={() => true} onRunNow={() => true} onDismissNotice={() => {}} onDialogChange={() => {}} selectedId={null} onSelect={() => {}} />,
       'New task',
     )
     expect(tree.root.findAllByType('h2').map((title) => title.props.children)).toContain('New task')

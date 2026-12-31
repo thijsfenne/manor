@@ -20,6 +20,7 @@ import type {
   Project,
   Routine,
   RoutineAction,
+  RoutineCheck,
   RoutineDraft,
   RoutineEndState,
   SkillConfig,
@@ -760,8 +761,11 @@ export interface Store {
    * `nextRunAt` is computed here from the cron and the zone rather than taken from
    * the caller, because it is the value the claim compares on: a form that could
    * assert it could arm a routine for a moment that never comes round.
+   *
+   * `checkScript` is beside the draft because only the bot's own tool writes one: left
+   * out it keeps what the row has, null removes it.
    */
-  saveRoutine(draft: RoutineDraft): Promise<Routine>
+  saveRoutine(draft: RoutineDraft, checkScript?: string | null): Promise<Routine>
   deleteRoutine(routineId: string): Promise<void>
   /**
    * Deletes the one-time DM tasks that ended at or before `endedBefore`, and answers
@@ -824,6 +828,16 @@ export interface Store {
    */
   recordRoutineSkip(routineId: string, skippedAt: number, lease: number): Promise<Routine | undefined>
   /**
+   * What a check script decided, under the same fence as a run. `lastRunAt` never moves
+   * here: a check that found nothing is not a run, and the next woken run still reads
+   * everything since the last one that finished. The lease goes back when nothing is
+   * left to start, which includes a routine switched off or moved to another time while
+   * its check ran.
+   */
+  recordRoutineCheck(routineId: string, record: RoutineCheckRecord): Promise<Routine | undefined>
+  /** Drops a routine's check script, so every fire starts the agent again. Undefined when it is gone. */
+  removeRoutineCheck(routineId: string): Promise<Routine | undefined>
+  /**
    * Ends a pending one-time routine as `cancelled`: off, no fire time, and still
    * listed so the cancel is visible. Throws for a recurring routine, for one that
    * already ended, and for one whose run is in flight, which a cancel cannot stop.
@@ -858,6 +872,13 @@ export interface Store {
 export interface ClaimedRoutine {
   routine: Routine
   dueAt: number
+  lease: number
+}
+
+export interface RoutineCheckRecord {
+  check: RoutineCheck
+  /** `runAt` as it was claimed. A row rescheduled since belongs to its new time, not to this fire. */
+  runAt: number | null
   lease: number
 }
 
@@ -1190,6 +1211,8 @@ export function withRoutineDefaults(routine: Routine): Routine {
     runAt: routine.runAt ?? null,
     lateUntil: routine.lateUntil ?? null,
     action: routine.action ?? 'run',
+    checkScript: routine.checkScript ?? null,
+    lastCheck: routine.lastCheck ?? null,
     endState: routine.endState ?? null,
     endedAt: routine.endedAt ?? null,
     // Rows from before unread runs existed start read, so the old dots go.

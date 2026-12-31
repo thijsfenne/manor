@@ -234,7 +234,8 @@ export function routineTimeline(routine: Routine, now: number = Date.now()): Rou
   if (!routine.enabled) return status
   const next = routineNextRun(routine, now)
   const nextText = next === 'Schedule unavailable' ? 'Next run unavailable' : `Next ${next}`
-  const hasOutcome = isRunning(routine, now) || routine.lastRunAt !== null || routine.lastSkippedAt !== null
+  const hasOutcome = isRunning(routine, now) || routine.lastRunAt !== null || routine.lastSkippedAt !== null ||
+    routine.lastCheck?.result === 'nothing'
   return { ...status, text: hasOutcome ? `${status.text}, ${nextText}` : nextText }
 }
 
@@ -310,6 +311,15 @@ export function runsByRoutine(
   return grouped
 }
 
+/** What the check script did last, for the settings block. */
+export function checkLine({ lastCheck, timezone }: Pick<Routine, 'lastCheck' | 'timezone'>): RoutineStatus {
+  if (lastCheck === null) return { text: 'Not run yet', tone: 'quiet' }
+  const at = formatMoment(lastCheck.at, timezone)
+  if (lastCheck.result === 'nothing') return { text: `Nothing new, ${at}`, tone: 'quiet' }
+  if (lastCheck.result === 'woke') return { text: `Found something new, ${at}`, tone: 'quiet' }
+  return { text: `Failed, ${at}. ${lastCheck.reason ?? ''}`, tone: 'error' }
+}
+
 /**
  * What the row says about time. A laptop that sleeps does not run cron, so the
  * difference between the slot and the run is the fact worth showing, and a skip the
@@ -329,6 +339,7 @@ export function routineStatus(routine: Routine, now: number = Date.now()): Routi
     const at = routine.endedAt === null ? '' : ` ${formatMoment(routine.endedAt, routine.timezone)}`
     const late = routine.endState === 'done' && routine.runAt !== null && routine.lastRunAt !== null &&
       routine.lastRunAt - routine.runAt > ROUTINE_LATE_AFTER_MS
+    if (routine.endState === 'done' && routine.lastCheck?.result === 'nothing' && routine.lastCheck.at > (routine.lastRunAt ?? 0)) return { text: `Nothing new${at}`, tone: 'quiet' }
     return {
       text: routine.endState === 'expired' ? END_TEXT.expired : `${END_TEXT[routine.endState]}${at}${late ? ', late' : ''}`,
       tone: routine.endState === 'failed' || routine.endState === 'expired' ? 'error' : 'quiet',
@@ -338,6 +349,13 @@ export function routineStatus(routine: Routine, now: number = Date.now()): Routi
     return routine.disabledReason === null
       ? { text: 'Off', tone: 'quiet' }
       : { text: `Off: ${routine.disabledReason}`, tone: 'error' }
+  }
+
+  // A check that found nothing is not a run and not a skip, and it is the newest thing
+  // that happened as long as neither came after it.
+  const check = routine.lastCheck
+  if (check?.result === 'nothing' && check.at > Math.max(routine.lastRunAt ?? 0, routine.lastSkippedAt ?? 0)) {
+    return { text: `Nothing new ${formatClock(check.at, routine.timezone)}`, tone: 'quiet' }
   }
 
   const slot = slotClock(routine.cron)

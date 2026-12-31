@@ -1,4 +1,4 @@
-import { readWallClock } from '@manor/contracts'
+import { readWallClock, ROUTINE_CHECK_SCRIPT_MAX_CHARS } from '@manor/contracts'
 import { z } from 'zod/v4'
 
 export const ROUTINE_TOOL_NAMES = ['routine_list', 'routine_save', 'routine_cancel'] as const
@@ -24,6 +24,8 @@ export const RoutineToolSaveInputSchema = z.object({
   timezone: z.string().min(1).max(120).optional(),
   enabled: z.boolean().optional(),
   notify: z.boolean().optional(),
+  /** Null, or empty, removes the script. */
+  checkScript: z.string().max(ROUTINE_CHECK_SCRIPT_MAX_CHARS).nullable().optional(),
 }).strict().superRefine((input, context) => {
   if (input.cron !== undefined && input.runAt !== undefined) {
     context.addIssue({
@@ -40,7 +42,8 @@ export const RoutineToolSaveInputSchema = z.object({
     input.action !== undefined ||
     input.timezone !== undefined ||
     input.enabled !== undefined ||
-    input.notify !== undefined
+    input.notify !== undefined ||
+    input.checkScript !== undefined
   ) return
   context.addIssue({
     code: z.ZodIssueCode.custom,

@@ -93,7 +93,7 @@ describe('opening the New task form', () => {
           bots={[bot('wren', 'session'), bot('sage', 'chat')]} notice={null}
           requestEvents={{ subscribe: () => () => {} }} selectedId={null}
           onSelect={() => {}} onOpenChat={() => {}} onRequestHistory={() => {}} onMarkRunsRead={() => {}} onMarkAllRunsRead={() => {}}
-          onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true}
+          onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRemoveCheck={() => true} onRunNow={() => true}
           onDismissNotice={() => {}} onDialogChange={() => {}}
         />,
       )

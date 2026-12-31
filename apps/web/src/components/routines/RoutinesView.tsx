@@ -78,6 +78,7 @@ interface RoutinesViewProps {
   onSave: (draft: RoutineDraft, requestId: string) => boolean
   onDelete: (routineId: string, requestId: string) => boolean
   onSetEnabled: (routineId: string, enabled: boolean) => boolean
+  onRemoveCheck: (routineId: string) => boolean
   onRunNow: (routineId: string) => boolean
   onDismissNotice: () => void
   onDialogChange: (open: boolean) => void
@@ -109,6 +110,7 @@ export function RoutinesView({
   onSave,
   onDelete,
   onSetEnabled,
+  onRemoveCheck,
   onRunNow,
   onDismissNotice,
   onDialogChange,
@@ -302,6 +304,7 @@ export function RoutinesView({
                 onDelete={onDelete}
                 onDeleted={() => onSelect(null)}
                 onSetEnabled={onSetEnabled}
+                onRemoveCheck={onRemoveCheck}
                 onRunNow={onRunNow}
               />
             </motion.article>

@@ -10,6 +10,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { BotConfig, Chat, Project, Routine, RoutineRun } from '@manor/contracts'
 import {
+  checkLine,
   describeSchedule,
   isRunning,
   latestResultRun,
@@ -28,6 +29,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { Switch } from '../ui/Switch'
 import { RequestNotice } from '../ui/RequestNotice'
+import { CheckScript } from './CheckScript'
 
 interface RoutineDetailProps {
   routine: Routine
@@ -49,6 +51,7 @@ interface RoutineDetailProps {
   /** The task is gone; the page picks the next one. */
   onDeleted: () => void
   onSetEnabled: (routineId: string, enabled: boolean) => boolean
+  onRemoveCheck: (routineId: string) => boolean
   onRunNow: (routineId: string) => boolean
 }
 
@@ -73,6 +76,7 @@ export function RoutineDetail({
   onDelete,
   onDeleted,
   onSetEnabled,
+  onRemoveCheck,
   onRunNow,
 }: RoutineDetailProps) {
   const [deleting, setDeleting] = useState(false)
@@ -82,13 +86,15 @@ export function RoutineDetail({
   const botName = bot?.name ?? (routine.botId === SINGLE_CHAT_VOICE.id ? 'Single bot' : routine.botId)
   const running = isRunning(routine)
   const status = routineStatus(routine)
-  const hasStatus = running || !routine.enabled || routine.lastRunAt !== null || routine.lastSkippedAt !== null
+  const hasStatus = running || !routine.enabled || routine.lastRunAt !== null || routine.lastSkippedAt !== null || routine.lastCheck?.result === 'nothing'
   const ended = routine.endState !== null
   // A one-time task has no on and off of its own: it runs once and says how it ended.
   // The switch stays only on a pending one that was previously paused, as the way back.
   const showSwitch = routine.runAt === null || (!ended && !routine.enabled)
   const hideStateLabel = ended || (!routine.enabled && !running)
   const [instructionsOpen, setInstructionsOpen] = useState(false)
+  const [checkOpen, setCheckOpen] = useState(false)
+  const check = checkLine(routine)
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(() => new Set())
   const historyRuns = history?.runs
   const latest = historyRuns === undefined ? undefined : latestResultRun(historyRuns)
@@ -204,6 +210,12 @@ export function RoutineDetail({
         <dd className="m-0 truncate text-text">{botName}</dd>
         <dt className="text-dim">When it finishes</dt>
         <dd className="m-0 text-text">{routine.notify ? 'Ask for attention in the inbox' : 'Do not ask for attention'}</dd>
+        {routine.checkScript === null ? null : (
+          <>
+            <dt className="text-dim">Check script</dt>
+            <dd className={`m-0 ${check.tone === 'error' ? 'text-danger' : 'text-text'}`}>{check.text}</dd>
+          </>
+        )}
       </dl>
 
       <section className="mt-6" aria-labelledby="routine-result-title">
@@ -270,6 +282,26 @@ export function RoutineDetail({
           </div>
         </Fold>
       </section>
+
+      {routine.checkScript === null ? null : (
+        <section className="mt-4">
+          <button
+            type="button"
+            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-0 text-left text-dim [font:inherit] hover:text-text"
+            aria-expanded={checkOpen}
+            aria-controls="routine-check-script"
+            onClick={() => setCheckOpen((open) => !open)}
+          >
+            <FoldChevron open={checkOpen} />
+            <span className="text-[14px] font-medium">Check script</span>
+          </button>
+          <Fold open={checkOpen}>
+            <div id="routine-check-script" className="mt-2">
+              <CheckScript script={routine.checkScript} onRemove={() => onRemoveCheck(routine.id)} />
+            </div>
+          </Fold>
+        </section>
+      )}
 
       <div className="mt-6">
         <Button

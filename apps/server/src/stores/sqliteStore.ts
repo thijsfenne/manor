@@ -1515,7 +1515,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     findInChat: (chatId, query, limit) => events.findInChat(chatId, query, limit),
     // Newest first.
     listRoutines: () => [...routines.values()].sort((a, b) => b.createdAt - a.createdAt).map((routine) => ({ ...routine })),
-    saveRoutine(draft) {
+    saveRoutine(draft, checkScript) {
       const checked = checkRoutineDraft(draft, Date.now(), draft.id === undefined ? undefined : routines.get(draft.id))
       // Both possible targets, plus the persona: a schedule pointing
       // into something gone is refused rather than saved to fail later.
@@ -1542,6 +1542,12 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         existing.runningSince !== null) {
         throw new Error(RUNNING_ONE_TIME)
       }
+      // The script speaks for one bot in one DM. Moved to another, or turned into a
+      // reminder, it has no owner left whose access it runs with.
+      const kept = existing !== undefined && existing.chatId === checked.chatId && existing.botId === checked.botId
+        ? existing.checkScript : null
+      const script = checked.chatId === null || checked.action === 'remind' ? null
+        : checkScript === undefined ? kept : checkScript
       const saved: Routine = {
         id: existing?.id ?? (options.filename === ':memory:' ? `routine_${(routineCounter += 1)}` : randomUUID()),
         projectId: checked.projectId,
@@ -1560,6 +1566,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         runAt: checked.runAt,
         lateUntil: checked.lateUntil,
         action: checked.action,
+        checkScript: script,
+        lastCheck: script === null ? null : existing?.lastCheck ?? null,
         endState: checked.endState,
         endedAt: checked.endedAt,
         lastRunAt: existing?.lastRunAt ?? null,
@@ -1710,6 +1718,33 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         return undefined
       // A skip claimed the row and never ran it, so it releases the lease too.
       const saved: Routine = { ...routine, lastSkippedAt: skippedAt, runningSince: null }
+      routines.set(routineId, saved)
+      return { ...saved }
+    },
+    recordRoutineCheck(routineId, { check, runAt, lease }) {
+      const routine = routines.get(routineId)
+      if (routine === undefined || routine.runningSince !== lease)
+        return undefined
+      const moved = routine.runAt !== runAt
+      const over = check.result === 'nothing' || !routine.enabled || moved
+      const saved: Routine = {
+        ...routine,
+        // Removed while it ran: the row no longer has a check to speak about.
+        lastCheck: routine.checkScript === null ? null : check,
+        ...(over ? { runningSince: null } : {}),
+        // A one-time check that found nothing had its one fire.
+        ...(check.result === 'nothing' && runAt !== null && !moved
+          ? { enabled: false, nextRunAt: null, endState: 'done' as const, endedAt: check.at }
+          : {}),
+      }
+      routines.set(routineId, saved)
+      return { ...saved }
+    },
+    removeRoutineCheck(routineId) {
+      const routine = routines.get(routineId)
+      if (routine === undefined)
+        return undefined
+      const saved: Routine = { ...routine, checkScript: null, lastCheck: null }
       routines.set(routineId, saved)
       return { ...saved }
     },

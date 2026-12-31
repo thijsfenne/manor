@@ -45,7 +45,7 @@ const routine = (patch: Partial<Routine> = {}): Routine => ({
   lastContextTokens: null,
   runAt: null,
   lateUntil: null,
-  action: 'run',
+  action: 'run', checkScript: null, lastCheck: null,
   endState: null,
   endedAt: null,
   unreadRunIds: [],
@@ -166,6 +166,13 @@ describe('what a routine row says about time', () => {
   it('says a skip the grace window dropped, rather than letting it read as a run', () => {
     const skipped = routine({ lastRunAt: AT_0700 - 86_400_000, lastSkippedAt: AT_0914 })
     expect(routineStatus(skipped, AT_0914).text).toBe('Skipped 07:00')
+  })
+
+  it('says a check found nothing new, until a run or a skip comes after it', () => {
+    const quiet = routine({ lastRunAt: AT_0700, lastCheck: { at: AT_0914, result: 'nothing', reason: null }, nextRunAt: AT_0914 })
+    expect(routineStatus(quiet, AT_0914)).toEqual({ text: 'Nothing new 09:14', tone: 'quiet' })
+    expect(routineTimeline({ ...quiet, lastRunAt: null }, AT_0914).text).toBe('Nothing new 09:14, Next today at 09:14')
+    expect(routineStatus({ ...quiet, lastRunAt: AT_0914 }, AT_0914).text).toBe('Ran 09:14, scheduled 07:00')
   })
 
   it('gives Manor’s own reason for turning a routine off, in error tone', () => {

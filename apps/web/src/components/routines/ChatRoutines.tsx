@@ -17,6 +17,7 @@ import type {
   RoutineRun,
 } from '@manor/contracts'
 import {
+  checkLine,
   describeSchedule,
   routineOffLabel,
   emptyRoutineDraft,
@@ -38,6 +39,7 @@ import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { useMovedWithin } from '../ui/dockPanel'
 import { IconButton } from '../ui/IconButton'
 import { RequestNotice } from '../ui/RequestNotice'
+import { CheckScript } from './CheckScript'
 import { RoutineDialog } from './RoutineDialog'
 import { runDate } from './RoutineDetailView'
 import { useRoutineDialog } from './useRoutineDialog'
@@ -74,6 +76,7 @@ export interface ChatRoutinesProps {
   onSave: (draft: RoutineDraft, requestId: string) => boolean
   onDelete: (routineId: string, requestId: string) => boolean
   onSetEnabled: (routineId: string, enabled: boolean) => boolean
+  onRemoveCheck: (routineId: string) => boolean
   onRunNow: (routineId: string) => boolean
   onDismissNotice: () => void
   onDialogChange: (open: boolean) => void
@@ -104,6 +107,7 @@ export function ChatRoutines({
   onSave,
   onDelete,
   onSetEnabled,
+  onRemoveCheck,
   onRunNow,
   onDismissNotice,
   onDialogChange,
@@ -164,6 +168,7 @@ export function ChatRoutines({
             onEdit={() => dialog.openRoutine(selected)}
             onRunNow={() => onRunNow(selected.id)}
             onSetEnabled={(enabled) => onSetEnabled(selected.id, enabled)}
+            onRemoveCheck={() => onRemoveCheck(selected.id)}
             onAskDelete={() => setDeleting(true)}
             onCancelDelete={() => setDeleting(false)}
             onConfirmDelete={() => {
@@ -297,6 +302,7 @@ interface RoutineDetailProps {
   onEdit: () => void
   onRunNow: () => void
   onSetEnabled: (enabled: boolean) => void
+  onRemoveCheck: () => void
   onAskDelete: () => void
   onCancelDelete: () => void
   onConfirmDelete: () => void
@@ -317,12 +323,14 @@ function RoutineDetail({
   onEdit,
   onRunNow,
   onSetEnabled,
+  onRemoveCheck,
   onAskDelete,
   onCancelDelete,
   onConfirmDelete,
 }: RoutineDetailProps) {
   const running = isRunning(routine)
   const status = routineStatus(routine)
+  const check = checkLine(routine)
 
   // The history is a snapshot of the transcript, so a fire that starts or ends while
   // the panel is open makes the list on screen stale. Both edges are visible on the
@@ -387,6 +395,13 @@ function RoutineDetail({
           {routine.prompt}
         </p>
       </Field>
+
+      {routine.checkScript === null ? null : (
+        <Field label="Check script">
+          <p className={`mt-0 mb-2 text-[13px] ${check.tone === 'error' ? 'text-danger' : 'text-dim'}`}>{check.text}</p>
+          <CheckScript script={routine.checkScript} onRemove={onRemoveCheck} />
+        </Field>
+      )}
 
       <Field label="Run history">
         <RunHistory history={history} />

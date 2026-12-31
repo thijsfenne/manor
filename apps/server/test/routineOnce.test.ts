@@ -1,4 +1,5 @@
 import { ROUTINE_LEASE_MS, type Routine } from '@manor/contracts'
+import os from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { routineDidNotFinish } from '../src/composer.js'
 import { RoutineModule } from '../src/routineModule.js'
@@ -469,6 +470,7 @@ describe('the DM routine tools for one-time work', () => {
       broadcastDirectory: () => Promise.resolve(),
       replaceDirectory: () => Promise.resolve({ type: 'routines', routines: [] }),
       announceFinished: () => undefined,
+      ensureScratchDir: () => Promise.resolve(os.tmpdir()),
     })
     const context = { chatId: dm.id, botId: 'sage', turnId: 'turn_1' }
     return { store, dm, module, context, origins }

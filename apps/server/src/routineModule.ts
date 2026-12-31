@@ -2,6 +2,7 @@ import type {
   BotConfig,
   Chat,
   ClientMessage,
+  DriverName,
   Routine,
   ServerMessage,
 } from '@manor/contracts'
@@ -20,7 +21,8 @@ import {
   type RoutineToolInput,
   type RoutineToolName,
 } from './routineTool.js'
-import type { HouseholdChange, Store } from './store.js'
+import { checkFailed, checkScriptRefusal, checkSince, runCheckScript, type CheckOutcome } from './routineCheck.js'
+import { scrubCredentialText, type HouseholdChange, type Store } from './store.js'
 
 type RoutineRuntime = Pick<Orchestrator, 'discard' | 'isActiveTurn' | 'submitUserMessage'>
 
@@ -34,6 +36,7 @@ type RoutineClientMessage = Extract<
       | 'save_routine'
       | 'delete_routine'
       | 'set_routine_enabled'
+      | 'remove_routine_check'
       | 'run_routine_now'
   }
 >
@@ -47,6 +50,8 @@ interface RoutineModuleOptions {
   broadcastDirectory: () => Promise<void>
   replaceDirectory: () => Promise<ServerMessage>
   announceFinished: (chatId: string, startedAt: number, alert: boolean) => void
+  /** The bot's working folder in a chat, where its check scripts run too. */
+  ensureScratchDir: (chatId: string) => Promise<string>
   onChatsDeleted?: (chatIds: readonly string[]) => void
 }
 
@@ -65,6 +70,14 @@ const routineToolRow = (routine: Routine) => ({
   timezone: routine.timezone,
   enabled: routine.enabled,
   notify: routine.notify,
+  ...(routine.checkScript === null ? {} : {
+    checkScript: routine.checkScript,
+    lastCheck: routine.lastCheck === null ? null : {
+      at: formatMoment(routine.lastCheck.at, routine.timezone),
+      result: routine.lastCheck.result,
+      ...(routine.lastCheck.reason === null ? {} : { reason: routine.lastCheck.reason }),
+    },
+  }),
   status: routineToolStatus(routine),
   nextRunAt: routine.nextRunAt === null ? null : formatMoment(routine.nextRunAt, routine.timezone),
   lastRunAt: routine.lastRunAt === null ? null : formatMoment(routine.lastRunAt, routine.timezone),
@@ -198,6 +211,16 @@ export class RoutineModule {
     const action = fields.action ?? current?.action ?? 'run'
     const refused = await this.attendedOnlyRefusal({ botId: context.botId, chatId: context.chatId, model: null, action })
     if (refused !== undefined) throw new Error(refused)
+    const checkScript = fields.checkScript === undefined ? undefined : fields.checkScript?.trim() || null
+    if (typeof checkScript === 'string') {
+      if (action === 'remind') throw new Error('A reminder is posted without a model call, so it takes no check script.')
+      const noShell = checkScriptRefusal(await this.driverOf({ botId: context.botId, chatId: context.chatId, model: null }))
+      if (noShell !== undefined) throw new Error(noShell)
+      // The script is stored and shown as written, so a key in it would be too.
+      if (scrubCredentialText(checkScript) !== checkScript) {
+        throw new Error('The check script contains what looks like a credential. Read it from where it is already stored instead.')
+      }
+    }
 
     const saved = await this.options.store.saveRoutine({
       ...(current === undefined ? {} : { id: current.id }),
@@ -219,7 +242,7 @@ export class RoutineModule {
       notify: fields.notify ?? current?.notify ?? runAt !== null,
       model: null,
       effort: null,
-    })
+    }, checkScript)
     await this.broadcast()
     // The exact moment and zone for the persona's own confirmation. Not posted as a
     // note: a line per scheduled task cluttered the DM (2026-09-28), and the
@@ -237,15 +260,33 @@ export class RoutineModule {
   /** Why this routine's runtime may not run on a schedule. A literal reminder calls no model, so it always may. */
   private async attendedOnlyRefusal(routine: Pick<Routine, 'botId' | 'chatId' | 'model' | 'action'>): Promise<string | undefined> {
     if (routine.action === 'remind') return undefined
+    return isAttendedOnly(await this.driverOf(routine)) ? 'Scheduled runs are not available on Antigravity. Pick another model for this routine.' : undefined
+  }
+
+  /** The provider this routine's turns run on. */
+  private async driverOf(routine: Pick<Routine, 'botId' | 'chatId' | 'model'>): Promise<DriverName | undefined> {
+    if (routine.model !== null) return driverForModel(routine.model)
     const pinned = routine.chatId === null ? undefined : (await this.options.store.loadChatOverrides(routine.chatId))[routine.botId]?.driver
-    const driver = routine.model === null
-      ? pinned ?? this.options.bots().find((bot) => bot.id === routine.botId)?.driver
-      : driverForModel(routine.model)
-    return isAttendedOnly(driver) ? 'Scheduled runs are not available on Antigravity. Pick another model for this routine.' : undefined
+    return pinned ?? this.options.bots().find((bot) => bot.id === routine.botId)?.driver
+  }
+
+  /**
+   * Runs a due routine's check script. The bot's access is asked again here, because
+   * its provider or the host's settings can have changed since the script was saved.
+   */
+  async check(routine: Routine): Promise<CheckOutcome> {
+    if (routine.checkScript === null || routine.chatId === null) return checkFailed('This routine has no check script to run.')
+    const refused = checkScriptRefusal(await this.driverOf(routine))
+    if (refused !== undefined) return checkFailed(refused)
+    return runCheckScript({
+      script: routine.checkScript,
+      cwd: await this.options.ensureScratchDir(routine.chatId),
+      since: checkSince(routine),
+    })
   }
 
   /** Scheduled and manual runs share this one execution path. */
-  run(routine: Routine, chatId: string, continuation = false): Promise<void> {
+  run(routine: Routine, chatId: string, continuation = false, checkNote?: string): Promise<void> {
     return this.options.orchestrator.submitUserMessage(chatId, routine.prompt, [], {
       source: 'routine',
       routineId: routine.id,
@@ -263,8 +304,9 @@ export class RoutineModule {
       // Notify off is silent for every routine; notify on only needs saying for a
       // one-time fire, which skips the short-turn floor.
       ...(!routine.notify ? { notice: 'silent' as const } : routine.runAt !== null ? { notice: 'alert' as const } : {}),
-    // A run the usage limit stopped goes on from where it was, told so ahead of its prompt.
-    }, [], [], undefined, [], [], continuation ? CONTINUE_ROUTINE_INSTRUCTION : undefined)
+    // A run the usage limit stopped goes on from where it was, told so ahead of its
+    // prompt. A run a check script started reads what the script found there.
+    }, [], [], undefined, [], [], continuation ? CONTINUE_ROUTINE_INSTRUCTION : checkNote)
   }
 
   /** Stops routine work that a bot delete will cascade from persistence. */
@@ -391,6 +433,15 @@ export class RoutineModule {
         await this.broadcast()
         return
       }
+      case 'remove_routine_check': {
+        const saved = await this.options.store.removeRoutineCheck(message.routineId)
+        if (saved === undefined) {
+          reply({ type: 'notice', kind: 'error', text: 'That routine is gone, so there was nothing to change.' })
+          return
+        }
+        await this.broadcast()
+        return
+      }
       case 'run_routine_now': {
         const routine = (await this.options.store.listRoutines()).find((entry) => entry.id === message.routineId)
         if (routine === undefined) {
@@ -417,7 +468,9 @@ export class RoutineModule {
           reply({
             type: 'notice',
             kind: 'error',
-            text: `"${routine.name}" is already running. It will post in the chat when it is done.`,
+            text: routine.checkScript === null
+              ? `"${routine.name}" is already running. It will post in the chat when it is done.`
+              : `"${routine.name}" is already running or checking for something new. Try again in a minute.`,
           })
         }
         await this.broadcast()

@@ -1512,7 +1512,8 @@ async function main(): Promise<void> {
     if (await recoverFinishedRoutines(store) > 0) await service.broadcastRoutines()
     const tick = await tickRoutines({
       store,
-      runTurn: (routine, chatId) => service.runRoutineTurn(routine, chatId),
+      runTurn: (routine, chatId, continued, checkNote) => service.runRoutineTurn(routine, chatId, continued, checkNote),
+      runCheck: (routine) => service.runRoutineCheck(routine),
       // A scheduled turn can run for twenty minutes. The row says it is running from
       // the claim rather than from the finish, so an open Routines view shows the run
       // while it happens instead of after it.
@@ -1526,7 +1527,9 @@ async function main(): Promise<void> {
     })
     if (tick.kind === 'idle') return
     if (tick.kind === 'skipped') {
-      console.log(`[manor] skipped routine "${tick.routine.name}": too far past ${new Date(tick.dueAt).toISOString()}`)
+      console.log(`[manor] skipped routine "${tick.routine.name}", due ${new Date(tick.dueAt).toISOString()}`)
+    } else if (tick.kind === 'nothing') {
+      // No line: a check every few minutes would fill the log with nothing. The row says it.
     } else if (tick.kind === 'expired') {
       console.log(`[manor] expired one-time routine "${tick.routine.name}": due ${new Date(tick.dueAt).toISOString()}`)
     } else if (tick.kind === 'paused') {

@@ -38,6 +38,8 @@ const routine = {
   endState: null,
   endedAt: null,
   unreadRunIds: ['run_1'],
+  checkScript: 'exit 1',
+  lastCheck: { at: 1750000000000, result: 'failed', reason: 'It exited with code 1.' },
   createdAt: 1_750_000_000_000,
 }
 
@@ -101,6 +103,15 @@ describe('RoutineSchema', () => {
   it('defaults the zone and the enabled flag, so a routine is never scheduled nowhere', () => {
     const { timezone: _timezone, enabled: _enabled, ...rest } = routine
     expect(RoutineSchema.parse(rest)).toMatchObject({ timezone: 'Europe/Amsterdam', enabled: true })
+  })
+
+  it('reads a row written before check scripts as one without', () => {
+    const { checkScript: _checkScript, lastCheck: _lastCheck, ...older } = routine
+    expect(RoutineSchema.parse(older)).toEqual({ ...routine, checkScript: null, lastCheck: null })
+  })
+
+  it('takes no script from a form', () => {
+    expect(RoutineDraftSchema.parse(routine)).not.toHaveProperty('checkScript')
   })
 
   it('reads a row written before one-time routines as recurring and pending', () => {

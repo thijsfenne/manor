@@ -10,6 +10,7 @@ import {
 } from '@manor/contracts'
 import { formatMoment, intervalAfter } from './routineSchedule.js'
 import type { ClaimedRoutine, Store } from './store.js'
+import { checkFailed, checkInstruction, checkOwed, type CheckOutcome } from './routineCheck.js'
 import { singleRoutineRuntime } from './singleChat.js'
 import { routineDidNotFinish } from './composer.js'
 import { alreadyExplainedRoutineFailure, oneTimeSucceeded, runWantsAttention } from './routineHistory.js'
@@ -45,7 +46,12 @@ export interface RoutineSchedulerOptions {
    * which is what lets the grace window and the failure counter be driven without a
    * driver. The chat is passed explicitly so both target shapes share this seam.
    */
-  runTurn: (routine: Routine, chatId: string, continuation?: boolean) => Promise<void>
+  runTurn: (routine: Routine, chatId: string, continuation?: boolean, checkNote?: string) => Promise<void>
+  /**
+   * Runs a routine's check script. Absent, or throwing, counts as a failed check, so
+   * the agent starts.
+   */
+  runCheck?: (routine: Routine) => Promise<CheckOutcome>
   /**
    * Called once the claim is won, before the turn starts. The row now says it is
    * running and every open client should hear that at the start of a long turn
@@ -125,6 +131,8 @@ export type RoutineTick =
   | { kind: 'idle' }
   /** Claimed, but too late to be what was asked for; rolled forward, nothing posted. */
   | { kind: 'skipped'; routine: Routine; dueAt: number }
+  /** The check script found nothing new, so no agent started and nothing was posted. */
+  | { kind: 'nothing'; routine: Routine }
   /** A one-time routine past its `lateUntil`: ended `expired`, with a visible line. */
   | { kind: 'expired'; routine: Routine; dueAt: number }
   | { kind: 'ran'; routine: Routine; ok: boolean; disabled: boolean }
@@ -328,8 +336,7 @@ async function runClaimed(
   // moment after which running it no longer makes sense.
   if (routine.runAt !== null) {
     if (routine.lateUntil !== null && now > routine.lateUntil) return expireOneTime(options, claimed, now)
-    await announceClaim(options, routine)
-    return runRoutine(options, claimed, now)
+    return checkThenRun(options, claimed, now)
   }
   // A run the usage limit stopped continues after the reset. A fire before then would
   // stop on the same spent limit, so it is skipped the way a missed slot is.
@@ -345,8 +352,51 @@ async function runClaimed(
     await options.store.recordRoutineSkip(routine.id, now, claimed.lease)
     return { kind: 'skipped', routine, dueAt }
   }
-  await announceClaim(options, routine)
-  return runRoutine(options, claimed, now)
+  return checkThenRun(options, claimed, now)
+}
+
+/**
+ * Asks the routine's check script first, when it has one, and starts the agent unless
+ * the answer is a clean "nothing new".
+ *
+ * Only a scheduled fire comes through here. A hand run means the user wants the agent
+ * now, and a continuation goes on with a run whose check already said so. The claim is
+ * announced after the check, so a routine that finds nothing never flashes as running.
+ */
+async function checkThenRun(options: RoutineSchedulerOptions, claimed: ClaimedRoutine, now: number): Promise<RoutineTick> {
+  const { routine, dueAt, lease } = claimed
+  if (routine.checkScript === null) {
+    await announceClaim(options, routine)
+    return runRoutine(options, claimed, now)
+  }
+  // Held like a run, so recovery does not end a one-time check that is still at work
+  // after a Mac slept past its lease.
+  const key = inFlightKey(routine.id, lease)
+  inFlight.add(key)
+  const outcome = await (options.runCheck?.(routine) ?? Promise.resolve(checkFailed('Manor could not run it.')))
+    .catch((error: unknown) => checkFailed(error instanceof Error ? error.message : 'Manor could not run it.'))
+    .finally(() => inFlight.delete(key))
+  if (outcome.kind === 'stopped') {
+    // Manor is going down. A recurring routine gives the slot up. A one-time one keeps
+    // its lease, so recovery ends it with a visible line rather than losing it.
+    if (routine.runAt === null) await options.store.recordRoutineSkip(routine.id, now, lease)
+    return { kind: 'skipped', routine, dueAt }
+  }
+  const nothing = outcome.kind === 'nothing' && !checkOwed(routine)
+  const saved = await options.store.recordRoutineCheck(routine.id, {
+    lease,
+    runAt: routine.runAt,
+    check: {
+      at: now,
+      result: nothing ? 'nothing' : outcome.kind === 'failed' ? 'failed' : 'woke',
+      reason: outcome.kind === 'failed' ? outcome.reason : null,
+    },
+  })
+  if (nothing) return { kind: 'nothing', routine: saved ?? routine }
+  // Deleted, taken over, switched off or rescheduled while the script ran: there is no run to start.
+  if (saved === undefined || saved.runningSince === null) return { kind: 'skipped', routine: saved ?? routine, dueAt }
+  await announceClaim(options, saved)
+  return runRoutine(options, { ...claimed, routine: saved }, now, undefined, checkInstruction(outcome, routine))
 }
 
 /**
@@ -365,11 +415,12 @@ async function runRoutine(
   now: number,
   /** The thread of the run the usage limit stopped, continued rather than started anew. */
   resume?: { chatId: string },
+  checkNote?: string,
 ): Promise<RoutineTick> {
   const key = inFlightKey(claimed.routine.id, claimed.lease)
   inFlight.add(key)
   try {
-    return await runLeased(options, claimed, now, resume)
+    return await runLeased(options, claimed, now, resume, checkNote)
   } finally {
     inFlight.delete(key)
   }
@@ -380,6 +431,7 @@ async function runLeased(
   claimed: ClaimedRoutine,
   now: number,
   resume?: { chatId: string },
+  checkNote?: string,
 ): Promise<RoutineTick> {
   const { store } = options
   const { routine, lease } = claimed
@@ -411,7 +463,7 @@ async function runLeased(
   let ownTurn: readonly ThreadEvent[] = []
   let promptId: string | undefined
   try {
-    await options.runTurn(routine, target.id, resume !== undefined)
+    await options.runTurn(routine, target.id, resume !== undefined, checkNote)
     ;({ promptId, events: ownTurn } = ownTurnOf(await store.loadEvents(target.id), cursor, routine.id))
     answer = resultOf(ownTurn, routine.botId)
   } catch {

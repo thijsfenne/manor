@@ -73,6 +73,7 @@ import { Orchestrator, type OrchestratorOptions, type RevocableSkillMcp } from '
 import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
+import type { CheckOutcome } from './routineCheck.js'
 import { RoutineModule } from './routineModule.js'
 import { announceCanvasFolders, canvasDesignFor, canvasDesignsFor, canvasOverviewFor, changeCanvasPlaces, changedDesignId, createHandDesign, removeHandDesign, saveHandEdit, stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
@@ -712,6 +713,7 @@ export class ManorService {
       broadcastDirectory: () => this.projectModule.broadcast(),
       replaceDirectory: () => this.projectModule.replaceDocument(),
       announceFinished: (chatId, startedAt, alert) => this.chatModule.announceFinished(chatId, startedAt, alert),
+      ensureScratchDir: options.ensureScratchDir,
       ...(options.onChatsDeleted === undefined ? {} : { onChatsDeleted: options.onChatsDeleted }),
     })
     this.myMindModule = new MyMindModule({
@@ -1349,8 +1351,13 @@ export class ManorService {
    * `main.ts` and by `run_routine_now`: a second execution path would drift from
    * this one and every guard in `driveTurn` would have to be built twice.
    */
-  runRoutineTurn(routine: Routine, chatId: string, continuation = false): Promise<void> {
-    return this.routineModule.run(routine, chatId, continuation)
+  runRoutineTurn(routine: Routine, chatId: string, continuation = false, checkNote?: string): Promise<void> {
+    return this.routineModule.run(routine, chatId, continuation, checkNote)
+  }
+
+  /** Runs a due routine's check script, before any turn exists. */
+  runRoutineCheck(routine: Routine): Promise<CheckOutcome> {
+    return this.routineModule.check(routine)
   }
 
   /** The turns that wait out a usage limit, read back once at boot. */
@@ -2006,6 +2013,7 @@ export class ManorService {
       case 'save_routine':
       case 'delete_routine':
       case 'set_routine_enabled':
+      case 'remove_routine_check':
       case 'run_routine_now':
         await this.routineModule.handle(message, reply, ack)
         return

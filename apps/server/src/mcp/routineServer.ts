@@ -1,4 +1,6 @@
 import { option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { ROUTINE_CHECK_SCRIPT_MAX_CHARS } from '@manor/contracts'
+import { CHECK_NOTHING, CHECK_OUTPUT_MAX_CHARS, CHECK_SINCE_ENV, CHECK_TIMEOUT_MS, CHECK_WAKE } from '../routineCheck.js'
 import { ROUTINE_TOOL_CALL_LIMIT } from '../routineCapability.js'
 import {
   ROUTINE_TOOL_NAMES,
@@ -23,11 +25,25 @@ const SCHEDULING_RULES = [
   'After saving, Manor itself posts the exact moment and timezone in the chat (the result\'s confirm field). Confirm in one short line in their language with the same day and time; do not contradict it.',
 ].join(' ')
 
+/**
+ * When a check script is worth writing, and how it answers. Beside the field rather than
+ * in the rules above: only a bot that is about to write one needs it.
+ */
+const CHECK_SCRIPT_RULES = [
+  `Optional bash script of at most ${ROUTINE_CHECK_SCRIPT_MAX_CHARS} characters that Manor runs before each scheduled fire, without a model call, so a fire that finds nothing costs no usage. An empty string removes it.`,
+  'Worth it when a shell command can answer yes or no cheaply: a new commit, a changed file or page, a failed job, a new item in a feed. Not when the work needs your judgment every time, always produces something, or reads a source only your connectors reach. Not with action remind.',
+  `The last line of stdout must be exactly ${CHECK_NOTHING} (you do not start, nothing is posted) or ${CHECK_WAKE} (you start with the prompt, plus everything printed above that line, up to ${CHECK_OUTPUT_MAX_CHARS} characters).`,
+  `Anything else counts as failed and starts you with the reason and the error output: a non-zero exit, no verdict line, or more than ${CHECK_TIMEOUT_MS / 1000} seconds.`,
+  `$${CHECK_SINCE_ENV} holds the UTC time of the last run you finished, like 2026-09-28T08:00:00+0000, which \`find -newermt\` and \`git log --since\` read as it is. Compare with that instead of keeping a state file: a check that finds nothing does not move it, so nothing is missed.`,
+  'It runs with bash -eu -o pipefail in your working folder of this chat, with your own shell access. A grep without a match exits 1, so write "|| true" where no match is normal. Use absolute paths, only read, leave nothing running, and never put a credential in it.',
+  'Test it in your shell with both answers before you save it. Run now skips the check.',
+].join(' ')
+
 const tools = [
   {
     name: 'routine_list',
     description:
-      'List the routines and one-time reminders or checks of your current direct message, with their status (scheduled, running, done, failed, expired, cancelled, active, off). Use this before changing or cancelling one so you have its routineId, and to answer what is scheduled.',
+      'List the routines and one-time reminders or checks of your current direct message, with their status (scheduled, running, done, failed, expired, cancelled, active, off). Use this before changing or cancelling one so you have its routineId, to read or reuse a check script, and to answer what is scheduled.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -47,6 +63,7 @@ const tools = [
         timezone: { type: 'string', description: 'IANA timezone; omit for Europe/Amsterdam.' },
         enabled: { type: 'boolean', description: 'Whether the schedule is active.' },
         notify: { type: 'boolean', description: 'Whether a finished run should ask the user for attention. One-time work notifies by default.' },
+        checkScript: { type: 'string', description: CHECK_SCRIPT_RULES },
       },
       additionalProperties: false,
     },

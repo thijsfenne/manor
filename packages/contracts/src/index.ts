@@ -4490,6 +4490,22 @@ export const ROUTINE_UNREAD_LIMIT = 50
 /** How much of a run's result travels with the history; the thread keeps the rest. */
 export const ROUTINE_RESULT_MAX_CHARS = 8000
 
+/** The longest check script a routine keeps. A check is a cheap question, not a program. */
+export const ROUTINE_CHECK_SCRIPT_MAX_CHARS = 8_000
+
+/**
+ * What a routine's check script last did. One value per routine, overwritten by the
+ * next check, so a check every few minutes leaves nothing behind that grows.
+ */
+export const RoutineCheckSchema = z.object({
+  at: z.number(),
+  /** `nothing` started no agent, `woke` did, and `failed` did too: a broken check never stops a routine. */
+  result: z.enum(['nothing', 'woke', 'failed']),
+  /** Why a check failed, in words the row can show. Null otherwise. */
+  reason: z.string().nullable(),
+})
+export type RoutineCheck = z.infer<typeof RoutineCheckSchema>
+
 const RoutineShapeSchema = z.object({
   id: z.string(),
   // The room this routine's runs are created in, or null for a continuing DM target.
@@ -4534,6 +4550,15 @@ const RoutineShapeSchema = z.object({
    * persona's message without a model call, for a literal reminder in a DM.
    */
   action: RoutineActionSchema.default('run'),
+  /**
+   * A bash script Manor runs before a scheduled fire, without a model call, to decide
+   * whether the agent has to start at all. Null for a routine that always starts it.
+   * The bot writes it through its routine tools and the user can only read or remove
+   * it, so a form never sends it.
+   */
+  checkScript: z.string().max(ROUTINE_CHECK_SCRIPT_MAX_CHARS).nullable().default(null),
+  /** What the script said last time, null before its first check. */
+  lastCheck: RoutineCheckSchema.nullable().default(null),
   enabled: z.boolean().default(true),
   /**
    * Whether a finished run wants the user.
@@ -4762,6 +4787,8 @@ export const RoutineDraftSchema = RoutineShapeSchema.omit({
   endState: true,
   endedAt: true,
   unreadRunIds: true,
+  checkScript: true,
+  lastCheck: true,
   createdAt: true,
 }).extend({
   id: z.string().optional(),
@@ -5690,6 +5717,9 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // neither of them asked for. Enabling is also what recomputes `nextRunAt`, which
   // is why it is its own message and not a `save_routine` the UI has to assemble.
   z.object({ type: z.literal('set_routine_enabled'), routineId: z.string(), enabled: z.boolean() }),
+  // Removes a routine's check script, so every fire starts the agent again. Its own
+  // message because a form save carries no script and therefore cannot drop one.
+  z.object({ type: z.literal('remove_routine_check'), routineId: z.string() }),
   // Asked lazily, because a history reads transcripts: the run threads of a project
   // routine, or the DM a continuing routine speaks in.
   z.object({ type: z.literal('get_routine_runs'), routineId: z.string() }),

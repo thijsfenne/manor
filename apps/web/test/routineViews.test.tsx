@@ -48,7 +48,7 @@ const routine: Routine = {
   lastContextTokens: null,
   runAt: null,
   lateUntil: null,
-  action: 'run',
+  action: 'run', checkScript: null, lastCheck: null,
   endState: null,
   endedAt: null,
   unreadRunIds: [],
@@ -121,7 +121,7 @@ const renderPage = (props: Partial<PageProps> = {}) => {
     onMarkAllRunsRead={() => {}}
     onSave={() => true}
     onDelete={() => true}
-    onSetEnabled={() => true}
+    onSetEnabled={() => true} onRemoveCheck={() => true}
     onRunNow={() => true}
     onDismissNotice={() => {}}
     onDialogChange={() => {}}
@@ -146,13 +146,26 @@ const renderDetail = (props: Partial<ComponentProps<typeof RoutineDetail>> = {})
     onMarkRead={() => {}}
     onDelete={() => true}
     onDeleted={() => {}}
-    onSetEnabled={() => true}
+    onSetEnabled={() => true} onRemoveCheck={() => true}
     onRunNow={() => true}
     {...props}
   />,
 )
 
 describe('routine management surfaces', () => {
+  it('shows what the check script did last, and the script to read or remove', () => {
+    const checked = (lastCheck: Routine['lastCheck']) => renderDetail({ routine: { ...routine, checkScript: 'gh run list', lastCheck } })
+
+    expect(checked(null)).toContain('Not run yet')
+    expect(checked({ at: 0, result: 'nothing', reason: null })).toContain('Nothing new, Thu')
+    expect(checked({ at: 0, result: 'woke', reason: null })).toContain('Found something new, Thu')
+    const failed = checked({ at: 0, result: 'failed', reason: 'It exited with code 1.' })
+    expect(failed).toMatch(/Failed, Thu.*It exited with code 1\./)
+    expect(failed).toContain('gh run list')
+    expect(failed).toContain('Remove check script')
+    expect(renderDetail()).not.toContain('heck script')
+  })
+
   it('edits a single routine with model and effort even with no personas', () => {
     const html = renderToStaticMarkup(<RoutineDialog
       initial={{ ...routine, projectId: null, botId: '__single__', model: 'gpt-5.6-sol', effort: 'high' }}
@@ -356,7 +369,7 @@ describe('routine management surfaces', () => {
         onRequestHistory={() => {}}
         onSave={() => true}
         onDelete={() => true}
-        onSetEnabled={() => true}
+        onSetEnabled={() => true} onRemoveCheck={() => true}
         onRunNow={() => true}
         onDismissNotice={() => {}}
         onDialogChange={() => {}}

@@ -370,6 +370,7 @@ export function DestinationView({
           onSave={manor.saveRoutine}
           onDelete={manor.deleteRoutine}
           onSetEnabled={manor.setRoutineEnabled}
+          onRemoveCheck={manor.removeRoutineCheck}
           onRunNow={manor.runRoutineNow}
           onDismissNotice={manor.dismissNotice}
           onDialogChange={onDialogChange}

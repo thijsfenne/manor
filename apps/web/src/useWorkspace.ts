@@ -423,6 +423,8 @@ export interface Manor {
    * flipping one routine must not be able to compose into a routine neither asked for.
    */
   setRoutineEnabled: (routineId: string, enabled: boolean) => boolean
+  /** Every fire starts the bot again. */
+  removeRoutineCheck: (routineId: string) => boolean
   /** Fires a routine outside its schedule. The server refuses one that is off. */
   runRoutineNow: (routineId: string) => boolean
   /**
@@ -1879,6 +1881,14 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
+  const removeRoutineCheck = useCallback(
+    (routineId: string) => {
+      setWorkspace(clearNotice)
+      return send({ type: 'remove_routine_check', routineId })
+    },
+    [send],
+  )
+
   const runRoutineNow = useCallback(
     (routineId: string) => {
       setWorkspace(clearNotice)
@@ -2056,6 +2066,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     saveRoutine,
     deleteRoutine,
     setRoutineEnabled,
+    removeRoutineCheck,
     runRoutineNow,
     getRoutineRuns,
     getDmFiles,

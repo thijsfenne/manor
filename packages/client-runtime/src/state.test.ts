@@ -188,7 +188,7 @@ const dmRoutine: Routine = {
   lastContextTokens: null,
   runAt: null,
   lateUntil: null,
-  action: 'run',
+  action: 'run', checkScript: null, lastCheck: null,
   endState: null,
   endedAt: null,
   unreadRunIds: [],
