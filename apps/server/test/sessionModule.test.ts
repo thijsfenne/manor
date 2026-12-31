@@ -509,9 +509,9 @@ describe('Whole-Session diff', () => {
     const mapping = [{ sourcePath: root, worktreePath: worktree, branch: 'manor/session', createdAt: 1 }]
     writeFileSync(path.join(worktree, 'new.txt'), 'made\n')
     expect(await unmeasuredFiles([failed([])], [worktree], mapping)).toEqual({ files: [path.join(worktree, 'new.txt')] })
-    // Past what one Git call takes, the card says so instead of blocking the result.
+    // Past what one Git call takes (1 MB on macOS, 2 MB on Linux), the card says so instead of blocking the result.
     const long = 'x'.repeat(230)
-    for (let at = 0; at < 5_000; at += 1) writeFileSync(path.join(worktree, `${long}${at}`), '')
+    for (let at = 0; at < 10_000; at += 1) writeFileSync(path.join(worktree, `${long}${at}`), '')
     expect(await unmeasuredFiles([failed([])], [worktree], mapping)).toEqual({ files: [], line })
   }, 30_000)
 

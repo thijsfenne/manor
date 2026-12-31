@@ -17,14 +17,16 @@ const run = (command: string, args: string[], input = '') => spawnSync(command, 
   encoding: 'utf8',
   env: { PATH: process.env['PATH'], HOME: root, GIT_CONFIG_NOSYSTEM: '1', MANOR_PRIVATE_NAMES_FILE: names },
 })
-const git = (...args: string[]): string => {
-  const result = run('git', args)
+const git = (...args: string[]): string => gitWith('', ...args)
+const gitWith = (input: string, ...args: string[]): string => {
+  const result = run('git', args, input)
   if (result.status !== 0) throw new Error(result.stderr)
   return result.stdout.trim()
 }
 const commit = (message: string): string => {
   git('add', '-A')
-  git('commit', '-qm', message)
+  // On stdin, because Linux takes no single argument over 128 KB.
+  gitWith(message, 'commit', '-qF', '-')
   return git('rev-parse', 'HEAD')
 }
 const write = (file: string, text: string): void => {

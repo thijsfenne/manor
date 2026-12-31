@@ -87,6 +87,7 @@ afterEach(() => {
   for (const ask of made.splice(0)) ask.end()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function setup(options: { shot?: (request: PictureRequest) => TakenShot; stopArmed?: () => boolean; macos?: string[] } = {}) {
@@ -245,6 +246,8 @@ describe('the quick ask settings', () => {
   })
 
   it('say who else holds the shortcut, and let it go when it changes', async () => {
+    // Quick ask has no settings outside macOS, and CI runs this on Linux.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
     const { call, store } = setup({ macos: ['Shift+Command+Space'] })
     host.refused.add('Control+Alt+K')
     expect(await call(QUICK_ASK_SETTINGS_CHANNEL, MANOR)).toMatchObject({ shortcut: DEFAULT_SHORTCUT, taken: null })

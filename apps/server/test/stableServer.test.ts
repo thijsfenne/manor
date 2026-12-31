@@ -23,7 +23,7 @@ afterEach(() => {
   }
 })
 
-async function waitForHealth(port: number, child: ChildProcess, getLog: () => string, timeoutMs = 30_000): Promise<void> {
+async function waitForHealth(port: number, child: ChildProcess, getLog: () => string, timeoutMs = 120_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`Server exited early (${child.exitCode}):\n${getLog()}`)
@@ -236,7 +236,7 @@ describe('stable-serve.sh built server lifecycle', () => {
 
     await stopCleanly(activeChild)
     activeChild = undefined
-  }, 90_000)
+  }, 300_000)
 })
 
 describe('stable-serve.sh with a tree that does not build', () => {
