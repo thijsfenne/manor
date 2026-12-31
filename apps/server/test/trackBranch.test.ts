@@ -227,7 +227,21 @@ async function setup(options: { hook?: string } = {}) {
     const { handoff } = await session(key)
     await send({ type: 'confirm_work_goal', handoffId: handoff!.id, version: handoff!.version, mergeInto: (await folder()).branch })
   }
-  const restart = async () => { for (const service of services) service.tracks.stop(); server.manor = await boot() }
+  /**
+   * One process owns the store, so the old server is gone before the next one starts. Here it
+   * lives on in the same process: it finishes its look and never looks again, or both land one
+   * step at once. `down` is what the store holds while no server runs.
+   */
+  const restart = async (down: () => Promise<unknown> = async () => undefined) => {
+    for (const { tracks } of services) {
+      tracks.stop()
+      const last = tracks.tick()
+      tracks.tick = async () => undefined
+      await last
+    }
+    await down()
+    server.manor = await boot()
+  }
   const inner = () => current
   return { root, source, store, works, told, track, briefs, prompts, steered, refused, troubles, server, send, chat, id, state, session, sessions, plan, eventually, merged, held, finished, card, land, landed, blocked, folder, subjects, onMain, elsewhere, worktreeOf, confirm, restart, inner }
 }
@@ -667,10 +681,9 @@ describe('a Track on its own branch', () => {
     await t.plan({ a: [] })
     await t.finished()
     const own = await t.folder()
-    await t.store.updateTrack(t.id, (held) => ({ ...held, landing: {
+    await t.restart(() => t.store.updateTrack(t.id, (held) => ({ ...held, landing: {
       step: 'main', state: 'pending', keys: ['a'], tips: { [own.worktreePath]: git(t.source, 'rev-parse', own.branch) },
-    } }))
-    await t.restart()
+    } })))
     await t.landed('a')
     expect(t.subjects()).toEqual(['Change a', 'Initial'])
   }, 40_000)
