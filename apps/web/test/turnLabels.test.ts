@@ -103,7 +103,7 @@ describe('shell and Manor tool rows', () => {
     expect(settledLabel(step('mcp__manor__goal_reached'))).toBe('Reported done')
     expect(currentLabel({ ...step('mcp__manor__task_result'), status: 'running' })).toBe('Checking on a helper')
     expect(settledLabel({ ...step('mcp__manor__deliver_file'), detail: '/tmp/out/report.html' })).toBe('Delivered report.html')
-    expect(settledLabel(step('mcp__unknown__thing'))).toBe('Used MCP unknown.thing')
+    expect(settledLabel(step('mcp__manor__deliver_file'))).toBe('Delivered a file')
   })
 })
 

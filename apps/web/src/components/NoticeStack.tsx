@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   Alert02Icon,
-  Brain02Icon,
+  Brain03Icon,
   BubbleChatIcon,
   CheckmarkCircle02Icon,
   DashboardSpeed01Icon,
@@ -34,7 +34,7 @@ const MARKS: Record<NoticeKind, { icon: typeof Alert02Icon; tone: string }> = {
   limit: { icon: DashboardSpeed01Icon, tone: 'text-warn' },
   success: { icon: CheckmarkCircle02Icon, tone: 'text-ok' },
   error: { icon: Alert02Icon, tone: 'text-danger' },
-  memory: { icon: Brain02Icon, tone: 'text-muted' },
+  memory: { icon: Brain03Icon, tone: 'text-muted' },
   merged: { icon: GitMergeIcon, tone: 'text-ok' },
   reopened: { icon: RefreshIcon, tone: 'text-muted' },
 }

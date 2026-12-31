@@ -1766,10 +1766,12 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         }
         // "mock trace" runs one realistic stretch of mixed work between two sentences, so the
         // spike shows grouped reads and searches, described and bare commands, a failure
-        // with its reason and a polled helper, without any real CLI.
+        // with its reason, a polled helper, connector calls, an edit and a thought, without
+        // any real CLI.
         if (/\bmock trace\b/i.test(lastUserLine(input))) {
           const at = `${input.threadId}-${Date.now()}`
           queue.push({ type: 'message', messageId: `${messageId}-trace`, text: 'Ik draai de review-probe en kijk naar de capping.' })
+          queue.push({ type: 'reasoning', text: 'The probe reads capped targets, so the driver and the edit parser come first.' })
           const steps: [Extract<RuntimeEvent, { type: 'tool_use' }>, 'success' | 'error', string?][] = [
             [{ type: 'tool_use', toolCallId: `t1-${at}`, tool: 'Read', detail: 'apps/server/src/drivers/codexDriver.ts', targets: ['apps/server/src/drivers/codexDriver.ts'] }, 'success'],
             [{ type: 'tool_use', toolCallId: `t2-${at}`, tool: 'Read', detail: 'apps/server/src/drivers/edits.ts', targets: ['apps/server/src/drivers/edits.ts'] }, 'success'],
@@ -1785,6 +1787,10 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             [{ type: 'tool_use', toolCallId: `t9-${at}`, tool: 'mcp__manor__task_result' }, 'success'],
             [{ type: 'tool_use', toolCallId: `t10-${at}`, tool: 'mcp__manor__task_result' }, 'success'],
             [{ type: 'tool_use', toolCallId: `t11-${at}`, tool: 'mcp__manor__task_result' }, 'success'],
+            [{ type: 'tool_use', toolCallId: `t12-${at}`, tool: 'mcp__computer__get_window_state' }, 'success'],
+            [{ type: 'tool_use', toolCallId: `t13-${at}`, tool: 'mcp__computer__click' }, 'error', 'No such window'],
+            [{ type: 'tool_use', toolCallId: `t14-${at}`, tool: 'mcp__linear__list_issues', detail: 'capping' }, 'success'],
+            [{ type: 'tool_use', toolCallId: `t15-${at}`, tool: 'Edit', detail: '/repo/capped.ts', targets: ['/repo/capped.ts'], edits: [{ path: '/repo/capped.ts', before: 'cap = 1', after: 'cap = 2' }] }, 'success'],
           ]
           for (const [use, outcome, error] of steps) {
             if (stopped) return

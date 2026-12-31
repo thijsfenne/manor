@@ -781,6 +781,10 @@ const snapshots = {
       ['Shell', { detail: 'git diff --stat', command: 'git diff --stat' }],
       ['Shell', { subject: 'List the review probes', detail: 'ls test/.review', command: 'ls test/.review' }],
       ['mcp__manor__set_session_status', {}],
+      ['mcp__computer__get_window_state', {}],
+      ['mcp__computer__click', {}, 'No such window'],
+      ['mcp__linear__list_issues', { detail: 'capping' }],
+      ['Edit', { detail: '/repo/capped.ts', targets: ['/repo/capped.ts'], edits: [{ path: '/repo/capped.ts', before: 'cap = 1', after: 'cap = 2' }] }],
       ['mcp__manor__goal_reached', {}],
     ]
     return [
@@ -791,6 +795,7 @@ const snapshots = {
         { id: `mt-r${index}`, ts: t + 2_001 + index * 2, type: 'tool_result', ...a, toolCallId: `mt-call-${index}`,
           outcome: error === undefined ? 'success' : 'error', ...(error === undefined ? {} : { error }) },
       ]),
+      { id: 'mt-think', ts: t + 59_000, type: 'reasoning', ...a, text: 'The probe reads capped targets, so the driver and the edit parser come first.' },
       { id: 'mt-m2', ts: t + 60_000, type: 'bot_message', ...a, messageId: 'mt-m2', text: 'De probe stond nog niet op disk; de tests zijn groen.' },
       // A table wider than the screen (three capped columns), then one that fits.
       { id: 'mt-m3', ts: t + 60_002, type: 'bot_message', ...a, messageId: 'mt-m3', text: [

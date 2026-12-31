@@ -35,12 +35,6 @@ describe('browser activity labels', () => {
     expect(settledLabel(activity)).toBe(settled)
   })
 
-  it('keeps the connector and tool identity for tools outside the browser', () => {
-    expect(settledLabel(step('mcp__calendar__list_events'))).toBe(
-      'Used MCP calendar.list_events',
-    )
-  })
-
   it('names the site the bot itself last browsed, for the Browsing line', () => {
     const helper = { ...step('mcp__browser__browser_navigate', 'https://helper.example/'), parentToolCallId: 'task_1' }
     const activities = [

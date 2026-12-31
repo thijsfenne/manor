@@ -1,3 +1,4 @@
+import { connectorCall, connectorLabel } from './connectorLabels'
 import { plainCommand } from './plainCommand'
 import { isToolStep, type ToolStep, type TurnActivity, type TurnRow } from './state'
 
@@ -11,21 +12,25 @@ const readTools = /^(read|view|open)/i
 const searchTools = /(search|grep|find)/i
 const editTools = /^(edit|write|patch|notebook)/i
 const shellTools = /(bash|shell|command|terminal)/i
+const SKILL_TOOL = 'mcp__skills__read_skill'
 const browserTools = /(?:^|__)browser_(navigate|snapshot|click|type|select|press|scroll|wait|run|screenshot|tabs)$/
 
 type BrowserAction = 'navigate' | 'snapshot' | 'click' | 'type' | 'select' | 'press' | 'scroll' | 'wait' | 'run' | 'screenshot' | 'tabs'
 
 export function isReadTool(tool: string) {
-  return readTools.test(tool) || tool === 'mcp__skills__read_skill' || /^(WebFetch|web_fetch)$/i.test(tool)
+  // Of the connector calls only a skill is read like a file; "readwise.search" is not.
+  return tool === SKILL_TOOL || (connectorCall(tool) === undefined && (readTools.test(tool) || /^(WebFetch|web_fetch)$/i.test(tool)))
 }
 export function isSearchTool(tool: string) {
-  return searchTools.test(tool)
+  // By the tool's own name: a connector called "search-console" does more than search.
+  return searchTools.test(connectorCall(tool)?.tool ?? tool)
 }
 export function isEditTool(tool: string) {
-  return editTools.test(tool)
+  return connectorCall(tool) === undefined && editTools.test(tool)
 }
 export function isShellTool(tool: string) {
-  return shellTools.test(tool)
+  // A connector's tool never runs a command on this Mac's shell, whatever its name says.
+  return connectorCall(tool) === undefined && shellTools.test(tool)
 }
 export function isBrowserTool(tool: string) {
   return browserTools.test(tool)
@@ -203,47 +208,20 @@ export function cleanCommand(detail: string): string {
   return text
 }
 
-/**
- * Manor's own tools and a few provider housekeeping calls, by what they mean. Raw
- * names such as "Used MCP manor.goal_reached" told nobody what happened.
- */
+/** A few provider housekeeping calls, by what they mean. Connector calls are in `connectorLabels`. */
 const NAMED_TOOLS: Readonly<Record<string, readonly [string, string]>> = {
-  mcp__manor__goal_reached: ['Reporting done', 'Reported done'],
-  mcp__manor__react: ['Reacting', 'Reacted'],
-  mcp__manor__set_session_status: ['Updating the status', 'Updated the status'],
-  mcp__manor__write_instructions: ['Writing its instructions', 'Wrote its instructions'],
-  mcp__manor__update_project_file: ['Updating project notes', 'Updated project notes'],
-  mcp__manor__update_notes: ['Updating its notes', 'Updated its notes'],
-  mcp__work__start_work: ['Proposing a Session', 'Proposed a Session'],
-  mcp__manor__task_result: ['Checking on a helper', 'Checked on a helper'],
-  mcp__manor__task_cancel: ['Cancelling a helper', 'Cancelled a helper'],
-  mcp__manor__subagent_capabilities: ['Checking helper models', 'Checked helper models'],
-  mcp__manor__send_to_session: ['Messaging a Session', 'Messaged a Session'],
-  mcp__manor__read_session: ['Reading a Session', 'Read a Session'],
-  mcp__manor__report_to_project: ['Reporting to the project', 'Reported to the project'],
-  mcp__manor__answer_session_question: ['Answering a Session', 'Answered a Session'],
-  mcp__manor__review_passed: ['Passing the review', 'Passed the review'],
-  mcp__manor__ask_user: ['Asking you', 'Asked you'],
-  mcp__manor__prepare_outbound_draft: ['Drafting a message', 'Drafted a message'],
-  mcp__manor__message_bot: ['Messaging a bot', 'Messaged a bot'],
-  mcp__routines__routine_list: ['Checking routines', 'Checked routines'],
-  mcp__routines__routine_runs: ['Checking routine runs', 'Checked routine runs'],
-  mcp__routines__routine_cancel: ['Cancelling a routine', 'Cancelled a routine'],
-  mcp__artifacts__artifact_search: ['Searching mymind', 'Searched mymind'],
-  mcp__artifacts__artifact_view: ['Viewing mymind items', 'Viewed mymind items'],
-  mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL: ['Using Composio', 'Used Composio'],
-  mcp__composio__COMPOSIO_SEARCH_TOOLS: ['Finding Composio tools', 'Found Composio tools'],
   ToolSearch: ['Loading tools', 'Loaded tools'],
   GetMcpTools: ['Loading tools', 'Loaded tools'],
+  // Grok's connector gateway, on a call that did not say which tool it meant.
+  use_tool: ['Using a connector', 'Used a connector'],
   manage_task: ['Checking on a command', 'Checked on a command'],
   schedule: ['Setting a timer', 'Set a timer'],
 }
 
 /** A named tool's label, with its one useful object where the call carries one. */
 function namedLabel(activity: ToolStep, running: boolean): string | undefined {
-  if (activity.tool === 'mcp__manor__deliver_file') {
-    const file = activity.detail === undefined ? '' : ` ${shortTarget(activity.detail)}`
-    return `${running ? 'Delivering' : 'Delivered'}${file || ' a file'}`
+  if (activity.tool === 'mcp__manor__deliver_file' && activity.detail !== undefined) {
+    return `${running ? 'Delivering' : 'Delivered'} ${shortTarget(activity.detail)}`
   }
   if (/^list_dir$/i.test(activity.tool)) {
     const folder = activity.detail === undefined ? '' : ` ${shortTarget(activity.detail)}`
@@ -253,7 +231,9 @@ function namedLabel(activity: ToolStep, running: boolean): string | undefined {
     return `${running ? 'Watching' : 'Watched'} ${clamp(activity.detail)}`
   }
   const named = NAMED_TOOLS[activity.tool]
-  return named === undefined ? undefined : named[running ? 0 : 1]
+  if (named !== undefined) return named[running ? 0 : 1]
+  // Skills are read like files, so their row keeps the read label with the skill's name.
+  return activity.tool === SKILL_TOOL ? undefined : connectorLabel(activity.tool, running)
 }
 
 /** A code search's pattern and where it looked, from the driver's `“pattern” in place`. */
@@ -345,8 +325,8 @@ export function currentLabel(activity: ToolStep): string {
     const object = commandObject(activity)
     return object === undefined ? 'Running a command' : `Running ${object}`
   }
-  if (isTaskTool(activity.tool)) return detail ?? `Using ${displayTool(activity.tool)}`
-  return `Using ${displayTool(activity.tool)}${suffix}`
+  if (isTaskTool(activity.tool)) return detail ?? `Using ${activity.tool}`
+  return `Using ${activity.tool}${suffix}`
 }
 
 /** Background work has not settled while it runs, even though its call returned. */
@@ -378,8 +358,8 @@ export function settledLabel(activity: ToolStep): string {
     const object = commandObject(activity)
     return `${stopped ? 'Stopped' : 'Ran'}${object === undefined ? ' a command' : ` ${object}`}`
   }
-  if (isTaskTool(activity.tool)) return described ?? `Used ${displayTool(activity.tool)}`
-  return `Used ${displayTool(activity.tool)}${detail}`
+  if (isTaskTool(activity.tool)) return described ?? `Used ${activity.tool}`
+  return `Used ${activity.tool}${detail}`
 }
 
 /**
@@ -388,10 +368,6 @@ export function settledLabel(activity: ToolStep): string {
  * task ends up on (a save without `enabled` keeps a paused task paused).
  */
 const SCHEDULE_TOOL = 'mcp__routines__routine_save'
-
-const displayTool = (tool: string): string => tool.startsWith('mcp__')
-  ? `MCP ${tool.slice(5).replaceAll('__', '.')}`
-  : tool
 
 /**
  * How long a finished turn took, or nothing when the transcript cannot say. Older

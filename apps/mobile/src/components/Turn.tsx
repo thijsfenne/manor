@@ -1,7 +1,7 @@
 import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
-import Brain02Icon from '@hugeicons/core-free-icons/Brain02Icon'
+import Brain03Icon from '@hugeicons/core-free-icons/Brain03Icon'
 import CancelCircleIcon from '@hugeicons/core-free-icons/CancelCircleIcon'
 import Copy01Icon from '@hugeicons/core-free-icons/Copy01Icon'
 import NoteEditIcon from '@hugeicons/core-free-icons/NoteEditIcon'
@@ -392,7 +392,7 @@ export function Turn({
             <FooterIconButton
               accessibilityLabel="Memory used"
               accessibilityState={{ expanded: memoryOpen }}
-              icon={Brain02Icon}
+              icon={Brain03Icon}
               iconSize={15}
               onPress={() => setMemoryOpen(true)}
             />
@@ -670,7 +670,7 @@ function TurnActions({
     canReply ? <ActionRow icon={ReplyIcon} key="reply" label="Reply" onPress={onReply} /> : null,
     canCopy ? <ActionRow icon={Copy01Icon} key="copy" label="Copy" onPress={() => { onClose(); onCopy() }} /> : null,
     canQuote ? <ActionRow icon={TextSelectionIcon} key="quote" label="Quote text" onPress={onQuote} /> : null,
-    hasMemory ? <ActionRow icon={Brain02Icon} key="memory" label="Memory used" onPress={onMemory} /> : null,
+    hasMemory ? <ActionRow icon={Brain03Icon} key="memory" label="Memory used" onPress={onMemory} /> : null,
     hasMemoryChanges ? <ActionRow icon={NoteEditIcon} key="changes" label="Memory updated" onPress={onMemoryChanges} /> : null,
     trace === undefined ? null : <ActionRow icon={Wrench01Icon} key="trace" label={trace === 'open' ? 'Hide work' : 'Show work'} onPress={onTrace} />,
   ].filter((row) => row !== null)
@@ -1092,8 +1092,8 @@ function ReasoningRow({ step }: { step: ReasoningStep }) {
   const [open, setOpen] = useState(false)
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)} style={styles.stepRow}>
-      <StepIcon color={colors.dim} icon={Brain02Icon} />
-      <Text numberOfLines={open ? undefined : 1} selectable={open} style={[styles.stepText, styles.thought]}>
+      <StepIcon color={colors.dim} icon={Brain03Icon} />
+      <Text numberOfLines={open ? undefined : 1} selectable={open} style={[styles.stepText, styles.thought, open && styles.stepProse]}>
         {open ? step.text : firstLine(step.text)}
       </Text>
     </Pressable>
@@ -1112,8 +1112,8 @@ function RoutineTriggerRow({ trigger }: { trigger: RoutineTrigger }) {
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)} style={styles.stepRow}>
       <StepIcon color={colors.dim} icon={Clock01Icon} />
       <View style={styles.triggerCopy}>
-        <Text style={[styles.stepText, styles.trigger]}>{label}</Text>
-        {open ? <Text selectable style={[styles.stepText, styles.trigger]}>{trigger.prompt}</Text> : null}
+        <Text style={styles.stepText}>{label}</Text>
+        {open ? <Text selectable style={[styles.stepText, styles.stepProse]}>{trigger.prompt}</Text> : null}
       </View>
     </Pressable>
   )
@@ -1156,6 +1156,7 @@ function ToolRow({ step, active, accent }: { step: ToolStep; active: boolean; ac
       {open ? (
         <View style={styles.stepDetail}>
           {detail.error === undefined ? null : <Text selectable style={styles.detailText}>{detail.error}</Text>}
+          {detail.tool === undefined ? null : <Text selectable style={styles.detailPath}>{detail.tool}</Text>}
           {detail.targets?.map((target, index) => (
             <Text key={`${index}:${target}`} selectable style={styles.detailPath}>{target}</Text>
           ))}
@@ -1532,8 +1533,9 @@ const styles = StyleSheet.create({
   thumbnails: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: 18, flexShrink: 0, marginTop: 1, paddingLeft: spacing.sm },
   thumbnail: { width: 24, height: 16, borderRadius: radius.xs, backgroundColor: colors.surface2 },
   thumbnailMore: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
-  thought: { fontSize: 12, fontStyle: 'italic', lineHeight: 17 },
-  trigger: { fontSize: 12, lineHeight: 17 },
+  thought: { fontStyle: 'italic' },
+  // The full text a thought or a routine opens onto, smaller than the row that names it.
+  stepProse: { fontSize: 12, lineHeight: 17 },
   triggerCopy: { flexShrink: 1, gap: spacing.xs },
   card: { gap: spacing.sm, borderRadius: radius.md, ...squircle, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   askItem: { gap: 2 },

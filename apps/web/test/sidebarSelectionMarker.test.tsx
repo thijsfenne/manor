@@ -1,7 +1,7 @@
 import { CURRENT_CHECKOUT, type BotConfig, type Chat } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { Brain02Icon, BubbleChatIcon, Files01Icon } from '@hugeicons/core-free-icons'
+import { Brain03Icon, BubbleChatIcon, Files01Icon } from '@hugeicons/core-free-icons'
 import { ChatListView } from '../src/components/chats/ChatListView'
 import { RightRail, doorsInRow } from '../src/components/RightRail'
 import { chatList, emptyWorkspace } from '../src/state'
@@ -102,7 +102,7 @@ describe('the sidebar selection marker', () => {
       <RightRail
         items={[
           { id: 'files', label: 'Files', icon: Files01Icon },
-          { id: 'memory', label: 'Project memory', icon: Brain02Icon },
+          { id: 'memory', label: 'Project memory', icon: Brain03Icon },
         ]}
         layout={[]}
         onSelect={() => {}}

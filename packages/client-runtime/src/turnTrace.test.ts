@@ -672,7 +672,8 @@ describe('trace rows', () => {
     expect(stepDetail(tool('a', 'Shell', { command: 'pnpm build', status: 'error', error: 'exit 1' })))
       .toEqual({ command: 'pnpm build', error: 'exit 1' })
     expect(stepDetail(tool('b', 'Read', { targets: ['/repo/src/a.ts'] }))).toEqual({ targets: ['/repo/src/a.ts'] })
-    expect(stepDetail(tool('c', 'mcp__manor__goal_reached'))).toBeUndefined()
+    expect(stepDetail(tool('c', 'mcp__manor__goal_reached'))).toEqual({ tool: 'mcp__manor__goal_reached' })
+    expect(stepDetail(tool('d', 'ToolSearch'))).toBeUndefined()
   })
 })
 

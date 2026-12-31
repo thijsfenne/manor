@@ -53,7 +53,7 @@ export function EditGroup({ edits, unfolded = false }: { edits: FileEdit[]; unfo
     <Row>
       <button
         type="button"
-        className="group flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-[12px]"
+        className="group flex cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left [font:inherit]"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
@@ -75,8 +75,8 @@ export function EditGroup({ edits, unfolded = false }: { edits: FileEdit[]; unfo
 /** The pencil and the indent every row in this group hangs off. */
 function Row({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start gap-2 text-[12px]">
-      <span className="mt-[3px] shrink-0 text-dim">
+    <div className="flex min-w-0 items-start gap-2 text-[14px]">
+      <span className="mt-[4px] shrink-0 text-dim">
         <Icon icon={PencilEdit02Icon} size={14} />
       </span>
       <div className="min-w-0 flex-1">{children}</div>
@@ -102,7 +102,7 @@ function FileRow({ file }: { file: ChangedFile }) {
     <div>
       <button
         type="button"
-        className="group flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent p-0 text-left text-[12px]"
+        className="group flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent p-0 text-left [font:inherit]"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >

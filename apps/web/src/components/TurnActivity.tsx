@@ -1,6 +1,6 @@
 import {
   Clock01Icon,
-  Brain02Icon,
+  Brain03Icon,
   CancelCircleIcon,
   ChevronDownIcon,
   CommandLineIcon,
@@ -493,14 +493,14 @@ function ActivityScroll({ children, revision, followEnd }: { children: ReactNode
 function ReasoningRow({ step }: { step: ReasoningStep }) {
   const [open, setOpen] = useState(false)
   return (
-    <li data-chrome="" className="flex min-w-0 items-start gap-2">
+    <li data-chrome="" className="flex min-w-0 items-start gap-2 text-[14px]">
       <span className="mt-[4px] shrink-0 text-dim">
-        <Icon icon={Brain02Icon} size={14} />
+        <Icon icon={Brain03Icon} size={14} />
       </span>
       <div className="min-w-0 flex-1">
         <button
           type="button"
-          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left text-[12px] text-dim [font:inherit] hover:text-muted"
+          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left text-dim [font:inherit] hover:text-muted"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
@@ -530,14 +530,14 @@ function RoutineTriggerRow({ trigger }: { trigger: RoutineTrigger }) {
   const [open, setOpen] = useState(false)
   const late = trigger.dueAt !== undefined && trigger.ts - trigger.dueAt > ROUTINE_LATE_AFTER_MS
   return (
-    <li className="flex min-w-0 items-start gap-2">
+    <li className="flex min-w-0 items-start gap-2 text-[14px]">
       <span className="mt-[4px] shrink-0 text-dim">
         <Icon icon={Clock01Icon} size={14} />
       </span>
       <div className="min-w-0 flex-1">
         <button
           type="button"
-          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left text-[12px] text-dim [font:inherit] hover:text-muted"
+          className="w-full cursor-pointer border-0 bg-transparent p-0 text-left text-dim [font:inherit] hover:text-muted"
           aria-expanded={open}
           title={open ? 'Hide the prompt' : 'Show the prompt'}
           onClick={() => setOpen((value) => !value)}
@@ -718,6 +718,7 @@ function StepDetailBlock({ detail }: { detail: StepDetail }) {
   return (
     <div className="mt-1 mb-1.5 ml-[22px] flex min-w-0 flex-col gap-1.5 text-[12px] text-muted">
       {detail.error === undefined ? null : <p className="m-0 [overflow-wrap:anywhere]">{detail.error}</p>}
+      {detail.tool === undefined ? null : <p className="m-0 font-mono text-meta [overflow-wrap:anywhere]">{detail.tool}</p>}
       {detail.targets === undefined ? null : (
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0 font-mono text-meta [overflow-wrap:anywhere]">
           {detail.targets.map((target) => <li key={target}>{target}</li>)}

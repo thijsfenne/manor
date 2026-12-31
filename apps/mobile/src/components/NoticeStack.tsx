@@ -1,5 +1,5 @@
 import Alert02Icon from '@hugeicons/core-free-icons/Alert02Icon'
-import Brain02Icon from '@hugeicons/core-free-icons/Brain02Icon'
+import Brain03Icon from '@hugeicons/core-free-icons/Brain03Icon'
 import BubbleChatIcon from '@hugeicons/core-free-icons/BubbleChatIcon'
 import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02Icon'
 import DashboardSpeed01Icon from '@hugeicons/core-free-icons/DashboardSpeed01Icon'
@@ -51,7 +51,7 @@ const MARKS: Record<NoticeKind, { icon: IconSvgElement; color: typeof colors.ok 
   limit: { icon: DashboardSpeed01Icon, color: colors.warning },
   success: { icon: CheckmarkCircle02Icon, color: colors.ok },
   error: { icon: Alert02Icon, color: colors.danger },
-  memory: { icon: Brain02Icon, color: colors.muted },
+  memory: { icon: Brain03Icon, color: colors.muted },
   merged: { icon: GitMergeIcon, color: colors.ok },
   reopened: { icon: RefreshIcon, color: colors.muted },
 }

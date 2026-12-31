@@ -1,6 +1,7 @@
 import { EFFORTS, driverForModel, modelLabel, type BotStatus, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
 import { emptyThread, isToolStep, liveWritten, perRow, type ReasoningStep, type Row, type ToolStep, type TurnActivity as TurnStep, type TurnRow, type TurnSegment } from './state'
 import { activityDetail, activityKind, currentLabel, elapsedLabel, searchQuery, isBrowserTool, isMemoryWrite, isTaskTool, settledLabel, shortTarget, workedLabel } from './turnLabels'
+import { connectorCall } from './connectorLabels'
 import { waitingOn } from './sessionStatus'
 import type { ThreadShape } from './quietState'
 import { isCompacting, LIVE_COMPACT_DONE, LIVE_COMPACT_FAILED, LIVE_COMPACT_NOTE, LIVE_COMPACT_STOPPED } from './compacting'
@@ -687,9 +688,12 @@ function familyOf(step: ToolStep): { family: TraceFamily; identity: string } | u
   // A call with landed edits is an edit by kind, so it never joins a group.
   const kind = activityKind(step)
   if (kind === 'edit') return undefined
-  if (kind === 'read' || kind === 'search') return { family: kind, identity: kind }
-  // Word for word the same line: four database calls show "Used the database ×4",
-  // and the opened group still lists each call with its own command.
+  // A connector's search is not a search of the files, so it groups by its own label only.
+  if (kind === 'read' || (kind === 'search' && connectorCall(step.tool) === undefined)) return { family: kind, identity: kind }
+  // A connector's label is the same for a query that reads and one that deletes, so
+  // only the same tool with the same input counts as a repeat.
+  if (connectorCall(step.tool) !== undefined) return { family: 'same', identity: JSON.stringify([step.tool, settledLabel(step), step.subject, step.detail]) }
+  // Word for word the same line; the opened group still lists each call with its own command.
   return { family: 'same', identity: `same:${settledLabel(step)}` }
 }
 
@@ -746,18 +750,22 @@ export function groupLabel(group: Extract<TraceRow, { kind: 'group' }>): string 
   return `Read ${objects.join(', ')}`
 }
 
-/** What one step's row opens onto: the exact command, every full path, and why it failed. */
+/** What one step's row opens onto: the exact command or connector tool, every full path, and why it failed. */
 export interface StepDetail {
+  /** A connector call's exact tool name, which its row puts in plain words. */
+  tool?: string
   command?: string
-  /** A search's exact pattern, which its row only summarises. */
+  /** A search's exact pattern, or what a connector call was given, which its row only summarises. */
   query?: string
   targets?: string[]
   error?: string
 }
 
 export function stepDetail(step: ToolStep): StepDetail | undefined {
-  const query = activityKind(step) === 'search' ? searchQuery(step)?.pattern : undefined
+  const connector = connectorCall(step.tool) !== undefined || /^(?:mcp(?: |$)|use_tool$)/i.test(step.tool)
+  const query = connector ? step.subject ?? step.detail : activityKind(step) === 'search' ? searchQuery(step)?.pattern : undefined
   const detail: StepDetail = {
+    ...(connector ? { tool: step.tool } : {}),
     ...(step.command === undefined ? {} : { command: step.command }),
     ...(step.command !== undefined || query === undefined ? {} : { query }),
     ...((step.targets?.length ?? 0) === 0 ? {} : { targets: step.targets }),

@@ -1,4 +1,4 @@
-import { Brain02Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Brain03Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import type { ServerMessage } from '@manor/contracts'
 import { useEffect, useState } from 'react'
 import type { RequestEvents } from '../useRequest'
@@ -167,7 +167,7 @@ export function BotMemoryView({ chatId, name, memory, notes, tab, status, reques
               </div>
             ) : null}
             {state.kind !== 'ready' ? null : state.summary === null
-              ? <EmptyState icon={Brain02Icon} title="No bot memory yet" description="Manor writes a summary here when this conversation gets long." />
+              ? <EmptyState icon={Brain03Icon} title="No bot memory yet" description="Manor writes a summary here when this conversation gets long." />
               : <ChatSummaryView summary={state.summary} />}
           </>
         )}
@@ -179,12 +179,12 @@ export function BotMemoryView({ chatId, name, memory, notes, tab, status, reques
 /** The notes file as the bot's next turn gets it, or the honest reason there is none. */
 function StandingNotes({ name, memory, notes, onOpenAccess }: { name: string; memory: boolean; notes: BotNotesLoad; onOpenAccess: () => void }) {
   if (!memory) {
-    return <EmptyState icon={Brain02Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} action={{ label: 'Open Access', onClick: onOpenAccess }} />
+    return <EmptyState icon={Brain03Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} action={{ label: 'Open Access', onClick: onOpenAccess }} />
   }
   if (notes.kind === 'loading') return <p role="status" className="late-note m-0 px-5 py-4 text-dim">Loading notes…</p>
   if (notes.kind === 'error') return <p role="alert" className="m-0 px-5 py-4 text-danger">{notes.message}</p>
   if (notes.notes === undefined || notes.notes.content.trim() === '') {
-    return <EmptyState icon={Brain02Icon} title="No notes yet" description={`When you tell ${name} how you want it to work, it writes that here.`} />
+    return <EmptyState icon={Brain03Icon} title="No notes yet" description={`When you tell ${name} how you want it to work, it writes that here.`} />
   }
   return (
     <section aria-label="Standing notes">

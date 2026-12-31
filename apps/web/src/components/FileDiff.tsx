@@ -36,7 +36,7 @@ export function FileDiff({ edit, verb, flush = false }: FileDiffProps) {
     <div className={flush ? '' : 'mt-1.5'}>
       <button
         type="button"
-        className="group flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent p-0 text-left text-[12px] disabled:cursor-default"
+        className="group flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 border-0 bg-transparent p-0 text-left [font:inherit] disabled:cursor-default"
         aria-expanded={deleted || !hasDiff ? undefined : open}
         disabled={deleted || !hasDiff}
         onClick={() => setOpen((value) => !value)}

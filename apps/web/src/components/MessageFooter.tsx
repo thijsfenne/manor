@@ -1,4 +1,4 @@
-import { Brain02Icon, Copy01Icon, MoreHorizontalIcon, NoteEditIcon, ReplyIcon, TaskDone01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Brain03Icon, Copy01Icon, MoreHorizontalIcon, NoteEditIcon, ReplyIcon, TaskDone01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
@@ -114,7 +114,7 @@ function MessageActions({ text, trace, memoryChanges, onReply }: Omit<MessageFoo
         </>
       )}
       {trace === undefined ? null : (
-        <CardMark icon={Brain02Icon} label={markLabel(trace)}>
+        <CardMark icon={Brain03Icon} label={markLabel(trace)}>
           <MemoryTraceCard trace={trace} />
         </CardMark>
       )}
@@ -190,7 +190,7 @@ export function BubbleActions({ text, trace, memoryChanges, onReply, reaction, o
             {entries.map((entry) => (
               <MenuItem
                 key={entry.key}
-                icon={entry.key === 'copy' ? Copy01Icon : entry.key === 'steps' ? TaskDone01Icon : entry.key === 'trace' ? Brain02Icon : NoteEditIcon}
+                icon={entry.key === 'copy' ? Copy01Icon : entry.key === 'steps' ? TaskDone01Icon : entry.key === 'trace' ? Brain03Icon : NoteEditIcon}
                 onClick={() => {
                   if (entry.key === 'copy') { menu.close(); void copy(); return }
                   if (entry.key === 'steps') { menu.close(); onShowSteps?.(); return }
