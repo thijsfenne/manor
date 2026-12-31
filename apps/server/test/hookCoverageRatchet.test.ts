@@ -142,7 +142,7 @@ describe('pre-commit affected-test selector coverage', () => {
     const noHeadWeb = noHeadByDir.get('apps/web')
     expect(noHeadServer?.mode === 'full' || (noHeadServer?.files.length ?? 0) > 100).toBe(true)
     expect(noHeadWeb?.mode === 'full' || (noHeadWeb?.files.length ?? 0) > 100).toBe(true)
-  }, 90_000)
+  })
 
   it('handles barrel re-exports, type-only imports, mutable module state, and conservative fallbacks safely', async () => {
     const { planAffectedTests } = await loadSelector()
