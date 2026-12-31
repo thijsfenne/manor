@@ -7,7 +7,7 @@ import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 
 const ROWS: readonly { id: DesktopPermissionId; label: string; description: string }[] = [
   { id: 'accessibility', label: 'Accessibility', description: 'Lets bots click, type and read the apps you lend them.' },
-  { id: 'screen-recording', label: 'Screen Recording', description: 'Lets bots see the windows they work in.' },
+  { id: 'screen-recording', label: 'Screen Recording', description: 'Lets bots see the windows they work in, and the ones you ask about.' },
 ]
 
 const PENDING_HINT = 'Waiting for System Settings. If Manor is already switched on there, switch it off and on again.'

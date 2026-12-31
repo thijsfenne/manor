@@ -95,6 +95,7 @@ import {
 export type { GoalScreenshot }
 import type { DocumentOriginal, DraftEvent, Store } from './store.js'
 import { readDocuments } from './documentExtract.js'
+import { quickAskPictureName, type QuickAskRecord } from './quickAsk.js'
 import { parseSkillInvocations } from './skills/invocation.js'
 import type { WorkOrigin } from './workModule.js'
 import type { WorkToolRoom } from './workTool.js'
@@ -1832,6 +1833,24 @@ export class Orchestrator {
   /** A connect card's status, in the chat's append order, during or after its turn. */
   async recordConnectStatus(chatId: string, event: Extract<DraftEvent, { type: 'connect_status' }>): Promise<void> {
     await this.appendEvent(this.runtimeFor(chatId), chatId, event)
+  }
+
+  /**
+   * Adds a conversation the user continued from the quick ask window: one line saying
+   * where it was asked, then each question and answer. It starts no turn.
+   */
+  async addQuickAsk(chatId: string, mark: string, record: QuickAskRecord): Promise<void> {
+    const chat = this.runtimeFor(chatId)
+    await this.appendEvent(chat, chatId, { type: 'system_note', kind: 'info', text: mark, quickAsk: true })
+    for (const turn of record.turns) {
+      await this.appendEvent(chat, chatId, {
+        type: 'user_message', text: turn.text, mentions: [], quickAsk: true,
+        ...(turn.picture === undefined ? {} : { images: [{ name: quickAskPictureName(turn.picture.over), dataUrl: turn.picture.dataUrl }] }),
+      })
+      await this.appendEvent(chat, chatId, {
+        type: 'bot_message', botId: record.bot.id, turnId: `quickask_${turn.askId}`, messageId: `quickask_${turn.askId}`, text: turn.answer, quickAsk: true,
+      })
+    }
   }
 
   /** Adds a file to its own running turn, or holds it for a quiet routine's outcome; `ended` when that turn is over. */

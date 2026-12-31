@@ -329,11 +329,13 @@ export function buildCodexAppServerArgs(
     '--disable',
     'apps',
     // A read-only sandbox alone still lets a prediction read unrelated local files.
-    ...(input.replyPrediction ? [
+    ...(input.replyPrediction || input.sealed ? [
       '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'view_image',
       '--disable', 'image_generation', '--enable', 'skip_host_skill_discovery',
       '-c', 'agents.enabled=false', '-c', 'web_search="disabled"', '-c', 'tools.update_plan={enabled=false}',
     ] : ['-c', 'tools.update_plan={enabled=true}']),
+    // What is left after that: the code host, a timer and offers of more tools.
+    ...(input.sealed ? ['code_mode_host', 'sleep_tool', 'tool_suggest', 'goals'].flatMap((feature) => ['--disable', feature]) : []),
     // Codex otherwise reads only 32 KiB of the generated AGENTS.md, dropping
     // memory and rules at its tail. Count UTF-8 bytes and the writer's newline.
     '-c',
@@ -447,8 +449,8 @@ export function buildCodexThreadRequest(
           serviceName: 'manor',
           // Empty means no execution environment. Supply instructions directly since
           // this turn must not depend on reading files from the working directory.
-          ...(input.replyPrediction ? { environments: [], baseInstructions: input.bot.character } : {}),
-          ...(invocation.ephemeral === true ? { ephemeral: true } : {}),
+          ...(input.replyPrediction || input.sealed ? { environments: [], baseInstructions: input.bot.character } : {}),
+          ...(invocation.ephemeral === true || input.sealed ? { ephemeral: true } : {}),
         },
       }
     : {
@@ -529,6 +531,7 @@ export function buildCodexTurnRequest(
       input: evidence ? [] : [
         { type: 'text', text: prompt, text_elements: [] },
         ...(input.imagePaths ?? []).map((imagePath) => ({ type: 'localImage', path: imagePath })),
+        ...(input.sealed?.images ?? []).map((image) => ({ type: 'image', url: `data:${image.mimeType};base64,${image.data}` })),
       ],
       ...(evidence ? { toolOutput: { name: 'manor_household', namespace: null, output: prompt } } : {}),
       ...codexTurnSettings(input, workDir, invocation),
@@ -2193,7 +2196,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
               method: 'initialize',
               params: {
                 clientInfo: { name: 'manor', title: 'Manor', version: '0.1.0' },
-                capabilities: input.replyPrediction ? { experimentalApi: true } : null,
+                capabilities: input.replyPrediction || input.sealed ? { experimentalApi: true } : null,
               },
             })
           } catch (error: unknown) {

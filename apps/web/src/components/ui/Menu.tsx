@@ -46,10 +46,12 @@ export interface MenuState {
  * close, the trigger's own and that one included, for a menu with state of its own to
  * fold away.
  */
-export function useMenu({ maxHeight, minHeight, minWidth, disabled = false, onClose }: {
+export function useMenu({ maxHeight, minHeight, minWidth, align = 'end', disabled = false, onClose }: {
   maxHeight: number
   minHeight: number
   minWidth: number
+  /** The side of the trigger the sheet lines up with. */
+  align?: 'start' | 'end'
   disabled?: boolean
   onClose?: () => void
 }): [MenuState, RefObject<HTMLButtonElement>] {
@@ -61,7 +63,7 @@ export function useMenu({ maxHeight, minHeight, minWidth, disabled = false, onCl
     onClose?.()
     if (refocus) trigger.current?.focus()
   }
-  const placement = usePopupPlacement({ open, triggerRef: trigger, maxHeight, minHeight, minWidth, align: 'end' })
+  const placement = usePopupPlacement({ open, triggerRef: trigger, maxHeight, minHeight, minWidth, align })
   useDismiss(open, () => close(false), { within: [trigger, popup], onEscape: () => close(), layoutMoved: true, anchor: trigger })
   // Keyed on `disabled` alone: the menu closes when its trigger goes dead, not on every render it is dead.
   useEffect(() => { if (disabled && open) close(false) }, [disabled])
@@ -77,15 +79,17 @@ export function useMenu({ maxHeight, minHeight, minWidth, disabled = false, onCl
  * The sheet of a `useMenu`. Rows are `MenuItem`s; the arrow keys, Home and End move
  * between the ones that can be pressed, wrapping at both ends.
  */
-export function Menu({ menu, label, children }: {
+export function Menu({ menu, label, origin = 'top-right', children }: {
   menu: MenuState
   label: string
+  /** The corner nearest the trigger, for a menu that opens another way than down from its right end. */
+  origin?: ComponentProps<typeof Popover>['origin']
   children: ReactNode
 }) {
   const { popup, open, placement } = menu
   if (typeof document === 'undefined') return null
   return createPortal(
-    <Popover open={open} ref={popup} origin="top-right" className={CARD}
+    <Popover open={open} ref={popup} origin={origin} className={CARD}
       style={placement ?? { visibility: 'hidden' }} role="menu" aria-label={label}>
       <div onKeyDown={(event) => {
         const rows = Array.from(popup.current?.querySelectorAll<HTMLButtonElement>(ROWS) ?? [])

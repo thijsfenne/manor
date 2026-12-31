@@ -9,8 +9,13 @@ import {
 import { CHOOSE_FOLDER_CHANNEL } from './folderDialog'
 import { LOCAL_ACCESS_CHANNEL } from './localAccess'
 import { NOTCH_AVAILABLE_CHANNEL, NOTCH_SET_CHANNEL } from './notchSurface'
-import { NOTIFY_ACTIVATE_CHANNEL } from './notifyChannels'
+import { NOTIFY_ACTIVATE_CHANNEL, NOTIFY_WAITING_CHANNEL } from './notifyChannels'
 import { PRESENCE_CHANNEL } from './presence'
+import {
+  QUICK_ASK_BOT_CHANNEL, QUICK_ASK_CHAT_CHANNEL, QUICK_ASK_CLOSED_CHANNEL, QUICK_ASK_LEAVE_CHANNEL, QUICK_ASK_OPEN_CHANNEL,
+  QUICK_ASK_PERMISSION_CHANNEL, QUICK_ASK_PICTURE_CHANNEL, QUICK_ASK_PROTECT_CHANNEL, QUICK_ASK_REACH_CHANNEL,
+  QUICK_ASK_SETTINGS_CHANNEL, QUICK_ASK_SHORTCUT_CHANNEL, QUICK_ASK_UNPROTECT_CHANNEL,
+} from './quickAskChannels'
 import { PERMISSIONS_OPEN_CHANNEL, PERMISSIONS_STATUS_CHANNEL } from './systemPermissions'
 import { FULLSCREEN_CHANNEL, WINDOW_SHOWN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
 
@@ -39,6 +44,17 @@ const DICTATION_CALLS = [
   ['microphoneAccess', DICTATION_MICROPHONE_CHANNEL],
   ['openMicrophoneSettings', DICTATION_MICROPHONE_SETTINGS_CHANNEL],
 ] as const
+/** The same for the quick ask calls that answer. */
+const QUICK_ASK_CALLS = [
+  ['settings', QUICK_ASK_SETTINGS_CHANNEL],
+  ['setShortcut', QUICK_ASK_SHORTCUT_CHANNEL],
+  ['addProtectedApp', QUICK_ASK_PROTECT_CHANNEL],
+  ['removeProtectedApp', QUICK_ASK_UNPROTECT_CHANNEL],
+  ['takePicture', QUICK_ASK_PICTURE_CHANNEL],
+  ['openScreenPermission', QUICK_ASK_PERMISSION_CHANNEL],
+  ['showChat', QUICK_ASK_CHAT_CHANNEL],
+] as const
+const QUICK_ASK_SENDS = [['setReach', QUICK_ASK_REACH_CHANNEL], ['setBot', QUICK_ASK_BOT_CHANNEL], ['closed', QUICK_ASK_CLOSED_CHANNEL]] as const
 
 app.whenReady().then(async () => {
   const failures: string[] = []
@@ -179,6 +195,34 @@ app.whenReady().then(async () => {
     const modelsHeard = await window.webContents.executeJavaScript('globalThis.__modelsPushed') as string[]
     if (modelsHeard.join(',') !== 'pulled,pushed') throw new Error(`The models channel delivered ${JSON.stringify(modelsHeard)}.`)
 
+    for (const [method, channel] of QUICK_ASK_CALLS) {
+      ipcMain.handle(channel, () => channel)
+      if (await window.webContents.executeJavaScript(`manorDesktop.quickAsk.${method}('window')`) !== channel) throw new Error(`Quick ask channel mismatch for ${method}.`)
+    }
+    for (const [method, channel] of QUICK_ASK_SENDS) {
+      const heard = new Promise((resolve, reject) => {
+        ipcMain.once(channel, resolve)
+        setTimeout(() => reject(new Error(`Quick ask channel mismatch for ${method}.`)), 5000).unref()
+      })
+      await window.webContents.executeJavaScript(`manorDesktop.quickAsk.${method}('x')`)
+      await heard
+    }
+    // `onOpen` pulls the opening that made the page load, then hears each later one.
+    ipcMain.handle(QUICK_ASK_OPEN_CHANNEL, () => 'pulled')
+    const quickAskHeard = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+      manorDesktop.quickAsk.onOpen(resolve)
+      setTimeout(() => reject(new Error('no quick ask opening arrived')), 5000)
+    })`)
+    if (quickAskHeard !== 'pulled') throw new Error('Quick ask opening channel mismatch.')
+    await window.webContents.executeJavaScript(`(() => {
+      globalThis.__quickAskLeft = new Promise((resolve, reject) => {
+        manorDesktop.quickAsk.onLeave(resolve)
+        setTimeout(() => reject(new Error('no quick ask leave arrived')), 5000)
+      })
+    })()`)
+    window.webContents.send(QUICK_ASK_LEAVE_CHANNEL, 'shortcut')
+    if (await window.webContents.executeJavaScript('globalThis.__quickAskLeft') !== 'shortcut') throw new Error('Quick ask leave channel mismatch.')
+
     // The push channel is a string main and preload must agree on, and the
     // preload cannot import it. A disagreement is a tab strip that never updates.
     // Parked on a global first: `send` from this process would otherwise race the
@@ -193,6 +237,13 @@ app.whenReady().then(async () => {
     window.webContents.send(BROWSER_STATE_CHANNEL, { chatId: 'smoke', tabs: [], activeTabId: null })
     const state = await window.webContents.executeJavaScript('globalThis.__manorHeard') as { chatId: string }
     if (state.chatId !== 'smoke') throw new Error(`The state channel delivered ${JSON.stringify(state)}.`)
+
+    ipcMain.handle(NOTIFY_WAITING_CHANNEL, () => 'waiting-chat')
+    if (await window.webContents.executeJavaScript('new Promise((resolve) => { manorDesktop.notify.onActivate(resolve) })') !== 'waiting-chat') {
+      throw new Error('Waiting chat channel mismatch.')
+    }
+    ipcMain.removeHandler(NOTIFY_WAITING_CHANNEL)
+    ipcMain.handle(NOTIFY_WAITING_CHANNEL, () => null)
 
     // The notify bridge's own literal, checked the same way. Drift here is a
     // notification that appears, is clicked, and opens nothing.

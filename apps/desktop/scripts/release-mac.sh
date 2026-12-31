@@ -5,7 +5,8 @@
 # Resources/cua-driver, signed with the app, so Accessibility and Screen Recording are
 # granted to Manor itself. The notch status helper is compiled from native/notch with the
 # Swift compiler of Xcode and embedded in Resources/notch, signed with the app as well. So
-# is the Calendar and Reminders helper, from native/eventkit into Resources/eventkit.
+# are the Calendar and Reminders helper, from native/eventkit into Resources/eventkit, and
+# the quick ask picture helper, from native/capture into Resources/capture.
 #
 #   MANOR_SIGN_IDENTITY   a "Developer ID Application" identity in your keychain: its SHA-1
 #                         hash, or its name without that prefix (`security find-identity -v -p codesigning`)
@@ -33,7 +34,7 @@ profile="${MANOR_NOTARY_PROFILE:-}"
 
 driver_stage=".computer-driver"
 driver="$app/Contents/Resources/cua-driver/cua-driver"
-helpers=("$app/Contents/Resources/notch/manor-notch" "$app/Contents/Resources/eventkit/manor-eventkit")
+helpers=("$app/Contents/Resources/notch/manor-notch" "$app/Contents/Resources/eventkit/manor-eventkit" "$app/Contents/Resources/capture/manor-capture")
 
 say() { printf '[release] %s\n' "$*"; }
 
@@ -78,6 +79,7 @@ else
 fi
 bash scripts/build-native-helper.sh notch --require
 bash scripts/build-native-helper.sh eventkit --require
+bash scripts/build-native-helper.sh capture --require
 pnpm bundle:app
 pnpm build
 

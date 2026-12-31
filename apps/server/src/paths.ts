@@ -31,6 +31,8 @@ export function dataPaths(
     scratch:
       process.env.MANOR_SCRATCH_DIR ??
       path.join(externalRoot, 'scratch'),
+    // One folder per running quick ask turn. Emptied at every start; nothing in it is kept.
+    quickAsk: path.join(externalRoot, 'quick-ask'),
     // Per-chat git worktrees of linked folders. Same family as scratch: outside the
     // repo by default so a path containing the project name does not leak into a
     // persona, inside a non-default root so tests stay hermetic.

@@ -24,11 +24,11 @@ export async function readLocalAccess(file: string): Promise<string | null> {
   }
 }
 
-export function registerLocalAccessIpc(owner: () => BrowserWindow | null): void {
+/** `owners` are the Manor window and the quick ask window, which each open their own socket. */
+export function registerLocalAccessIpc(owners: () => readonly (BrowserWindow | null)[]): void {
   ipcMain.handle(LOCAL_ACCESS_CHANNEL, (event: IpcMainInvokeEvent) => {
-    const window = owner()
-    if (window === null || window.isDestroyed() || event.sender.id !== window.webContents.id) {
-      throw new Error('Local access IPC came from outside the Manor window.')
+    if (!owners().some((window) => window !== null && !window.isDestroyed() && window.webContents.id === event.sender.id)) {
+      throw new Error('Local access IPC came from outside the Manor windows.')
     }
     return readLocalAccess(localAccessFile())
   })

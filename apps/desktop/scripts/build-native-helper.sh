@@ -3,9 +3,10 @@
 #
 #   notch      the status surface in the MacBook notch
 #   eventkit   Apple Calendar and Reminders, behind macOS's own permission prompt
+#   capture    the picture a quick ask takes, with the protected apps left out
 #
-# `pnpm build` runs it for both, so `electron .` finds the notch helper beside the checkout
-# and electron-builder copies both into Resources (extraResources), where they are signed
+# `pnpm build` runs it for all, so `electron .` finds them beside the checkout and
+# electron-builder copies them into Resources (extraResources), where they are signed
 # with the app. It needs the Swift compiler of Xcode or its command line tools, which
 # packaging the app needs anyway. Without one, or off macOS, it leaves the helper out and
 # Manor hides what needs it.
@@ -19,6 +20,7 @@ name="${1:-}"; shift || true
 case "$name" in
   notch) without="has no notch status surface" ;;
   eventkit) without="cannot connect Apple Calendar or Reminders" ;;
+  capture) without="takes no pictures for quick ask" ;;
   *) echo "build-native-helper: unknown helper '$name'" >&2; exit 2 ;;
 esac
 

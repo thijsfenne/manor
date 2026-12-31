@@ -37,7 +37,7 @@ import { DictationService } from './dictationService'
 import { BrowserProfileSnapshot, IMPORT_BROWSER_IDS, installCookies, type PreparedBrowserProfile } from './browserProfileSnapshot'
 import { registerComputerStopIpc } from './computerStop'
 import { NotchSurface, notchHelperPath, registerNotchIpc } from './notchSurface'
-import { raiseChat, registerNotifyIpc } from './notify'
+import { raiseChat, raiseChatAnywhere, registerNotifyIpc } from './notify'
 import { createPresenceMonitor, PRESENCE_CHANNEL } from './presence'
 import { registerFileIpc } from './deliveredFiles'
 import { registerFolderDialogIpc } from './folderDialog'
@@ -49,6 +49,9 @@ import { DEFAULT_RENDERER_URL, isAllowedRendererNavigation, resolveRendererUrl }
 import { bundledServerEntry, serverElsewhere, startBundledServer, waitForManor } from './bundledServer'
 import { createQuitGuard, readWorking } from './quitGuard'
 import { EmbeddedDriver, embeddedDriverPath } from './embeddedDriver'
+import { QuickAsk } from './quickAsk'
+import { captureHelperPath } from './quickAskCapture'
+import { quickAskStore } from './quickAskSettings'
 import { registerPermissionsIpc } from './systemPermissions'
 import { bindPageFullscreen, bindWindowChrome, bindWindowShown, trafficLightPositionForZoom } from './windowChrome'
 import { FULLSCREEN_CHANNEL, WINDOW_SHOWN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
@@ -81,6 +84,9 @@ let zoomKeysClaimed = false
 /** The release build's own Cua daemon, running only beside the bundled server. */
 let embeddedDriver: EmbeddedDriver | null = null
 let notch: NotchSurface | null = null
+let quickAsk: QuickAsk | null = null
+/** The windows that show Manor's own page: the app and the quick ask over other apps. */
+const manorWindows = () => [mainWindow, quickAsk?.window ?? null]
 const BROWSER_PROFILE_UNAVAILABLE = 'MANOR_BROWSER_PROFILE_UNAVAILABLE'
 
 // Memory tuning before Chromium initializes its GPU and V8 pools:
@@ -122,11 +128,8 @@ app.whenReady().then(async () => {
   // through the host bridge below rather than from the page. Clipboard writes, fullscreen
   // and the dictation microphone are the grants; see `permissions.ts` for why.
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const owner = mainWindow
     const fromManorWindow =
-      owner !== null &&
-      !owner.isDestroyed() &&
-      owner.webContents.id === contents.id &&
+      manorWindows().some((owner) => owner !== null && !owner.isDestroyed() && owner.webContents.id === contents.id) &&
       URL.canParse(details.requestingUrl) &&
       isAllowedRendererNavigation(details.requestingUrl, resolveRendererUrl(process.env.MANOR_DESKTOP_URL))
     const allowed = allowsRendererPermission(permission, { ...details, fromManorWindow })
@@ -165,8 +168,8 @@ app.whenReady().then(async () => {
   app.on('will-quit', () => presence.stop())
   registerFileIpc(() => mainWindow)
   registerFolderDialogIpc(() => mainWindow)
-  registerLocalAccessIpc(() => mainWindow)
-  registerComputerStopIpc(() => mainWindow)
+  registerLocalAccessIpc(manorWindows)
+  const stopArmed = registerComputerStopIpc(() => mainWindow)
   registerPermissionsIpc({
     owner: () => mainWindow,
     driver: embeddedDriverPath(process.resourcesPath),
@@ -174,6 +177,21 @@ app.whenReady().then(async () => {
   })
   registerChromeIpc()
   registerDictation()
+  quickAsk = new QuickAsk({
+    rendererUrl: resolveRendererUrl(process.env.MANOR_DESKTOP_URL),
+    preload: path.join(__dirname, 'preload.js'),
+    store: quickAskStore(path.join(app.getPath('userData'), 'quick-ask.json')),
+    helper: captureHelperPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+    owner: () => mainWindow,
+    stopArmed,
+    showChat: (chatId) => raiseChatAnywhere(mainWindow, chatId, createWindow),
+    showManor: () => {
+      if (mainWindow === null || mainWindow.isDestroyed()) void createWindow()
+      else mainWindow.show()
+      if (process.platform === 'darwin') app.focus({ steal: true })
+    },
+  })
+  app.on('will-quit', () => quickAsk?.end())
   // The browser stores, adblock engine, and browser Chromium partition stay uninitialized
   // until the first browser IPC needs them, saving ~25 MB of idle main-process memory.
   // Consent-off snapshot cleanup still runs on launch, serialized on the profile queue
@@ -185,9 +203,9 @@ app.whenReady().then(async () => {
   await createWindow()
 
   app.on('activate', (_event, hasVisibleWindows) => {
-    if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+    if (mainWindow === null || mainWindow.isDestroyed()) void createWindow()
     // A window the notch kept alive behind its close button comes back on a Dock click.
-    else if (!hasVisibleWindows && mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.show()
+    else if (!hasVisibleWindows || (quickAsk?.visible === true && !mainWindow.isVisible())) mainWindow.show()
   })
 })
 
@@ -201,7 +219,7 @@ function registerDictation(): void {
     root: path.join(app.getPath('userData'), 'dictation-models'),
     fetch: (url, init) => net.fetch(url, init),
     catalog: DICTATION_CATALOG,
-    onChange: (models) => pushDictationModels(mainWindow, models),
+    onChange: (models) => pushDictationModels(manorWindows(), models),
   })
   const service = new DictationService({
     store,
@@ -215,7 +233,7 @@ function registerDictation(): void {
       }
     },
   })
-  registerDictationIpc({ owner: () => mainWindow, store, service })
+  registerDictationIpc({ owners: manorWindows, store, service })
   app.on('will-quit', () => {
     store.stop()
     service.stop()

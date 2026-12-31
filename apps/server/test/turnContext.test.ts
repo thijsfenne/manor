@@ -47,6 +47,8 @@ function randomChat(next: () => number): { events: ThreadEvent[]; summary: ChatS
     () => ({ type: 'bot_message', botId: botId(), turnId: 't', ...(next() < 0.7 ? { messageId: 'm' } : {}) }),
     () => ({ type: 'turn_result', botId: botId(), turnId: 't', ...(next() < 0.8 ? { driver: pick(['claude', 'codex']) } : {}), ...(next() < 0.1 ? { routineOutcome: 'reported' } : {}) }),
     () => ({ type: 'bot_relay', phase: pick(['received', 'sent']), botId: 'sage', peerBotId: 'marlow', pairChatId: 'pair', turnId: 't', relayId: 'r' }),
+    () => user({ quickAsk: true, dispatchState: undefined, mention: pick(['@browser', '@computer']) }),
+    () => ({ type: 'bot_message', botId: botId(), turnId: 'quickask_t', messageId: 'q', quickAsk: true }),
     // Neither a compaction nor a rollover bounds what a turn reads.
     () => ({ type: 'system_note', kind: 'info', text: pick([LIVE_COMPACT_DONE, ROLLOVER_COMPACT_DONE]) }),
   ]
@@ -153,5 +155,31 @@ describe('what a turn reads after /clear', () => {
     expect(loads.mock.calls.filter(([id]) => id === chatId)).toEqual([])
     expect(seen.map((input) => [input.sessionId, input.isFullCatchUp])).toEqual([[undefined, true], ['fresh', false]])
     expect(JSON.stringify(seen.map((input) => input.catchUp))).not.toContain('Old')
+  })
+})
+
+describe('a quick ask added to the chat', () => {
+  const said = (id: string, fields: object): ThreadEvent => ({ id, ts: 1, ...fields }) as unknown as ThreadEvent
+  const quick = [
+    said('q1', { type: 'system_note', kind: 'info', text: 'Asked over Preview, 10:24', quickAsk: true }),
+    said('q2', { type: 'user_message', text: 'Use @computer on this?', mentions: [], quickAsk: true }),
+    said('q3', { type: 'bot_message', botId: 'sage', turnId: 'quickask_a', messageId: 'quickask_a', text: 'It ends in a month.', quickAsk: true }),
+  ]
+  const ask = said('u1', { type: 'user_message', text: 'Go on', mentions: [], dispatchState: 'completed' })
+  const result = said('r1', { type: 'turn_result', botId: 'sage', turnId: 't', driver: 'claude' })
+  const next = said('u2', { type: 'user_message', text: 'And now?', mentions: [], dispatchState: 'started' })
+  const prepare = (events: ThreadEvent[]) => storeOf(events, undefined, false).context.prepareAttempt({
+    chatId: 'dm', botId: 'sage', driver: 'claude', room: DM, cwd: '/tmp/manor-test/dm', allowComputerTarget: true, sessionId: 's',
+  })
+
+  it('reaches the bot with the next message, also when it landed while a turn ran', async () => {
+    for (const events of [[ask, result, ...quick, next], [ask, ...quick, result, next]]) {
+      const { catchUp } = await prepare(events)
+      expect(catchUp.map(({ id }) => id)).toEqual(expect.arrayContaining(['q2', 'q3', 'u2']))
+    }
+  })
+
+  it('never hands the Mac over: its text was asked where no bot has tools', async () => {
+    expect((await prepare([ask, result, ...quick, next])).computerTargeted).toBe(false)
   })
 })

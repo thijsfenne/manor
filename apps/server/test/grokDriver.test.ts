@@ -17,6 +17,7 @@ import {
   buildGrokMcpConfig,
   GROK_ASK_TIMEOUT_SEC,
   createGrokDriver,
+  GROK_NO_SEALED_TURNS,
   linkGrokLoginFiles,
   GROK_RESULT_GRACE_MS,
   grokAssistantLineFinished,
@@ -1616,4 +1617,12 @@ describe('grok turn-end signals', () => {
     expect(second.remainder).toBe('')
     expect(second.lines.some(grokEventLineEndedTurn)).toBe(true)
   })
+})
+
+it('refuses a sealed turn without starting its CLI', async () => {
+  let started = 0
+  const driver = createGrokDriver({ bots: () => [sage], spawnFn: () => { started += 1; return new FakeChild() } })
+  const events = await drain(driver.startTurn(turnInput(sage, { sealed: { images: [] } })).events)
+  expect(events).toEqual([{ type: 'error', message: GROK_NO_SEALED_TURNS }])
+  expect(started).toBe(0)
 })

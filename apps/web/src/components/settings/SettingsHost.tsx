@@ -16,11 +16,12 @@ import type { SettingsLocation } from './sections'
 import { PanelsPage } from './PanelsPage'
 import { PhonePage } from './PhonePage'
 import { PermissionsPage } from './PermissionsPage'
+import { QuickAskPage } from './QuickAskPage'
 import { StoragePage } from './StoragePage'
 import { SubagentsPage } from './SubagentsPage'
 import { VoicePage } from './VoicePage'
 import { AboutPage, MemoryPage, ProvidersPage } from './SystemPages'
-import { desktopPermissions } from '../../desktopBrowser'
+import { desktopPermissions, desktopQuickAsk } from '../../desktopBrowser'
 
 const ConnectorsView = retryableLazy(() => import('../connectors/ConnectorsView').then((module) => module.ConnectorsView))
 const SkillsView = retryableLazy(() => import('../skills/SkillsView').then((module) => module.SkillsView))
@@ -241,6 +242,8 @@ export function SettingsHost({
         )
       case 'permissions':
         return <PermissionsPage bridge={desktopPermissions()} />
+      case 'quick-ask':
+        return <QuickAskPage bridge={desktopQuickAsk()} />
       case 'storage':
         return (
           <StoragePage

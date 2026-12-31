@@ -40,6 +40,11 @@ describe('static handler', () => {
     expect(response.headers.get('cache-control')).toContain('immutable')
   })
 
+  it('never caches a page of its own, such as the quick ask window', async () => {
+    writeFileSync(path.join(dist, 'quick-ask.html'), '<div id="root"></div>', 'utf8')
+    expect((await fetch(`${base}/quick-ask.html`)).headers.get('cache-control')).toBe('no-cache')
+  })
+
   it('falls back to the uncached SPA shell for an extensionless route', async () => {
     const response = await fetch(`${base}/projects/manor`)
 

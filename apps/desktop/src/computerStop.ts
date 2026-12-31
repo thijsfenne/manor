@@ -23,12 +23,15 @@ interface Arm {
  * A global shortcut needs no Input Monitoring grant, unlike a listen-only event
  * tap. The cost is that Escape does not reach other apps while a bot
  * drives the Mac, which is the moment the key means stop.
+ *
+ * The answer says whether Escape is the stop right now; a window with its own Escape
+ * asks it first.
  */
 export function registerComputerStopIpc(
   owner: () => BrowserWindow | null,
   post: (url: string, token: string) => Promise<void> = postStop,
   retryMs = STOP_RETRY_MS,
-): void {
+): () => boolean {
   let current: Arm | null = null
 
   const release = (arm: Arm) => {
@@ -84,6 +87,7 @@ export function registerComputerStopIpc(
     arm.contents.on('did-start-loading', deliverStop)
     arm.contents.on('destroyed', deliverStop)
   })
+  return () => current !== null
 }
 
 function checkedStop(value: unknown): { token: string; url: string } {

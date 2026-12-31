@@ -18,12 +18,12 @@
 const ALLOWED = new Set(['clipboard-sanitized-write', 'fullscreen'])
 
 /**
- * The microphone is the one media grant: the composer's dictation records audio from
- * Manor's own page. A request that also wants the camera or the screen, that comes
- * from a frame inside the page, or that comes from any contents other than the Manor
- * window stays denied. `details` is Electron's request details plus `fromManorWindow`,
- * which the caller sets when the request comes from the Manor window while it shows
- * Manor's own page.
+ * The microphone is the one media grant: dictation in the composer and in the quick ask
+ * window records audio from Manor's own page. A request that also wants the camera or the
+ * screen, that comes from a frame inside the page, or that comes from any other contents
+ * stays denied. `details` is Electron's request details plus `fromManorWindow`, which the
+ * caller sets when the request comes from one of those two windows while it shows Manor's
+ * own page.
  */
 export function allowsRendererPermission(
   permission: string,

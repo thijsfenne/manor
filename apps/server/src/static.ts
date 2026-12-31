@@ -88,8 +88,8 @@ export function createStaticHandler(dist: string | undefined) {
       response.writeHead(200, {
         ...SECURITY_HEADERS,
         'content-type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream',
-        // The shell must never be cached stale; hashed assets may be cached hard.
-        'cache-control': file.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+        // A page must never be cached stale; hashed assets may be cached hard.
+        'cache-control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
       })
       stream.pipe(response)
     })

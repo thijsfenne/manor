@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerNotifyIpc } from './notify'
-import { NOTIFY_ACTIVATE_CHANNEL } from './notifyChannels'
+import { raiseChatAnywhere, registerNotifyIpc } from './notify'
+import { NOTIFY_ACTIVATE_CHANNEL, NOTIFY_WAITING_CHANNEL } from './notifyChannels'
 
 const host = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
@@ -124,6 +124,19 @@ describe('the desktop done notice', () => {
 
     expect(window.raised).toBeGreaterThan(0)
     expect(window.sent).toEqual([{ channel: NOTIFY_ACTIVATE_CHANNEL, payload: 'chat_1' }])
+  })
+
+  it('lands on a chat also when the Manor window was closed, once', async () => {
+    const window = makeWindow(false)
+    registerNotifyIpc(() => window as never)
+    const create = vi.fn(async () => undefined)
+    await raiseChatAnywhere(window as never, 'chat_1', create)
+    expect(window.sent).toEqual([{ channel: NOTIFY_ACTIVATE_CHANNEL, payload: 'chat_1' }])
+    expect(create).not.toHaveBeenCalled()
+
+    await raiseChatAnywhere(null, 'chat_2', create)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([call(NOTIFY_WAITING_CHANNEL, fromRenderer), call(NOTIFY_WAITING_CHANNEL, fromRenderer)]).toEqual(['chat_2', null])
   })
 
   it('refuses a caller that is not the Manor window', () => {

@@ -409,6 +409,11 @@ export function buildArgs(input: TurnInput): string[] {
   // call inside such a turn cost 345k read tokens against 137k in a 26-50 call turn.
   const autocompact = autocompactArg()
   if (autocompact.length > 0) args.push('--autocompact', autocompact)
+  if (input.sealed !== undefined) {
+    // Nothing of the turn may stay behind, and no command or tool may answer it.
+    args.push('--no-session-persistence', '--disable-slash-commands', '--tools', '')
+    return args
+  }
   if (input.sessionId !== undefined) args.push('--resume', input.sessionId)
   // Full access, decided 2026-08-06: tool calls run unprompted. What a
   // persona can touch is governed by its toolset (--tools below), not by
@@ -2095,7 +2100,10 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
           fresh.onClose(code)
         })
 
-        writeInput(prompt, randomUUID())
+        writeInput(input.sealed === undefined ? prompt : [
+          ...input.sealed.images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } })),
+          { type: 'text', text: prompt },
+        ], randomUUID())
       }
 
       return {

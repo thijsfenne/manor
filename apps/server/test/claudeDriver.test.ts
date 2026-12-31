@@ -328,6 +328,36 @@ async function run(options: {
   return { events: await collected, stdin: stdinText(stdin), child, cwd, env }
 }
 
+const sealed = { images: [{ mimeType: 'image/png' as const, data: 'aGk=' }] }
+
+it('gives a sealed turn no tools, no session and nothing to keep', () => {
+  // Everything a turn can carry, to show that none of it gets through.
+  const args = buildArgs(turnInput({ ...smith, mcpServers: [{ serverId: 'tavily', disabledTools: [] }] }, {
+    sealed, sessionId: 'ses_1', repoPaths: ['/repos/manor'], mcpServers: attachedMcpServers,
+  }))
+  expect(args.slice(-4)).toEqual(['--no-session-persistence', '--disable-slash-commands', '--tools', ''])
+  for (const flag of ['--resume', '--dangerously-skip-permissions', '--permission-mode', '--add-dir', '--mcp-config', '--allowed-tools']) {
+    expect(args, flag).not.toContain(flag)
+  }
+})
+
+it('sends the pictures of a sealed turn in its message, never as a file', async () => {
+  const child = new FakeChild()
+  let stdin = ''
+  child.stdin.on('data', (chunk: Buffer) => { stdin += chunk.toString('utf8') })
+  const handle = createClaudeDriver({ bots: () => [sage], spawnFn: () => child, timeoutMs: 5_000 }).startTurn(turnInput(sage, { sealed }))
+  const collected = drain(handle.events)
+  child.stdout.end()
+  child.stderr.end()
+  await Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')])
+  child.emit('close', 1)
+  await collected
+  expect(stdinMessages(stdin)[0]!.message.content).toEqual([
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGk=' } },
+    { type: 'text', text: expect.stringContaining('What should we build first?') },
+  ])
+})
+
 it('fails the turn when child stdin breaks without crashing the process', async () => {
   const { events } = await run({ bot: sage, stdinError: Object.assign(new Error('broken pipe'), { code: 'EPIPE' }) })
   expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('broken pipe') })

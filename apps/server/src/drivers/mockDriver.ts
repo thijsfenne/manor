@@ -229,6 +229,43 @@ function mockMailDraft(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, delayM
   }
 }
 
+const MOCK_QUICK_ASK = [
+  'You can end it with **one month** notice, in writing (clause 7).\n\nThe client can end it at once if a deadline slips by more than ten working days. That part is one-sided, so ask for the same right when an invoice stays unpaid.',
+  'Yes. Ask for: "Either party may end this agreement at once if the other fails to pay or deliver within ten working days of a written reminder."',
+]
+
+/**
+ * A quick ask turn: a second question gets the shorter answer. "mock error" fails,
+ * "mock slow" thinks for a while and "mock tool" tries the tool call it may not make.
+ */
+function mockQuickAsk(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, delayMs: number): TurnHandle {
+  const question = lastUserLine(input)
+  const text = MOCK_QUICK_ASK[input.catchUp.length > 1 ? 1 : 0]!
+  let stopped = false
+  void (async () => {
+    await sleep(/mock slow/i.test(question) ? 20_000 : delayMs * 10)
+    if (stopped) return
+    if (/mock error/i.test(question)) queue.push({ type: 'error', message: 'The provider dropped the connection.' })
+    else if (/mock tool/i.test(question)) queue.push({ type: 'tool_use', toolCallId: 'call_1', tool: 'Bash', subject: 'ls' })
+    else {
+      for (const word of text.split(/(?<=\s)/)) {
+        await sleep(delayMs)
+        if (stopped) return
+        queue.push({ type: 'delta', messageId: 'message_1', text: word })
+      }
+      queue.push({ type: 'result', text, usage: mockUsage(input.bot, Math.ceil(text.length / 4)), sessionId: sessionIdFor(input) })
+    }
+    queue.close()
+  })()
+  return {
+    events: queue,
+    stop() {
+      stopped = true
+      queue.close()
+    },
+  }
+}
+
 /** The mock's triage rule: who wrote, whether a result waits, whether it is bulk mail, whether it is automatic, whether it asks something. */
 function mockMailLabel(entry: Record<string, unknown>): { label: MailLabel; reason: string } {
   const text = `${String(entry.from ?? '')} ${String(entry.subject ?? '')} ${String(entry.newestMessageStart ?? '')}`
@@ -1364,6 +1401,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
     startTurn(input: TurnInput): TurnHandle {
       const queue = new AsyncQueue<RuntimeEvent>()
       const { bot } = input
+      if (input.sealed !== undefined) return mockQuickAsk(input, queue, options.deltaDelayMs ?? 40)
       if (bot.id === NOTE_EDIT_BOT_ID) return mockNoteEdit(input, queue)
       if (input.threadId.startsWith(MAIL_DRAFT_THREAD_PREFIX)) return mockMailDraft(input, queue, options.deltaDelayMs ?? 40)
       if (input.threadId.startsWith(MAIL_TRIAGE_THREAD_PREFIX)) return mockMailTriage(input, queue, options.request ?? fetch)

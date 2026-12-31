@@ -26,6 +26,8 @@ import {
   MAX_GOAL_EVIDENCE,
   PROJECT_CARD_FILE,
   SESSION_STATUS_MAX,
+  QUICK_ASK_PATH,
+  QuickAskClientMessageSchema,
   MAX_MESSAGE_ATTACHMENTS,
   MAX_MESSAGE_IMAGES,
   ProjectThreadFileSchema,
@@ -194,6 +196,7 @@ import { ensureMemoryFolder } from './memoryScaffold.js'
 import { validateRepoPath } from './repo.js'
 import { createMemoryWriter, MEMORY_WRITER_FALLBACK_MODEL, MEMORY_WRITER_MODEL } from './memoryWriter.js'
 import { REPLY_PREDICTION_MODEL } from './composerPrediction.js'
+import { QuickAsks, thisMacOnly } from './quickAsk.js'
 import { ReplyPredictions } from './replyPredictions.js'
 import { createLinkTitles } from './linkTitles.js'
 import { liveAttempts, type SideAttempt } from './sideAttempts.js'
@@ -1814,6 +1817,39 @@ async function main(): Promise<void> {
   })
   const wss = new WebSocketServer({ noServer: true })
 
+  // The quick ask window of the desktop app. Its messages have their own schemas, so a
+  // conversation never passes the event log, and a paired phone may not open it.
+  const quickAsks = new QuickAsks({
+    bots,
+    resolveDriver: drivers.resolve,
+    root: paths.quickAsk,
+    dictation: () => service.dictationChoice(),
+    save: (record) => service.saveQuickAsk(record),
+    memoryTarget,
+  })
+  const quickAskGuard = createUpgradeGuard({
+    path: QUICK_ASK_PATH,
+    gate: thisMacOnly(tokenGate, (token) => devices.verify(token) !== undefined),
+    allowedOrigins: origins.origins,
+  })
+  const quickAskSockets = new WebSocketServer({ noServer: true, maxPayload: 3_000_000 })
+  quickAskSockets.on('connection', (socket) => {
+    socket.on('error', () => undefined)
+    const window = quickAsks.connect((message) => sendSocketPayload(socket, JSON.stringify(message)))
+    socket.on('close', () => window.close())
+    socket.on('message', (raw) => {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      const message = QuickAskClientMessageSchema.safeParse(parsed)
+      // Nothing of a refused or failed message is logged: it is the user's question.
+      if (message.success) void window.handle(message.data).catch(() => console.warn(`[manor] quick ask ${message.data.type} failed`))
+    })
+  })
+
   http.on('upgrade', (request, socket, head) => {
     if (refusesForwarded(request, { authOff: auth.config.mode === 'off', isMcp: () => false })) {
       rejectUpgrade(socket, 401)
@@ -1823,13 +1859,15 @@ async function main(): Promise<void> {
       simulatorProxy.upgrade(request, socket, head)
       return
     }
-    void guard({ url: request.url, headers: { origin: request.headers.origin, host: request.headers.host } })
+    const quick = request.url?.split('?')[0] === QUICK_ASK_PATH
+    void (quick ? quickAskGuard : guard)({ url: request.url, headers: { origin: request.headers.origin, host: request.headers.host } })
       .then((verdict) => {
         if (!verdict.ok) {
           rejectUpgrade(socket, verdict.status)
           return
         }
-        wss.handleUpgrade(request, socket, head, (client) => wss.emit('connection', client, request))
+        const server = quick ? quickAskSockets : wss
+        server.handleUpgrade(request, socket, head, (client) => server.emit('connection', client, request))
       })
       .catch((error: unknown) => {
         // Never echo the request target: it carries the token.

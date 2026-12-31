@@ -180,20 +180,26 @@ const STYLE_ID = 'manor-palette'
  */
 export function applyThemes(themes: ThemePair): void {
   const css = paletteCss(themes)
-  let style = document.getElementById(STYLE_ID)
-  if (css === '') style?.remove()
-  else {
-    if (style === null) {
-      style = document.createElement('style')
-      style.id = STYLE_ID
-      document.head.append(style)
-    }
-    if (style.textContent !== css) style.textContent = css
-  }
+  showPalette(css)
   try {
     if (css === '') window.localStorage.removeItem(PALETTE_STORAGE_KEY)
     else window.localStorage.setItem(PALETTE_STORAGE_KEY, css)
   } catch {
     // Blocked storage: the themes still apply, the next reload shows the house tones first.
   }
+}
+
+/** Puts a palette sheet on the page, or takes it off for the house tones (an empty one). */
+export function showPalette(css: string): void {
+  let style = document.getElementById(STYLE_ID)
+  if (css === '') {
+    style?.remove()
+    return
+  }
+  if (style === null) {
+    style = document.createElement('style')
+    style.id = STYLE_ID
+    document.head.append(style)
+  }
+  if (style.textContent !== css) style.textContent = css
 }

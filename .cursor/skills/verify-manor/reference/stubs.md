@@ -10,6 +10,8 @@ The spike's server has no mymind keys, so the rail shows no `Artifacts` door. Fo
 
 The spike's server reads the real machine for the rail's resource meter. For a warning or a high state, launch with `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/verify-manor/stubs/machine-load.js`: `press --key Control+Alt+Shift+<n>` shows a simulated reading, 1 normal, 2 warning, 3 memory high, 4 CPU high, and 0 the server's own again. Say in the report that such a reading is simulated.
 
+Quick ask opens over other apps from the Electron shell. For its page over a drawn desktop, and for Settings → Quick ask, launch with `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/verify-manor/stubs/quick-ask.js`; see `features/quick-ask.md`.
+
 The spike's server finds `stubs/bin/tailscale` first on its PATH, a stand-in CLI for a signed-in tailnet named `manor-spike.example.ts.net`, so Settings → Phone shows and flips Tailscale HTTPS without touching the Mac's real Tailscale. Pair a device for the Paired devices list with `curl -X POST <origin>/pair -H 'Content-Type: application/json' -d '{"code":"<code from a link>","name":"Test phone"}'`.
 
 `clock` works through `stubs/server-clock.mjs`, which `launch` loads into the spike's server only. The page keeps the real time, so a message sent under `clock --days-ago 12` reads as twelve days old.

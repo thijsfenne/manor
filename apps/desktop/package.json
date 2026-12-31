@@ -7,7 +7,7 @@
   "author": "Thijs Fenne",
   "main": "dist/main.js",
   "scripts": {
-    "build": "bash scripts/build-native-helper.sh notch && bash scripts/build-native-helper.sh eventkit && node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
+    "build": "bash scripts/build-native-helper.sh notch && bash scripts/build-native-helper.sh eventkit && bash scripts/build-native-helper.sh capture && node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
     "build:notch": "bash scripts/build-native-helper.sh notch",
     "bundle:app": "pnpm --filter @manor/web build && node ../server/scripts/build-bundle.mjs",
     "package:mac": "pnpm bundle:app && pnpm build && electron-builder --mac dir && pnpm sign:mac",
@@ -80,6 +80,13 @@
         "to": "eventkit",
         "filter": [
           "manor-eventkit"
+        ]
+      },
+      {
+        "from": ".capture-helper",
+        "to": "capture",
+        "filter": [
+          "manor-capture"
         ]
       }
     ],

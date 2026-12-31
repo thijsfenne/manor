@@ -1,6 +1,8 @@
 export { MODELS, EFFORTS, CATALOG_DRIVERS, PROVIDER_NAME, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, ANTIGRAVITY_MODEL_PREFIX, GROK_MODEL_PREFIX, isListedModel, readAntigravityModels, readGrokModels, setAntigravityModels, setGrokModels, type AntigravityModel, type ListedModel } from './runtimeCatalog.js'
 import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, GROK_MODEL_PREFIX, MODELS, defaultModel, effortsFor, isListedModel, landingModel, listedContextTokens, mayLandOn, STANDARD_EFFORTS } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
+import type { QuickAskOver, QuickAskPicture } from './quickAsk.js'
+export * from './quickAsk.js'
 export * from './pairing.js'
 export * from './retiredCursor.js'
 import { DevicePersonNameSchema, PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
@@ -1423,6 +1425,9 @@ const UserMessageEventWireSchema = z.object({
   // Messages from before inline quotes, read only: nothing writes these two any more.
   quote: MessageQuoteSchema.optional(),
   noteQuote: NoteQuoteSchema.optional(),
+  // Asked and answered in the quick ask window and added here afterwards, so no turn of
+  // this chat has seen it, also when one was running as it landed.
+  quickAsk: z.literal(true).optional(),
   // An addition to the same running turn, rather than a new request.
   steersTurnId: z.string().optional(),
   // Session additions can interrupt a still-streaming message. Keep the boundary
@@ -1519,6 +1524,8 @@ export const BotMessageEventSchema = z.object({
   // shape keeps them available after restarts and to later multimodal turns.
   images: z.array(EventImageSchema).max(4).optional(),
   usage: UsageSchema.optional(),
+  // See the same field on a user message.
+  quickAsk: z.literal(true).optional(),
   // The user's reaction to this message, in a DM.
   reaction: MessageReactionSchema.optional(),
 })
@@ -2857,6 +2864,8 @@ export const SystemNoteEventSchema = z.object({
   type: z.literal('system_note'),
   kind: z.enum(['error', 'aborted', 'info']),
   text: z.string(),
+  // The line above a quick ask conversation the user continued here.
+  quickAsk: z.literal(true).optional(),
   botId: z.string().optional(),
   turnId: z.string().optional(),
   workHandoffId: z.string().optional(),
@@ -6724,6 +6733,12 @@ export interface VolatileBlock {
   text: string
 }
 
+/** A picture as base64, for a turn that may not leave one on disk. */
+export interface SealedImage {
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp'
+  data: string
+}
+
 export interface TurnInput {
   bot: BotConfig
   /** In key order; see `VolatileBlock`. Absent means none this turn, which withdraws any delivered earlier. */
@@ -6768,6 +6783,12 @@ export interface TurnInput {
    * artifact, not a reply to the user, so the house style pin is left out of the prompt.
    */
   infrastructure?: boolean
+  /**
+   * A quick ask turn. It gets no tool of any kind, its pictures travel inside the prompt
+   * instead of through a file, and the CLI keeps no transcript or copy of either. A driver
+   * that cannot promise all three refuses the turn.
+   */
+  sealed?: { images: readonly SealedImage[] }
   /** A disposable reply prediction. Disable Codex environment access before the turn starts. */
   replyPrediction?: true
   /** Nobody is there for this turn: a routine, a mail watch, or another bot's message. */
@@ -7566,6 +7587,61 @@ export interface DesktopDictationBridge {
   openMicrophoneSettings(): Promise<void>
 }
 
+/** In points of the quick ask page, whose origin is the top left of its display. */
+export interface QuickAskRect { x: number; y: number; width: number; height: number }
+export interface QuickAskProtectedApp { id: string; name: string }
+/** What this Mac keeps for quick ask; none of it is on the server. */
+export interface QuickAskSettings {
+  /** As Electron writes it, `Alt+Shift+Space`; null when the user cleared it. */
+  shortcut: string | null
+  /**
+   * Who else answers it: `app` holds it, so it does nothing here; `macos` answers beside
+   * Manor until the user turns that shortcut off in System Settings.
+   */
+  taken: 'app' | 'macos' | null
+  /** Never in a picture, whichever kind. */
+  protectedApps: QuickAskProtectedApp[]
+}
+/** What came of taking a picture. */
+export type QuickAskShot =
+  | { state: 'picture'; picture: QuickAskPicture; bounds?: QuickAskRect }
+  | { state: 'protected'; app: string }
+  | { state: 'no-permission' }
+  | { state: 'none' }
+  | { state: 'failed'; message: string }
+export interface QuickAskOpening {
+  shot: QuickAskShot
+  /** The bot picked last; null before the first pick. */
+  botId: string | null
+}
+
+/**
+ * Quick ask on the Mac. The first four are for Settings in the Manor window, the rest
+ * only answer the quick ask window. That window covers its display and is see-through;
+ * the mouse passes through it outside the parts `setReach` names.
+ */
+export interface DesktopQuickAskBridge {
+  /** Null on a shell that cannot show the window. */
+  settings(): Promise<QuickAskSettings | null>
+  setShortcut(shortcut: string | null): Promise<QuickAskSettings>
+  /** Asks which app in a system dialog; the settings come back unchanged on cancel. */
+  addProtectedApp(): Promise<QuickAskSettings>
+  removeProtectedApp(id: string): Promise<QuickAskSettings>
+  /** Fires each time the shortcut opens the window, also for the opening that made it load. */
+  onOpen(listener: (opening: QuickAskOpening) => void): () => void
+  /** The shortcut was pressed again, or the user clicked elsewhere. */
+  onLeave(listener: (reason: 'shortcut' | 'elsewhere') => void): () => void
+  /** `area` is needed for the kind of that name. */
+  takePicture(kind: QuickAskOver['kind'], area?: QuickAskRect): Promise<QuickAskShot>
+  setReach(reach: 'everything' | QuickAskRect[]): void
+  setBot(botId: string): void
+  openScreenPermission(): Promise<void>
+  /** The page has put itself away; the window goes and the app below has the keyboard again. */
+  closed(): void
+  /** Opens a chat in the Manor window, which comes to the front. */
+  showChat(chatId: string): Promise<void>
+}
+
 /**
  * The whole preload surface, one type for main-world and renderer. Optional
  * members exist so an older packaged shell can load today's page without
@@ -7578,6 +7654,8 @@ export interface DesktopHostBridge {
   files?: DesktopFilesBridge
   /** Local dictation for the composer; absent on shells without the speech engine. */
   dictation?: DesktopDictationBridge
+  /** The quick ask window; absent on shells from before it existed. */
+  quickAsk?: DesktopQuickAskBridge
   /** The Finder folder dialog on the Mac: the absolute path chosen, or null on cancel. */
   chooseFolder?: () => Promise<string | null>
   /** The key of the Manor server on this Mac, so its own desktop shell needs no sign-in; null when there is none. */

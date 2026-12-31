@@ -12,6 +12,7 @@ import {
   KeyboardIcon,
   Mail01Icon,
   MagicWand01Icon,
+  MessageQuestionIcon,
   Mic01Icon,
   PaintBoardIcon,
   PuzzleIcon,
@@ -31,6 +32,7 @@ export type SettingsSection =
   | 'appearance'
   | 'keybindings'
   | 'voice'
+  | 'quick-ask'
   | 'bots'
   | 'context'
   | 'auto'
@@ -70,6 +72,7 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
       { id: 'appearance', label: 'Appearance', icon: PaintBoardIcon, keywords: ['theme', 'dark', 'light', 'system', 'font', 'code font', 'typeface', 'left rail', 'memory and cpu', 'resource meter'] },
       { id: 'keybindings', label: 'Keybindings', icon: KeyboardIcon, keywords: ['shortcuts', 'keys', 'workspace'] },
       { id: 'voice', label: 'Voice', icon: Mic01Icon, keywords: ['dictation', 'microphone', 'speech', 'transcribe', 'whisper', 'parakeet', 'language'] },
+      { id: 'quick-ask', label: 'Quick ask', icon: MessageQuestionIcon, keywords: ['quick ask', 'global shortcut', 'screen picture', 'protected apps', 'passwords'] },
     ],
   },
   {

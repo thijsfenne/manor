@@ -15,6 +15,7 @@ apps/desktop/.computer-driver/
 # The Swift helpers that build-native-helper.sh compiles from apps/desktop/native.
 apps/desktop/.notch-helper/
 apps/desktop/.eventkit-helper/
+apps/desktop/.capture-helper/
 .env
 *.local
 .DS_Store

@@ -36,7 +36,7 @@ const PROBE_TIMEOUT_MS = 45_000
 const USAGE_TIMEOUT_MS = 30_000
 
 /** Its own folder keeps the user's Antigravity settings, skills and MCP servers out of Manor's turns. */
-export const acpArgs = (): string[] => ['acp', '--process-per-session', '--gemini-dir', dataPaths().antigravityHome]
+export const acpArgs = (home = dataPaths().antigravityHome): string[] => ['acp', '--process-per-session', '--gemini-dir', home]
 
 /** Who is asking, said honestly, and only what Manor really offers the agent. */
 export const initializeParams = (): JsonRecord => ({

@@ -1,5 +1,5 @@
 import { browserSite } from './turnLabels'
-import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotchBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge } from '@manor/contracts'
+import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotchBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge, DesktopQuickAskBridge } from '@manor/contracts'
 
 declare global {
   interface Window {
@@ -62,6 +62,11 @@ export function desktopFiles(): DesktopFilesBridge | undefined {
 /** Reads the local server's key through the desktop shell; nothing in a browser tab, on the phone or on an older shell. */
 export function desktopLocalAccess(): (() => Promise<string | null>) | undefined {
   return typeof window === 'undefined' ? undefined : window.manorDesktop?.localAccess
+}
+
+/** The quick ask window and its settings, or nothing in a browser tab or an older shell. */
+export function desktopQuickAsk(): DesktopQuickAskBridge | undefined {
+  return typeof window === 'undefined' ? undefined : window.manorDesktop?.quickAsk
 }
 
 /** The native folder dialog, or nothing in a browser tab, on the phone or on an older shell. */

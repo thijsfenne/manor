@@ -25,6 +25,12 @@ const systemTheme = (): Theme => {
   }
 }
 
+/** The theme to show as it is stored now, for a page that has no control for it. */
+export const storedTheme = (): Theme => {
+  const choice = read()
+  return choice === 'system' ? systemTheme() : choice
+}
+
 /**
  * The theme, and the one control that changes it. Which theme is showing lives on
  * `<html data-theme>` because the stylesheet is what has to react, not the tree: a

@@ -41,10 +41,12 @@ export default defineConfig({
     }) : reactPlugins),
     ...(process.env.VITEST === undefined ? [tailwindcss()] : []),
   ],
-  ...(profile ? {
-    resolve: { alias: [{ find: /^react-dom$/, replacement: 'react-dom/profiling' }] },
-    build: { minify: false },
-  } : {}),
+  ...(profile ? { resolve: { alias: [{ find: /^react-dom$/, replacement: 'react-dom/profiling' }] } } : {}),
+  build: {
+    ...(profile ? { minify: false } : {}),
+    // The app, and the small page of the desktop's quick ask window.
+    rollupOptions: { input: ['index.html', 'quick-ask.html'].map((page) => path.resolve(import.meta.dirname, page)) },
+  },
   server: {
     port: 5173,
     // Artifact thumbnails, note pictures, project icons, app icons and the simulator stay same-origin in production. Mirror those

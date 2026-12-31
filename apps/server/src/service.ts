@@ -46,6 +46,7 @@ import { BotNotesWriter, type BotNotesInput } from './botNotes.js'
 import { interviewInstruction } from './botInterview.js'
 import { ChatModule } from './chatModule.js'
 import type { GuestMessage } from './deviceScope.js'
+import { quickAskMark, type QuickAskRecord } from './quickAsk.js'
 import type { ReplyPredictions } from './replyPredictions.js'
 import type { LinkTitles } from './linkTitles.js'
 import type { GenerateChatTitle } from './chatTitle.js'
@@ -1251,6 +1252,20 @@ export class ManorService {
       readOnly: true,
     })
     this.chatModule.announceFinished(dm.id, startedAt, true)
+  }
+
+  /** What the quick ask window's microphone needs from Settings. */
+  dictationChoice() {
+    const { dictationModel: model, dictationLanguage: language, dictationMicrophone: microphone } = this.settings
+    return { model, language, microphone }
+  }
+
+  /** Continue in Manor: the quick ask conversation as part of the bot's DM. Answers the chat's id. */
+  async saveQuickAsk(record: QuickAskRecord): Promise<string> {
+    const dm = await this.options.store.createChat({ kind: 'dm', memberIds: [record.bot.id], title: record.bot.name })
+    await this.broadcastDirectory()
+    await this.orchestrator.addQuickAsk(dm.id, quickAskMark(record), record)
+    return dm.id
   }
 
   /** `socket` is the reply function the socket's messages were handled with; its mail draft stops. */

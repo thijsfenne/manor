@@ -480,6 +480,21 @@ describe('an Antigravity turn that does not finish', () => {
   })
 })
 
+describe('a sealed Antigravity turn', () => {
+  const sealed = { images: [{ mimeType: 'image/png' as const, data: 'aGk=' }] }
+
+  it('runs an agent without tools from a home inside its own folder', async () => {
+    const input = turn('hi', { sealed })
+    expect(errors(await play(input))).toEqual([])
+    const { start } = said().find((entry) => 'start' in entry)!
+    const home = path.join(input.cwd, 'antigravity-home')
+    expect(start).toEqual(expect.arrayContaining(['--sandbox', '--agent', 'manor-sealed']))
+    expect(start[start.indexOf('--gemini-dir') + 1]).toBe(home)
+    expect(readFileSync(path.join(home, 'config', 'agents', 'manor-sealed.md'), 'utf8')).toContain('tools: []')
+    expect(sentTo('session/prompt')[0].prompt).toContainEqual({ type: 'image', mimeType: 'image/png', data: 'aGk=' })
+  })
+})
+
 describe('what Antigravity is kept out of', () => {
   it('the review bot\'s own turn', async () => {
     expect(errors(await play(turn('hi', { review: true })))).toEqual([ANTIGRAVITY_NO_REVIEW])

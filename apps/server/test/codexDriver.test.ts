@@ -405,6 +405,22 @@ describe('Codex app-server requests', () => {
     })
   })
 
+  it('gives a sealed turn no tools and keeps no thread of it', () => {
+    const input = turnInput({ ...sage, allowedTools: [] }, { sealed: { images: [{ mimeType: 'image/png', data: 'aGk=' }] } })
+    const args = buildCodexAppServerArgs(input)
+    for (const feature of [
+      'plugins', 'remote_plugin', 'apps', 'shell_tool', 'unified_exec', 'view_image', 'image_generation',
+      'code_mode_host', 'sleep_tool', 'tool_suggest', 'goals',
+    ]) expect(args[args.indexOf(feature) - 1], feature).toBe('--disable')
+    expect(args).toEqual(expect.arrayContaining(['web_search="disabled"', 'agents.enabled=false', 'tools.update_plan={enabled=false}']))
+    // No environment is what takes the last file access away; a read-only sandbox still reads.
+    expect(buildCodexThreadRequest(input, scratch).params).toMatchObject({
+      sandbox: 'read-only', environments: [], ephemeral: true, baseInstructions: input.bot.character,
+    })
+    const request = buildCodexTurnRequest(input, 'thread_1', 'What is this?', scratch)
+    expect(JSON.stringify(request)).toContain('data:image/png;base64,aGk=')
+  })
+
   it('disables personal Agent Skills outside CODEX_HOME', () => {
     const args = buildCodexAppServerArgs(turnInput(sage), [
       '/Users/test/.agents/skills/zeta/SKILL.md',

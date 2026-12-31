@@ -487,6 +487,8 @@ function readEventsSince(
 
 // Driver
 
+export const GROK_NO_SEALED_TURNS = 'Grok cannot promise a quick ask that uses no tools and keeps nothing. Pick another bot.'
+
 export function createGrokDriver(options: GrokDriverOptions): Driver {
   const command = options.command ?? resolveCliCommand('grok')
   const timeouts = resolveTurnTimeouts(options)
@@ -521,6 +523,13 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
     },
 
     startTurn(input: TurnInput): TurnHandle {
+      // Nobody has shown yet that this CLI runs without tools and leaves nothing behind.
+      if (input.sealed !== undefined) {
+        const queue = new AsyncQueue<RuntimeEvent>()
+        queue.push({ type: 'error', message: GROK_NO_SEALED_TURNS })
+        queue.close()
+        return { events: queue, stop: () => undefined }
+      }
       const context = prepareContext(input)
       return runTurn(input, turnCatchUp(input, () => options.bots(), context.contextBlock), context)
     },

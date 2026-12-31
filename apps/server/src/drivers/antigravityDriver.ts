@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   ANTIGRAVITY_COMPACT_TOKENS,
@@ -91,7 +91,23 @@ const mayAct = (input: TurnInput): boolean =>
     input.repoPaths.length > 0 ||
     input.bot.allowedTools.length > 0)
 
+const SEALED_AGENT = 'manor-sealed'
+
+/**
+ * A sealed turn's own home, inside its scratch folder, which the caller deletes. The CLI
+ * keeps every conversation and picture in its home, so this one goes with the folder. Its
+ * default agent reads, writes and runs commands; the one written here holds no tool.
+ */
+const sealedHome = (input: TurnInput): string => path.join(input.cwd, 'antigravity-home')
+async function writeSealedAgent(home: string): Promise<void> {
+  const dir = path.join(home, 'config', 'agents')
+  await mkdir(dir, { recursive: true })
+  await writeFile(path.join(dir, `${SEALED_AGENT}.md`),
+    `---\nname: ${SEALED_AGENT}\ndescription: Answers without tools.\nmainAgent: true\nsubagent: false\ntools: []\n---\nAnswer the user.\n`, 'utf8')
+}
+
 export function buildAntigravityArgs(input: TurnInput): string[] {
+  if (input.sealed !== undefined) return [...acpArgs(sealedHome(input)), '--sandbox', '--agent', SEALED_AGENT]
   return [...acpArgs(), ...(mayAct(input) ? [] : ['--sandbox']), ...input.repoPaths.flatMap((repoPath) => ['--add-dir', repoPath])]
 }
 
@@ -189,7 +205,8 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const redact = (message: string) => redactGrantedEnvValues(message, sourceEnv, grantedKeys)
     const workDir = path.join(input.cwd, `antigravity-${input.bot.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
     const acts = mayAct(input)
-    const character = `${input.bot.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}`
+    // A sealed turn has no steps to report between.
+    const character = input.sealed === undefined ? `${input.bot.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}` : input.bot.character
     const writeModels = runtime.modelWriter()
     const notePlan = runtime.planNoter()
     const noteSuccess = runtime.successNoter()
@@ -427,6 +444,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const isQuestion = (call: AntigravityToolCall): boolean => call.id.startsWith('interaction_')
 
     const allows = (call: AntigravityToolCall): boolean => {
+      if (input.sealed !== undefined) return false
       // Only the user answers a question, and only through Manor's own card.
       if (isQuestion(call)) return false
       const mcp = mcpCall(call, attached)
@@ -610,6 +628,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const run = async () => {
       const mcpServers = antigravityMcpServers(attached, botTurnEnv(sourceEnv, grantedKeys))
       await mkdir(workDir, { recursive: true })
+      if (input.sealed !== undefined) await writeSealedAgent(sealedHome(input))
       if (settled || stopped) return
       if (cliShutdownStarted()) return fail('server is shutting down')
       if (!path.isAbsolute(program)) return fail('Antigravity is not installed. Install it under Settings, Providers.')
@@ -646,8 +665,11 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         notePlan(opened)
         resuming = false
         input.onStage?.('threadReady')
-        const [model, images] = await Promise.all([choose(acp, opened), imagesPromise])
+        const [model, fileImages] = await Promise.all([choose(acp, opened), imagesPromise])
         if (settled || stopped) return
+        const sealedImages = input.sealed?.images ?? []
+        if (sealedImages.length > 0 && !takesImages()) return fail('This version of Antigravity takes no pictures. Ask without one.')
+        const images = [...fileImages, ...sealedImages.map((image) => ({ type: 'image', ...image }))]
         const text = command ?? `${firstWords}${turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.bots, context?.contextBlock)}`
         prompting = true
         let reply = await prompt(acp, [{ type: 'text', text }, ...images])

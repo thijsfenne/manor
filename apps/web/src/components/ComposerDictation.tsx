@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Cancel01Icon, LoaderCircleIcon, Mic01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { DesktopDictationBridge, DictationModelId, DictationModelStatus } from '@manor/contracts'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -25,6 +25,10 @@ interface ComposerDictationProps {
   dense: boolean
   /** Puts the transcript into the draft at the caret and focuses the editor. */
   onInsert: (text: string) => void
+  /** Hears a recording start and end, for a place that shows it elsewhere too. */
+  onActive?: (active: boolean) => void
+  /** False where Settings cannot be opened from here. */
+  settingsLink?: boolean
 }
 
 /**
@@ -32,10 +36,12 @@ interface ComposerDictationProps {
  * live waveform and ✕, then ✓. Send itself stays the composer's and never moves. The
  * Composer keys this by draft, so switching chats unmounts it and drops a recording.
  */
-export function ComposerDictation({ bridge, settings, controlSize, dense, onInsert }: ComposerDictationProps) {
+export function ComposerDictation({ bridge, settings, controlSize, dense, onInsert, onActive, settingsLink = true }: ComposerDictationProps) {
   const models = useDictationModels()
   const dictation = useDictation({ bridge, settings, models, onInsert })
   const { phase, notice, levels } = dictation
+  const active = phase !== 'idle'
+  useEffect(() => { onActive?.(active) }, [active, onActive])
   const reduce = useReducedMotion() ?? false
   const rootRef = useRef<HTMLDivElement>(null)
   useDismiss(notice !== null, dictation.dismissNotice, { within: [rootRef], escape: true })
@@ -123,10 +129,10 @@ export function ComposerDictation({ bridge, settings, controlSize, dense, onInse
             model={settings.dictationModel}
             status={modelStatus(models, settings.dictationModel)}
             bridge={bridge}
-            onVoiceSettings={() => {
+            onVoiceSettings={settingsLink ? () => {
               dictation.dismissNotice()
               openSettingsAt('voice')
-            }}
+            } : undefined}
           />
         )}
       </Popover>
@@ -182,7 +188,7 @@ function NoticeBody({ notice, model, status, bridge, onVoiceSettings }: {
   /** Undefined until the bridge's first push. */
   status: DictationModelStatus | undefined
   bridge: DesktopDictationBridge
-  onVoiceSettings: () => void
+  onVoiceSettings: (() => void) | undefined
 }) {
   const sentence = 'text-label leading-snug text-text'
   if (notice.kind === 'mic-denied') {
@@ -225,13 +231,15 @@ function NoticeBody({ notice, model, status, bridge, onVoiceSettings }: {
       {state === 'downloading' ? <ProgressBar value={percent} /> : null}
       {state === 'failed' && status?.error !== undefined ? <p className="m-0 mt-1.5 text-label leading-snug text-muted">{status.error}</p> : null}
       <div className="mt-2.5 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          className="cursor-pointer border-0 bg-transparent p-0 text-label text-muted underline-offset-2 hover:text-text hover:underline"
-          onClick={onVoiceSettings}
-        >
-          Voice settings
-        </button>
+        {onVoiceSettings === undefined ? <span /> : (
+          <button
+            type="button"
+            className="cursor-pointer border-0 bg-transparent p-0 text-label text-muted underline-offset-2 hover:text-text hover:underline"
+            onClick={onVoiceSettings}
+          >
+            Voice settings
+          </button>
+        )}
         {action}
       </div>
     </>

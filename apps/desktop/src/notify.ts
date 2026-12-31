@@ -1,6 +1,9 @@
 import { app, BrowserWindow, ipcMain, Notification, type IpcMainInvokeEvent } from 'electron'
 import type { DesktopDoneNotice } from '@manor/contracts'
-import { NOTIFY_ACTIVATE_CHANNEL } from './notifyChannels'
+import { NOTIFY_ACTIVATE_CHANNEL, NOTIFY_WAITING_CHANNEL } from './notifyChannels'
+
+/** The chat for a window that is still being made; its page takes it once. */
+let waitingChat: string | null = null
 
 /**
  * Done notices and the dock badge.
@@ -30,6 +33,24 @@ export function registerNotifyIpc(owner: () => BrowserWindow | null): void {
     }
     app.setBadgeCount(Math.floor(count))
   })
+
+  ipcMain.handle(NOTIFY_WAITING_CHANNEL, (event) => {
+    ownedWindow(event, owner)
+    const chatId = waitingChat
+    waitingChat = null
+    return chatId
+  })
+}
+
+/** Lands on a chat also when the Manor window was closed: `create` makes one that opens there. */
+export async function raiseChatAnywhere(window: BrowserWindow | null, chatId: string, create: () => Promise<void>): Promise<void> {
+  if (window !== null && !window.isDestroyed()) {
+    raiseChat(window, chatId)
+    return
+  }
+  waitingChat = chatId
+  if (process.platform === 'darwin') app.focus({ steal: true })
+  await create()
 }
 
 /**

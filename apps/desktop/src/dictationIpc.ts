@@ -21,21 +21,23 @@ export function microphoneAccess(platform: NodeJS.Platform, status: () => string
   return value === 'denied' || value === 'restricted' ? 'denied' : 'unknown'
 }
 
-/** The store's `onChange` in main: every status change reaches the window's `onModels`. */
-export function pushDictationModels(window: BrowserWindow | null, models: DictationModelStatus[]): void {
-  if (window !== null && !window.isDestroyed()) window.webContents.send(DICTATION_MODELS_CHANNEL, models)
+/** The store's `onChange` in main: every status change reaches `onModels` in the windows that dictate. */
+export function pushDictationModels(windows: readonly (BrowserWindow | null)[], models: DictationModelStatus[]): void {
+  for (const window of windows) {
+    if (window !== null && !window.isDestroyed()) window.webContents.send(DICTATION_MODELS_CHANNEL, models)
+  }
 }
 
 export function registerDictationIpc(options: {
-  owner: () => BrowserWindow | null
+  /** The Manor window and the quick ask window, the two with a microphone button. */
+  owners: () => readonly (BrowserWindow | null)[]
   store: DictationModelStore
   service: DictationService
 }): void {
   const { store, service } = options
   const fromManor = (event: IpcMainInvokeEvent) => {
-    const window = options.owner()
-    if (window === null || window.isDestroyed() || event.sender.id !== window.webContents.id) {
-      throw new Error('Dictation IPC came from outside the Manor window.')
+    if (!options.owners().some((window) => window !== null && !window.isDestroyed() && window.webContents.id === event.sender.id)) {
+      throw new Error('Dictation IPC came from outside the Manor windows.')
     }
   }
   const modelId = (value: unknown) => {

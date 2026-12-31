@@ -1,0 +1,13 @@
+/** The preload repeats these literals; `smoke:preload` proves the two still agree. */
+export const QUICK_ASK_SETTINGS_CHANNEL = 'manor:quick-ask:settings'
+export const QUICK_ASK_SHORTCUT_CHANNEL = 'manor:quick-ask:shortcut'
+export const QUICK_ASK_PROTECT_CHANNEL = 'manor:quick-ask:protect'
+export const QUICK_ASK_UNPROTECT_CHANNEL = 'manor:quick-ask:unprotect'
+export const QUICK_ASK_OPEN_CHANNEL = 'manor:quick-ask:open'
+export const QUICK_ASK_LEAVE_CHANNEL = 'manor:quick-ask:leave'
+export const QUICK_ASK_PICTURE_CHANNEL = 'manor:quick-ask:picture'
+export const QUICK_ASK_REACH_CHANNEL = 'manor:quick-ask:reach'
+export const QUICK_ASK_BOT_CHANNEL = 'manor:quick-ask:bot'
+export const QUICK_ASK_PERMISSION_CHANNEL = 'manor:quick-ask:permission'
+export const QUICK_ASK_CLOSED_CHANNEL = 'manor:quick-ask:closed'
+export const QUICK_ASK_CHAT_CHANNEL = 'manor:quick-ask:chat'

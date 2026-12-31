@@ -14,7 +14,9 @@ import type {
   DesktopNotifyBridge,
   DesktopPermissionsBridge,
   DesktopPresenceBridge,
+  DesktopQuickAskBridge,
   DictationModelStatus,
+  QuickAskOpening,
 } from '@manor/contracts'
 
 /**
@@ -24,7 +26,8 @@ import type {
  * `exposeInMainWorld` runs, `window.manorDesktop` is simply absent, and Manor
  * concludes there is no desktop host and hides the browser entirely. Type imports
  * are erased and therefore fine; a runtime one is not. `browserChannels.ts`,
- * `notifyChannels.ts`, `notchSurface.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts` and `dictationChannels.ts` hold the same strings for the main process, and
+ * `notifyChannels.ts`, `notchSurface.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts`,
+ * `quickAskChannels.ts` and `dictationChannels.ts` hold the same strings for the main process, and
  * `smoke:preload` fails if they disagree.
  */
 const BROWSER_STATE_CHANNEL = 'manor:browser:state'
@@ -32,6 +35,7 @@ const BROWSER_PREVIEW_CHANNEL = 'manor:browser:preview'
 const BROWSER_SHORTCUT_CHANNEL = 'manor:browser:shortcut'
 const HOUSE_KEY_CHANNEL = 'manor:house-key'
 const NOTIFY_ACTIVATE_CHANNEL = 'manor:notify:activate'
+const NOTIFY_WAITING_CHANNEL = 'manor:notify:waiting'
 const NOTCH_AVAILABLE_CHANNEL = 'manor:notch:available'
 const NOTCH_SET_CHANNEL = 'manor:notch:set'
 const PRESENCE_CHANNEL = 'manor:presence'
@@ -50,6 +54,18 @@ const DICTATION_WARM_CHANNEL = 'manor:dictation:warm'
 const DICTATION_TRANSCRIBE_CHANNEL = 'manor:dictation:transcribe'
 const DICTATION_MICROPHONE_CHANNEL = 'manor:dictation:microphone'
 const DICTATION_MICROPHONE_SETTINGS_CHANNEL = 'manor:dictation:microphone-settings'
+const QUICK_ASK_SETTINGS_CHANNEL = 'manor:quick-ask:settings'
+const QUICK_ASK_SHORTCUT_CHANNEL = 'manor:quick-ask:shortcut'
+const QUICK_ASK_PROTECT_CHANNEL = 'manor:quick-ask:protect'
+const QUICK_ASK_UNPROTECT_CHANNEL = 'manor:quick-ask:unprotect'
+const QUICK_ASK_OPEN_CHANNEL = 'manor:quick-ask:open'
+const QUICK_ASK_LEAVE_CHANNEL = 'manor:quick-ask:leave'
+const QUICK_ASK_PICTURE_CHANNEL = 'manor:quick-ask:picture'
+const QUICK_ASK_REACH_CHANNEL = 'manor:quick-ask:reach'
+const QUICK_ASK_BOT_CHANNEL = 'manor:quick-ask:bot'
+const QUICK_ASK_PERMISSION_CHANNEL = 'manor:quick-ask:permission'
+const QUICK_ASK_CLOSED_CHANNEL = 'manor:quick-ask:closed'
+const QUICK_ASK_CHAT_CHANNEL = 'manor:quick-ask:chat'
 
 // A Manor shortcut typed while a web page had focus never reached this window; main
 // sends it here and it is replayed where Manor's own key listeners wait.
@@ -149,6 +165,8 @@ const notify: DesktopNotifyBridge = {
   onActivate: (listener) => {
     const handler = (_event: IpcRendererEvent, chatId: string) => listener(chatId)
     ipcRenderer.on(NOTIFY_ACTIVATE_CHANNEL, handler)
+    // A window made to show a chat was sent it before its page could listen.
+    void ipcRenderer.invoke(NOTIFY_WAITING_CHANNEL).then((chatId: string | null) => { if (chatId !== null) listener(chatId) }, () => undefined)
     return () => ipcRenderer.off(NOTIFY_ACTIVATE_CHANNEL, handler)
   },
 }
@@ -201,6 +219,40 @@ const dictation: DesktopDictationBridge = {
   openMicrophoneSettings: () => ipcRenderer.invoke(DICTATION_MICROPHONE_SETTINGS_CHANNEL),
 }
 
+const quickAsk: DesktopQuickAskBridge = {
+  settings: () => ipcRenderer.invoke(QUICK_ASK_SETTINGS_CHANNEL),
+  setShortcut: (shortcut) => ipcRenderer.invoke(QUICK_ASK_SHORTCUT_CHANNEL, shortcut),
+  addProtectedApp: () => ipcRenderer.invoke(QUICK_ASK_PROTECT_CHANNEL),
+  removeProtectedApp: (id) => ipcRenderer.invoke(QUICK_ASK_UNPROTECT_CHANNEL, id),
+  onOpen: (listener) => {
+    // An opening that is pushed while the first question is on its way is the same one.
+    let heard = false
+    const handler = (_event: IpcRendererEvent, opening: QuickAskOpening) => {
+      heard = true
+      listener(opening)
+    }
+    ipcRenderer.on(QUICK_ASK_OPEN_CHANNEL, handler)
+    void ipcRenderer.invoke(QUICK_ASK_OPEN_CHANNEL).then((opening: QuickAskOpening | null) => {
+      if (opening !== null && !heard) listener(opening)
+    }, () => undefined)
+    return () => {
+      heard = true
+      ipcRenderer.off(QUICK_ASK_OPEN_CHANNEL, handler)
+    }
+  },
+  onLeave: (listener) => {
+    const handler = (_event: IpcRendererEvent, reason: 'shortcut' | 'elsewhere') => listener(reason)
+    ipcRenderer.on(QUICK_ASK_LEAVE_CHANNEL, handler)
+    return () => ipcRenderer.off(QUICK_ASK_LEAVE_CHANNEL, handler)
+  },
+  takePicture: (kind, area) => ipcRenderer.invoke(QUICK_ASK_PICTURE_CHANNEL, kind, area),
+  setReach: (reach) => ipcRenderer.send(QUICK_ASK_REACH_CHANNEL, reach),
+  setBot: (botId) => ipcRenderer.send(QUICK_ASK_BOT_CHANNEL, botId),
+  openScreenPermission: () => ipcRenderer.invoke(QUICK_ASK_PERMISSION_CHANNEL),
+  closed: () => ipcRenderer.send(QUICK_ASK_CLOSED_CHANNEL),
+  showChat: (chatId) => ipcRenderer.invoke(QUICK_ASK_CHAT_CHANNEL, chatId),
+}
+
 const files: DesktopFilesBridge = {
   open: (src, name) => ipcRenderer.invoke('manor:files:open', src, name),
   save: (src, name) => ipcRenderer.invoke('manor:files:save', src, name),
@@ -244,6 +296,7 @@ const host: DesktopHostBridge = {
   permissions,
   files,
   dictation,
+  quickAsk,
   chooseFolder: () => ipcRenderer.invoke(CHOOSE_FOLDER_CHANNEL),
   localAccess: () => ipcRenderer.invoke(LOCAL_ACCESS_CHANNEL),
   platform: process.platform,

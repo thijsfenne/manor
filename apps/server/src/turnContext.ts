@@ -96,20 +96,27 @@ const lastBotCursorId = (
   return undefined
 }
 
+/** Added from the quick ask window: history this chat's own turns did not answer or see. */
+const isQuickAsk = (event: ThreadEvent): boolean => 'quickAsk' in event && event.quickAsk === true
+
 /**
- * Relay markers that reached a DM while the turn ending at `cursor` ran: after its
- * prompt was built, before the result that became the cursor. Steering extends that
+ * Relay markers and quick ask conversations that reached a DM while the turn ending at
+ * `cursor` ran: after its prompt was built, before the result that became the cursor. Steering extends that
  * turn, and a message queued during it (running now, or never run) did not open it, so
  * the walk passes both. A marker that landed just before the prompt was built comes
  * again, which costs a line, not a lost message.
  */
-const relaysDuringTurn = (
+const landedDuringTurn = (
   events: readonly ThreadEvent[],
   cursor: string,
 ): { missed: ThreadEvent[]; foundStart: boolean } => {
   const missed: ThreadEvent[] = []
   for (let index = events.findIndex((event) => event.id === cursor) - 1; index >= 0; index -= 1) {
     const event = events[index]
+    if (event !== undefined && isQuickAsk(event)) {
+      missed.unshift(event)
+      continue
+    }
     if (event === undefined || (event.type === 'user_message' && event.steersTurnId === undefined &&
       (event.dispatchState === undefined || event.dispatchState === 'completed'))) return { missed, foundStart: true }
     if (event.type === 'bot_relay') missed.unshift(event)
@@ -141,7 +148,7 @@ const scanExplicitTargets = (
   let computerTargeted = false
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
-    if (event?.type !== 'user_message' || event.source === 'background_wake' || ridesAlong(event)) continue
+    if (event?.type !== 'user_message' || event.source === 'background_wake' || ridesAlong(event) || isQuickAsk(event)) continue
     if (browserTargetMessageId === undefined && hasBrowserMention(event.text)) browserTargetMessageId = event.id
     if (allowComputerTarget && hasComputerMention(event.text)) computerTargeted = true
     if (event.steersTurnId === undefined) return { browserTargetMessageId, computerTargeted, foundStart: true }
@@ -351,7 +358,7 @@ export function createTurnContext(options: {
     // A legacy message is a cursor only when no turn result exists anywhere, which a
     // window cannot tell.
     const cursor = lastTurnResultId(events, botId, driver)
-    if (cursor === undefined || !relaysDuringTurn(events, cursor).foundStart) return undefined
+    if (cursor === undefined || !landedDuringTurn(events, cursor).foundStart) return undefined
     if (!reviewHop && await options.store.hasStartedUserBefore(chatId, oldest.id)) return undefined
     return newest.events
   }
@@ -403,7 +410,7 @@ export function createTurnContext(options: {
     // Bring its original row into this attempt without copying it in the transcript.
     const waiting = events.filter((event) => !reviewHop && event.type === 'user_message' && event.dispatchState === 'started' &&
       !tail.some((row) => row.id === event.id))
-    const catchUp = await withRelayExchanges(chatId, [...relaysDuringTurn(events, cursor).missed, ...waiting, ...tail], options.store, options.bots())
+    const catchUp = await withRelayExchanges(chatId, [...landedDuringTurn(events, cursor).missed, ...waiting, ...tail], options.store, options.bots())
     return { browserTargetMessageId, computerTargeted, catchUp, isFullCatchUp: false }
   }
 
